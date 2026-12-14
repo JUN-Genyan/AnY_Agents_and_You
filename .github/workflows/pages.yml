@@ -290,15 +290,23 @@ jobs:
             notes = $cliNotes
           } | ConvertTo-Json | Set-Content _site/cli/current.json -Encoding utf8NoBOM
 
-          $macName = "AnY-$macVersion-macOS-Python.zip"
-          gh release download $macTag --repo "${{ github.repository }}" --pattern $macName --dir _site/downloads
+          # A native DMG can lag behind the architecture-independent Python release.
+          $pythonTag = $macTag
+          $pythonVersion = $macVersion
+          if ([version]$companionVersion -gt [version]$macVersion -and
+              $checksumMap[$companionTag].ContainsKey("AnY-$companionVersion-macOS-Python.zip")) {
+            $pythonTag = $companionTag
+            $pythonVersion = $companionVersion
+          }
+          $macName = "AnY-$pythonVersion-macOS-Python.zip"
+          gh release download $pythonTag --repo "${{ github.repository }}" --pattern $macName --dir _site/downloads
           if ($LASTEXITCODE -ne 0) { throw "macOS source bundle download failed" }
           $macArchive = Get-Item -LiteralPath "_site/downloads/$macName"
           $macHash = (Get-FileHash -LiteralPath $macArchive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($checksumMap[$macTag][$macName] -ne $macHash) { throw 'macOS source bundle checksum mismatch' }
+          if ($checksumMap[$pythonTag][$macName] -ne $macHash) { throw 'macOS source bundle checksum mismatch' }
           @{
             app = 'AnY'
-            version = $macVersion
+            version = $pythonVersion
             url = "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/$($macArchive.Name)"
             sha256 = $macHash
             size = $macArchive.Length
