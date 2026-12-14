@@ -1,5 +1,43 @@
 # AnY 交接摘要
 
+## AnY 2.8.79 / CLI 2.8.69 · 论道收拢与独立总结、主机切换、手机工作台与作用域撤权（2026-12-14）
+
+[审查基线](UI_UX_AUDIT_2026-12-14.md) → [桌面主机管理](assets/ui-ux-2026-12-14/hosts-desktop.png) · [手机工作台](assets/ui-ux-2026-12-14/mobile-start.png) · [手机主机管理](assets/ui-ux-2026-12-14/hosts-phone.png) · [命令说明](CLI.md) · [官网下载](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
+
+### 已交付与主要改动
+
+- **论道收拢与独立总结展示（`1869eeb`）**：论道进行中保持顶部/详情提示；结束后自动隐藏桌面 `#debateBar` 与终端 `#debate-bar`，将议题与轮次记录收拢进右侧栏（桌面「看板 → 论道记录」`#sideDebateCard` 默认折叠、支持「定位到总结」与「继续论道」；终端收纳在右侧 `#details` 栏）。聊天区将 `origin === 'debate-summary'` 渲染为独立结论卡片（桌面 `.msg.ai.debate-summary-card` 金色顶边横幅 + `✦ 论道总结`，终端 Rich 金边 `Panel`），不再混入普通对话气泡。
+- **远程认证持久化与扫码直连（`1869eeb`）**：设备令牌同时镜像到 `localStorage` 与 `IndexedDB`，后端在云同步短时离线时 `/api/devices/restore` 返回 HTTP `503`（`cloud_sync_pending`）由前端退避重试而非误清登录态，新增顶部导航回退 `/auth/restore`；设置页「我的设备」置顶扫码直连卡片（一次有效、10 分钟过期、90 天持久记住并按 `client_id` 去重，关闭页面或升级重启保持登录）。
+- **主机切换、移动端导航与按作用域撤权（`11ebe80` / `8ddbd53` / `418eee9`）**：桌面顶栏与设置新增「主机与连接」（独立沙箱窗口打开其他主机，保留最近主机历史）；窄屏新增首页快捷入口与底部四分栏导航；终端 `F6` / `/hosts` 支持运行中切换主机（聊天编辑器内亦优先响应 `F6`，失败保留原会话，按主机隔离草稿）；`F4` 与手机账号页区分撤销主机访问和下线云端登录设备并增加确认弹窗。
+
+### 发布依据与阻塞说明
+
+- **源码与版本**：功能与修正提交为 `1869eeb`、`11ebe80`、`8ddbd53`、`418eee9`（补齐 `test_host_switch` 切换前完成一次完整消息轮询的回归测试）、官网发布元数据 [e8d4755](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/e8d4755)。源码标签 `v2.8.79`、`v2.8.79-bundle`、`v2.8.79-macos-electron`、`cli-v2.8.69` 与未签名 Windows Release 标签 `v2.8.79-unsigned-windows` 均指向 `8ddbd53172a0e0f6c45dbb7dbaf20503368fac1e`，`RUNTIME_ABI = 1`，`API_REVISION = 3`。
+- **本机回归与静态检查（基于 `main` / `418eee9` + `e8d4755`）**：`check_runtime_abi.py`、`ruff`、`mypy`（64 个源文件）、`node --check`（9 个前端与桌面脚本）全部通过；按文件隔离实测通过 `test_debate`（16）、`test_meeting_navigation`（10）、`test_devices`（44）、`test_host_switch`（2）、`test_frontend_runtime`（41）、`test_cli`（22）、`test_cli_account`（5）、`test_cli_updater`（8）、`test_updater`（30）、`test_update_ui`（8）、`test_ui_ux_batch1`（12）、`test_ui_ux_batch2`（8）、`test_ui_ux_batch3`（8）、`test_app_settings`（5）、`test_agent_parity_and_sidebar`（16）、`test_simplified_frontend`（3）；`test_cli_installer_and_website` 7/8 通过（`test_cmd_install_command_executes_via_cmd_exe` 在本机受 Defender 策略拦截返回 `WinError 5`，Windows CI 已通过）。
+- **Windows（未签名，[v2.8.79-unsigned-windows](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.79-unsigned-windows)）**：[Windows 构建 `49257644621`](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49257644621) 与[发布 `49259220765`](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49259220765) 通过（构建报告 `source_dirty=false`、`electron_window_smoke=true`、`installer_data_retention=true`、`unsigned_installer_previous_upgrade=true`，从 `v2.8.77-unsigned-windows` 覆盖升级验证通过）。[签名编排 `49257704518`](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49257704518) 的 `windows / build` 因未配置官方 `ANY_SIGN_*` 凭据按预期在签名检查步失败。
+- **热更业务包与配套 MCP（[v2.8.79-bundle](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.79-bundle) · [v2.8.79](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.79)）**：[Bundle CI `49257693027`](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49257693027) 通过，`AnY-App-2.8.79.zip` 与 Windows 构建内同名资产字节及 SHA-256 一致。Pre-release `v2.8.79` 携带 `AnY-MCP-2.8.79.zip` 与 `AnY-2.8.79-macOS-Python.zip`。
+- **macOS Electron 阻塞说明（官网暂留 [v2.8.77-macos-electron](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.77-macos-electron)）**：[macOS 构建 `49257653266`](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49257653266) 中 `build (macos-15-intel, x86_64)` 已通过并上传产物，但 `build (macos-15, arm64)` 连同 `49257704518` 均因 GitHub Actions 托管 `macos-15`（Apple Silicon）runner 容量受限未能分配机器（重试队列约 15 分钟后再次报错 `The job was not acquired by Runner of type hosted even after multiple attempts`）。由于 `publish-macos-electron.yml` 要求 `arm64` 与 `x86_64` 双架构同时成功，`v2.8.79-macos-electron` 本轮未发布；官网 `macos_version` 诚实保持 `2.8.77`，同时 `macos-update-arm64.json` / `macos-update-x86_64.json` 已挂接 `AnY-App-2.8.79.zip`（`RUNTIME_ABI = 1`，热更新包在旧壳缺少 `openHost` IPC 时自动回退为新窗口/浏览器打开）。待 GitHub `macos-15` arm64 runner 恢复后重跑 `49257653266` 并触发 `publish-macos-electron.yml` 即可补发 `2.8.79` DMG。
+- **CLI 验证阻塞说明（`cli-v2.8.69` / Linux·Windows·macOS Intel 通过，macOS Apple Silicon 受阻）**：`cli-v2.8.69` 初跑 [`49257681324`](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49257681324) 通过 `ubuntu-latest` 与 `windows-latest`，修复 `test_host_switch` 竞态后在 `main`（`418eee9`，无 CLI 源码差异）运行的 [CLI 验证 `49259292929`](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49259292929)（含重试）通过 `ubuntu-latest`（含 Docker 隔离测试）、`windows-latest` 与 `macos-15-intel`，仅 `verify (macos-15)` 因同一 GitHub Apple Silicon runner 容量受限未能分配机器；Linux 继续通过 CLI 渠道分发。
+- **官网同步与线上实下载核对（[Pages 部署 `49270505031`](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49270505031)）**：build+deploy 及工作流内置的线上 Windows / macOS / CLI 校验全部通过。本机直连 `https://lugen4570-hash.github.io/AnY_Agents_and_You/` 实测：
+  - `update.json`（`version = 2.8.79`、`portable = 2.8.79`、`bundle = 2.8.79`、`companion_version = 2.8.79`、`macos_version = 2.8.77`）、`macos-update-arm64.json` / `macos-update-x86_64.json`（`version = 2.8.77`、`bundle = 2.8.79`）、`cli/current.json`（`version = 2.8.69`、`commit = 8ddbd53172a0e0f6c45dbb7dbaf20503368fac1e`）均准确。
+  - 全量下载并校验 SHA-256 与压缩包/执行内容：`downloads/AnY-App-2.8.79.zip`（含 `sideDebateCard`、`debate-summary-card`、`VERSION = "2.8.79"`）、`downloads/AnY-MCP.zip`、`cli/any-cli-8ddbd53172a0e0f6c45dbb7dbaf20503368fac1e.tar.gz`（解压实测 `python -m bridge.cli --version` 输出 `AnY CLI 2.8.69`，含 `#debate-bar`）与 `downloads/AnY-Portable-2.8.79.exe`。
+  - `HEAD` 200 及字节数校验通过：`AnY-Setup-2.8.79.exe`、`AnY-macOS-arm64.dmg`（2.8.77）、`AnY-macOS-x86_64.dmg`（2.8.77）、`AnY-macOS-Python.zip`（2.8.77）；`index.html`、`download.html`、`support.html`、`cli.html` 均 200 并无旧 `2.8.67` 残留。
+
+| 发布文件 | 字节 | SHA-256 | 渠道状态 |
+| --- | ---: | --- | --- |
+| `AnY-Setup-2.8.79.exe` | 157700567 | `1c9a9fe119591ec5c71ff570a012d1c624188841b49af41490f05f8bc9c1cc00` | 已发布（`v2.8.79-unsigned-windows`，未签名） |
+| `AnY-Desktop-2.8.79-win64.zip` | 175868502 | `b6ce43673bdeaae15e1774db59187838282877e193d1a242e183222f5a1e3b05` | 已发布（`v2.8.79-unsigned-windows`） |
+| `AnY-Portable-2.8.79.exe` | 16131375 | `22cf31526e9e95c8c902653a15ee81957a65f8270892bf59870ee31be2918404` | 已发布（`v2.8.79-unsigned-windows`） |
+| `AnY-2.8.79-win64.zip` | 15879485 | `5f1003da6041829260ab88446eef69523e332538af1d9059f4f0fd1768b687f2` | 已发布（`v2.8.79-unsigned-windows`） |
+| `AnY-App-2.8.79.zip` | 1559367 | `9fbc89e3857d634904279361b193fc3d686e2784b6b74243a1d8c8e9436e78fe` | 已发布（`v2.8.79-bundle` 与 Windows Release） |
+| `AnY-Member-2.8.79.zip` | 424367 | `c0d0dc5d82120e33e4be25f8ff12e6be6826e2f66e63b2f0474f1a0945385235` | 已发布（`v2.8.79-unsigned-windows`） |
+| `AnY-MCP-2.8.79.zip` | 27908 | `e3dd945c7c5fe6bc1544cd64284ab6171a6a9e591937d29dd086d611dd82fbb4` | 已发布（`v2.8.79` 与官网 `AnY-MCP.zip`） |
+| `AnY-2.8.79-macOS-Python.zip` | 2760606 | `6010fda35f0386b56c41c6ba7847daddef6869dca30b10c7de2907281f8c3290` | 已发布（`v2.8.79` Pre-release） |
+| `any-cli-8ddbd53172a0e0f6c45dbb7dbaf20503368fac1e.tar.gz` | 1103199 | `8ba4d6906ff5078d4ef8dc4dc50ffb93b36cc5b1601e730ee72d4df44f9ea374` | 已发布（官网 CLI `2.8.69`；arm64 CI 受阻） |
+| `AnY-2.8.77-macOS-arm64.dmg` | 138042956 | `f25ef0f1f35b24f066c19afb333cc22c46d896f7b139021fac7338e7bfb75c8f` | 官网暂留（`v2.8.77-macos-electron`，2.8.79 arm64 受阻） |
+| `AnY-2.8.77-macOS-x86_64.dmg` | 144820650 | `208f374d315b4c38c1de96cd29f8963b2db2df3e836e545b2fa6195ebc2dcab3` | 官网暂留（`v2.8.77-macos-electron`；2.8.79 Intel 已过构建未单独出包） |
+| `AnY-2.8.77-macOS-Python.zip` | 2752970 | `28f4ccd9522dd042d65b16bb558b472fa1c8b8b342eca3464d7b00c57a5ea421` | 官网暂留（随 `v2.8.77-macos-electron`） |
+
 ## AnY 2.8.77 / CLI 2.8.67 · 设置、账号与设备连接（2026-12-14）
 
 [审查基线](UI_UX_AUDIT_2026-12-14.md) → [桌面设置截图](assets/ui-ux-2026-12-14/after-personal.png) · [窄屏设置截图](assets/ui-ux-2026-12-14/after-narrow.png) · [命令说明](CLI.md) · [官网下载](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
