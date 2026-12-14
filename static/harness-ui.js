@@ -2757,7 +2757,7 @@
         pushModalBack(() => openAppSettings('personal'));
         startConnectionWizard('', 'mydevice');
       };
-      const personalDeviceHandlers = () => ({
+      const personalDeviceHandlers = reload => ({
         onConfigure: (device, rooms) => {
           if (typeof pushModalBack === 'function') pushModalBack(() => openAppSettings('personal'));
           if (typeof openOwnerDeviceConfig === 'function') openOwnerDeviceConfig(device, rooms);
@@ -2773,7 +2773,7 @@
           personalDevicesCacheAt = 0;
           if (typeof refreshContacts === 'function') await refreshContacts();
           if (typeof loadState === 'function') await loadState();
-          if (listEl.isConnected) await loadPersonalDevices(true);
+          if (listEl.isConnected) await reload(true);
         },
       });
       const listEl = document.getElementById('personalDeviceList');
@@ -2791,7 +2791,7 @@
             });
           }
           if (typeof renderOwnerDevicesList === 'function' && listEl.isConnected) {
-            renderOwnerDevicesList(listEl, data.devices || [], data.rooms || [], personalDeviceHandlers());
+            renderOwnerDevicesList(listEl, data.devices || [], data.rooms || [], personalDeviceHandlers(loadPersonalDevices));
           }
         };
         const loadPersonalDevices = async (force) => {

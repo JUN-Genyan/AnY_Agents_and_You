@@ -646,7 +646,8 @@ runpy.run_path('roundtable.py', run_name='__main__')
       await phone.getByRole('button', { name: '连接主机' }).click();
       const pairingNotice = phone.getByRole('status').filter({ hasText: '请在主机上输入此验证码' });
       await pairingNotice.waitFor({ state: 'visible' });
-      const check = (await pairingNotice.textContent()).trim().split(/\s+/).at(-1);
+      const check = (await pairingNotice.textContent()).replace(/\s+/g, '').match(/\d{6}$/)?.[0];
+      assert.ok(check, 'Expected all six digits of the grouped device approval code');
       const approved = await (await fetch(first.base + '/api/devices/approve', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RT-Token': first.token },
         body: JSON.stringify({ id: hostLink.id, check }),

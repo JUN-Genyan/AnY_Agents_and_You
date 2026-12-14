@@ -378,7 +378,30 @@ vm.runInContext(harnessJs,ctx);
   assert.match(modalHtml, /生成 MCP 接入密钥/);
   ctx.hideModal();
 
+  let revoked = false, deviceHandlers, renderedIds;
+  const previousFetch = ctx.fetch, previousPost = ctx.post;
+  ctx.fetch = async url => url === '/api/devices'
+    ? {ok:true,json:async()=>({devices:revoked ? [] : [{id:'phone'}]})}
+    : previousFetch(url);
+  ctx.post = async (url, body) => {
+    if(url !== '/api/devices/revoke')return previousPost(url,body);
+    assert.equal(body.id,'phone');
+    revoked = true;
+    return [true,{}];
+  };
+  const renderList = ctx.renderOwnerDevicesList;
+  ctx.renderOwnerDevicesList = (box, rows, rooms, options) => {
+    deviceHandlers = options;
+    renderedIds = Array.from(rows, row => row.id);
+  };
   ctx.openAppSettings('personal');
+  await new Promise(r=>setTimeout(r,15));
+  assert.deepEqual(renderedIds,['phone']);
+  await deviceHandlers.onRevoke('phone');
+  assert.deepEqual(renderedIds,[], 'Revocation must immediately refresh the open device list');
+  ctx.renderOwnerDevicesList = renderList;
+  ctx.fetch = previousFetch;
+  ctx.post = previousPost;
   getNode('settingsPersonalDevices').onclick();
   await new Promise(r=>setTimeout(r,15));
   assert.ok(hasId('connDeviceCreate'), 'Personal Settings opens device management');
