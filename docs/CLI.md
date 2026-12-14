@@ -1,6 +1,6 @@
 # AnY 终端客户端（CLI）
 
-> 完整网页版交互式 CLI 文档（含搜索、一键复制、全部 56 条斜杠命令与示例）：  
+> 完整网页版交互式 CLI 文档（含搜索、一键复制、全部 58 条斜杠命令与示例）
 > **https://lugen4570-hash.github.io/AnY_Agents_and_You/cli.html**
 
 ## 安装与启动

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070A0F">
-  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、56 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
+  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、58 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
   <title>CLI 终端使用文档 · AnY</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
   <link rel="stylesheet" href="style.css?v=2.8.74">
@@ -276,7 +276,9 @@ any --help</code></pre>
                   <tr data-doc-row><td><code>/board-del 编号</code></td><td><code>/删看板</code></td><td>删除指定编号的看板条目</td></tr>
                   <tr data-doc-row><td><code>/account</code></td><td><code>/账号</code></td><td>查看当前后台 AnY 云账号状态</td></tr>
                   <tr data-doc-row><td><code>/login</code> / <code>/logout</code></td><td><code>/登录</code> / <code>/退出账号</code></td><td>登录或退出云账号</td></tr>
-                  <tr data-doc-row><td><code>/device [pending|approve 6位码|reject ID]</code></td><td><code>/设备</code></td><td>查看或审批个人设备的登录请求</td></tr>
+                  <tr data-doc-row><td><code>/settings [list|get 字段|set 字段 值]</code></td><td>主机设置</td><td>查看或保存与桌面共用的应用设置，仅限本机</td></tr>
+                  <tr data-doc-row><td><code>/hosts [别名|local]</code></td><td>主机列表</td><td>查看当前目标，或更改下次启动的默认主机，当前会话保留原目标</td></tr>
+                  <tr data-doc-row><td><code>/device [pending|approve [ID] 6位码|reject ID]</code></td><td><code>/设备</code></td><td>查看或审批个人设备的登录请求</td></tr>
                   <tr data-doc-row><td><code>/network</code></td><td><code>/网络</code></td><td>查看当前主机网络访问模式与首选主入口</td></tr>
                   <tr data-doc-row><td><code>/theme [dark|light|ansi]</code></td><td><code>/主题</code></td><td>切换终端界面配色主题</td></tr>
                   <tr data-doc-row><td><code>/update [check|install]</code></td><td><code>/更新</code></td><td>检查或独立安装 AnY CLI 新版本</td></tr>

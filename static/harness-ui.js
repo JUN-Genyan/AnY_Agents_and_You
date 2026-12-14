@@ -2812,23 +2812,13 @@
           }
         };
         loadPersonalDevices(true);
-        if (pendingEl && typeof renderPendingLoginRequests === 'function') {
-          let checking = false;
-          const refresh = setInterval(async () => {
-            if (!pendingEl.isConnected) { clearInterval(refresh); return; }
-            if (checking || pendingEl.contains(document.activeElement)) return;
-            checking = true;
-            try {
-              const response = await fetch('/api/devices/pending', {cache:'no-store'});
-              if (!response.ok) return;
-              const rows = (await response.json()).requests || [];
-              if (!pendingEl.isConnected || pendingEl.contains(document.activeElement)) return;
-              if (JSON.stringify(rows) !== JSON.stringify(personalDevicesCache?.pending_requests || [])) {
-                await loadPersonalDevices(true);
-              }
-            } catch { /* The next refresh retries transient network failures. */ }
-            finally { checking = false; }
-          }, 4000);
+        if (pendingEl) {
+          pendingEl.refreshRequests = rows => {
+            if (!pendingEl.contains(document.activeElement) &&
+                JSON.stringify(rows) !== JSON.stringify(personalDevicesCache?.pending_requests || [])) {
+              return loadPersonalDevices(true);
+            }
+          };
         }
 
         if (personalQuickCard && isLocalWorkspace()) {
@@ -2898,7 +2888,7 @@
               renderConnectionQrUrl('personalQuickQrBox', result.url);
               status.textContent = '一次有效 · ' + new Date(result.expires * 1000).toLocaleTimeString() + ' 到期';
               timer = setInterval(async () => {
-                if (!box.isConnected) { clearInterval(timer); return; }
+                if (!box.isConnected || !box.closest('#modal.show')) { clearInterval(timer); return; }
                 try {
                   const r = await fetch('/api/devices/code/status?id=' + encodeURIComponent(result.id), {cache:'no-store'});
                   const state = await r.json();
@@ -3613,6 +3603,10 @@
       if (!r.ok) return;
       const d = await r.json();
       const reqs = Array.isArray(d.requests) ? d.requests : [];
+      const panel = document.getElementById('personalPendingRequests');
+      if (panel?.closest('#modal.show')) {
+        await panel.refreshRequests?.(reqs);
+      }
       const activeIds = new Set(reqs.map(x => x.id));
       dismissedPendingIds.forEach(id => { if (!activeIds.has(id)) dismissedPendingIds.delete(id); });
       const visible = reqs.filter(x => !dismissedPendingIds.has(x.id));

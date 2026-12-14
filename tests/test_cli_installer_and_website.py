@@ -162,7 +162,7 @@ class CliInstallerAndWebsiteTests(unittest.TestCase):
             'any contact', 'any room', 'any device', 'any network',
             'any connect', 'any hosts', 'any use', 'any join', 'any leave',
             'any guest', 'any member', 'any login', 'any logout', 'any account',
-            'any agents', 'any doctor', 'any update',
+            'any agents', 'any doctor', 'any update', 'any status', 'any settings',
         ):
             self.assertIn(subcmd, html, f'CLI subcommand `{subcmd}` missing from website/cli.html')
 
