@@ -4,7 +4,7 @@
   const keys = {
     pairing: 'any-pairing-code', oauth: 'any-pairing-oauth',
     token: 'any-mobile-session', installation: 'any-mobile-installation',
-    workspace: 'any-mobile-workspace-origin',
+    workspace: 'any-mobile-workspace-origin', recent: 'any-mobile-recent-hosts',
   };
   const messages = {
     pair_expired: '配对码已过期或已使用。请在电脑上生成新码后再扫码。',
@@ -123,8 +123,44 @@
     return null;
   }
 
+  function savedOrigins() {
+    let origins;
+    try { origins = JSON.parse(localStorage.getItem(keys.recent)); } catch (_) { origins = []; }
+    const all = [localStorage.getItem(keys.workspace), ...(Array.isArray(origins) ? origins : [])];
+    return [...new Set(all.filter(item => typeof item === 'string' && workspaceUrl(item)?.origin === item))].slice(0, 16);
+  }
+
+  function saveOrigins(origins) {
+    if (!token || token !== localStorage.getItem(keys.token)) return;
+    if (origins.length) localStorage.setItem(keys.workspace, origins[0]);
+    else localStorage.removeItem(keys.workspace);
+    localStorage.setItem(keys.recent, JSON.stringify(origins.slice(0, 16)));
+  }
+
   function showWorkspace() {
-    const saved = workspaceUrl(localStorage.getItem(keys.workspace));
+    const origins = savedOrigins();
+    const saved = workspaceUrl(origins[0]);
+    const history = get('workspace-history');
+    history.replaceChildren();
+    get('recent-workspaces').hidden = !saved;
+    for (const origin of origins) {
+      const row = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = origin;
+      link.rel = 'noreferrer';
+      link.textContent = origin;
+      link.onclick = () => saveOrigins([origin, ...savedOrigins().filter(item => item !== origin)]);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '移除';
+      remove.setAttribute('aria-label', '移除 ' + origin);
+      remove.onclick = () => {
+        saveOrigins(savedOrigins().filter(item => item !== origin));
+        showWorkspace();
+      };
+      row.append(link, remove);
+      history.append(row);
+    }
     workspace.hidden = !saved;
     if (saved) workspace.href = saved.href;
     else workspace.removeAttribute('href');
@@ -143,7 +179,7 @@
       workspaceInput.reportValidity();
       return;
     }
-    if (target.pathname !== '/join') localStorage.setItem(keys.workspace, target.origin);
+    if (target.pathname !== '/join') saveOrigins([target.origin, ...savedOrigins().filter(item => item !== target.origin)]);
     workspaceInput.value = '';
     location.assign(target.href);
   };
@@ -152,6 +188,7 @@
     if (token === localStorage.getItem(keys.token)) {
       localStorage.removeItem(keys.token);
       localStorage.removeItem(keys.workspace);
+      localStorage.removeItem(keys.recent);
     }
     token = '';
     hideSession();
@@ -161,6 +198,8 @@
     sessionActions.hidden = true;
     accountRooms.hidden = true;
     workspaceInput.value = '';
+    get('workspace-history').replaceChildren();
+    workspace.removeAttribute('href');
     accountDevices.hidden = true;
     list.replaceChildren();
   }
@@ -168,6 +207,7 @@
   async function finish(result) {
     if (!result.token) return showError(result.error);
     localStorage.removeItem(keys.workspace);
+    localStorage.removeItem(keys.recent);
     localStorage.setItem(keys.token, result.token);
     token = result.token;
     const paired = Boolean(pairing);

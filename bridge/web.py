@@ -503,6 +503,7 @@ class Handler(BaseHTTPRequestHandler):
                                     "cloud_host": cloud_host.status(),
                                     "cloud_signed_in": cloud_account.is_signed_in(),
                                     "can_manage": self._can_manage_collaboration(),
+                                    "local_workspace": self._is_host_owner(),
                                     "dispatch_frozen": devices.dispatch_frozen()})
         if path == "/api/devices/pending":
             return self._json(200, {"requests": devices.pending_approvals()})

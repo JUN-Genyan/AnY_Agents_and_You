@@ -106,7 +106,7 @@ COMMANDS = {
     "theme": Command("切换终端主题（dark / light / ansi）", "[dark|light|ansi]", optional=True),
     "account": Command("查看 AnY 账号状态"),
     "settings": Command("查看或修改本机应用设置", "[list|get 字段|set 字段 值]", optional=True),
-    "hosts": Command("查看当前主机或选择下次启动的默认主机", "[别名|local]", optional=True),
+    "hosts": Command("选择并切换主机，成功后设为默认（F6）", "[别名|local]", optional=True),
     "device": Command("查看或审批设备用户登录请求", "[pending|approve [ID] 6位码|reject ID]", optional=True),
     "network": Command("查看当前网络接入模式与主入口"),
     "login": Command("登录 AnY 账号"),

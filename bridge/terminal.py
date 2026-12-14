@@ -584,7 +584,7 @@ class HelpModal(ModalScreen):
     def compose(self):
         lines = [
             "快捷键：",
-            "  F1 帮助弹窗 · F2 会话列表 · F3/Tab 右侧看板 · F4 云账号 · Ctrl+R 搜索切换",
+            "  F1 帮助弹窗 · F2 会话列表 · F3/Tab 右侧看板 · F4 账号与设备 · F6 主机 · Ctrl+R 搜索切换",
             "  Ctrl+N 新建会话 · Ctrl+F 会话内搜索 · PageUp/PageDown 翻看历史",
             "  首页：Enter/→ 打开 · a 归档 · x 删除进回收站",
             "  会话内：Enter 发送 · Shift+Enter 换行 · F7 批准 / F8 拒绝 · 双按 Esc 停止",
@@ -805,12 +805,57 @@ class DebateForm(ModalScreen):
         self.dismiss()
 
 
+class HostPicker(ModalScreen[str]):
+    BINDINGS = [("escape", "cancel", "取消")]
+    DEFAULT_CSS = """
+    HostPicker { align: center middle; }
+    #host-picker { width: 78; max-width: 96%; height: 18; max-height: 96%;
+                   border: round #9f7523; background: $surface; padding: 0 1; }
+    #host-options { height: 1fr; }
+    """
+
+    def __init__(self, current, hosts):
+        super().__init__()
+        self.current = current
+        self.hosts = hosts
+        self.names = ["local"] + [row["alias"] for row in hosts["hosts"]]
+
+    def compose(self):
+        with Vertical(id="host-picker"):
+            yield Static("当前 " + plain(self.current) + " · 默认 " + plain(self.hosts["default"]), markup=False)
+            options = [Option(Text("本机 · local"))]
+            for row in self.hosts["hosts"]:
+                options.append(Option(Text(plain(row["alias"] + " · " + row["base"]))))
+            yield OptionList(*options, id="host-options")
+            yield Static("Enter 切换并设为默认 · Esc 返回 · 用 any connect 添加主机")
+
+    @on(OptionList.OptionSelected)
+    def selected(self, event):
+        self.dismiss(self.names[event.option_index])
+
+    def action_cancel(self):
+        self.dismiss()
+
+
+def probe_terminal_host(alias, local_port):
+    from .cli import LocalClient
+    from .cli_autostart import ensure_backend
+    from .cli_remote import resolve_remote_client
+
+    target: Any = resolve_remote_client(alias)
+    if target is None:
+        target = LocalClient(ensure_backend(local_port))
+    if not isinstance(target.call("/api/rooms").get("rooms"), list):
+        raise CliError("无法读取目标主机的会话，已保留原连接。")
+    return target
+
+
 class AnYTerminal(App):
     TITLE = "AnY"
     ENABLE_COMMAND_PALETTE = False
     BINDINGS = [
         ("f2", "show_projects", "项目与会话"), ("f3", "toggle_details", "会话详情"),
-        ("f4", "account", "AnY 账号"),
+        ("f4", "account", "AnY 账号"), ("f6", "hosts", "切换主机"),
         Binding("tab", "board_tab", show=False, priority=True),
         ("ctrl+r", "resume", "切换会话"), ("ctrl+q", "quit", "退出"),
         Binding("left", "switch_to_rooms", show=False),
@@ -922,6 +967,8 @@ class AnYTerminal(App):
         theme_map = {"dark": "any", "light": "any-light", "ansi": "any-ansi"}
         self.theme = theme_map.get(theme_pref, TERMINAL_THEME.name)
         self.client = client
+        self.local_port = client.port if not getattr(client, "base", "") else 8765
+        self.switching_host = False
         self.room = room
         self.cursor = 0
         self.rooms = []
@@ -974,7 +1021,7 @@ class AnYTerminal(App):
                     yield Button("新建会话", id="home-new", compact=True, classes="link-button")
                     yield Button("新建项目", id="home-project", compact=True, classes="link-button")
                 yield OptionList(id="rooms", compact=True)
-                yield Static("↑↓ 选择  ·  Enter / → 打开  ·  Ctrl+R 搜索", id="home-help")
+                yield Static("↑↓ 选择  ·  Enter 打开  ·  Ctrl+R 搜索  ·  F6 主机", id="home-help")
             with Vertical(id="chat"):
                 with Horizontal(id="chat-heading"):
                     yield Button("‹ 项目", id="back-projects", compact=True, classes="link-button")
@@ -1274,7 +1321,7 @@ class AnYTerminal(App):
                     and not self.composer.menu.display
                     and self.focused in (self.composer.prompt, self.query_one("#hide-members")))
         if action in ("show_projects", "toggle_details", "resume", "new_room", "interrupt",
-                      "switch_to_rooms", "switch_to_chat") and self.screen is not self.default_screen:
+                      "switch_to_rooms", "switch_to_chat", "hosts", "account") and self.screen is not self.default_screen:
             return False
         if action == "switch_to_rooms":
             return self.room is not None
@@ -1998,7 +2045,7 @@ class AnYTerminal(App):
     @on(Composer.Submitted)
     def send_message(self, event):
         value = event.text.strip()
-        if not value or self.sending:
+        if not value or self.sending or self.switching_host:
             return
         command, argument = "", ""
         if value.startswith("//"):
@@ -2046,7 +2093,14 @@ class AnYTerminal(App):
                 return
             self.submit("/api/discovery/connect", {"id": parts[0], "via": parts[1]}, draft=event.text)
             return
-        if command in ("settings", "hosts"):
+        if command == "hosts":
+            self.composer.set_text("")
+            if argument:
+                self._switch_host(argument.strip())
+            else:
+                self.action_hosts()
+            return
+        if command == "settings":
             self.composer.set_text("")
             self._run_host_command(command, argument.strip())
             return
@@ -2289,21 +2343,42 @@ class AnYTerminal(App):
         except CliError as error:
             self.notify(plain(error), severity="error", markup=False)
 
+    def action_hosts(self):
+        from .cli_remote import list_hosts
+        if not self.switching_host:
+            def selected(name):
+                if name:
+                    self._switch_host(name)
+            self.push_screen(HostPicker(target_label(self.client), list_hosts()), selected)
+
+    @work(group="switch-host")
+    async def _switch_host(self, alias):
+        from .cli_remote import use_host
+        if self.switching_host:
+            return
+        if self.sending or self.updating_cli or self._pending_attachments or self._pending_reply is not None:
+            self.notify("请先完成发送、更新或取消附件与引用，再切换主机。", severity="warning")
+            return
+        self.switching_host = True
+        try:
+            self.notify("正在连接 " + plain(alias), markup=False)
+            target = await asyncio.to_thread(probe_terminal_host, alias, self.local_port)
+            if (not self.is_running or self.screen is not self.default_screen or self.sending
+                    or self._pending_attachments or self._pending_reply is not None or self.updating_cli):
+                self.notify("当前操作尚未结束，已保留原连接。", severity="warning")
+                return
+            use_host(alias)
+            self.drafts[self.room] = self.composer.prompt.text
+            # The runner creates a fresh screen tree. Old requests retain the old client.
+            self.exit(result=target)
+        except (CliError, OSError, ValueError) as error:
+            self.notify(plain(error), severity="error", markup=False)
+        finally:
+            self.switching_host = False
+
     @work(group="host-command")
     async def _run_host_command(self, command, argument):
         try:
-            if command == "hosts":
-                from .cli_remote import list_hosts, use_host
-                if argument:
-                    selected = await asyncio.to_thread(use_host, argument)
-                    self.write(f"下次启动默认连接 {selected['default']}。当前会话仍在 {target_label(self.client)}。", MINT)
-                    return
-                hosts = await asyncio.to_thread(list_hosts)
-                lines = [f"当前 {target_label(self.client)} · 下次启动 {hosts['default']}",
-                         "输入 /hosts 别名 或 /hosts local 更改下次启动的主机。"]
-                lines.extend(f"{row['alias']} · {row['base']}" for row in hosts["hosts"])
-                self.write("\n".join(lines), SILVER)
-                return
             parts = argument.split(maxsplit=2) or ["list"]
             if {"list": 1, "get": 2, "set": 3}.get(parts[0]) != len(parts):
                 raise CliError("用法 /settings list | get 字段 | set 字段 值")

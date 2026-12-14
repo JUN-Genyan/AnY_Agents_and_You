@@ -44,7 +44,7 @@
 <header class="chat-toolbar">
   <button id="navToggle" aria-label="展开侧栏" title="展开侧栏 (Ctrl+B)"><svg class="ui-icon nav-toggle-icon-desktop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span class="nav-toggle-icon-mobile" aria-hidden="true">☰</span></button>
   <div class="room-heading"><span id="roomContext" hidden></span><div id="title">会议室</div></div><div id="wd" hidden></div>
-  <div class="header-actions"><span id="modeTag"></span><button type="button" id="sideToggleBtn" aria-label="会议详情与管理" title="会议详情与管理" aria-controls="side" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg></button></div>
+  <div class="header-actions"><button type="button" id="hostSwitcher" title="主机与连接" aria-haspopup="dialog">主机</button><span id="modeTag"></span><button type="button" id="sideToggleBtn" aria-label="会议详情与管理" title="会议详情与管理" aria-controls="side" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg></button></div>
 </header>
 <div id="topBanners" class="top-banners">
   <div id="connBanner" class="conn-banner" role="status" aria-live="polite" hidden><span id="connBannerText">与 AnY 后台连接已断开，正在尝试重连…</span><button type="button" id="connRetry">立即重试</button></div>
@@ -75,6 +75,18 @@
   </div>
   <div class="composer-meta"><span id="composerTargetHint" class="composer-target-hint"></span></div>
 </footer>
+<section id="mobileStart" aria-label="会话快捷入口">
+  <h2>会话</h2>
+  <p>在当前主机新建会话，或使用其他电脑发来的链接。</p>
+  <button type="button" class="pri" id="mobileNew">新建会话</button>
+  <button type="button" id="mobileConnect">连接主机或加入会议室</button>
+</section>
+<nav id="mobileWorkbench" aria-label="移动工作台">
+  <button type="button" data-panel="rooms" aria-current="page">会话</button>
+  <button type="button" data-panel="hosts">主机</button>
+  <button type="button" data-panel="inbox">通知</button>
+  <button type="button" data-panel="profile">我的</button>
+</nav>
 </main>
 <div id="modal"><div id="mbox" role="dialog" aria-modal="true" aria-label="会话设置" tabindex="-1"></div></div>
 <div id="cmenu"></div>

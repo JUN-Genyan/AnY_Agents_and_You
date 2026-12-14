@@ -3,11 +3,14 @@
 import asyncio
 from contextlib import suppress
 
+from datetime import datetime
+
 from rich.text import Text
 from textual import on, work
 from textual.containers import Horizontal, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Checkbox, Input, Select, Static
+from textual.widgets import Button, Checkbox, Input, OptionList, Select, Static
+from textual.widgets.option_list import Option
 
 from .cli import CliError, target_label
 from .cli_account import ERRORS, account_display_label, available_providers, cloud
@@ -58,6 +61,7 @@ class AccountScreen(ModalScreen):
                       border: round #9f7523; background: $surface; padding: 0 1; }
     #account-actions { height: auto; }
     #account-feedback { height: auto; }
+    #account-revoke-list { height: auto; max-height: 7; }
     """
 
     def __init__(self, client, on_account_changed, *, logout=False):
@@ -91,8 +95,11 @@ class AccountScreen(ModalScreen):
                 yield Button("设备列表", id="account-devices")
                 yield Button("关闭", id="account-close")
             yield Static("", id="account-device-list", markup=False)
+            yield OptionList(id="account-revoke-list")
 
     def on_mount(self):
+        self.targets = []
+        self.query_one("#account-revoke-list").display = False
         self.update_controls()
         self.load_account()
 
@@ -117,28 +124,98 @@ class AccountScreen(ModalScreen):
         logout = self.query_one("#account-logout", Button)
         logout.display = self.account_status == "signed_in"
         logout.disabled = self.busy
+        self.query_one("#account-devices").disabled = self.busy
 
     @on(Button.Pressed, "#account-devices")
     @work(exclusive=True, group="account-devices")
     async def show_devices(self):
         panel = self.query_one("#account-device-list", Static)
+        if self.busy:
+            return
+        choices = self.query_one("#account-revoke-list", OptionList)
+        choices.display = False
+        choices.clear_options()
+        self.targets = []
         lines = []
+        targets = []
         try:
             result = await asyncio.to_thread(self.client.call, "/api/devices")
             lines.append(f"主机授权 · 待审批 {len(result.get('pending_requests', []))}（/device pending）")
             for row in result.get("devices", []):
                 state = "已过期" if row.get("expired") else "在线" if row.get("online") else "离线"
-                lines.append(f"{row['label']} · {state} · {row['id']}")
-            lines.append("撤销主机访问请使用 any device revoke <设备ID>。")
-            if self.account_status == "signed_in":
-                cloud_devices = await account_request(self.client, "devices")
-                lines.append("云账号登录 · 下线不撤销主机授权")
-                for row in cloud_devices.get("devices", []):
-                    lines.append(f"{row['name']} · {row['id']}" + ("（本机）" if row.get("current") else ""))
-                lines.append("下线请使用 any account revoke <设备ID>。")
+                expiry = row.get("expires_at")
+                try:
+                    until = datetime.fromtimestamp(expiry).strftime("%Y-%m-%d %H:%M") if expiry else "永久"
+                except (ValueError, TypeError, OSError, OverflowError):
+                    until = "期限未知"
+                name = f"{row['label']} · {row['id']}"
+                lines.append(f"{name} · {state} · {until}" + ("（当前设备）" if row.get("current") else ""))
+                if result.get("can_manage") and not row.get("current"):
+                    targets.append(("host", row["id"], name))
+            if not result.get("devices"):
+                lines.append("暂无接入设备")
         except CliError as error:
             lines.append(str(error))
+        if self.account_status == "signed_in":
+            try:
+                cloud_devices = await account_request(self.client, "devices")
+                lines.append("云账号登录 · 下线不撤销主机授权")
+                if cloud_devices.get("error"):
+                    lines.append(ERRORS["signed_out"])
+                for row in cloud_devices.get("devices", []):
+                    name = f"{row['name']} · {row['id']}"
+                    lines.append(name + ("（本机）" if row.get("current") else ""))
+                    if not row.get("current"):
+                        targets.append(("cloud", row["id"], name))
+            except CliError as error:
+                lines.append(str(error))
+        if targets:
+            lines.append("选择操作后按 Enter 确认范围")
         panel.update("\n".join(lines))
+        self.targets = targets
+        for kind, _, name in targets:
+            choices.add_option(Option(Text(("撤销主机访问 · " if kind == "host" else "下线云账号 · ") + name)))
+        choices.display = bool(targets)
+        if targets:
+            choices.highlighted = 0
+            choices.focus()
+
+    @on(OptionList.OptionSelected, "#account-revoke-list")
+    def confirm_revoke(self, event):
+        from .terminal import ConfirmModal
+        if self.busy or event.option_index >= len(self.targets):
+            return
+        kind, device_id, name = self.targets[event.option_index]
+        title, effect = (("撤销主机访问", "该设备将断开与本主机的连接，云登录仍有效。")
+                         if kind == "host" else ("下线云账号", "该设备需要重新登录云账号，已有主机授权仍有效。"))
+        def confirmed(ok):
+            if ok:
+                self.revoke(kind, device_id)
+        self.app.push_screen(ConfirmModal(title, f"{target_label(self.client)}\n{name}\n{effect}",
+                                          confirm_label=title, danger=True),
+                             confirmed)
+
+    @work(group="account-revoke")
+    async def revoke(self, kind, device_id):
+        if self.busy:
+            return
+        self.busy = True
+        self.update_controls()
+        try:
+            if kind == "host":
+                await asyncio.to_thread(self.client.call, "/api/devices/revoke", {"id": device_id})
+                self.feedback("主机访问已撤销。")
+            else:
+                result = await account_request(self.client, "revoke", id=device_id)
+                if result.get("error"):
+                    raise CliError(ERRORS["signed_out"])
+                self.feedback("此设备的云账号已下线。")
+        except CliError as error:
+            self.feedback(str(error))
+        finally:
+            self.finish_action()
+            if not self.cancelled:
+                self.show_devices()
 
     @on(Select.Changed, "#account-provider")
     def provider_changed(self):
@@ -233,6 +310,9 @@ class AccountScreen(ModalScreen):
 
     def finish_action(self):
         self.busy = False
+        if self.account_status != "signed_in":
+            self.query_one("#account-device-list", Static).update("")
+            self.query_one("#account-revoke-list").display = False
         if self.cancelled:
             self.dismiss()
         else:

@@ -1,6 +1,6 @@
 const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, net, protocol, screen, session, shell } = require('electron');
 const { spawn } = require('node:child_process');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, createHash } = require('node:crypto');
 const fsSync = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -447,7 +447,70 @@ function workspaceEventAllowed(event, allowedPath) {
     url.protocol === scheme + ':' && url.host === 'app' && (!allowedPath || url.pathname === allowedPath);
 }
 
+// Remote workspaces never inherit the local core session or native preload.
+const hostWindows = new Map();
+async function openHostWindow(address) {
+  const url = new URL(address);
+  const valid = (url.pathname === '/' && !url.hash) ||
+    (url.pathname === '/enroll' && /^#(?:device=[\w.-]+|code=[\w.-]+(?:&quick=1)?)$/.test(url.hash)) ||
+    (url.pathname === '/join' && (!url.hash || /^#(?:invite|key)=[\w.-]+$/.test(url.hash)));
+  if (!valid || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search) {
+    throw Error('无效的主机链接');
+  }
+  const key = url.origin;
+  const existing = hostWindows.get(key);
+  if (existing && !existing.isDestroyed() && url.pathname === '/') {
+    if (existing.isMinimized()) existing.restore();
+    existing.show();
+    existing.focus();
+    return;
+  }
+  const partition = 'persist:remote-' + createHash('sha256').update(key).digest('hex');
+  const profile = session.fromPartition(partition);
+  profile.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  profile.setPermissionCheckHandler(() => false);
+  const remote = new BrowserWindow({
+    width: 1150, height: 800, minWidth: 360, minHeight: 480, show: false,
+    title: 'AnY · ' + key, autoHideMenuBar: true,
+    webPreferences: { session: profile, sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  remote.on('page-title-updated', event => event.preventDefault());
+  const restrict = (event, next) => {
+    if (new URL(next).origin !== key) event.preventDefault();
+  };
+  remote.webContents.on('will-navigate', restrict);
+  remote.webContents.on('will-redirect', restrict);
+  remote.webContents.setWindowOpenHandler(({ url: next }) => {
+    const target = new URL(next);
+    if (['http:', 'https:'].includes(target.protocol) && !target.username && !target.password) {
+      void dialog.showMessageBox(remote, {
+        type: 'question', message: '在独立窗口打开此主机？', detail: target.origin,
+        buttons: ['取消', '打开主机'], cancelId: 0, defaultId: 0,
+      }).then(({ response }) => {
+        if (response === 1 && !remote.isDestroyed()) return openHostWindow(next);
+      }).catch(() => dialog.showErrorBox('打开失败', '请核对主机地址和连接链接。'));
+    }
+    return { action: 'deny' };
+  });
+  remote.on('closed', () => {
+    if (hostWindows.get(key) === remote) hostWindows.delete(key);
+  });
+  try {
+    await remote.loadURL(url.href);
+  } catch (error) {
+    if (!remote.isDestroyed()) remote.destroy();
+    throw Error('无法打开主机，请检查地址和网络。');
+  }
+  if (remote.isDestroyed()) return;
+  if (url.pathname !== '/join') hostWindows.set(key, remote);
+  remote.show();
+}
+
 function registerIpc() {
+  ipcMain.handle('desktop:open-host', (_event, address) => {
+    if (!workspaceEventAllowed(_event, '/')) throw Error('仅本机工作台可打开主机');
+    return openHostWindow(address);
+  });
   function handle(name, action, allowedPath) {
     ipcMain.handle(`desktop:${name}`, event => {
       if (!workspaceEventAllowed(event, allowedPath)) {
@@ -660,6 +723,11 @@ else {
     ]));
     window.on('page-title-updated', event => event.preventDefault());
     window.on('close', closeWindow);
+    window.on('closed', () => {
+      for (const child of BrowserWindow.getAllWindows()) {
+        if (child !== window && !child.isDestroyed()) child.destroy();
+      }
+    });
     window.webContents.on('will-navigate', (event, url) => {
       event.preventDefault();
       external(url);

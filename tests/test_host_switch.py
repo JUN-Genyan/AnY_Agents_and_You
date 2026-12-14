@@ -1,0 +1,107 @@
+"""Host switching and device controls in the actual Textual UI."""
+import asyncio
+import importlib.util
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+class Backend:
+    port = 8765
+
+    def __init__(self):
+        self.revoked = []
+
+    def call(self, path, data=None):
+        if path == "/api/rooms":
+            return {"rooms": [], "projects": []}
+        if path == "/api/devices":
+            return {"can_manage": True, "devices": [{"id": "same", "label": "Phone"},
+                                                    {"id": "current", "label": "Here", "current": True}]}
+        if path == "/api/devices/revoke":
+            self.revoked.append(("host", data["id"]))
+        if path == "/api/cloud/account":
+            if data["action"] == "capabilities":
+                return {"enabled": True, "signed_in": True}
+            if data["action"] == "session":
+                return {"account": "test"}
+            if data["action"] == "devices":
+                return {"devices": [{"name": "Phone", "id": "same"}]}
+            if data["action"] == "revoke":
+                self.revoked.append(("cloud", data["id"]))
+        return {}
+
+
+@unittest.skipUnless(importlib.util.find_spec("textual"), "requires CLI")
+class HostSwitchTests(unittest.TestCase):
+    async def wait(self, pilot, predicate):
+        for _ in range(60):
+            if predicate():
+                return
+            await pilot.pause(.05)
+        self.fail("UI did not reach expected state")
+
+    def test_switch_validates_before_leaving(self):
+        from bridge.terminal import AnYTerminal, HostPicker, probe_terminal_host
+        from bridge import cli_remote
+        from bridge.cli import CliError
+
+        async def run():
+            app = AnYTerminal(Backend())
+            app.animation_level = "none"
+            async with app.run_test(size=(100, 32)) as pilot:
+                await pilot.press("f6")
+                self.assertIsInstance(app.screen, HostPicker)
+                await pilot.press("escape")
+                with patch.object(cli_remote.RemoteClient, "call", side_effect=CliError("offline")):
+                    await app._switch_host("studio").wait()
+                    self.assertEqual(cli_remote.list_hosts()["default"], "local")
+                    self.assertTrue(app.is_running)
+                with patch.object(cli_remote.RemoteClient, "call", return_value={"rooms": []}):
+                    app.composer.set_text("draft on original host")
+                    await pilot.press("f6", "down", "enter")
+                    await self.wait(pilot, lambda: app.return_value is not None)
+            self.assertEqual(app.return_value.alias, "studio")
+            self.assertEqual(cli_remote.list_hosts()["default"], "studio")
+            self.assertEqual(app.drafts[None], "draft on original host")
+            with patch("bridge.cli_autostart.ensure_backend", return_value=9001), patch("bridge.cli.LocalClient.call", return_value={"rooms": []}):
+                self.assertEqual(probe_terminal_host("local", 9001).port, 9001)
+
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, ANY_CLI_HOME=home):
+            cli_remote._write_store(cli_remote._hosts_path(), {"hosts": {"studio": {"base": "https://example.test", "token": "fixture"}}})
+            asyncio.run(run())
+
+    def test_f4_scopes_and_confirmation(self):
+        from bridge.terminal import AnYTerminal, ConfirmModal
+
+        async def run():
+            backend = Backend()
+            app = AnYTerminal(backend)
+            app.animation_level = "none"
+            async with app.run_test(size=(100, 36)) as pilot:
+                await pilot.press("f4")
+                panel = app.screen
+                await self.wait(pilot, lambda: panel.account_status == "signed_in")
+                panel.show_devices()
+                await self.wait(pilot, lambda: len(panel.targets) == 2)
+                await pilot.press("enter")
+                self.assertIsInstance(app.screen, ConfirmModal)
+                await pilot.press("escape")
+                self.assertEqual(backend.revoked, [])
+                await pilot.press("enter", "y")
+                await self.wait(pilot, lambda: backend.revoked and not panel.busy and len(panel.targets) == 2)
+                self.assertEqual(backend.revoked, [("host", "same")])
+                await pilot.press("down", "enter", "y")
+                await self.wait(pilot, lambda: len(backend.revoked) == 2)
+                self.assertEqual(backend.revoked[1], ("cloud", "same"))
+
+        asyncio.run(run())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1090,7 +1090,20 @@ def main(argv=None):
                     if error.name not in ("textual", "rich"):
                         raise
                     raise CliError('请先在源码目录运行 python -m pip install -e ".[cli]"。') from error
-            AnYTerminal(client, getattr(args, "room", None)).run()
+            room = getattr(args, "room", None)
+            local_port = client.port if is_local else args.port
+            drafts: dict[tuple, dict] = {}
+            while True:
+                terminal = AnYTerminal(client, room)
+                terminal.local_port = local_port
+                key = (getattr(client, "base", ""), client.port, getattr(client, "alias", ""))
+                terminal.drafts = drafts.setdefault(key, {})
+                target = terminal.run()
+                if not isinstance(target, (LocalClient, cli_remote.RemoteClient)):
+                    break
+                client, room = target, None
+                if not getattr(client, "base", ""):
+                    local_port = client.port
             return 0
         print(json.dumps(result, ensure_ascii=False))
         return 0

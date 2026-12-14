@@ -48,6 +48,7 @@ jobs:
           python tests/test_cli_updater.py
           python tests/test_cli_installer_and_website.py
           python tests/test_cli_account.py
+          python tests/test_host_switch.py
       - name: Verify contact and room sharing commands against the local backend
         working-directory: tests
         run: python -m unittest test_cli.CojamCliTest.test_external_contact_and_room_share_commands test_cli.CojamCliTest.test_send_request_id_survives_command_retry

@@ -334,7 +334,7 @@ function createCore(app) {
     throw Error(`本机端口 ${basePort}-${Math.min(65535, basePort + maxAttempts - 1)} 均已被占用，请释放端口后重试。`);
   }
 
-  async function connectAttempt() {
+  async function connectAttempt(retryClosingChild = true) {
     token = '';
     currentBundle = resolveBundleState(location.data, location.versionFile, defaultAssetsDir, {
       isPackaged: app.isPackaged, isMsix: location.isMsix,
@@ -342,6 +342,9 @@ function createCore(app) {
     const { version, revision } = parseVersionMeta(currentBundle.versionFile);
     let info = await pickAvailablePort();
     if (!info) {
+      // A heartbeat may fail just before the previous process reports its exit.
+      // Retry discovery once after that process has actually released its resources.
+      const previousChild = child;
       if (!child) {
         childError = null;
         child = spawn(location.executable, location.args, {
@@ -356,6 +359,7 @@ function createCore(app) {
       }
       const deadline = Date.now() + 60000;
       while (!info && Date.now() < deadline) {
+        if (previousChild && !child && retryClosingChild) return connectAttempt(false);
         if (childError) throw Error(`无法启动 AnY 本机核心。 ${childError.message}`);
         await delay(250);
         // The port can accept TCP before the core starts serving HTTP.

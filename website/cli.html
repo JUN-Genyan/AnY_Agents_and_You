@@ -122,7 +122,7 @@ any --help</code></pre>
         </section>
 
         <!-- 02 TUI & Shortcuts -->
-        <section class="doc-section" id="tui" data-doc-block data-keywords="tui 全屏 界面 快捷键 键盘 F1 F2 F3 F4 F7 F8 Ctrl+R Ctrl+N Ctrl+F Ctrl+L Esc Tab">
+        <section class="doc-section" id="tui" data-doc-block data-keywords="tui 全屏 界面 快捷键 键盘 F1 F2 F3 F4 F6 F7 F8 Ctrl+R Ctrl+N Ctrl+F Ctrl+L Esc Tab">
           <h2>02 · 全屏终端界面（TUI）与快捷键</h2>
 
           <article class="doc-card" data-doc-block data-keywords="tui 布局 首页 看板 输入框 补全">
@@ -153,7 +153,8 @@ any --help</code></pre>
                   <tr data-doc-row><td><kbd class="cli-kbd">F1</kbd></td><td>全局</td><td>打开快捷键与命令速查弹窗（含官网文档链接）</td></tr>
                   <tr data-doc-row><td><kbd class="cli-kbd">F2</kbd></td><td>会话内</td><td>返回项目与会话首页（自动保留当前会话草稿）</td></tr>
                   <tr data-doc-row><td><kbd class="cli-kbd">F3</kbd> / <kbd class="cli-kbd">Tab</kbd></td><td>会话内</td><td>展开/收起右侧成员、目标与看板（有补全候选时 <code>Tab</code> 用于补全）</td></tr>
-                  <tr data-doc-row><td><kbd class="cli-kbd">F4</kbd></td><td>全局</td><td>打开云账号与设备状态面板</td></tr>
+                  <tr data-doc-row><td><kbd class="cli-kbd">F4</kbd></td><td>全局</td><td>管理云账号与设备，分别确认撤销主机访问或下线云端设备</td></tr>
+                  <tr data-doc-row><td><kbd class="cli-kbd">F6</kbd></td><td>全局</td><td>选择本机或已保存的远程主机并立即切换</td></tr>
                   <tr data-doc-row><td><kbd class="cli-kbd">Ctrl+R</kbd></td><td>全局</td><td>按标题、项目或目录快速搜索并切换已有会话（同 <code>/resume</code>）</td></tr>
                   <tr data-doc-row><td><kbd class="cli-kbd">Ctrl+N</kbd></td><td>全局</td><td>新建会话（同 <code>/new</code>）</td></tr>
                   <tr data-doc-row><td><kbd class="cli-kbd">Ctrl+F</kbd></td><td>会话内</td><td>在当前会话消息中搜索关键词</td></tr>
@@ -277,7 +278,7 @@ any --help</code></pre>
                   <tr data-doc-row><td><code>/account</code></td><td><code>/账号</code></td><td>查看当前后台 AnY 云账号状态</td></tr>
                   <tr data-doc-row><td><code>/login</code> / <code>/logout</code></td><td><code>/登录</code> / <code>/退出账号</code></td><td>登录或退出云账号</td></tr>
                   <tr data-doc-row><td><code>/settings [list|get 字段|set 字段 值]</code></td><td>主机设置</td><td>查看或保存与桌面共用的应用设置，仅限本机</td></tr>
-                  <tr data-doc-row><td><code>/hosts [别名|local]</code></td><td>主机列表</td><td>查看当前目标，或更改下次启动的默认主机，当前会话保留原目标</td></tr>
+                  <tr data-doc-row><td><code>/hosts [别名|local]</code></td><td>主机列表</td><td>F6 选择或输入别名，验证成功后立即切换并设为默认，失败保留原会话</td></tr>
                   <tr data-doc-row><td><code>/device [pending|approve [ID] 6位码|reject ID]</code></td><td><code>/设备</code></td><td>查看或审批个人设备的登录请求</td></tr>
                   <tr data-doc-row><td><code>/network</code></td><td><code>/网络</code></td><td>查看当前主机网络访问模式与首选主入口</td></tr>
                   <tr data-doc-row><td><code>/theme [dark|light|ansi]</code></td><td><code>/主题</code></td><td>切换终端界面配色主题</td></tr>

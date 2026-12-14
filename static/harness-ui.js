@@ -2300,7 +2300,7 @@
   function renderSettingsShell(activeTab, bodyHtml, heading) {
     const canBack = typeof hasModalBack === 'function' && hasModalBack();
     const groups = [
-      ['账号与设备', [['cloud', t('settings.cloud')], ['personal', t('settings.personal')], ['network', t('settings.network')]]],
+      ['账号与设备', [['hosts', '主机与连接'], ['cloud', t('settings.cloud')], ['personal', t('settings.personal')], ['network', t('settings.network')]]],
       ['工作台', [['general', '外观'], ['notifications', '通知'], ['desktop', '桌面应用']]],
       ['协作与执行', [['behavior', '协作约定'], ['execution', '执行与安全'], ['privacy', '本地数据与隐私']]],
       ['AI 与扩展', [['agents', t('settings.agents')], ['extensions', t('settings.extensions')]]],
@@ -2750,6 +2750,8 @@
       bindPrivacySettings(body);
     } else if (tab === 'desktop') {
       bindDesktopSettings(body);
+    } else if (tab === 'hosts') {
+      bindHostCenter(body);
     } else if (tab === 'personal') {
       const personalQuickCard = document.getElementById('personalQuickQrMount');
       const devices = document.getElementById('settingsPersonalDevices');
@@ -3258,6 +3260,178 @@
     }
   }
 
+  const hostHistoryKey = 'any.recent.hosts.v1';
+  function workspaceTarget(value) {
+    try {
+      const link = new URL(value);
+      if (!['http:', 'https:'].includes(link.protocol) || link.username || link.password || link.search) return null;
+      if (link.pathname === '/' && !link.hash) return link;
+      if (link.pathname === '/enroll' && /^#(?:device=[\w.-]+|code=[\w.-]+(?:&quick=1)?)$/.test(link.hash)) return link;
+      if (link.pathname === '/join' && /^#(?:invite|key)=[\w.-]+$/.test(link.hash)) return link;
+    } catch (_) { /* Show validation at the input. */ }
+    return null;
+  }
+
+  function recentHosts() {
+    try {
+      const rows = JSON.parse(safeStorageGet(hostHistoryKey, '[]'));
+      return rows.filter(row => row && typeof row.name === 'string' &&
+        typeof row.origin === 'string' && workspaceTarget(row.origin)?.origin === row.origin).slice(0, 16);
+    } catch (_) { return []; }
+  }
+
+  function hostCenterHtml() {
+    return '<section class="settings-group host-summary"><h4 id="hostIdentity">当前主机</h4>'
+      + '<p id="hostFacts" class="hint" role="status">正在读取授权和网络状态…</p>'
+      + '<div class="host-actions"><button data-host-tab="personal" id="hostDevices">我的设备</button>'
+      + '<button data-host-tab="network">网络与访问</button><button data-host-tab="cloud">账号与同步</button></div></section>'
+      + '<section class="settings-group"><h4>连接其他主机</h4>'
+      + '<p class="hint">登录云账号后仍需主机授权。仅打开你信任的地址。切换时原工作区会保留。</p>'
+      + '<form id="hostConnect"><label>主机地址、配对链接或会议邀请<input type="url" required id="hostAddress" autocomplete="off" spellcheck="false" placeholder="https://…"></label>'
+      + '<label>主机备注（可选）<input id="hostNickname" maxlength="40" autocomplete="off" placeholder="例如 工作电脑"></label>'
+      + '<div class="host-actions"><button type="submit" class="pri">打开主机</button><button type="button" id="hostJoin">加入会议室</button></div>'
+      + '<p id="hostError" role="alert"></p></form></section>'
+      + '<section class="settings-group"><h4>最近使用的主机</h4><div id="hostHistory"></div>'
+      + '<p class="hint">仅在当前工作台记住地址和备注。移除记录不会撤销授权，也不会退出云账号。</p></section>';
+  }
+
+  function bindHostCenter(body) {
+    const get = id => body.querySelector('#' + id);
+    const error = get('hostError');
+    const history = get('hostHistory');
+    const address = get('hostAddress');
+    const nickname = get('hostNickname');
+    const launch = async (link, name) => {
+      error.textContent = '';
+      if (!link) {
+        error.textContent = '请使用 http:// 或 https:// 主机根地址、完整配对链接或会议邀请。';
+        address.focus();
+        return;
+      }
+      try {
+        if (root.anyDesktop?.openHost) await root.anyDesktop.openHost(link.href);
+        else root.open(link.href, '_blank', 'noopener,noreferrer');
+      } catch (_) {
+        error.textContent = '打开失败，请检查主机地址、网络和远程访问设置。';
+        return;
+      }
+      if (link.pathname !== '/join') {
+        const others = recentHosts().filter(row => row.origin !== link.origin);
+        const saved = [{ origin: link.origin, name: name || link.host }, ...others].slice(0, 16);
+        safeStorageSet(hostHistoryKey, JSON.stringify(saved));
+        draw();
+      }
+      address.value = nickname.value = '';
+    };
+    function draw() {
+      const rows = recentHosts();
+      history.innerHTML = rows.map((row, i) => '<div class="host-row"><button type="button" data-connect="' + i + '"><strong>'
+        + esc(row.name) + '</strong><small>' + esc(row.origin) + '</small></button>'
+        + '<button type="button" data-remove="' + i + '">移除</button></div>').join('')
+        || '<p class="hint">暂无记录。连接后可从这里返回。</p>';
+      history.querySelectorAll('[data-connect]').forEach(btn => btn.onclick = () => {
+        const row = rows[Number(btn.dataset.connect)];
+        launch(workspaceTarget(row.origin), row.name);
+      });
+      history.querySelectorAll('[data-remove]').forEach(btn => btn.onclick = () => {
+        const selected = rows[Number(btn.dataset.remove)];
+        safeStorageSet(hostHistoryKey, JSON.stringify(recentHosts().filter(row => row.origin !== selected.origin)));
+        draw();
+      });
+    }
+    draw();
+    get('hostConnect').onsubmit = event => {
+      event.preventDefault();
+      launch(workspaceTarget(address.value.trim()), nickname.value.trim());
+    };
+    get('hostJoin').onclick = () => {
+      const link = workspaceTarget(address.value.trim());
+      if (!link || link.pathname === '/enroll') {
+        error.textContent = '请在上方粘贴会议邀请或主机根地址，再点加入会议室。';
+        address.focus();
+        return;
+      }
+      link.pathname = '/join';
+      launch(link, '');
+    };
+    body.querySelectorAll('[data-host-tab]').forEach(btn => btn.onclick = () => {
+      pushModalBack(() => openAppSettings('hosts'));
+      openAppSettings(btn.dataset.hostTab);
+    });
+    const identity = get('hostIdentity'), facts = get('hostFacts'), devices = get('hostDevices');
+    identity.textContent = '当前主机 · ' + (root.anyDesktop?.kind === 'electron' ? '本机' : location.host);
+    connectionGet('/api/devices').then(([ok, data]) => {
+      if (!facts.isConnected) return;
+      if (!ok) throw Error();
+      const net = data.network || {};
+      const count = (data.pending_requests || []).length;
+      const current = (data.devices || []).find(row => row.current);
+      const role = data.local_workspace ? '本机' : '远程 · ' + location.host;
+      const mode = net.mode === 'local_only' ? '仅本机' : net.preferred_public_base || '暂无可用远程入口';
+      const id = data.host?.device_id;
+      identity.textContent = role + (id ? ' · ' + id.slice(-8) : '');
+      const scope = data.local_workspace ? '主机所有者' : data.can_manage ? '可管理协作' : current?.read_only ? '只读' : '受限设备';
+      const until = current ? (current.expires_at ? ' · 授权至 ' + new Date(current.expires_at * 1000).toLocaleString() : ' · 永久授权') : '';
+      facts.textContent = (data.cloud_signed_in ? '主机云账号已登录' : '主机云账号未登录')
+        + ' · ' + scope + until + '\n网络入口 · ' + mode + '\n'
+        + (data.devices || []).filter(row => !row.expired).length + ' 台已授权 · ' + count + ' 项待审批';
+      devices.textContent = count && data.can_manage ? '处理审批（' + count + '）' : data.local_workspace ? '添加设备' : '我的设备';
+    }).catch(() => { facts.textContent = '暂时无法读取主机状态，请检查连接后重新打开。'; });
+  }
+
+  function mobileActivity() {
+    const rooms = ROOMS.filter(room => !room.archived);
+    const alerts = rooms.map(room => {
+      const badge = roomBadge(room);
+      const approval = room.id === RID && Object.values(S?.ais || {}).some(ai => ai?.approval);
+      const label = approval ? '待确认操作' : badge?.[1] || (room.queued ? '排队中' : '');
+      return label ? {room, label, approval} : null;
+    }).filter(Boolean);
+    const waiting = document.getElementById('devicePendingBanner');
+    showModal('<h3>通知与任务</h3><div class="host-inbox">'
+      + (waiting && !waiting.hidden ? '<button id="mobilePending">有新设备申请 · 查看审批</button>' : '')
+      + alerts.map(({room, label}, i) => '<button data-activity="' + i + '"><strong>' + esc(room.title || room.id)
+        + '</strong><small>' + esc(label) + '</small></button>').join('')
+      + (!alerts.length ? '<p class="hint">暂无新消息或运行中的任务。</p>' : '')
+      + '</div><div class="btns"><button id="mobileReminder">通知设置</button><button id="mobileDone">返回会话</button></div>');
+    const pending = document.getElementById('mobilePending');
+    if (pending) pending.onclick = () => openAppSettings('personal');
+    document.getElementById('mobileReminder').onclick = () => openAppSettings('notifications');
+    document.getElementById('mobileDone').onclick = hideModal;
+    document.querySelectorAll('[data-activity]').forEach(btn => btn.onclick = () => {
+      const {room, approval} = alerts[Number(btn.dataset.activity)];
+      hideModal();
+      if (room.id !== RID) switchRoom(room.id);
+      else if (approval) feed.querySelector('.awaiting-confirmation')?.scrollIntoView({block:'center'});
+      else setMeetingSide(true);
+    });
+  }
+
+  function mountHostNavigation() {
+    const button = document.getElementById('hostSwitcher');
+    const nav = document.getElementById('mobileWorkbench');
+    if (!button || !nav || typeof location === 'undefined') return;
+    const label = root.anyDesktop?.kind === 'electron' || ['localhost','127.0.0.1','[::1]'].includes(location.hostname) ? '本机' : location.host;
+    button.textContent = label + ' ▾';
+    button.title = '主机与连接 · ' + label;
+    button.onclick = () => openAppSettings('hosts');
+    document.getElementById('mobileNew').onclick = () => openNew(false);
+    document.getElementById('mobileConnect').onclick = button.onclick;
+    const icons = {rooms: 'message', hosts: 'device', profile: 'user'};
+    nav.querySelectorAll('button').forEach(btn => {
+      const key = btn.dataset.panel;
+      const bell = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5l-2 3M10 20a2.5 2.5 0 0 0 4 0"/></svg>';
+      btn.insertAdjacentHTML('afterbegin', key === 'inbox' ? bell : uiIcon(icons[key]));
+      btn.onclick = () => {
+        if (key === 'rooms') {
+          showContactsNav(false);
+          document.body.classList.add('nav-open');
+        } else if (key === 'inbox') mobileActivity();
+        else openAppSettings(key === 'hosts' ? 'hosts' : 'cloud');
+      };
+    });
+  }
+
   function openAppSettings(tab) {
     cleanupGuideInstance();
     settingsTab = tab || settingsTab || 'general';
@@ -3267,6 +3441,7 @@
       notifications: '通知',
       privacy: '本地数据与隐私',
       execution: '执行与安全',
+      hosts: '主机与连接',
       personal: t('settings.personal'),
       network: t('settings.network'),
       cloud: t('settings.cloud'),
@@ -3282,6 +3457,7 @@
       : settingsTab === 'privacy' ? renderPrivacyTab()
       : settingsTab === 'execution' ? renderAppSettingsTab('execution')
       : settingsTab === 'desktop' ? renderDesktopTab()
+      : settingsTab === 'hosts' ? hostCenterHtml()
       : settingsTab === 'personal' ? '<div id="personalQuickQrMount" class="settings-group"></div><div id="personalPendingRequests" hidden></div><div class="settings-group"><div class="ext-toolbar"><div><h4>已连接这台主机的设备</h4><p class="hint" style="margin:0">扫码连接或经主机批准后，设备会持久记住身份，关闭网页重开可直接进入。</p></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">高级配对 / 审批</button></div></div><div id="personalDeviceList"><p class="hint">正在读取已连接设备…</p></div></div>'
       : settingsTab === 'network' ? '<div id="settingsNetworkMount"><p class="hint">正在读取网络与访问配置…</p></div>'
       : settingsTab === 'cloud' ? '<div id="settingsCloudMount"><p class="hint">正在加载云账号…</p></div><div id="settingsRecoveryMount" class="settings-group"></div>'
@@ -3300,7 +3476,7 @@
     if (section) section.onchange = () => openAppSettings(section.value);
     const search = document.getElementById('settingsSearch');
     if (search) search.oninput = () => {
-      const keywords = {personal:'手机 扫码 二维码 配对 审批 授权', network:'远程 地址 局域网 域名', cloud:'登录 同步 恢复',
+      const keywords = {hosts:'电脑 远程 主机 切换 加入 邀请 连接', personal:'手机 扫码 二维码 配对 审批 授权', network:'远程 地址 局域网 域名', cloud:'登录 同步 恢复',
         execution:'默认目录 工作目录 审批 文件保护 确认', behavior:'邀请 语言', general:'语言 主题', desktop:'托盘 启动',
         agents:'成员 模型 心跳', extensions:'技能 插件 mcp', about:'版本 更新', privacy:'回收站 导出'};
       const term = search.value.trim().toLowerCase();
@@ -3588,6 +3764,7 @@
   });
   setSideTab(currentSideTab);
 
+  mountHostNavigation();
   const openSettingsBtn = document.getElementById('openSettingsBtn');
   if (openSettingsBtn) openSettingsBtn.onclick = () => openAppSettings('general');
 

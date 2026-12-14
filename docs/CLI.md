@@ -110,6 +110,6 @@ any messages "会话ID" --since 0
 
 用 any status 确认当前主机，再运行 any settings get approval_timeout_seconds 或 any settings set approval_timeout_seconds 120。命令输出包含后台端口与数据目录，便于核对是否连到了同一个后台。远程连接时请在目标电脑上使用 --host local 操作设置。
 
-终端会话支持 /settings list、/settings get 字段、/settings set 字段 值 和 /hosts。/hosts 别名 只修改下次启动的默认主机，当前会话保留原目标。F4 查看主机授权与登录设备，/device pending 查看请求，/device approve 请求ID或配对ID 6位码 批准指定请求。使用 --replace 前核对将被替换的设备。
+终端会话支持 /settings list、/settings get 字段、/settings set 字段 值 和 /hosts。按 F6 或输入 /hosts 选择主机，/hosts 别名 或 /hosts local 立即切换并设为默认。连接失败保留原会话。切换成功进入目标主机的会话列表，文本草稿按主机分开保留到退出终端。F4 查看主机授权与登录设备，选择设备并确认后可撤销主机访问或下线云登录，/device pending 查看请求，/device approve 请求ID或配对ID 6位码 批准指定请求。使用 --replace 前核对将被替换的设备。
 
 云账号下线、撤销主机授权和移除已保存的连接分别生效。直连码免确认，仅供本人使用。无可用入口时请先运行 any network status。

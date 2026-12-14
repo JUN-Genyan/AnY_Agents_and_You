@@ -32,6 +32,7 @@ if (process.isMainFrame) {
     retry: () => ipcRenderer.invoke('desktop:retry'),
     openLogs: () => ipcRenderer.invoke('desktop:logs'),
     openDataDir: () => ipcRenderer.invoke('desktop:open-data-dir'),
+    openHost: address => ipcRenderer.invoke('desktop:open-host', address),
     openPath: targetPath => ipcRenderer.invoke('desktop:open-path', targetPath),
     openTerminal: targetPath => ipcRenderer.invoke('desktop:open-terminal', targetPath),
     showDownloadedUpdate: () => ipcRenderer.invoke('desktop:show-downloaded-update'),
