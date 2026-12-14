@@ -63,12 +63,15 @@ class HostSwitchTests(unittest.TestCase):
                     self.assertEqual(cli_remote.list_hosts()["default"], "local")
                     self.assertTrue(app.is_running)
                 with patch.object(cli_remote.RemoteClient, "call", return_value={"rooms": []}):
+                    # TextArea binds F6 to select-line. Test with chat focused as well as home.
+                    app.select_room("fixture")
+                    app.composer.prompt.focus()
                     app.composer.set_text("draft on original host")
                     await pilot.press("f6", "down", "enter")
                     await self.wait(pilot, lambda: app.return_value is not None)
             self.assertEqual(app.return_value.alias, "studio")
             self.assertEqual(cli_remote.list_hosts()["default"], "studio")
-            self.assertEqual(app.drafts[None], "draft on original host")
+            self.assertEqual(app.drafts["fixture"], "draft on original host")
             with patch("bridge.cli_autostart.ensure_backend", return_value=9001), patch("bridge.cli.LocalClient.call", return_value={"rooms": []}):
                 self.assertEqual(probe_terminal_host("local", 9001).port, 9001)
 

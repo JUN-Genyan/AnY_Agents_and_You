@@ -855,7 +855,7 @@ class AnYTerminal(App):
     ENABLE_COMMAND_PALETTE = False
     BINDINGS = [
         ("f2", "show_projects", "项目与会话"), ("f3", "toggle_details", "会话详情"),
-        ("f4", "account", "AnY 账号"), ("f6", "hosts", "切换主机"),
+        ("f4", "account", "AnY 账号"), Binding("f6", "hosts", "切换主机", priority=True),
         Binding("tab", "board_tab", show=False, priority=True),
         ("ctrl+r", "resume", "切换会话"), ("ctrl+q", "quit", "退出"),
         Binding("left", "switch_to_rooms", show=False),
