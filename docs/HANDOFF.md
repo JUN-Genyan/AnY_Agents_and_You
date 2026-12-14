@@ -1,5 +1,49 @@
 # AnY 交接摘要
 
+## AnY 2.8.80 / CLI 2.8.70 · 修复设置页与 Antigravity 桌面自动接听（2026-12-14）
+
+[源码 8b2f2e0](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/8b2f2e02795b7bc73c449b5c0f6ce158507bef40) · [接入步骤](../website/mcp-setup.md) · [Antigravity MCP Apps](https://antigravity.google/docs/mcp-apps/) · [下载与更新](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
+
+### 桌面接入
+
+- 要直接接收 @，本机安装并登录 agy 后将 `@antigravity` 加入目标会话。原有本机 CLI 路由保持不变。
+- 要让 Antigravity App 处理讨论，在「桌面 / MCP → 配置独立桌面成员」中写入配置，邀请 `@antigravity_desktop`。若已有 ai-bridge 条目，需确认备份并替换对应连接。原 CLI 密钥和会话仍保留。打开或刷新 App 的 MCP 后，在会话侧栏打开「AnY 自动接听」。每次侧栏加载后自动接听，无需手动输入待命命令。
+- 侧栏依赖 App 2.34+ 的 MCP Apps 及消息能力。每个新任务仅通知一次，向当前项目的新对话发送任务编号，模型通过 `desktop_task` 获取有权读取的任务、用 `reply_task` 提交结果。模型调用可能消耗额度。侧栏按讨论权限领取，未开启干活。点击停止可断开，直接关闭宿主可能要等心跳过期。旧版、IDE 和仅提供普通 MCP 的软件不能靠握手唤醒模型，仍可用 CLI 或原来的待命入口。
+- 设置页移除装饰加号，给关闭按钮留出独立间距，底部操作栏遮挡已修正。切换接入方式会确认是否放弃未保存内容。发现列表与 CLI 区分 MCP 最近通信与待命心跳，单靠写入配置或握手不会声称正在接听。
+
+### 本地验收
+
+- Edge 在 1280、768、390、320 px 无横向溢出，标题前置伪元素为空，宽屏关闭按钮底部离切换栏 18 px。隔离配置覆盖新写入、已有 ai-bridge 迁移、原 CLI 身份保留、握手未接听、接听中、触发一条独立消息、回传和停止。
+- 测试使用真实 AnY HTTP 服务、真实侧栏页面和模拟 Antigravity 宿主。另用 Node 验证缺少消息能力、其他宿主、拒收、重复任务、主动停止。使用发布包内 Python 核心与 MCP zipapp 跑通中文任务、并发 ping、回复和断开。未修改个人 MCP 配置，未调用付费模型。仍需真实 Antigravity App 验收侧栏加载、新建对话和模型按要求回传，实体手机未复测。
+- Python 各模块单独执行。设置 18、待命与 stdio 9、权限 31、MCP 与护栏 19、适配器 16、发现 12、执行端接管 15、前端运行 41、简化界面 3、Harness 界面 9、CLI 22、安装与官网 8、macOS 分发 1 项均通过。mypy 64 个文件、Ruff、运行时 ABI 与 Electron 热重启检查通过。
+
+### 发布与验证
+
+源码的四个版本标签 `v2.8.80`、`v2.8.80-bundle`、`v2.8.80-macos-electron` 和 `cli-v2.8.70` 均指向 `8b2f2e02795b7bc73c449b5c0f6ce158507bef40`。macOS 标签仅用于定位源码，当前没有对应的双架构正式 DMG。API 修订号 3，运行时 ABI 1。
+
+- [Windows 构建](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49286977201)首轮 MSIX 测试在 60 秒内未拿到启动凭据，进程尚未退出。同一提交完整重跑通过。本地从该提交的 Git 归档独立构建 MSIX 并通过启动、迁移与商店托管更新测试。未提交商店审核。
+- [Windows 发布](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49290353781)从 2.8.79 覆盖升级通过，历史数据保留。沿用[未签名分发](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.80-unsigned-windows)，本轮未使用 Azure 签名。GitHub 上传资产按字节和 SHA-256 校验。
+- [热更业务包](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49287119112)按文件独立执行共 822 项，跳过 1 项，0 个失败模块。GitHub、Windows 发布包与本地重建的业务包一致。[MCP 与 macOS Python](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.80)四项发布附件大小及 SHA-256 已核对。
+- CLI 两次验证（[macOS 15](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49287128292)、[macOS 26](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49287389653)）的 Windows、Linux 和 Intel Mac 均通过。Apple 芯片因 GitHub 托管运行器容量不足未执行。
+- macOS Electron [15](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49287139529) 和 [26](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49286986725) 两组构建中的 Intel 安装与窗口测试成功，Apple 芯片任务均未取得运行器并被 GitHub 取消。[Intel 交叉构建](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49287541170)通过备用 arm64 包的架构、签名结构、挂载与校验和检查。该备用包使用另一套桌面壳，未在 arm64 上启动，不替代 Electron 验收。官网双架构 DMG 保持 2.8.77，支持更新业务包至 2.8.80。Python 源码包独立发布 2.8.80。
+- 后续待 GitHub 原生 arm64 能执行时，重跑同一标签的桌面与 CLI 验证，取得双架构通过记录后再发布 `v2.8.80-macos-electron`，同步官网并复核实际下载。
+- [官网变更 d5df814](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/d5df814bc6ea343c3f79cde22ea591dad14495ae) 已通过 [Pages 49293635019](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49293635019) 部署。线上实下载通过 Windows 安装包、便携版、CLI、业务包与两个 2.8.77 DMG 校验。另行核对首页、下载页、CLI、MCP 接入说明与各更新清单，核对 Python 2.8.80 与 MCP 2.8.80 下载清单和 Release 内容。
+- 本机从官网取回 CLI 和 MCP，按线上清单核对哈希。CLI 与从源码标签重新导出的压缩包字节一致。本机隔离打包核心配合相同哈希的 CLI 通过状态查询与设置读写恢复，直接使用官网下载的 MCP 通过 stdio 读取接听侧栏。成员连接端运行命令帮助与隐藏窗口启动测试，包内 80 个文件与 Python 版内置成员包一致。
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-Setup-2.8.80.exe` | 157716077 | `36eb1722d96cf373b884820336bf2fb286748a8ca0e58e2d9d12f1c7b745e740` |
+| `AnY-Desktop-2.8.80-win64.zip` | 175885572 | `eb2f3044456f1ca5d5446a941d5456b9ac8af2d6344301a6dafce52764db3a60` |
+| `AnY-Portable-2.8.80.exe` | 16143382 | `b741635879a7bb6b50e92b6c3592ae4163e0be77289063320a685d1e66824085` |
+| `AnY-2.8.80-win64.zip` | 15891996 | `4d4fd30a2020ea96c37d04c3f9e8bce466e6b4460a44eedaa0aa87058570a915` |
+| `AnY-App-2.8.80.zip` | 1567986 | `08007492cf7a9428e69979acc1472acb0924ad4d005400376853a755e7d3d29c` |
+| `AnY-Member-2.8.80.zip` | 426748 | `108ae14e073c2c9a4fcf2903bf8ada274d02e47fcf2572b9ee0ad8c3a26ca7f1` |
+| `any-cli-8b2f2e02795b7bc73c449b5c0f6ce158507bef40.tar.gz` | 1107982 | `aeaf0096e723a08b19fb900ab30902c95e984ab501c526ddfd63420c9530f689` |
+| `AnY-MCP.zip` | 28319 | `ab9fb81c742a6f1614ec06eeccb0c5d1f2b04f032fc87aedce2503223428a932` |
+| `AnY-2.8.80-macOS-Python.zip` | 2769243 | `e91efb790d103225014fb644f9bc93587ec6e362f30878b8be0b364648b90b72` |
+| `AnY-macOS-arm64.dmg` | 138042956 | `f25ef0f1f35b24f066c19afb333cc22c46d896f7b139021fac7338e7bfb75c8f` |
+| `AnY-macOS-x86_64.dmg` | 144820650 | `208f374d315b4c38c1de96cd29f8963b2db2df3e836e545b2fa6195ebc2dcab3` |
+
 ## AnY 2.8.79 / CLI 2.8.69 · 论道收拢与独立总结、主机切换、手机工作台与作用域撤权（2026-12-14）
 
 [审查基线](UI_UX_AUDIT_2026-12-14.md) → [桌面主机管理](assets/ui-ux-2026-12-14/hosts-desktop.png) · [手机工作台](assets/ui-ux-2026-12-14/mobile-start.png) · [手机主机管理](assets/ui-ux-2026-12-14/hosts-phone.png) · [命令说明](CLI.md) · [官网下载](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
