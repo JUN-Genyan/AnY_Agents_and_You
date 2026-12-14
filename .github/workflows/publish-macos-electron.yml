@@ -47,8 +47,9 @@ jobs:
               .head_sha == $sha and .path == ".github/workflows/build-macos.yml" and .conclusion == "success"
             '
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MAC_BUILD_RUN/jobs" |
-            jq -e '[.jobs[] | select(.conclusion == "success") | .name] | sort ==
-              (["build (macos-15-intel, x86_64)", "build (macos-15, arm64)"] | sort)'
+            jq -e '[.jobs[] | select(.conclusion == "success") | .name] | sort as $jobs |
+              any(["macos-15", "macos-26"][]; $jobs ==
+                (["build (macos-15-intel, x86_64)", "build (\(.), arm64)"] | sort))'
       - uses: actions/download-artifact@v4
         with:
           run-id: ${{ inputs.build_run }}

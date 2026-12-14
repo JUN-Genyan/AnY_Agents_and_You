@@ -213,7 +213,11 @@
         "detect": [
           "%LOCALAPPDATA%\\Programs\\antigravity\\resources\\bin\\language_server.exe",
           "%LOCALAPPDATA%\\Programs\\Antigravity\\resources\\bin\\language_server.exe",
-          "%LOCALAPPDATA%\\Programs\\Antigravity\\Antigravity.exe"
+          "%LOCALAPPDATA%\\Programs\\Antigravity\\Antigravity.exe",
+          "/Applications/Antigravity.app",
+          "~/Applications/Antigravity.app",
+          "/usr/bin/antigravity",
+          "/opt/Antigravity/antigravity"
         ],
         "uninstall": [
           "Antigravity"

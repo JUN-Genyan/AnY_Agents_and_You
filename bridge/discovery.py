@@ -301,6 +301,7 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
         "cli_configured": cli_configured,
         "desktop_standby": standby_live,
         "desktop_configured": desktop_configured,
+        "desktop_recent": bool(conn.get("mcp_recent")),
         "level": level,
         "via": via,
         "options": options,
@@ -755,6 +756,8 @@ def connect(pid, via=None, replace_key=False):
                       "state":"awaiting_standby","ready":False,
                       "standby_prompt":"/any_standby",
                       "standby_instruction":"请调用 any_standby，按会议室给出的会话接管参数连接。"}
+            if config["values"]["desktop"].get("host") == "antigravity":
+                result.update(standby_prompt="", standby_instruction=message, state="awaiting_connection")
         else:
             connection = connections.check(pid)
             result = {"ok":connection.get("state") == "ready", "id":pid,"via":chosen,

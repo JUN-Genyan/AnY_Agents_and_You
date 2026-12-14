@@ -5,6 +5,12 @@ on:
     tags:
       - "cli-v*.*.*"
   workflow_dispatch:
+    inputs:
+      apple_runner:
+        description: Standard Apple Silicon runner
+        type: choice
+        options: [macos-15, macos-26]
+        default: macos-15
 
 permissions:
   contents: read
@@ -14,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15, macos-15-intel]
+        os: [ubuntu-latest, windows-latest, "${{ inputs.apple_runner == 'macos-26' && 'macos-26' || 'macos-15' }}", macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

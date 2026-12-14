@@ -35,6 +35,64 @@ class TestStandbyAndPrompts(unittest.TestCase):
         common.LOG_DIR = self.old_log
         self.tmp.cleanup()
 
+    def test_desktop_panel_receives_without_a_standby_prompt(self):
+        from bridge import connections
+
+        def rpc(method, **params):
+            return mcp.handle_http(json.dumps({"jsonrpc": "2.0", "id": 17, "method": method,
+                                               "params": params}), self.key)[1]
+
+        def tool(name, **args):
+            return rpc("tools/call", name=name, arguments=args)["result"]
+
+        def payload(result):
+            self.assertFalse(result["isError"], result)
+            return json.loads(result["content"][0]["text"])
+
+        self.assertIn("error", rpc("resources/read", uri=mcp.PANEL_URI))
+        self.assertTrue(tool("desktop_listen", worker="panel-a")["isError"])
+        registry.save_agent({"id": "ide-agent", "driver": "external", "enabled": True,
+                             "desktop": {"host": "antigravity"}})
+        self.assertIn("resources", rpc("initialize")["result"]["capabilities"])
+        self.assertTrue(connections.status("ide-agent")["mcp_recent"])
+        self.assertFalse(members.broker.status("ide-agent")["automatic"])
+        panel = next(t for t in rpc("tools/list")["result"]["tools"] if t["name"] == "any_desktop")
+        resource = rpc("resources/read", uri=panel["_meta"]["ui"]["resourceUri"])["result"]["contents"][0]
+        self.assertIn("ui/message", resource["text"])
+        self.assertNotIn(self.key, resource["text"])
+        self.assertIn("error", rpc("resources/read", uri="ui://any/unknown"))
+        for i in range(2):
+            notice, reply = {}, []
+            listener = threading.Thread(target=lambda: notice.update(payload(tool("desktop_listen", worker="panel-a"))), daemon=True)
+            listener.start()
+            for _ in range(100):
+                if members.broker.status("ide-agent")["automatic"]:
+                    break
+                time.sleep(.02)
+            self.assertFalse(members.broker.status("ide-agent")["allow_work"])
+            caller = threading.Thread(target=lambda: reply.extend(drivers.call("ide-agent", "private prompt", None, (), "discuss", self.room)), daemon=True)
+            caller.start()
+            listener.join(6)
+            self.assertEqual(set(notice), {"task", "status"})
+            self.assertEqual(notice["status"], "task")
+            content = payload(tool("desktop_task", task=notice["task"]))
+            self.assertIn("private prompt", content["task"]["prompt"])
+            self.assertTrue(tool("desktop_listen", worker="panel-other")["isError"])
+            args = dict(worker=content["worker"], task=notice["task"], lease=content["task"]["lease"], ok=True, text="桌面回复")
+            if not i:
+                self.assertFalse(payload(tool("reply_task", **args))["duplicate"])
+                self.assertTrue(payload(tool("reply_task", **args))["duplicate"])
+            else:
+                self.room.set_participants([])
+                self.assertTrue(tool("reply_task", **args)["isError"])
+            self.assertTrue(tool("desktop_task", task=notice["task"])["isError"])
+            caller.join(5)
+            self.assertEqual(reply[0], not i)
+        self.assertTrue(payload(tool("desktop_listen", worker="panel-a", disconnect=True))["ok"])
+        self.assertFalse(members.broker.status("ide-agent")["automatic"])
+        members.broker.stop_standby("ide-agent")
+        self.assertEqual(payload(tool("desktop_listen", worker="panel-a"))["status"], "stopped")
+
     def test_prompts_list_and_get(self):
         code, resp = mcp.handle_http(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "prompts/list"}), self.key)
         self.assertEqual(code, 200)

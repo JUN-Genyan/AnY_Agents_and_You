@@ -1363,7 +1363,7 @@ function updateConnectionEvidence(w) {
   const member = w.member || (agCat.members || {})[w.id];
   if (member && member.standby) status = {state:'connected', label:'MCP 待命中', detail:'已在软件内开启待命模式（'+member.device+'）。'+(member.roundtrip?'任务闭环已验证。':'尚未完成首次任务闭环；心跳只证明通道在线。')+'在会话中 @ 它即可派发任务。执行端按会话选择；离线后需手动切回本机程序。'};
   else if (w.type === 'external' && member && member.automatic) status = {state:'connected', label:'自动响应已连接', detail:'成员设备：'+member.device+'。被 @ 后会自动处理并回复原会话。'};
-  else if (w.type === 'external' && status.state === 'connected') status = {...status, label:'消息通道已连接', detail:'可以手动参与；在该软件里输入 /any_standby 或开启成员连接端后，才能自动响应会议室任务。'};
+  else if (w.type === 'external' && status.state === 'connected') status = {...status, label:'消息通道已连接', detail:'可手动参与。自动响应请打开 Antigravity 接听侧栏、使用 /any_standby 或开启成员连接端。'};
   const good = ['ready','connected'].includes(status.state) && !(w.type === 'external' && w.memberMode !== 'manual' && !(member && member.automatic));
   const extraBtns = [];
   if (member && member.standby) extraBtns.push('<button type="button" id="connStopStandby">停止待命</button>');
@@ -1701,15 +1701,18 @@ function splitDiscoveryColumns(detected, membersMap) {
         detail = binfo.endpoint || 'any-harness-bridge/1';
       } else if (member.standby || item.desktop_standby) {
         badgeText = 'MCP 待命中'; badgeTone = 'ok'; rank = 0;
-        detail = '已在软件内开启 /any_standby 待命';
+        detail = '已收到接听心跳，可按会话授权响应';
+      } else if (item.desktop_recent) {
+        badgeText = 'MCP 已连接'; badgeTone = 'warn'; rank = 1;
+        detail = '已收到 MCP 请求，尚未收到接听心跳';
       } else if (item.desktop_configured || item.mcp_configured || item.mcp_installed) {
         badgeText = '已配置'; badgeTone = 'warn'; rank = 1;
-        detail = 'MCP 已写入，待开启 /any_standby';
+        detail = 'MCP 已写入，等待桌面连接';
       } else if (item.level === 'unsupported' && !item.mcp_host) {
         badgeText = '未适配'; badgeTone = 'idle'; rank = 3;
         detail = item.reason || item.desktop_path || '暂未适配自动写入';
       } else {
-        detail = item.desktop_path || '支持 MCP 写入与 /any_standby 待命';
+        detail = item.desktop_path || '支持 MCP 配置';
       }
       pushUnique(desktop, seenDesktop, item.id, {
         item,
@@ -1820,7 +1823,7 @@ function renderDiscoveryModal(disc) {
     + '<button id="discClose" aria-label="关闭">×</button>'
     + '</div>'
     + '<div class="harness-hub-head">'
-    + '<p class="hint">在这台电脑上发现 ' + detected.length + ' 个 Agent（桌面端 ' + desktop.length + ' · CLI 端 ' + cli.length + '）。点击任意一项直接配置；桌面端写入 MCP 后开启 /any_standby 待命接入。</p>'
+    + '<p class="hint">在这台电脑上发现 ' + detected.length + ' 个 Agent（桌面端 ' + desktop.length + ' · CLI 端 ' + cli.length + '）。点击任意一项直接配置；本机 CLI 可直接响应 @。Antigravity App 支持侧栏自动接听，其他桌面软件可用 /any_standby。</p>'
     + '</div>'
     + '<button type="button" id="discRescan" class="harness-scan-bar">'
     + '<span class="harness-scan-bar-main">↻ 一键扫描</span>'

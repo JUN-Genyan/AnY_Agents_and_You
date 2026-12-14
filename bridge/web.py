@@ -854,7 +854,7 @@ class Handler(BaseHTTPRequestHandler):
         data = self._read_json()
         if data is None:
             return
-        if path in {"/api/agents/config", "/api/agents/config/mcp", "/api/server/exit", "/api/server/stop", "/api/rooms/delete",
+        if path in {"/api/agents/config", "/api/agents/config/mcp", "/api/agents/config/desktop", "/api/server/exit", "/api/server/stop", "/api/rooms/delete",
                     "/api/devices/code/cancel", "/api/devices/management-keys", "/api/devices/resume", "/api/devices/link", "/api/devices/config", "/api/discovery/trust",
                     "/api/devices/workers/create", "/api/devices/workers/revoke",
                     "/api/agents/guest-runner", "/api/agents/transfer", "/api/agents/accept-transfer",
@@ -921,8 +921,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, {"ok": True, "transfer": devices.transfer_agent(pid, data.get("target"))})
                 except devices.DeviceError as error:
                     return self._json(error.code, {"error": str(error)})
-        if path == "/api/agents/config/mcp":
+        if path in {"/api/agents/config/mcp", "/api/agents/config/desktop"}:
             try:
+                if path.endswith("/desktop"):
+                    target = agent_settings.prepare_desktop(str(data.get("id") or ""), data.get("revision"))
+                    return self._json(200, {"ok": True, "id": target})
                 result = agent_settings.install_mcp(str(data.get("id") or ""), data.get("replace_key") is True,
                                                     data.get("revision"))
                 return self._json(200, {"ok": True, "message": result})

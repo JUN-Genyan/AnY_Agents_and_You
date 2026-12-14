@@ -12,7 +12,7 @@ import json, os, time
 from typing import Any, Sequence
 
 from . import access, connections, members, registry, room as R
-from .common import MAX_ATTACH
+from .common import HERE, MAX_ATTACH
 from .guard import block_text, guard
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -108,6 +108,54 @@ for _tool in EXT_TOOLS:
 EXT_TOOLS.append({"name": "release_session", "title": "释放共享原生会话给 CLI",
                   "description": "会议室请求切换 CLI 后停止待命并释放会话，成功后不要再读取或执行。",
                   "inputSchema": _obj(ENDPOINT_FIELDS, ["room", "worker", "binding_token"])})
+
+PANEL_URI = "ui://any/desktop-listener.html"
+PANEL_RESOURCE = {"uri": PANEL_URI, "name": "AnY 自动接听", "mimeType": "text/html;profile=mcp-app"}
+PANEL_TOOLS = [
+    {"name": "any_desktop", "title": "AnY 自动接听",
+     "description": "用户要在 Antigravity 桌面应用里接听 AnY 消息时打开此侧栏。保持打开，收到任务时会启动独立对话。不要在任务中再次打开。",
+     "inputSchema": _obj({}),
+     "_meta": {"ui": {"resourceUri": PANEL_URI},
+               "com.google.antigravity/ui": {"entrypoints": [{"type": "aux_pane", "title": "AnY 自动接听"}]}}},
+    {"name": "desktop_listen", "description": "仅供 AnY 侧栏接听或断开。模型请勿调用。",
+     "inputSchema": _obj({"worker": {"type": "string"}, "disconnect": {"type": "boolean"}}, ["worker"]),
+     "_meta": {"ui": {"visibility": ["app"]}}},
+    {"name": "desktop_task", "description": "读取 AnY 侧栏通知中指定的任务。只讨论，不操作文件或运行命令。用返回的 worker、task.id 和 task.lease 调用 reply_task 回复一次。",
+     "inputSchema": _obj({"task": {"type": "string"}}, ["task"])},
+]
+
+
+def _has_panel(pid: str | tuple[str, str] | None) -> bool:
+    if not isinstance(pid, str):
+        return False
+    spec = registry.get(pid) or {}
+    return bool(spec.get("driver") == "external" and spec.get("kind") != "user"
+                and (spec.get("desktop") or {}).get("host") == "antigravity")
+
+
+def _panel_call(pid: str, key: str, name: str, args: dict[str, Any]) -> str:
+    if not _has_panel(pid):
+        raise ToolError("请先在 AnY 中配置独立的 Antigravity 桌面成员")
+    if name == "any_desktop":
+        return "在 Antigravity App 的会话侧栏打开「AnY 自动接听」，保持侧栏加载。无侧栏时可使用本机 CLI 直连。"
+    try:
+        if name == "desktop_task":
+            result = members.broker.desktop_task(pid, key, str(args.get("task") or ""))
+        else:
+            worker = str(args.get("worker") or "")
+            if not worker.startswith("panel-") or not members.ID.fullmatch(worker):
+                raise ToolError("无效的侧栏实例")
+            if args.get("disconnect") is True:
+                result = members.handle(pid, key, "disconnect", {"worker": worker})
+            else:
+                res = members.handle(pid, key, "standby", {"worker": worker, "device": "Antigravity 自动接听",
+                                                            "timeout": 10, "allow_work": False})
+                # Keep task contents and leases out of the panel and chat notification.
+                result = {"status": res["status"], "task": (res.get("task") or {}).get("id")}
+        return json.dumps(result, ensure_ascii=False)
+    except members.MemberError as exc:
+        raise ToolError(str(exc)) from exc
+
 
 STANDBY_PROMPTS = [
     {
@@ -236,6 +284,8 @@ def call_room_tool(rid: str, ai: str, name: str, args: dict[str, Any]) -> str:
 def call_ext_tool(name: str, args: dict[str, Any], pid: str | None = None, key: str = "") -> str:
     if not pid:
         raise ToolError("请使用联系人接入密钥")
+    if name in ("any_desktop", "desktop_listen", "desktop_task"):
+        return _panel_call(pid, key, name, args)
     actions = {"receive_task": "receive", "reply_task": "reply", "member_heartbeat": "heartbeat",
                "task_progress": "progress", "any_standby": "standby", "cojam_standby": "standby", "release_session": "release"}
     if name in actions:
@@ -338,13 +388,29 @@ def handle_one(msg: Any, who: tuple[str, str] | str | None, key: str = "") -> di
         return None   # 通知：notifications/initialized 之类
     if meth == "initialize":
         want = str(params.get("protocolVersion") or "")
+        caps: dict[str, Any] = {"tools": {"listChanged": False}, "prompts": {"listChanged": False}}
+        if _has_panel(who):
+            caps["resources"] = {"listChanged": False, "subscribe": False}
         return _result(mid, {"protocolVersion": want if want in VERSIONS else VERSIONS[0],
-                             "capabilities": {"tools": {"listChanged": False}, "prompts": {"listChanged": False}},
+                             "capabilities": caps,
                              "serverInfo": SERVER_INFO, "instructions": INSTRUCTIONS})
     if meth == "ping":
         return _result(mid, {})
     if meth == "tools/list":
+        if _has_panel(who):
+            return _result(mid, {"tools": EXT_TOOLS + PANEL_TOOLS})
         return _result(mid, {"tools": ROOM_TOOLS if isinstance(who, tuple) else EXT_TOOLS})
+    if meth == "resources/list" and _has_panel(who):
+        return _result(mid, {"resources": [PANEL_RESOURCE]})
+    if meth == "resources/read":
+        if params.get("uri") != PANEL_URI or not _has_panel(who):
+            return _error(mid, -32002, "没有此资源")
+        try:
+            with open(os.path.join(HERE, "static", "desktop-listener.html"), encoding="utf-8") as stream:
+                return _result(mid, {"contents": [{"uri": PANEL_URI, "mimeType": PANEL_RESOURCE["mimeType"],
+                                                  "text": stream.read()}]})
+        except OSError:
+            return _error(mid, -32603, "自动接听面板缺失，请更新 AnY")
     if meth in ("resources/list", "resources/templates/list"):
         return _result(mid, {"resources": []} if meth == "resources/list" else {"resourceTemplates": []})
     if meth == "prompts/list":

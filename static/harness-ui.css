@@ -3548,6 +3548,46 @@ html[data-theme="dark"] .harness-badge.is-warn {
   width: 680px;
   max-width: calc(100vw - 28px);
 }
+#mbox:has(#agentSettings.harness-config) {padding-bottom:0}
+#mbox .harness-config .agent-settings-actions {
+  bottom:0;
+  margin-top:12px;
+  padding:12px 0;
+  border-top:1px solid var(--line);
+  z-index:1;
+}
+#mbox .harness-config > .connection-heading {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+#mbox .harness-config .eyebrow {grid-column:2;font-size:12px;letter-spacing:normal}
+#mbox .harness-config .modal-back {justify-self:start}
+#mbox #agentSettingsClose {
+  grid-column:3;
+  justify-self:end;
+  display:grid;
+  place-items:center;
+  width:34px;
+  height:34px;
+  min-width:0;
+  padding:0;
+  border:0;
+  color:var(--mut);
+  background:transparent;
+  font:normal 22px/1 system-ui;
+}
+#mbox #agentSettingsClose:hover {color:var(--fg);background:var(--soft)}
+#mbox .harness-config .hc-header > div:first-child {min-width:0;overflow-wrap:anywhere}
+#mbox .harness-config .hc-hero-text {overflow-wrap:anywhere}
+#mbox .harness-config .hc-hero-actions .btns {flex-wrap:wrap}
+@media (max-width:420px) {
+  #mbox .harness-config > .connection-heading {grid-template-columns:auto 1fr auto}
+  #mbox .harness-config .eyebrow {text-align:center}
+  #mbox .harness-config .hc-mode-switch {width:100%;box-sizing:border-box}
+  #mbox .harness-config .hc-mode-switch button {flex:1;padding:7px 4px}
+}
 .harness-config .hc-header {
   display: flex;
   align-items: flex-start;

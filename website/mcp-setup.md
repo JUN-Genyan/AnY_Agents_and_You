@@ -2,6 +2,12 @@
 
 适用于运行在本机的 Codex、Claude Code、Claude Desktop、Cursor 或其他支持 STDIO MCP 的 Harness。AnY 需要保持运行。这个包把 Harness 发出的 STDIO MCP 请求转给 AnY 的 HTTP MCP 服务。
 
+## Antigravity 免命令接听
+
+本机已有 agy 时，在 AnY 内把 @antigravity 分配到会话即可由 CLI 响应。要在桌面应用内处理，请从「桌面 / MCP」选择「配置独立桌面成员」，写入 MCP，并把 @antigravity_desktop 分配到目标会话。已有 ai-bridge 配置会先备份，写入后这个服务入口将使用桌面成员的身份。原 CLI 会话和权限不变。
+
+在 [Antigravity App 2.34+](https://antigravity.google/docs/mcp-apps/) 刷新 MCP，打开会话侧栏的「AnY 自动接听」。保持侧栏加载，每次接单会请求在当前项目新开对话并使用模型额度。接听仅用于讨论。点击「停止接听」可断开。关闭侧栏后连接可能要等心跳超时才释放。IDE 和 CLI 不加载这个面板，其他宿主可保留原待命方式。
+
 ## 下载与准备
 
 1. 从官方地址下载 `AnY-MCP.zip`，核对同目录下的 SHA-256；解压后把其中的 `any-mcp.pyz` 放到固定位置。

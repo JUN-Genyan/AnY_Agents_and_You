@@ -2,6 +2,12 @@ name: Build macOS desktop installers
 
 on:
   workflow_dispatch:
+    inputs:
+      apple_runner:
+        description: Standard Apple Silicon runner
+        type: choice
+        options: [macos-15, macos-26]
+        default: macos-15
   workflow_call:
 
 permissions:
@@ -13,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: ${{ inputs.apple_runner == 'macos-26' && 'macos-26' || 'macos-15' }}
             arch: arm64
           - runner: macos-15-intel
             arch: x86_64

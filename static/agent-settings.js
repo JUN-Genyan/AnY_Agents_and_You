@@ -65,6 +65,26 @@ function resolveHarnessConfigMode(config, preferred) {
   if (config.driver === 'external') return 'desktop';
   return local ? 'cli' : 'desktop';
 }
+function desktopEvidence(config, status, member) {
+  const isAgy = config.values.desktop?.host === 'antigravity';
+  const panel = isAgy && config.driver === 'external';
+  const direct = ['cli','acp','claude','codex'].includes(config.driver);
+  if (member.standby && !direct) {
+    return ['ok', 'MCP 正在接听', '已收到接听心跳，可以在受邀会话中 @' + config.id + '。'];
+  }
+  const title = status.mcp_recent ? 'MCP 已连接' : status.has_key ? '已有接入密钥' : '配置桌面 MCP';
+  if (direct) {
+    const hint = config.cli_available
+      ? '已找到本机命令行程序。分配到会话后直接 @' + config.id + '，无需待命命令。'
+      : '本机直连需要安装并登录对应的命令行程序。';
+    return ['pending', title, hint + (isAgy && config.id === 'antigravity'
+      ? '要由桌面应用回复，请配置独立桌面成员。原有会话仍使用 CLI。'
+      : '写入 MCP 不会自动接管已有的 CLI 会话。')];
+  }
+  if (panel) return ['pending', title + (status.mcp_recent ? '，尚未接听' : ''),
+    '写入后刷新 MCP，在 Antigravity App 2.34+ 会话侧栏打开「AnY 自动接听」。保持侧栏加载，收到任务会新开对话并使用模型额度。仅支持讨论。'];
+  return ['pending', title, '写入后重启桌面软件，在目标会话发送 /any_standby，或使用成员连接端。'];
+}
 function agentSettingsMarkup(config, options = {}) {
   const v = config.values, caps = config.capabilities || {}, desktop = v.desktop || {};
   const status = config.connection || {};
@@ -96,18 +116,7 @@ function agentSettingsMarkup(config, options = {}) {
       heroDesc = '点击右侧按钮一键检测程序能否正常启动，通过后即可立即加入会话。';
     }
   } else if (mode === 'desktop') {
-    if (isStandby) {
-      heroTone = 'ok';
-      heroTitle = 'MCP 待命中';
-      heroDesc = '桌面软件已通过 /any_standby 在线接单，可在会话中直接 @ 它。';
-    } else if (status.has_key) {
-      heroTone = 'pending';
-      heroTitle = 'MCP 已配置，等待待命心跳';
-      heroDesc = '请重启桌面软件并在会话里发送 /any_standby；收到心跳后状态会自动变为在线。';
-    } else {
-      heroTitle = '一键写入桌面 MCP 配置';
-      heroDesc = '确认下方桌面软件与 MCP 保存位置，点击按钮自动写入并生成接入密钥。';
-    }
+    [heroTone, heroTitle, heroDesc] = desktopEvidence(config, status, member);
   } else if (mode === 'http') {
     if (status.state === 'ready') {
       heroTone = 'ok';
@@ -126,11 +135,13 @@ function agentSettingsMarkup(config, options = {}) {
       + '</div>'
     : '';
 
+  const agyLocal = local && config.id === 'antigravity' && desktop.host === 'antigravity';
   const heroActions = mode === 'desktop'
     ? '<div class="hc-hero-actions">'
-      + (status.has_key ? '<label class="agent-check hc-replace-key"><input type="checkbox" id="agentReplaceKey">更换已有接入密钥</label>' : '')
+      + (status.has_key || config.desktop_entry ? '<label class="agent-check hc-replace-key"><input type="checkbox" id="agentReplaceKey">'+(status.has_key?'更换已有接入密钥':'备份并替换已有的 ai-bridge 连接')+'</label>' : '')
       + '<div class="btns" style="justify-content:flex-start;margin:0">'
-      + '<button type="button" id="agentApplyMcp" class="pri">'+(status.has_key ? '重新写入 MCP 配置' : '一键写入 MCP 配置')+'</button>'
+      + (agyLocal ? '<button type="button" id="agentDesktopMember" class="pri">配置独立桌面成员</button>' : '')
+      + '<button type="button" id="agentApplyMcp" class="'+(agyLocal?'':'pri')+'">'+(agyLocal ? '仅写入本机联系人 MCP' : status.has_key ? '重新写入 MCP 配置' : '一键写入 MCP 配置')+'</button>'
       + '<button type="button" id="agentStopStandby"'+(isStandby?'':' hidden')+'>停止待命</button>'
       + '<button type="button" id="agentAssignRoom">分配到会话…</button>'
       + '</div></div>'
@@ -362,9 +373,10 @@ function bindAgentSettings(config, opts = {}) {
   if (binEditor) binEditor.addEventListener('input', syncBinListToPrimary);
 
   root.querySelectorAll('[data-hc-mode-btn]').forEach(btn => {
-    btn.onclick = () => {
+    btn.onclick = async () => {
       const nextMode = btn.dataset.hcModeBtn;
       if (!nextMode || nextMode === (root.dataset.hcMode || opts.mode)) return;
+      if (!await canLeave('有未保存的修改，放弃后切换接入方式？') || !current()) return;
       const openAdv = !!(get('agentAdvancedDetails') && get('agentAdvancedDetails').open);
       if (typeof setModalBeforeClose === 'function') setModalBeforeClose(null);
       showModal(agentSettingsMarkup(config, { mode: nextMode, openAdvanced: openAdv, canBack: !!opts.canBack }));
@@ -460,6 +472,7 @@ function bindAgentSettings(config, opts = {}) {
     if(!get('agentDesktopHost') || !get('agentMcpPath')) return;
     const host=(config.hosts||[]).find(h=>h.id===get('agentDesktopHost').value);
     get('agentMcpPath').disabled=!!host && host.kind==='claude';
+    if(get('agentDesktopMember')) get('agentDesktopMember').hidden = host?.id !== 'antigravity';
     if(get('agentMcpPathHint')) get('agentMcpPathHint').textContent=host && host.kind==='claude'?'此宿主通过 Claude 命令管理 MCP，无需指定保存位置。':'应用会保留其他 MCP 项目，并自动备份原文件。';
   };
   if(get('agentDesktopHost')) {
@@ -539,10 +552,48 @@ function bindAgentSettings(config, opts = {}) {
     }
   };
 
+  const showEvidence = (status, member) => {
+    const [tone, title, detail] = desktopEvidence(config, status, member);
+    get('agentQuickTitle').textContent = title;
+    get('agentQuickStatus').textContent = detail;
+    get('agentQuickHero').className = 'hc-hero is-' + tone;
+    get('agentStopStandby').hidden = !member.standby;
+  };
+  if (root.dataset?.hcMode === 'desktop' && typeof window !== 'undefined' && window.setTimeout) {
+    const poll = async () => {
+      if (!current()) return;
+      if (config.connection.has_key && !saving && !get('agentApplyMcp').disabled) {
+        const before = config;
+        try {
+          const [ok, data] = await post('/api/contacts/status', {id:config.id});
+          if (ok && current() && before === config && !get('agentApplyMcp').disabled && data.connection) {
+            showEvidence(data.connection, data.member || {});
+          }
+        } catch (_) { /* Keep the form editable during reconnection. */ }
+      }
+      if (current()) window.setTimeout(poll, 4000);
+    };
+    window.setTimeout(poll, 2000);
+  }
+  if (get('agentDesktopMember')) get('agentDesktopMember').onclick = async () => {
+    if (!await save(true) || !current()) return;
+    const button = get('agentDesktopMember');
+    button.disabled = true;
+    try {
+      const [ok, result] = await post('/api/agents/config/desktop', {id:config.id, revision:config.revision});
+      if (!ok) throw Error(result.error || '无法准备桌面成员');
+      await refreshContacts();
+      if (!current()) return;
+      if (typeof setModalBeforeClose === 'function') setModalBeforeClose(null);
+      if (typeof pushModalBack === 'function') pushModalBack(() => openAgentSettings(config.id, 'desktop'));
+      await openAgentSettings(result.id, 'desktop');
+    } catch (error) { message(error.message); }
+    finally { if (current()) button.disabled = false; }
+  };
   if (get('agentApplyMcp')) get('agentApplyMcp').onclick = async () => {
     const replace = get('agentReplaceKey');
-    if (config.connection.has_key && !(replace && replace.checked)) {
-      message('请先勾选「更换已有接入密钥」以确认重新写入。');
+    if ((config.connection.has_key || config.desktop_entry) && !(replace && replace.checked)) {
+      message('请先勾选确认，写入会替换原有的 ai-bridge 连接。');
       return;
     }
     if (!await save(true) || !current()) return;
@@ -553,17 +604,19 @@ function bindAgentSettings(config, opts = {}) {
     try {
       const [ok, result] = await post('/api/agents/config/mcp', { id: config.id, revision: config.revision, replace_key: !!(replace && replace.checked) });
       if (!ok) throw Error(result.error || '应用失败');
-      config.connection.has_key = true;
-      const heroEl = get('agentQuickHero'), titleEl = get('agentQuickTitle');
-      if (heroEl) { heroEl.classList.remove('is-err'); heroEl.classList.add('is-pending'); }
-      if (titleEl) titleEl.textContent = 'MCP 已写入，等待待命心跳';
-      if (statusEl) statusEl.textContent = result.message;
+      if (!current()) return;
+      config = {...config, connection:{...config.connection, has_key:true, mcp_recent:false}};
+      showEvidence(config.connection, {});
+      if (replace) {
+        replace.checked = false;
+        replace.parentElement.lastChild.textContent = '更换已有接入密钥';
+      }
       message(result.message);
       if (!get('agentReplaceKey')) {
         const act = root.querySelector('.hc-hero-actions');
         if (act) act.insertAdjacentHTML('afterbegin', '<label class="agent-check hc-replace-key"><input type="checkbox" id="agentReplaceKey">更换已有接入密钥</label>');
       }
-      button.textContent = '重新写入 MCP 配置';
+      if (!get('agentDesktopMember')) button.textContent = '重新写入 MCP 配置';
       await refreshContacts();
     } catch (error) {
       message(error.message);
@@ -578,6 +631,7 @@ function bindAgentSettings(config, opts = {}) {
     message(ok ? '待命已停止。' : result.error || '停止失败');
     await refreshContacts();
     if (ok && current()) {
+      showEvidence(config.connection, {});
       get('agentStopStandby').hidden = true;
       if (get('agentQuickTitle')) get('agentQuickTitle').textContent = '待命已停止';
     }

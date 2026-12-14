@@ -225,6 +225,8 @@ class Broker:
         scope = room.id if bound["channel"] == "desktop" else ""
         status = self.status(pid, scope or None)
         if not status["automatic"]:
+            if ((registry.get(pid) or {}).get("desktop") or {}).get("host") == "antigravity" and not scope:
+                return False, "请在 Antigravity App 的会话侧栏打开「AnY 自动接听」，或改用本机 CLI 联系人。", session, []
             return False, "%s 尚未开启自动响应；请在该软件里输入 /any_standby（或调用 ai-bridge 的 any_standby 工具）开启待命，或运行成员连接端。" % pid, session, []
         mode = room.member_mode(pid, mode)
         # 待命端默认只读：会话是干活模式，也要这个联系人自己允许改文件才真的进 work。
@@ -319,6 +321,21 @@ class Broker:
         if not self._valid(task):
             raise MemberError("任务已取消，禁止继续执行", 410)
         return task
+
+    def desktop_task(self, pid: str, key: str, tid: str) -> dict[str, Any]:
+        """Resolve only a live, read-only panel dispatch for this contact."""
+        with self.condition:
+            t = self.tasks.get(tid)
+            if (not t or t["member"] != pid or t["state"] != "claimed" or t.get("binding_version") is not None
+                    or not t["worker"].startswith("panel-") or t["payload"]["mode"] != "discuss"):
+                raise MemberError("没有可读取的侧栏任务", 410)
+            args = {"worker": t["worker"], "task": tid, "lease": t["lease"]}
+        task = self._task(pid, key, args)
+        with self.condition:
+            registered = self._registered(pid, args["worker"], key)
+            if task["state"] != "claimed" or time.time() - registered["seen"] >= ttl(pid):
+                raise MemberError("侧栏任务已结束", 410)
+            return {"worker": args["worker"], "task": dict(task["payload"], lease=args["lease"])}
 
     def receive(self, pid: str, key: str, data: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -486,9 +503,12 @@ class Broker:
 
     def disconnect(self, pid: str, key: str, data: dict[str, Any]) -> dict[str, Any]:
         scope = str(data.get("room") or "")
-        self._registered(pid, str(data.get("worker") or ""), key, scope, str(data.get("binding_token") or ""))
+        registered = self._registered(pid, str(data.get("worker") or ""), key, scope, str(data.get("binding_token") or ""))
         with self.condition:
-            self.workers.pop((pid, scope) if scope else pid, None)
+            slot = (pid, scope) if scope else pid
+            if self.workers.get(slot) is not registered:
+                raise MemberError("连接端已更换")
+            self.workers.pop(slot, None)
             for task in self.tasks.values():
                 if task["member"] == pid and (not scope or task["room"] == scope) and task["state"] in ("queued", "claimed"):
                     self._state(task, "cancelled", "成员已断开连接")

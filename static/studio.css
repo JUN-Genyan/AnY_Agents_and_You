@@ -214,7 +214,6 @@ footer .row:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-m
 #mbox input:not([type=checkbox]),#mbox textarea,#mbox select{border:1px solid var(--line);border-radius:9px;font-size:13px;padding:11px 12px;background:var(--bar);color:var(--fg)}
 #mbox button{padding:9px 13px;border-radius:8px;font-size:12px}#mbox button.pri{background:var(--btn);border-color:var(--btn);color:var(--btn-fg)}
 #mbox .btns{gap:8px;margin-top:25px}.connection-heading .eyebrow{font-size:10px;letter-spacing:.05em;color:var(--mut)}
-.connection-heading .eyebrow::before{content:'+';display:inline-grid;place-items:center;width:22px;height:22px;margin-right:8px;border:1px solid var(--line);border-radius:6px;background:var(--bar);font-size:15px;color:var(--accent)}
 .connection-steps{gap:10px;margin:24px 0 30px;padding-bottom:19px;border-bottom:1px solid var(--line)}
 .connection-steps li{font-size:10px;gap:7px;white-space:normal}.connection-steps li span{width:25px;height:25px;font-size:10px;border-radius:50%;background:var(--bar)}
 .connection-steps li.active span{background:var(--btn);border-color:var(--btn);color:var(--btn-fg)}.connection-steps li.active{color:var(--fg)}

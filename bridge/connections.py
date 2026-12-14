@@ -55,6 +55,7 @@ def seen(pid, key, channel, client=""):
             if same and not client and channel == "http" and time.time() - old.get("last_seen", 0) < 3:
                 return
             data[pid] = dict(old, **{"digest": digest, "last_seen": time.time(),
+                         "mcp_seen": time.time() if channel == "mcp" else old.get("mcp_seen") if same else None,
                          "channel": old.get("channel", channel) if same and channel == "http" else channel,
                          "client": str(client or (old.get("client") if same else "") or "")[:60]})
             os.makedirs(LOG_DIR, exist_ok=True)
@@ -70,17 +71,19 @@ def status(pid):
         digest = keys.get(pid)
         with LOCK:
             evidence = (read_json(_path()) or {}).get(pid, {})
+    mcp_seen = evidence.get("mcp_seen") if digest and evidence.get("digest") == digest else None
+    mcp_recent = bool(mcp_seen and time.time() - mcp_seen <= fresh_seconds(pid))
     if spec["driver"] == "external":
         valid = bool(digest and evidence.get("digest") == digest)
         age = max(0, time.time() - evidence.get("last_seen", 0)) if valid else None
         connected = age is not None and age <= fresh_seconds(pid)
         state = "connected" if connected else "offline" if valid else "waiting" if digest else "unconfigured"
         return {"state": state, "label": {"connected": "已连接", "offline": "暂未收到新连接", "waiting": "等待对方连接", "unconfigured": "尚未配置连接"}[state],
-                "has_key": bool(digest), "last_seen": evidence.get("last_seen") if valid else None,
+                "has_key": bool(digest), "mcp_recent": mcp_recent, "last_seen": evidence.get("last_seen") if valid else None,
                 "channel": evidence.get("channel", "") if valid else "", "client": evidence.get("client", "") if valid else ""}
     valid = evidence.get("signature") == _signature(spec)
     ready = valid and evidence.get("ok") is True
-    return {"state": "ready" if ready else "failed" if valid else "unchecked", "has_key": bool(digest),
+    return {"state": "ready" if ready else "failed" if valid else "unchecked", "has_key": bool(digest), "mcp_recent": mcp_recent,
             "label": ("桥协议已验证" if spec["driver"] == "bridge" else "回调已验证" if spec["driver"] == "http" else "程序可启动") if ready else "验证失败" if valid else "未验证",
             "checked_at": evidence.get("checked_at") if valid else None, "detail": evidence.get("detail", "") if valid else "",
             "version": evidence.get("version") if valid else None}

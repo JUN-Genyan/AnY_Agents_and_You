@@ -51,6 +51,34 @@ class AgentSettings(unittest.TestCase):
         self.assertNotIn(key, text)
         self.assertNotIn('token', self.config()['values'])
 
+    def test_antigravity_desktop_is_an_explicit_separate_member(self):
+        desktop = {"host": "antigravity", "path": sys.executable, "mcp_path": str(Path(DATA, "panel.json"))}
+        registry.save_agent(dict(self.spec, id="antigravity", desktop=desktop))
+        key = access.credential("antigravity")
+        room = R.rooms.create("keep CLI", "", DATA, participants=["antigravity"])
+        api = "/api/agents/config/desktop"
+        with patch("bridge.model_catalog.capabilities", return_value={}):
+            params = {"id": "antigravity", "revision": self.config("antigravity")["revision"]}
+            self.assertEqual(call(api, params, key=key)[0], 403)
+            self.assertEqual(call(api, dict(params, revision="stale"), owner=True)[0], 400)
+            code, data = call(api, params, owner=True)
+            self.assertEqual(code, 200, data)
+            target = data["id"]
+            self.assertEqual(target, "antigravity_desktop")
+            self.assertEqual(call(api, params, owner=True)[1]["id"], target)
+            self.assertEqual(registry.get(target)["driver"], "external")
+            self.assertIs(registry.get(target)["default_join"], False)
+            self.assertEqual(registry.get("antigravity")["driver"], "cli")
+            self.assertNotIn(target, room.ais)
+            self.assertEqual(access.identify(key), "antigravity")
+            self.assertEqual(self.config(target)["values"]["desktop"], desktop)
+            message = agent_settings.install_mcp(target, False, self.config(target)["revision"])
+            self.assertIn("自动接听", message)
+            self.assertNotIn("/any_standby", message)
+            new_key = json.loads(Path(desktop["mcp_path"]).read_text("utf8"))["mcpServers"]["ai-bridge"]["headers"]["Authorization"][7:]
+            self.assertEqual(access.identify(new_key), target)
+            self.assertEqual(access.identify(key), "antigravity")
+
     def test_reopen_edit_preserves_driver_parser_env_and_session(self):
         room = R.rooms.create('settings session', '', DATA, participants=['editable'])
         room.meta['editable_session'] = 'native-session'
@@ -250,6 +278,14 @@ boxes.agentLabel.value='Renamed';boxes.agentDefaultEffort.value='low';boxes.agen
 const changes=JSON.parse(JSON.stringify(ctx.collectAgentSettings(root,config)));
 assert.equal(changes.label,'Renamed');assert.deepEqual(changes.default,['reasoning','low']);assert.equal(changes.context_window,1000000);assert.equal(changes.default_join,true);assert.equal(changes.default_permissions.work,true);assert.equal(changes.driver,undefined);assert.equal(changes.model_efforts,undefined);
 const html=ctx.agentSettingsMarkup(config);
+const agy={...config,id:'antigravity',cli_available:true,hosts:[{id:'antigravity'}],values:{...v,desktop:{host:'antigravity'}}};
+const desktop=ctx.agentSettingsMarkup(agy,{mode:'desktop'});
+assert.match(desktop,/配置独立桌面成员/);
+assert.match(desktop,/直接 @antigravity/);
+assert.doesNotMatch(desktop,/等待待命心跳/);
+const panel={...agy,id:'antigravity_desktop',driver:'external'};
+assert.match(ctx.desktopEvidence(panel,{mcp_recent:true},{})[1],/尚未接听/);
+assert.match(ctx.desktopEvidence(panel,{},{standby:true})[1],/正在接听/);
 assert.match(html,/id="agentQuickVerify"/);assert.match(html,/id="agentContextWindow"/);assert.match(html,/id="agentAdvancedDetails"/);assert.match(html,/data-agent-list="bin"/);assert.doesNotMatch(html,/<textarea|调用参数（JSON/);
 '''
         result = subprocess.run(['node','-e',script],cwd=Path(__file__).resolve().parents[1],capture_output=True,text=True,timeout=20)

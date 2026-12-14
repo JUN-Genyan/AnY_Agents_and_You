@@ -64,6 +64,8 @@ def view(pid):
     capabilities = model_catalog.capabilities(None, pid)
     resolved = model_catalog.resolve_effective(None, pid, capabilities)
     return {"id": pid, "driver": spec["driver"], "builtin": spec["builtin"], "enabled": spec["enabled"],
+            "cli_available": bool(spec.get("cli_available")),
+            "desktop_entry": host_id == "antigravity" and install.installed(dict(host, path=desktop["mcp_path"])),
             "revision": _revision(spec), "values": values, "capabilities": capabilities,
             "program_default": {"model": resolved["default_model"], "effort": resolved["default_effort"]},
             "connection": connections.status(pid),
@@ -213,6 +215,34 @@ def save(pid, changes, revision):
         return view(pid)
 
 
+def prepare_desktop(pid, revision):
+    """Create a separate invited member. Never retarget the existing CLI's rooms or key."""
+    config = view(pid)
+    with LOCK, registry._locker():
+        registry.load()
+        source = registry.get(pid)
+        if not source or source.get("driver") not in ("cli", "acp", "codex", "claude") or _revision(source) != revision or config["revision"] != revision:
+            raise ValueError("请重新打开本机 Agent 设置")
+        desktop = config["values"]["desktop"]
+        if desktop.get("host") != "antigravity" or pid != "antigravity":
+            raise ValueError("请先选择 Antigravity 桌面应用")
+        target = "antigravity_desktop"
+        current = registry.get(target)
+        if current:
+            if (current.get("kind") == "user" or current.get("driver") != "external"
+                    or (current.get("desktop") or {}).get("host") != "antigravity"):
+                raise ValueError("桌面成员 ID 已被占用，请先检查联系人")
+            return target
+        if (target in registry._hidden_ids() or target in patches()
+                or os.path.exists(os.path.join(registry.LOG_DIR, "agents.d", target + ".json"))):
+            raise ValueError("已有同名桌面成员配置，请先恢复或检查原联系人")
+        ok, error = registry.save_agent({"id": target, "driver": "external", "label": "Antigravity 桌面",
+                                         "desktop": desktop, "enabled": True, "default_join": False})
+        if not ok:
+            raise ValueError(error)
+        return target
+
+
 def install_mcp(pid, replace_key, revision):
     """Stage a host write before replacing the contact credential."""
     import secrets
@@ -227,6 +257,8 @@ def install_mcp(pid, replace_key, revision):
             raise ValueError("请先选择桌面软件并保存设置")
         if members.broker.status(pid).get("automatic"):
             raise ValueError("请先停止此 Agent 的待命或成员连接，再应用 MCP 配置")
+        if config["desktop_entry"] and not replace_key:
+            raise ValueError("配置中已有 ai-bridge，请确认备份并替换原连接")
         if config["connection"].get("has_key") and not replace_key:
             raise ValueError("应用 MCP 需要更换已有接入密钥，请先确认")
         if desktop.get("path"):
@@ -261,4 +293,8 @@ def install_mcp(pid, replace_key, revision):
                 elif path and os.path.isfile(path):
                     os.remove(path)
                 raise
+        if host["id"] == "antigravity":
+            if config["driver"] == "external":
+                return message + "。刷新 MCP 后，在 Antigravity App 会话侧栏打开「AnY 自动接听」，保持加载即可。"
+            return message + "。本机联系人由 CLI 接收 @，无需待命命令。要由桌面回复，请配置独立桌面成员。"
         return message + "。请重启桌面软件，并在要接入的会话中开启 /any_standby。"

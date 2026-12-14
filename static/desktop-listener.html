@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AnY 自动接听</title>
+<style>
+:root{color-scheme:light dark;font:14px/1.6 system-ui,sans-serif}
+body{margin:20px;overflow-wrap:anywhere}
+h1{font-size:17px;margin:0 0 16px}
+p{opacity:.78}
+button{font:inherit;border-radius:8px;background:transparent;color:inherit;padding:6px 14px;border:1px solid GrayText;cursor:pointer}
+#state::before{content:"";display:inline-block;background:GrayText;width:9px;height:9px;border-radius:50%;margin-right:8px}
+#state.live::before{background:#259665}
+</style>
+<h1>AnY 自动接听</h1>
+<strong id="state" role="status">正在连接…</strong>
+<p>保持侧栏加载。收到受邀会话的任务时，会在当前项目新开对话并请求模型回复，可能消耗模型额度。仅接收讨论任务。</p>
+<button type="button" id="stop" hidden>停止接听</button>
+<script>
+'use strict';
+const state = document.getElementById('state'), stop = document.getElementById('stop');
+const pending = new Map(), worker = 'panel-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join('');
+let seq = 0, running = false, lastTask = '';
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+function send(msg) { parent.postMessage({jsonrpc:'2.0', ...msg}, '*'); }
+function request(method, params) {
+  return new Promise((resolve, reject) => {
+    const id = ++seq;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(Error('桌面应用响应超时，请重新打开侧栏。'));
+    }, 30000);
+    pending.set(id, msg => {
+      clearTimeout(timer);
+      if (msg.error || msg.result?.isError) reject(Error(msg.error?.message || msg.result?.content?.[0]?.text || '桌面应用未接受请求。'));
+      else resolve(msg.result);
+    });
+    send({id, method, params});
+  });
+}
+function listen(disconnect = false) {
+  return request('tools/call', {name:'desktop_listen', arguments:{worker, disconnect}});
+}
+function finish(text) {
+  running = false;
+  state.textContent = text;
+  state.className = '';
+  stop.hidden = true;
+}
+stop.onclick = () => {
+  finish('已停止接听。重新打开侧栏可再次连接。');
+  listen(true).catch(() => finish('已停止轮询，连接将在心跳超时后释放。'));
+};
+window.addEventListener('message', event => {
+  const msg = event.data;
+  if (event.source !== parent || msg?.jsonrpc !== '2.0') return;
+  if (msg.method === 'ui/resource-teardown') {
+    if (running) stop.click();
+    send({id:msg.id, result:{}});
+  } else if (!msg.method && pending.has(msg.id)) {
+    pending.get(msg.id)(msg);
+    pending.delete(msg.id);
+  }
+});
+async function start() {
+  const info = await request('ui/initialize', {protocolVersion:'2026-01-26',
+    appInfo:{name:'any-desktop-listener',version:'1.0.0'}, appCapabilities:{}});
+  send({method:'ui/notifications/initialized'});
+  const caps = info.hostCapabilities || {};
+  if (!caps.serverTools || !caps.message || !/antigravity/i.test(info.hostInfo?.name || '')) {
+    finish('请在支持消息发送的 Antigravity App 会话侧栏打开，或使用 AnY 的 CLI 直连。');
+    return;
+  }
+  running = true;
+  stop.hidden = false;
+  while (running) {
+    const result = await listen();
+    if (!running) break;
+    const data = JSON.parse(result.content[0].text);
+    if (data.status === 'stopped' || data.status === 'expired') {
+      finish(data.status === 'expired' ? '已达到最长接听时长。' : 'AnY 已停止接听。');
+      break;
+    }
+    if (data.status !== 'idle' && data.status !== 'task') throw Error('接听状态异常。');
+    state.className = 'live';
+    state.textContent = data.task ? '已接单，等待桌面回复' : '正在接听';
+    if (!data.task) { await sleep(250); continue; }
+    if (data.task === lastTask) { await sleep(3000); continue; }
+    lastTask = data.task;
+    await request('ui/message', {role:'user', _meta:{'com.google.antigravity/message':{target:'new'}},
+      content:[{type:'text', text:'请调用 ai-bridge 的 desktop_task，参数 task 为 ' + data.task +
+        '。若已失效请停止。只讨论，不执行命令或改文件。按返回的 task.prompt 作答，用返回的 worker、task.id 和 task.lease 调用 reply_task 提交一次（ok=true，text 为回复），然后结束本次对话。'}]});
+  }
+}
+if (window !== parent) start().catch(error => {
+  if (!running && seq > 1) return;
+  if (running) listen(true).catch(() => {});
+  finish('接听中断。' + error.message);
+});
+</script>
+</html>

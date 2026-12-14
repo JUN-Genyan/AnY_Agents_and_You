@@ -548,7 +548,7 @@ def _group_discovery_items(detected):
         if is_desktop and pid not in seen_desktop:
             seen_desktop.add(pid)
             status = ("已验证" if item.get("connected") else "待信任/配对") if is_bridge else (
-                "MCP 待命中" if item.get("desktop_standby") else (
+                "MCP 待命中" if item.get("desktop_standby") else "MCP 已连接，未接听" if item.get("desktop_recent") else (
                     "已配置" if (item.get("desktop_configured") or item.get("mcp_configured") or item.get("mcp_installed")) else "未配置"))
             desktop.append({"id": pid, "label": item.get("desktop_label") or item.get("label") or pid, "status": status,
                             "via": "bridge" if is_bridge else "mcp",
