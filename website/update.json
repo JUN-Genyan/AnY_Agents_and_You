@@ -1,28 +1,28 @@
 {
   "app": "AnY",
-  "version": "2.8.77",
-  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.77.exe",
-  "sha256": "7f507ced20cf099d7719d98e39a5c910bbca37901f3167c5587b80332f701c2a",
-  "size": 157686070,
-  "notes": "桌面设置支持搜索，手机直连码按需生成和作废，设备审批可区分多个请求，撤销后立即刷新。CLI 新增 status、settings 和扫码连接，显示当前主机。Windows、macOS 和 MCP 为 2.8.77，CLI 为 2.8.67。Windows 安装包未签名。",
-  "windows_release": "v2.8.77-unsigned-windows",
-  "companion_version": "2.8.77",
+  "version": "2.8.79",
+  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.79.exe",
+  "sha256": "1c9a9fe119591ec5c71ff570a012d1c624188841b49af41490f05f8bc9c1cc00",
+  "size": 157700567,
+  "notes": "新增跨主机切换与独立主机窗口、移动端工作台底部导航、设备撤权按作用域区分，并将论道收拢进右侧栏与独立总结卡片。Windows 与 MCP 为 2.8.79，CLI 为 2.8.69；macOS 桌面安装包因 Apple 芯片 CI 排队受阻暂留 2.8.77（支持热更至 2.8.79 业务包）。Windows 安装包未签名。",
+  "windows_release": "v2.8.79-unsigned-windows",
+  "companion_version": "2.8.79",
   "macos_version": "2.8.77",
   "macos_release": "v2.8.77-macos-electron",
   "runtime_abi": 1,
   "portable": {
-    "version": "2.8.77",
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.77.exe",
-    "sha256": "cc002ff2c646ab2d1915e5cd7e1948398a28fc18a4a5c86bf31bfb7e8aa4ae87",
-    "size": 16123295
+    "version": "2.8.79",
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.79.exe",
+    "sha256": "22cf31526e9e95c8c902653a15ee81957a65f8270892bf59870ee31be2918404",
+    "size": 16131375
   },
   "bundle": {
-    "version": "2.8.77",
+    "version": "2.8.79",
     "api_revision": 3,
     "runtime_abi": 1,
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.77.zip",
-    "sha256": "4020e3b4aa3ba874789b230473dac5a5d7a5e6335ae12cd2dfbffd072483ad5c",
-    "size": 1551644,
-    "notes": "整合账号与设备设置，支持搜索、按需生成直连码、按请求审批和撤销后刷新。"
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.79.zip",
+    "sha256": "9fbc89e3857d634904279361b193fc3d686e2784b6b74243a1d8c8e9436e78fe",
+    "size": 1559367,
+    "notes": "支持主机切换、移动端导航与分级撤权，并将论道收拢进右侧栏与独立总结卡片。"
   }
 }
