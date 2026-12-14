@@ -20,6 +20,10 @@ class Backend:
     def call(self, path, data=None):
         if path == "/api/rooms":
             return {"rooms": [], "projects": []}
+        if path.endswith("/state"):
+            return {"title": "Host fixture"}
+        if "/messages?" in path:
+            return {"messages": [], "next": 0}
         if path == "/api/devices":
             return {"can_manage": True, "devices": [{"id": "same", "label": "Phone"},
                                                     {"id": "current", "label": "Here", "current": True}]}
@@ -65,6 +69,7 @@ class HostSwitchTests(unittest.TestCase):
                 with patch.object(cli_remote.RemoteClient, "call", return_value={"rooms": []}):
                     # TextArea binds F6 to select-line. Test with chat focused as well as home.
                     app.select_room("fixture")
+                    await self.wait(pilot, lambda: app.state.get("title") == "Host fixture")
                     app.composer.prompt.focus()
                     app.composer.set_text("draft on original host")
                     await pilot.press("f6", "down", "enter")
