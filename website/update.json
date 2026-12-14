@@ -1,28 +1,28 @@
 {
   "app": "AnY",
-  "version": "2.8.74",
-  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.74.exe",
-  "sha256": "48a25ecebf79747fa2d1f0c9a2755afe23fd0a59182a9ecd881fb5eb46640c8f",
-  "size": 157653132,
-  "notes": "CLI /model 改为交互式选择器：方向键选择成员、模型与思考强度，当前值高亮标记，Esc 逐级返回，完整参数写法不变；会议规则明确引用或评价他人发言时写名字不加 @，避免无意唤醒对方空耗额度。Windows / macOS / MCP 为 2.8.74，CLI 为 2.8.64。Windows 安装包未签名。",
-  "windows_release": "v2.8.74-unsigned-windows",
-  "companion_version": "2.8.74",
-  "macos_version": "2.8.74",
-  "macos_release": "v2.8.74-macos-electron",
+  "version": "2.8.77",
+  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.77.exe",
+  "sha256": "7f507ced20cf099d7719d98e39a5c910bbca37901f3167c5587b80332f701c2a",
+  "size": 157686070,
+  "notes": "桌面设置支持搜索，手机直连码按需生成和作废，设备审批可区分多个请求，撤销后立即刷新。CLI 新增 status、settings 和扫码连接，显示当前主机。Windows、macOS 和 MCP 为 2.8.77，CLI 为 2.8.67。Windows 安装包未签名。",
+  "windows_release": "v2.8.77-unsigned-windows",
+  "companion_version": "2.8.77",
+  "macos_version": "2.8.77",
+  "macos_release": "v2.8.77-macos-electron",
   "runtime_abi": 1,
   "portable": {
-    "version": "2.8.74",
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.74.exe",
-    "sha256": "2019047f791b0cdf194a3972eab5d59d5ac2683a588beca045bec19081d9e038",
-    "size": 16103544
+    "version": "2.8.77",
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.77.exe",
+    "sha256": "cc002ff2c646ab2d1915e5cd7e1948398a28fc18a4a5c86bf31bfb7e8aa4ae87",
+    "size": 16123295
   },
   "bundle": {
-    "version": "2.8.74",
+    "version": "2.8.77",
     "api_revision": 3,
     "runtime_abi": 1,
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.74.zip",
-    "sha256": "ab77557af0811921399819878e3c31dc486f5fb0fb0d863bcf178ba74fb415ac",
-    "size": 1532092,
-    "notes": "CLI /model 交互式选择器；会议规则明确引用他人发言不加 @，避免误唤醒。"
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.77.zip",
+    "sha256": "4020e3b4aa3ba874789b230473dac5a5d7a5e6335ae12cd2dfbffd072483ad5c",
+    "size": 1551644,
+    "notes": "整合账号与设备设置，支持搜索、按需生成直连码、按请求审批和撤销后刷新。"
   }
 }
