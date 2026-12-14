@@ -9,7 +9,7 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Select, Static
 
-from .cli import CliError
+from .cli import CliError, target_label
 from .cli_account import ERRORS, account_display_label, available_providers, cloud
 
 
@@ -18,6 +18,8 @@ async def account_request(client, action, **data):
 
 
 async def account_state(client):
+    if getattr(client, "base", ""):
+        return "remote", {}
     caps = dict(await account_request(client, "capabilities") or {})
     if not caps.get("enabled"):
         return "unavailable", caps
@@ -32,6 +34,7 @@ async def account_state(client):
 
 
 ACCOUNT_LABELS = {
+    "remote": "远程主机 · 设备",
     "loading": "AnY 账号 · 检查中",
     "unavailable": "AnY 账号 · 暂不可用",
     "signed_in": "AnY 账号 · 已登录",
@@ -74,6 +77,7 @@ class AccountScreen(ModalScreen):
         terms.append(" · ")
         terms.append("隐私政策", style=f"underline link {base}/cloud-privacy.html")
         with VerticalScroll(id="account-dialog"):
+            yield Static(target_label(self.client), markup=False)
             yield Static(ACCOUNT_LABELS["loading"], id="account-heading", markup=False)
             yield Select([], prompt="选择登录方式", id="account-provider")
             yield Static(terms, id="account-terms")
@@ -84,7 +88,9 @@ class AccountScreen(ModalScreen):
             with Horizontal(id="account-actions"):
                 yield Button("登录", id="account-login", variant="primary")
                 yield Button("退出账号", id="account-logout")
+                yield Button("设备列表", id="account-devices")
                 yield Button("关闭", id="account-close")
+            yield Static("", id="account-device-list", markup=False)
 
     def on_mount(self):
         self.update_controls()
@@ -112,6 +118,28 @@ class AccountScreen(ModalScreen):
         logout.display = self.account_status == "signed_in"
         logout.disabled = self.busy
 
+    @on(Button.Pressed, "#account-devices")
+    @work(exclusive=True, group="account-devices")
+    async def show_devices(self):
+        panel = self.query_one("#account-device-list", Static)
+        lines = []
+        try:
+            result = await asyncio.to_thread(self.client.call, "/api/devices")
+            lines.append(f"主机授权 · 待审批 {len(result.get('pending_requests', []))}（/device pending）")
+            for row in result.get("devices", []):
+                state = "已过期" if row.get("expired") else "在线" if row.get("online") else "离线"
+                lines.append(f"{row['label']} · {state} · {row['id']}")
+            lines.append("撤销主机访问请使用 any device revoke <设备ID>。")
+            if self.account_status == "signed_in":
+                cloud_devices = await account_request(self.client, "devices")
+                lines.append("云账号登录 · 下线不撤销主机授权")
+                for row in cloud_devices.get("devices", []):
+                    lines.append(f"{row['name']} · {row['id']}" + ("（本机）" if row.get("current") else ""))
+                lines.append("下线请使用 any account revoke <设备ID>。")
+        except CliError as error:
+            lines.append(str(error))
+        panel.update("\n".join(lines))
+
     @on(Select.Changed, "#account-provider")
     def provider_changed(self):
         self.update_controls()
@@ -123,8 +151,11 @@ class AccountScreen(ModalScreen):
             providers = available_providers(self.caps)
             self.query_one(Select).set_options([(label, key) for key, label in providers.items()])
             self.update_controls()
-            if self.logout_requested and self.account_status == "signed_in":
-                self.feedback("退出后，共用这个后台的桌面端和 CLI 都将退出账号。")
+            if self.account_status == "remote":
+                self.feedback("当前使用主机授权。管理本机云账号请运行 any --host local account status。")
+                self.show_devices()
+            elif self.logout_requested and self.account_status == "signed_in":
+                self.feedback("退出后，共用这个后台的桌面端和 CLI 都将退出账号。主机授权仍然有效。")
                 self.query_one("#account-logout", Button).focus()
             elif providers and self.account_status == "signed_out":
                 self.query_one(Select).focus()

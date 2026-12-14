@@ -129,6 +129,43 @@ class CojamCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["messages"], [])
 
+    def test_settings_roundtrip_status_and_unavailable_qr(self):
+        def run(*args):
+            result = self.command(*args, "--json")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+        key = "approval_timeout_seconds"
+        original = run("settings", "get", key)["value"]
+        try:
+            self.assertEqual(run("settings", "set", key, "120")["value"], 120)
+            client = LocalClient(self.port)
+            self.assertEqual(client.call("/api/settings/app")["settings"][key], 120)
+            client.call("/api/settings/app", {key: 150})
+            self.assertEqual(run("settings", "list")["settings"][key], 150)
+            self.assertNotEqual(self.command("settings", "set", key, "999").returncode, 0)
+            self.assertIn(str(self.port), run("status")["target"])
+            missing = self.command("device", "qr")
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("any network status", missing.stderr)
+            code = run("device", "qr", "--base", "https://any.example.test")
+            self.assertIn("&quick=1", code["url"])
+            self.assertEqual(code["ttl_seconds"], 2592000)
+            self.assertEqual(self.command("device", "cancel", code["id"]).returncode, 0)
+        finally:
+            self.command("settings", "set", key, str(original))
+
+    def test_connect_targets_and_remote_identity(self):
+        from bridge.cli import target_label
+        from bridge.cli_remote import RemoteClient, parse_connect_target
+        base = "https://host.example"
+        self.assertEqual(target_label(RemoteClient(base, "fixture", "studio")), "远程 · studio")
+        self.assertEqual(parse_connect_target(base)["base"], base)
+        self.assertEqual(parse_connect_target(base + "/enroll#code=abc.def&quick=1")["code"], "abc.def")
+        for suffix in ("/join#invite=secret", "/enroll", "/enroll#device=x&quick=1", "/?q=1", "/enroll#code=a&code=b"):
+            with self.assertRaises(CliError):
+                parse_connect_target(base + suffix)
+
     def test_device_pair_command_uses_host_confirmation(self):
         result = self.command("device", "pair", "https://host.example")
         self.assertEqual(result.returncode, 0, result.stderr)

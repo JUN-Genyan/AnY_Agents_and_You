@@ -332,10 +332,13 @@ any --help</code></pre>
                   <tr data-doc-row><td><code>any network status</code></td><td>查看当前网络模式（仅本机 / 私有网络自动直连 / 自定义域名与反代）与推荐主入口地址</td></tr>
                   <tr data-doc-row><td><code>any network mode &lt;local_only|direct|custom_domain&gt;</code></td><td>切换主机网络访问模式</td></tr>
                   <tr data-doc-row><td><code>any network set-url https://...</code></td><td>保存自定义对外访问域名并切换为 <code>custom_domain</code> 模式</td></tr>
+                  <tr data-doc-row><td><code>any status [--json]</code></td><td>查看当前主机、网络、授权设备、成员和任务</td></tr>
+                  <tr data-doc-row><td><code>any settings list</code> / <code>get 字段</code> / <code>set 字段 值</code></td><td>在主机上查看或修改桌面共用设置，可加 <code>--json</code></td></tr>
+                  <tr data-doc-row><td><code>any device qr [--ttl 30d] [--json]</code> / <code>any device cancel &lt;接入码ID&gt;</code></td><td>生成或作废一次性直连码。新码替代旧直连码，已授权设备不受影响</td></tr>
                   <tr data-doc-row><td><code>any device list</code> / <code>any device pending [--json]</code></td><td>列出已配对设备与执行设备 / 查看待审批的设备登录请求</td></tr>
                   <tr data-doc-row><td><code>any device add [--label 名称] [--base URL] [--ttl 30d]</code></td><td>自动选用推荐主入口并生成设备配对链接（支持 <code>7d</code> / <code>30d</code> / <code>90d</code> / <code>never</code>）</td></tr>
                   <tr data-doc-row><td><code>any device pair [BASE] [--ttl ...]</code> / <code>pair-status</code></td><td>生成一次性个人设备配对链接及查询配对状态</td></tr>
-                  <tr data-doc-row><td><code>any device approve &lt;6位验证码&gt; [--replace | --new] [--ttl ...]</code></td><td>输入新设备显示的 6 位验证码批准登录</td></tr>
+                  <tr data-doc-row><td><code>any device approve [请求ID或配对ID] &lt;6位验证码&gt; [--replace | --new] [--ttl ...]</code></td><td>配对链接必须附带配对 ID。地址登录可仅用 6 位码</td></tr>
                   <tr data-doc-row><td><code>any device reject &lt;请求ID&gt;</code> / <code>revoke &lt;设备ID&gt;</code> / <code>config &lt;设备ID&gt;</code></td><td>拒绝待审请求、撤销已配对设备或修改名称/有效期</td></tr>
                   <tr data-doc-row><td><code>any device pause</code> / <code>resume</code> / <code>workspace</code></td><td>暂停/恢复远程派活，或按会话开放/收回工作目录的远程干活权限</td></tr>
                   <tr data-doc-row><td><code>any device worker-create</code> / <code>worker-revoke</code></td><td>为多台外部 Agent 生成或撤销统一执行设备凭证</td></tr>
@@ -371,7 +374,7 @@ any --help</code></pre>
                 <tbody>
                   <tr data-doc-row><td><code>any login [--provider google|microsoft|github|email]</code></td><td>登录 AnY 云账号（免登录可正常使用全部本地功能）</td></tr>
                   <tr data-doc-row><td><code>any logout</code></td><td>退出当前后台已登录的云账号</td></tr>
-                  <tr data-doc-row><td><code>any account [status]</code></td><td>查看当前后台云账号登录状态</td></tr>
+                  <tr data-doc-row><td><code>any account [status] [--json]</code></td><td>查看当前后台云账号登录状态</td></tr>
                   <tr data-doc-row><td><code>any account devices [--json]</code></td><td>列出当前账号名下已登记设备与设备 ID</td></tr>
                   <tr data-doc-row><td><code>any account rename "设备名"</code> / <code>revoke &lt;ID&gt;</code> / <code>pair [--json]</code></td><td>重命名当前设备、下线指定设备或生成一次性同账号添加设备链接</td></tr>
                 </tbody>
@@ -408,14 +411,15 @@ any</code></pre>
               <pre><code>any network mode direct
 any device add --label "出差笔记本" --ttl 30d
 # 在笔记本执行 any connect 后，回到主机输入 6 位码批准：
-any device approve 482917</code></pre>
+any device pending
+any device approve &lt;配对ID&gt; 482917</code></pre>
             </div>
             <div class="cli-code-block">
               <div class="cli-code-head">
                 <span>远程电脑侧：连接并切换默认主机</span>
                 <button type="button" class="cli-copy-btn" data-copy-code>复制</button>
               </div>
-              <pre><code>any connect "https://你的主机地址/pair?..."
+              <pre><code>any connect "https://你的主机地址/enroll#code=配对凭证"
 any hosts list
 any use home-pc
 any open</code></pre>

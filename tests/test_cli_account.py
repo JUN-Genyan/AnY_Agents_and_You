@@ -26,6 +26,14 @@ class CliAccountTests(unittest.TestCase):
             result = main(list(args))
         return result, out.getvalue(), err.getvalue()
 
+    def test_account_status_json_omits_private_session_fields(self):
+        self.client.call.side_effect = [{"enabled": True, "signed_in": True},
+                                        {"account": "fixture", "token": "private-session"}]
+        code, output, errors = self.run_any("account", "status", "--json")
+        self.assertEqual((code, errors), (0, ""))
+        self.assertTrue(json.loads(output)["signed_in"])
+        self.assertNotIn("private-session", output)
+
     def test_oauth_uses_existing_backend_and_reports_verified_result(self):
         self.client.call.side_effect = [
             {"ok": True}, {"enabled": True, "oauth": ["azure"], "consent_version": "fixture"},

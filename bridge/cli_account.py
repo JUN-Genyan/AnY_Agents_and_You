@@ -175,6 +175,12 @@ def run_account(client: LocalClient, args: Namespace) -> int:
         action = "logout" if args.command == "logout" else args.account_action or "status"
         if action == "status":
             caps = cloud(client, "capabilities")
+            if getattr(args, "json", False):
+                session = cloud(client, "session") if caps.get("enabled") and caps.get("signed_in") else {}
+                print(json.dumps({"enabled": bool(caps.get("enabled")), "signed_in": bool(session.get("account")),
+                                  "label": account_display_label(session) if session.get("account") else ""},
+                                 ensure_ascii=False))
+                return 0
             if not caps.get("enabled"):
                 print("当前后台未开放云账号。")
             elif caps.get("signed_in"):

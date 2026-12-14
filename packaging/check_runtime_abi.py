@@ -41,6 +41,8 @@ def check_tree(root: Path | None = None) -> list[str]:
     for file_path in files:
         tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
         file_allowed = allowed | (_CLI_ONLY_PACKAGES if file_path.name in _CLI_ONLY_FILES else set())
+        if file_path.name == "terminal_qr.py":
+            file_allowed = file_allowed | {"qrcode"}
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:

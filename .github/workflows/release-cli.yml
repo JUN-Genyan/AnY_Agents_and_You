@@ -61,6 +61,8 @@ jobs:
           GIT_CEILING_DIRECTORIES: ${{ github.workspace }}/.test-tmp
         run: |
           set -e
+          python -m unittest test_cli.CojamCliTest.test_settings_roundtrip_status_and_unavailable_qr test_cli.CojamCliTest.test_connect_targets_and_remote_identity
+          python -m unittest test_devices.DeviceHTTP.test_quick_rotation_and_cancel_do_not_revoke_other_devices test_devices.DeviceHTTP.test_pending_pairs_are_scoped_to_id_and_redacted test_devices.DeviceHTTP.test_local_only_cold_start_can_activate_and_close_a_listener
           python -m unittest test_workdir.T.test_undo_protects_previously_ignored_paths_and_unverified_legacy_additions
           python -m unittest test_app_settings.AppSettingsTest.test_export_contains_meetings_and_config_but_not_credentials
           python -m unittest test_detached_jobs.DetachedJobsTests.test_reattach_checks_permissions_and_restores_retry_device

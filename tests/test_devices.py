@@ -855,6 +855,69 @@ class DeviceHTTP(unittest.TestCase):
         finally:
             call("/api/settings/network", {"mode": "direct"}, token=web.RT_TOKEN)
 
+    def test_quick_rotation_and_cancel_do_not_revoke_other_devices(self):
+        def issue():
+            status, body, _ = call("/api/devices/code", {"base": "https://host.example", "quick": True},
+                                   token=web.RT_TOKEN)
+            self.assertEqual(status, 200)
+            return body_json(body)
+
+        first = issue()
+        self.assertEqual(first["ttl_seconds"], devices.DEVICE_TTL)
+        status, body, _ = call("/api/devices/enroll", {"code": first["code"]})
+        self.assertEqual(status, 200)
+        approved = body_json(body)
+        self.assertEqual(approved["device"]["expires_at"] - approved["device"]["created"], devices.DEVICE_TTL)
+        second, third = issue(), issue()
+        self.assertEqual(call("/api/devices/enroll", {"code": second["code"]})[0], 401)
+        self.assertEqual(call("/api/devices/code/cancel", {"id": third["id"]}, token=approved["token"])[0], 403)
+        self.assertEqual(call("/api/devices/code/cancel", {"id": third["id"]}, token=web.RT_TOKEN)[0], 200)
+        self.assertEqual(call("/api/devices/enroll", {"code": third["code"]})[0], 401)
+        self.assertEqual(call("/api/rooms", token=approved["token"])[0], 200)
+
+    def test_pending_pairs_are_scoped_to_id_and_redacted(self):
+        def pair(name):
+            code = body_json(call("/api/devices/code", {"personal": True, "label": name}, token=web.RT_TOKEN)[1])
+            pending = body_json(call("/api/devices/enroll", {"code": code["code"]})[1])
+            return code["id"], pending
+
+        a, first = pair("tablet-A")
+        b, second = pair("tablet-B")
+        rows = body_json(call("/api/devices/pending", token=web.RT_TOKEN)[1])["requests"]
+        self.assertEqual({r["id"] for r in rows if r["kind"] == "pair" and r["id"] in (a, b)}, {a, b})
+        for row in rows:
+            self.assertFalse({"check", "secret_hash", "token"} & row.keys())
+        self.assertEqual(call("/api/devices/pending/reject", {"id": a}, token=web.RT_TOKEN)[0], 200)
+        self.assertNotEqual(call("/api/devices/restore", {"token": first["token"]})[0], 200)
+        self.assertEqual(call("/api/devices/pending/approve", {"id": b, "check": second["check"]},
+                              token=web.RT_TOKEN)[0], 200)
+        self.assertEqual(call("/api/devices/restore", {"token": second["token"]})[0], 200)
+
+    def test_local_only_cold_start_can_activate_and_close_a_listener(self):
+        from bridge import network_settings
+        listeners = web.RemoteListeners(srv)
+        original = network_settings.load()
+        self.addCleanup(network_settings.save, mode=original["mode"], custom_base_url=original["custom_base_url"])
+        self.addCleanup(listeners.close)
+        with patch.object(srv, "remote_listeners", listeners, create=True), \
+                patch.object(common, "lan_ipv4", return_value="127.0.0.1"), \
+                patch.dict(os.environ, {"ROUNDTABLE_LAN_PORT": "0"}), \
+                patch.object(web.tls, "explicit_cert_pair", return_value=None), \
+                patch.object(web, "start_tailscale_listener", return_value=(None, None)), \
+                patch.object(web.tls, "tailscale_https_status", return_value={}):
+            network_settings.save(mode="local_only")
+            listeners.refresh()
+            self.assertIsNone(srv.lan_url)
+            self.assertEqual(call("/api/devices/code", {"quick": True, "base": "https://host.example"},
+                                  token=web.RT_TOKEN)[0], 409)
+            response = call("/api/settings/network", {"mode": "direct"}, token=web.RT_TOKEN)
+            url = body_json(response[1])["network"]["lan_url"]
+            with urllib.request.urlopen(url + "/api/server/info", timeout=3) as result:
+                self.assertEqual(result.status, 200)
+            call("/api/settings/network", {"mode": "local_only"}, token=web.RT_TOKEN)
+            self.assertIsNone(srv.lan_url)
+            self.assertFalse(listeners.extras)
+
     def test_quick_qr_direct_enroll_deduplicates_client_id_and_persists_cookie(self):
         # Local host issues a quick Antigravity-style QR code (no 6-digit round trip)
         st, body, _ = call(

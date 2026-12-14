@@ -3827,8 +3827,6 @@ body.ui-high-contrast{--line:color-mix(in srgb,var(--fg) 42%,transparent)}
 body.ui-high-contrast button,body.ui-high-contrast input,body.ui-high-contrast textarea,body.ui-high-contrast select,body.ui-high-contrast .settings-group,body.ui-high-contrast .composer-box{border-width:1.5px}
 .remote-qr-card{border:1px solid var(--line);border-radius:14px;padding:16px;background:color-mix(in srgb,var(--soft) 55%,var(--bar))}
 .remote-qr-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-.remote-qr-switch{display:inline-flex;align-items:center;gap:8px;padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--bar);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
-.remote-qr-switch input{width:15px;height:15px;margin:0;accent-color:var(--btn);cursor:pointer}
 .remote-qr-body{display:grid;grid-template-columns:188px minmax(0,1fr);gap:18px;margin-top:14px;align-items:start}
 .remote-qr-visual{display:flex;flex-direction:column;align-items:center;gap:8px}
 .remote-qr-box{width:184px;height:184px;padding:8px;border-radius:12px;border:1px solid var(--line);background:#ffffff;display:grid;place-items:center}
@@ -3839,6 +3837,31 @@ body.ui-high-contrast button,body.ui-high-contrast input,body.ui-high-contrast t
 .remote-qr-addr select{width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bar);color:var(--fg);font:inherit}
 .remote-qr-addr-single{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--mut)}
 .remote-qr-addr-single code{font-size:12px;color:var(--fg);background:var(--bar);border:1px solid var(--line);border-radius:6px;padding:2px 7px;overflow-wrap:anywhere}
-.remote-qr-steps{margin:0;padding-left:18px;font-size:12.5px;color:var(--mut);line-height:1.65;display:flex;flex-direction:column;gap:4px}
 .remote-qr-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px}
 @media(max-width:760px){.field-row{grid-template-columns:1fr;gap:6px}.remote-qr-body{grid-template-columns:1fr}}
+
+#settingsSearch { width:100%; min-width:0; margin-bottom:8px; }
+#settingsSection, #appSettingsModal [hidden] { display:none !important; }
+#appSettingsModal .settings-main, #appSettingsModal .settings-nav { min-height:0; }
+#appSettingsModal .settings-nav-group { flex-shrink:0; }
+#appSettingsModal .settings-nav-group + .settings-nav-group { margin-top:4px; padding-top:6px; }
+#mbox #appSettingsModal .settings-nav button { padding-block:5px; }
+.settings-save-bar {
+  position:sticky; bottom:-24px; margin:16px -22px -24px;
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+  padding:12px 22px; background:var(--bar); border-top:1px solid var(--line);
+}
+.settings-save-bar .hint { margin:0; }
+.remote-qr-body:has(.remote-qr-box[hidden]) { display:flex; flex-direction:column-reverse; gap:8px; }
+.remote-qr-body:has(.remote-qr-box[hidden]) .remote-qr-side { width:100%; }
+.remote-qr-visual { min-width:0; }
+.remote-qr-status { overflow-wrap:anywhere; }
+@media(max-width:680px) {
+  #mbox #appSettingsModal { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); height:82dvh; min-height:0; }
+  #mbox #appSettingsModal .settings-nav { display:none; }
+  #mbox #settingsSection { display:block !important; margin:0; flex:1; min-width:0; width:auto; min-height:40px; }
+  #mbox .settings-head h3 { display:none; }
+  #mbox .settings-head { padding:8px 16px; }
+  #mbox #appSettingsModal .settings-body { padding:14px 16px 20px; }
+  #mbox .settings-save-bar { bottom:-20px; margin:14px -16px -20px; padding:10px 16px; }
+}

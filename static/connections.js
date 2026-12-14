@@ -64,6 +64,12 @@ const DEVICE_LINK_DURATIONS = [
   ['604800', '7 天'], ['1209600', '14 天'], ['2592000', '30 天'],
   ['5184000', '60 天'], ['7776000', '90 天'], ['never', '永不过期'],
 ];
+function deviceDurationOptions(network) {
+  const selected = String(network?.device_ttl_seconds || 2592000);
+  const allowed = network?.device_ttl_options;
+  return DEVICE_LINK_DURATIONS.filter(([value]) => !allowed || value === 'never' || allowed.includes(Number(value)))
+    .map(([value, label]) => '<option value="' + value + '"' + (value === selected ? ' selected' : '') + '>' + label + '</option>').join('');
+}
 function stopConnectionWizard() {
   if (connectionWizard) {
     clearInterval(connectionWizard.timer);
@@ -169,11 +175,12 @@ function renderPendingLoginRequests(box, requests, options) {
     + '<p class="hint">请核对新设备屏幕上显示的 6 位验证码。陌生设备的请求直接点「拒绝」即可。</p>'
     + list.map(req => {
       const dup = req.duplicate_device;
-      const source = req.source ? ' · 来源 ' + req.source : '';
+      const source = (req.kind === 'pair' ? '配对链接' : '地址登录' + (req.source ? ' · ' + req.source : ''))
+        + (req.expires ? ' · ' + new Date(req.expires * 1000).toLocaleTimeString() + ' 到期' : '');
       const dupHtml = dup
         ? '<div class="pending-dup-choices" data-pending-dup="' + esc(req.id) + '">'
-          + '<label><input type="radio" name="dup_' + esc(req.id) + '" value="replace" checked><span>替换并重连已有的「' + esc(dup.label) + '」（推荐：保留原权限，旧凭证失效）</span></label>'
-          + '<label><input type="radio" name="dup_' + esc(req.id) + '" value="new"><span>作为新设备添加（自动命名为「' + esc(req.suggested_label || (req.label + ' (2)')) + '」）</span></label>'
+          + '<label><input type="radio" name="dup_' + esc(req.id) + '" value="replace"><span>替换并重连已有的「' + esc(dup.label) + '」（' + esc(dup.id) + '，保留原权限，旧凭证失效）</span></label>'
+          + '<label><input type="radio" name="dup_' + esc(req.id) + '" value="new" checked><span>作为新设备添加（自动命名为「' + esc(req.suggested_label || (req.label + ' (2)')) + '」）</span></label>'
           + '</div>'
         : '';
       return '<div class="pending-login-card" data-pending-card="' + esc(req.id) + '">'
@@ -220,7 +227,12 @@ function renderPendingLoginRequests(box, requests, options) {
     btn.onclick = async () => {
       const reqId = btn.dataset.pendingReject;
       btn.disabled = true;
-      await post('/api/devices/pending/reject', {id: reqId});
+      const [ok, result] = await post('/api/devices/pending/reject', {id: reqId});
+      if (!ok) {
+        btn.disabled = false;
+        box.querySelector('[data-pending-err="' + reqId + '"]').textContent = result?.error || '拒绝失败，请刷新后重试';
+        return;
+      }
       if (typeof opts.onChanged === 'function') await opts.onChanged();
     };
   });
@@ -673,7 +685,7 @@ async function generateDeviceCode(w) {
     if (!ok) throw Error(data.error || '生成失败');
     const issue = connectionBaseWarning(w.base);
     const box = document.getElementById('connDeviceResult');
-    box.innerHTML = quick ? '<p id="connDeviceLinkStatus">用手机相机或浏览器扫码即可直接进入 AnY，无需 6 位验证码。</p>'
+    box.innerHTML = quick ? '<p id="connDeviceLinkStatus">10 分钟内扫码即可直接进入 AnY，免确认。上一个直连码已作废。</p>'
       + '<div class="connection-link-row"><input id="connDeviceUrl" readonly aria-label="设备接入链接"><button id="connDeviceCopy">复制接入链接</button></div>'
       + (issue ? '<p class="hint connection-base-warning">' + esc(issue) + '</p>' : '<div id="connQr" class="connection-qr" aria-label="设备接入二维码"></div>')
       : personal ? '<p id="connDeviceLinkStatus">用新设备扫码或打开链接，然后在本页输入新设备显示的 6 位验证码。</p>'
@@ -694,6 +706,17 @@ async function generateDeviceCode(w) {
       + '<div class="connection-link-row"><input id="connDeviceUrl" readonly aria-label="设备接入链接"><button id="connDeviceCopy">复制接入链接</button></div>'
       + (issue ? '<p class="hint connection-base-warning">' + esc(issue) + ' 先换一个设备能打开的地址。</p>'
                : '<div id="connQr" class="connection-qr" aria-label="设备接入二维码"></div>');
+    if (quick) {
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.textContent = '作废此码';
+      cancel.onclick = async () => {
+        const [ok, result] = await post('/api/devices/code/cancel', {id: data.id});
+        if (!ok) return wizardError(result?.error || '作废失败');
+        if (cancel.isConnected) { clearInterval(w.timer); box.textContent = '直连码已作废。'; }
+      };
+      box.append(cancel);
+    }
     document.getElementById('connDeviceUrl').value = data.url || '';
     w.deviceCopied = false;
     document.getElementById('connDeviceCopy').onclick = async event => {
@@ -729,11 +752,18 @@ async function pollPersonalEnrollment(w, id) {
   if (!wizardCurrent(w)) return;
   const approval = document.getElementById('connDeviceApproval');
   const message = document.getElementById('connDeviceLinkStatus');
-  if (!ok || !message) return;
+  if (!message) return;
+  if (!ok) {
+    if (status?.error === '接入码不存在') {
+      clearInterval(w.timer);
+      document.getElementById('connDeviceResult').textContent = '配对码已作废，请重新生成。';
+    }
+    return;
+  }
   if (approval) approval.hidden = !status.pending;
   if (status.used || status.expired) {
     clearInterval(w.timer);
-    message.textContent = status.used ? '个人设备已确认，可直接进入 AnY。' : '配对码已过期，请重新生成。';
+    document.getElementById('connDeviceResult').textContent = status.used ? '个人设备已确认，可直接进入 AnY。' : '配对码已过期，请重新生成。';
     if (status.used) {
       const [loaded, listing] = await connectionGet('/api/devices');
       if (loaded && wizardCurrent(w)) { w.devices = listing.devices; w.rooms = listing.rooms; renderDeviceList(w); }
@@ -746,8 +776,8 @@ async function pollPersonalEnrollment(w, id) {
       if (dup && w.pendingPairDupId !== dup.id) {
         w.pendingPairDupId = dup.id;
         dupBox.innerHTML = '<div class="pending-dup-choices">'
-          + '<label><input type="radio" name="pair_dup_' + esc(id) + '" value="replace" checked><span>替换并重连已有的「' + esc(dup.label) + '」（推荐：保留原权限，旧凭证失效）</span></label>'
-          + '<label><input type="radio" name="pair_dup_' + esc(id) + '" value="new"><span>作为新设备添加（自动命名为「' + esc(status.pending.suggested_label || (status.pending.label + ' (2)')) + '」）</span></label>'
+          + '<label><input type="radio" name="pair_dup_' + esc(id) + '" value="replace"><span>替换并重连已有的「' + esc(dup.label) + '」（' + esc(dup.id) + '，保留原权限，旧凭证失效）</span></label>'
+          + '<label><input type="radio" name="pair_dup_' + esc(id) + '" value="new" checked><span>作为新设备添加（自动命名为「' + esc(status.pending.suggested_label || (status.pending.label + ' (2)')) + '」）</span></label>'
           + '</div>';
       } else if (!dup) {
         w.pendingPairDupId = '';
@@ -1068,11 +1098,10 @@ function renderConnectionSetup(w) {
       + '<p id="connDeviceDupHint" class="hint device-dup-hint" hidden></p>'
       + '<label>接入地址<select id="connDeviceBase"></select></label><input id="connDeviceCustomBase" type="url" placeholder="https://example.ts.net" aria-label="自定义接入地址" hidden>'
       + '<p class="hint" id="connDeviceBaseHint"></p>'
-      + '<label>连接有效期<select id="connDeviceDuration">' + DEVICE_LINK_DURATIONS.map(([value, label]) =>
-        '<option value="' + value + '"' + (value === '2592000' ? ' selected' : '') + '>' + label + '</option>').join('') + '</select></label>'
+      + '<label>连接有效期<select id="connDeviceDuration">' + deviceDurationOptions(w.info) + '</select></label>'
       + '<details class="connection-advanced"><summary>高级：切换接入方式</summary>'
       + '<label>接入方式<select id="connDeviceType">'
-      + (deviceCanManageLocally() ? '<option value="quick" selected>扫码直连（推荐，手机扫码即进，免 6 位码）</option>' : '')
+      + (deviceCanManageLocally() ? '<option value="quick" selected>扫码直连（免确认，替代上一张直连码）</option>' : '')
       + '<option value="personal"' + (deviceCanManageLocally() ? '' : ' selected') + '>确认添加个人设备（核对 6 位验证码）</option>'
       + (deviceCanManageLocally() ? '<option value="link">生成受限直连链接（可复用，不走 6 位码）</option>' : '') + '</select></label>'
       + '</details>'

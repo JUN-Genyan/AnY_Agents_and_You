@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import sys
+import time
 from http.cookies import CookieError, SimpleCookie
 from secrets import token_hex
 from threading import Lock
@@ -333,14 +334,16 @@ def _add_device_commands(commands):
     add_dev = actions.add_parser("add", help="自动选用推荐地址，生成设备配对链接")
     add_dev.add_argument("--label", default="个人设备", help="设备名称")
     add_dev.add_argument("--base", default="", help="设备可访问的 AnY 地址，默认使用后台推荐主入口")
-    add_dev.add_argument("--ttl", default="90d", help="连接有效期（如 7d / 30d / 90d / never）")
+    add_dev.add_argument("--ttl", default="", help="连接有效期（如 7d / 30d / 90d / never）")
     add_dev.add_argument("--quick", action="store_true", help="扫码/打开即连，无需 6 位验证码确认（仅本机可用）")
     add_dev.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    qr_dev = actions.add_parser("qr", help="生成扫码直连链接（对齐 Antigravity 远程扫码，免 6 位验证码）")
+    qr_dev = actions.add_parser("qr", help="生成一次性直连二维码，作废上一个直连码（免 6 位验证码）")
     qr_dev.add_argument("--label", default="手机设备", help="设备名称")
     qr_dev.add_argument("--base", default="", help="设备可访问的 AnY 地址，默认使用后台推荐主入口")
-    qr_dev.add_argument("--ttl", default="90d", help="连接有效期（默认 90d）")
+    qr_dev.add_argument("--ttl", default="", help="连接有效期（默认 30d，可选 5m 至 90d 或 never）")
     qr_dev.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+    cancel = actions.add_parser("cancel", help="作废未使用的接入码，不撤销已连接设备")
+    cancel.add_argument("id", help="接入码 ID")
     pair = actions.add_parser("pair", help="生成一次性个人设备配对链接")
     pair.add_argument("base", nargs="?", default="", help="新设备可以访问的 AnY 地址（留空自动选用推荐主入口）")
     pair.add_argument("--label", default="个人设备")
@@ -350,7 +353,7 @@ def _add_device_commands(commands):
     status = actions.add_parser("pair-status", help="查询配对请求状态")
     status.add_argument("id")
     approve = actions.add_parser("approve", help="输入新设备上的 6 位验证码批准登录（支持 6 位码或 <code_id> <6位码>）")
-    approve.add_argument("target", help="6 位验证码（或旧版配对码 ID）")
+    approve.add_argument("target", help="请求 ID 或配对 ID，地址登录也可仅输入 6 位码")
     approve.add_argument("check", nargs="?", default="", help="当首参为配对码 ID 时填入 6 位验证码")
     dup_group = approve.add_mutually_exclusive_group()
     dup_group.add_argument("--replace", nargs="?", const="__auto__", default="", help="替换同名已有设备（保留权限，可省略设备 ID 自动匹配）")
@@ -601,6 +604,95 @@ def _run_agents(client, args):
     return payload
 
 
+def target_label(client):
+    if getattr(client, "base", ""):
+        return "远程 · " + (getattr(client, "alias", "") or client.base)
+    return f"本机 · 127.0.0.1:{client.port}"
+
+
+def host_status(client):
+    data = client.call("/api/devices")
+    network = data.get("network") or {}
+    rooms = client.call("/api/rooms").get("rooms") or []
+    agents = client.call("/api/agents?summary=1").get("agents") or []
+    return {"target": target_label(client), "host_id": (data.get("host") or {}).get("device_id"),
+            "cloud_signed_in": data.get("cloud_signed_in"), "network_mode": network.get("mode"),
+            "address": network.get("preferred_public_base") or "",
+            "devices": sum(not d.get("expired") for d in data.get("devices", [])),
+            "pending": len(data.get("pending_requests", [])), "dispatch_frozen": data.get("dispatch_frozen"),
+            "agents": sum(bool(a.get("enabled")) and a.get("kind") != "user" for a in agents),
+            "running_rooms": sum(bool(r.get("running")) for r in rooms),
+            "queued_rooms": sum(bool(r.get("queued")) for r in rooms)}
+
+
+def settings_result(client, action="list", key="", value=None):
+    if getattr(client, "base", ""):
+        raise CliError(f"{target_label(client)} · 应用设置仅主机所有者可操作，请在目标电脑运行 any --host local settings list")
+    current = client.call("/api/settings/app")["settings"]
+    result = {"target": target_label(client), "scope": "当前主机",
+              "source": client.call("/api/server/runtime").get("data", "")}
+    if action == "list":
+        return {**result, "settings": current}
+    if key not in current:
+        raise CliError("未知设置，请运行 any settings list 查看可用字段")
+    if action == "set":
+        if isinstance(current[key], bool):
+            if value.lower() not in ("true", "false"):
+                raise CliError("布尔设置只接受 true 或 false")
+            value = value.lower() == "true"
+        current = client.call("/api/settings/app", {key: value})["settings"]
+        result["saved"] = True
+    return {**result, "key": key, "value": current[key]}
+
+
+def settings_text(result):
+    lines = [f"{result['target']} · {result['scope']} · {result['source']}"]
+    rows = result["settings"] if "settings" in result else {result["key"]: result["value"]}
+    lines.extend(f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in rows.items())
+    if result.get("saved"):
+        lines.append("已保存。默认值用于后续新建的会话、邀请或审批。")
+    return "\n".join(lines)
+
+
+def pending_line(req):
+    kind = "配对链接" if req.get("kind") == "pair" else "地址登录"
+    source = req.get("source") or ""
+    deadline = time.strftime("%H:%M:%S", time.localtime(req["expires"])) if req.get("expires") else "未知"
+    dup = req.get("duplicate_device")
+    hint = f" · --replace 将替换 {dup['label']} ({dup['id']})" if dup else ""
+    return f"{req['id']}  「{req['label']}」 · {kind} {source if source != kind else ''} · {deadline} 到期{hint}"
+
+
+def approve_device(client, target, check="", replace="", **extra):
+    request_id = target if check else ""
+    payload = {"check": check or target, **extra}
+    if request_id:
+        payload["id"] = request_id
+    if replace == "__auto__":
+        rows = client.call("/api/devices/pending").get("requests") or []
+        matches = [row for row in rows if row["id"] == request_id] if request_id else [
+            row for row in rows if row.get("kind") != "pair"]
+        if len(matches) != 1 or not matches[0].get("duplicate_device"):
+            raise CliError("无法唯一确定同名设备，请用 any device pending 核对请求 ID 和替换对象")
+        payload["id"] = matches[0]["id"]
+        replace = matches[0]["duplicate_device"]["id"]
+    if replace:
+        payload["replace_device_id"] = replace
+    path = "/api/devices/approve" if request_id.startswith("code_") else "/api/devices/pending/approve"
+    return client.call(path, payload)
+
+
+def _print_qr(url):
+    if not sys.stdout.isatty():
+        return
+    try:
+        from .terminal_qr import print_qr
+    except ImportError:
+        print("当前 CLI 缺少二维码组件，请使用上方链接或更新 CLI。")
+        return
+    print_qr(url)
+
+
 def _run_device(client, args):
     if args.device_action == "list":
         return client.call("/api/devices")
@@ -612,11 +704,8 @@ def _run_device(client, args):
                 print("当前没有待审批的设备登录请求。")
                 return None
             for req in reqs:
-                src = f" · 来源 {req['source']}" if req.get("source") else ""
-                dup = req.get("duplicate_device")
-                dup_hint = f" [同名设备：{dup['label']} ({dup['id']})，可加 --replace 替换]" if dup else ""
-                print(f"  - {req['id']}  「{req['label']}」{src}{dup_hint}")
-            print("批准命令：any device approve <6位验证码> [--replace | --new]")
+                print("  - " + pending_line(req))
+            print("批准命令：any device approve <请求ID或配对ID> <6位验证码> [--replace | --new]")
             return None
         return res
     if args.device_action in ("add", "pair", "qr"):
@@ -627,6 +716,8 @@ def _run_device(client, args):
             info = client.call("/api/server/info")
             preferred = info.get("preferred_public_base") or info.get("tailscale_serve_url") or info.get("tailscale_url") or info.get("lan_url") or ""
             base = _share_base(preferred) if preferred else ""
+        if not base:
+            raise CliError("未检测到远程地址。请运行 any network status 检查网络，或提供可访问的主机地址。")
         is_quick = args.device_action == "qr" or bool(getattr(args, "quick", False))
         payload = {"base": base, "label": args.label, "personal": True}
         if is_quick:
@@ -635,10 +726,16 @@ def _run_device(client, args):
         if raw_ttl:
             payload["ttl_seconds"] = _parse_ttl_arg(raw_ttl)
         res = client.call("/api/devices/code", payload)
+        if not res.get("url"):
+            raise CliError("未生成可用的设备链接，请运行 any network status 检查网络。")
         if args.device_action in ("add", "qr") and not getattr(args, "json", False):
-            print(f"设备{'扫码直连' if is_quick else '配对'}链接：{res.get('url') or '(未检测到远程地址，请用 --base 指定)'}")
+            print(f"设备{'扫码直连' if is_quick else '配对'}链接：{res['url']}")
+            ttl = res.get("ttl_seconds", payload.get("ttl_seconds", 2592000))
+            duration = "永不过期" if ttl is None else (f"{ttl // 86400} 天" if ttl >= 86400 else f"{ttl // 60} 分钟")
+            print(f"接入码 10 分钟内一次有效，设备授权 {duration}。作废此码：any device cancel {res['id']}")
             if is_quick:
-                print("手机打开或扫码即可直接进入 AnY（10 分钟内一次有效，无需 6 位验证码；关闭重开也会保持登录）。")
+                print("此链接免确认，已替代上一张直连码。仅供本人使用。")
+                _print_qr(res["url"])
             else:
                 dup = res.get("duplicate_device")
                 if dup:
@@ -649,28 +746,9 @@ def _run_device(client, args):
     if args.device_action == "approve":
         raw_ttl = getattr(args, "ttl", "") or ""
         ttl_patch = {"ttl_seconds": _parse_ttl_arg(raw_ttl)} if raw_ttl else {}
-        replace_arg = getattr(args, "replace", "") or ""
-        if args.check:
-            payload = {"id": args.target, "check": args.check, **ttl_patch}
-            if replace_arg and replace_arg != "__auto__":
-                payload["replace_device_id"] = replace_arg
-            elif replace_arg == "__auto__":
-                st = client.call("/api/devices/code/status?id=" + quote(args.target, safe=""))
-                dup = (st.get("pending") or {}).get("duplicate_device")
-                if dup and dup.get("id"):
-                    payload["replace_device_id"] = dup["id"]
-            return client.call("/api/devices/approve", payload)
-        payload = {"check": args.target, **ttl_patch}
-        if replace_arg and replace_arg != "__auto__":
-            payload["replace_device_id"] = replace_arg
-        elif replace_arg == "__auto__":
-            pending_res = client.call("/api/devices/pending")
-            dups = [r.get("duplicate_device") for r in (pending_res.get("requests") or []) if r.get("duplicate_device")]
-            if len(dups) == 1 and dups[0].get("id"):
-                payload["replace_device_id"] = dups[0]["id"]
-            elif len(dups) > 1:
-                raise CliError("有多个同名待审批请求，请使用 --replace <旧设备ID> 明确指定要替换的设备。")
-        return client.call("/api/devices/pending/approve", payload)
+        return approve_device(client, args.target, args.check, args.replace, **ttl_patch)
+    if args.device_action == "cancel":
+        return client.call("/api/devices/code/cancel", {"id": args.id})
     if args.device_action == "reject":
         return client.call("/api/devices/pending/reject", {"id": args.id})
     if args.device_action == "config":
@@ -775,6 +853,17 @@ def main(argv=None):
                         help="本机后台端口（默认 8765 或 ROUNDTABLE_PORT）")
     parser.add_argument("--host", default="", help="指定远程主机别名（由 any connect 保存，填 local 强制使用本机）")
     commands = parser.add_subparsers(dest="command")
+    overview = commands.add_parser("status", help="查看主机、账号、设备、成员和任务状态")
+    overview.add_argument("--json", action="store_true")
+    settings = commands.add_parser("settings", help="查看或修改当前主机的应用设置")
+    operations = settings.add_subparsers(dest="operation", required=True)
+    for operation in ("list", "get", "set"):
+        op = operations.add_parser(operation)
+        if operation != "list":
+            op.add_argument("key")
+        if operation == "set":
+            op.add_argument("value")
+        op.add_argument("--json", action="store_true")
     _add_device_commands(commands)
     _add_collaboration_commands(commands)
     commands.add_parser("member", help="连接到远程 AnY 主机，可使用 --mount 挂载多个 Agent")
@@ -806,7 +895,7 @@ def main(argv=None):
     commands.add_parser("logout", help="退出此后台的云账号")
     account = commands.add_parser("account", help="查看账号状态或管理已登录设备")
     account_actions = account.add_subparsers(dest="account_action")
-    account_actions.add_parser("status", help="查看云账号状态")
+    account_actions.add_parser("status", help="查看云账号状态").add_argument("--json", action="store_true")
     devices_cmd = account_actions.add_parser("devices", help="列出当前账号的设备")
     devices_cmd.add_argument("--json", action="store_true", help="以 JSON 输出结果")
     rename = account_actions.add_parser("rename", help="重命名当前设备")
@@ -917,13 +1006,26 @@ def main(argv=None):
             return run_account(LocalClient(args.port), args)
         client: LocalClient | cli_remote.RemoteClient = remote_client if remote_client is not None else LocalClient(args.port)
         is_local = remote_client is None
-        if is_local and args.command in ("device", "network", "rooms", "messages", "send", "agents", "contact", "room"):
+        if is_local and args.command in ("status", "settings", "device", "network", "rooms", "messages", "send", "agents", "contact", "room"):
             from .cli_autostart import discover_port, server_ready
             if not server_ready(client.port):
                 state, found_port = discover_port(client.port)
                 if state == "ready":
                     client.port = found_port
-        if args.command == "device":
+        if args.command == "settings":
+            result = settings_result(client, args.operation, getattr(args, "key", ""), getattr(args, "value", None))
+            if not args.json:
+                print(settings_text(result))
+                return 0
+        elif args.command == "status":
+            result = host_status(client)
+            if not args.json:
+                print(f"{result['target']} · 主机云账号{'已登录' if result['cloud_signed_in'] else '未登录'}\n"
+                      f"网络 {result['network_mode']} · {result['address'] or '无远程入口'}\n"
+                      f"已授权 {result['devices']} 台 · 待审批 {result['pending']} · 远程派活{'已暂停' if result['dispatch_frozen'] else '正常'}\n"
+                      f"已启用成员 {result['agents']} · 运行中会话 {result['running_rooms']} · 排队中会话 {result['queued_rooms']}")
+                return 0
+        elif args.command == "device":
             result = _run_device(client, args)
             if result is None:
                 return 0

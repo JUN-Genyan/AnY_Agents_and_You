@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 import platform
+import re
 import secrets
 import sys
 import time
@@ -76,6 +77,17 @@ def parse_connect_target(raw: str) -> dict:
         raise CliError("请输入有效的主机地址或配对链接") from error
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise CliError("请输入以 http:// 或 https:// 开头的主机地址或配对链接")
+    try:
+        parsed.port
+    except ValueError as error:
+        raise CliError("主机端口无效") from error
+    if parsed.path == "/join":
+        raise CliError("会议室邀请请使用 any join <邀请链接>")
+    if (parsed.username is not None or parsed.password is not None or parsed.query or
+            not ((parsed.path in ("", "/") and not parsed.fragment) or
+                 (parsed.path == "/enroll" and re.fullmatch(
+                     r"(?:device=[\w.-]+|code=[\w.-]+(?:&quick=1)?)", parsed.fragment, re.ASCII)))):
+        raise CliError("请使用主机根地址或完整的设备配对链接")
     base = f"{parsed.scheme}://{parsed.netloc}"
     frag = parse_qs(parsed.fragment)
     code = (frag.get("code") or [""])[0].strip()
@@ -328,6 +340,7 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
             pretty = f"{check[:3]} {check[3:]}" if len(check) == 6 else check
             print(f"已向主机 {base} 提交配对请求。", file=sys.stderr)
             print(f"请在主机端输入 6 位验证码：{pretty}", file=sys.stderr)
+            print(f"主机终端运行 any device approve {parsed['code'].partition('.')[0]} <6位验证码>", file=sys.stderr)
             print("等待主机批准中…", file=sys.stderr, flush=True)
             deadline = min(time.time() + max_wait, float(body.get("expires") or (time.time() + max_wait)))
             device_info = _wait_for_approval(base, token, deadline, poll_interval)

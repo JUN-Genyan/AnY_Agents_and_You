@@ -26,7 +26,8 @@ from textual.widgets import Button, Checkbox, Input, Label, OptionList, RichLog,
 from textual.widgets.option_list import Option
 
 from . import cli_updater
-from .cli import CliError, external_contact, room_path, share_options, share_room
+from .cli import (CliError, approve_device, external_contact, pending_line, room_path, settings_result,
+                  settings_text, share_options, share_room, target_label)
 from .terminal_account import ACCOUNT_LABELS, AccountScreen, account_label, account_state
 from .terminal_brand import (
     AGENT_FALLBACKS, CORAL, GOLD, INK, MINT, MUTED_TEXT,
@@ -1004,7 +1005,7 @@ class AnYTerminal(App):
                 with VerticalScroll():
                     yield Static(id="details", markup=False)
         with Horizontal(id="terminal-footer"):
-            yield Static("正在连接本机后台…", id="status", markup=False)
+            yield Static("正在连接 " + target_label(self.client) + "…", id="status", markup=False)
             yield Button(ACCOUNT_LABELS["loading"] + " F4", id="terminal-account",
                          compact=True, classes="link-button")
 
@@ -1044,7 +1045,7 @@ class AnYTerminal(App):
             info = self.query_one("#masthead-info", Static)
         except Exception:
             return
-        cwd = os.getcwd()
+        cwd = getattr(self.client, "base", "") or os.getcwd()
         width = max(20, self.size.width - 60)
         if cell_len(cwd) > width:
             while cwd and cell_len("…" + cwd) > width:
@@ -1055,7 +1056,7 @@ class AnYTerminal(App):
         lines.append("欢迎回来\n", style=f"bold {PAPER}")
         lines.append("Agents and You\n\n", style=MUTED_TEXT)
         lines.append(cwd + "\n", style=f"dim {MUTED_TEXT}")
-        lines.append(f"本机后台 127.0.0.1:{self.client.port}  ", style=f"dim {MUTED_TEXT}")
+        lines.append(plain(target_label(self.client)) + "  ", style=f"dim {MUTED_TEXT}")
         lines.append(connection[0], style=connection[1])
         info.update(lines)
 
@@ -1383,8 +1384,8 @@ class AnYTerminal(App):
 
     def status(self, message):
         widget = self.query_one("#status", Static)
-        widget.update(plain(message))
-        widget.display = bool(message)
+        widget.update(plain(target_label(self.client) + (" · " + str(message) if message else "")))
+        widget.display = True
 
     def select_room(self, room):
         if room == self.room:
@@ -2045,6 +2046,10 @@ class AnYTerminal(App):
                 return
             self.submit("/api/discovery/connect", {"id": parts[0], "via": parts[1]}, draft=event.text)
             return
+        if command in ("settings", "hosts"):
+            self.composer.set_text("")
+            self._run_host_command(command, argument.strip())
+            return
         if command == "device":
             self.composer.set_text("")
             self._run_device_command(argument.strip())
@@ -2284,6 +2289,29 @@ class AnYTerminal(App):
         except CliError as error:
             self.notify(plain(error), severity="error", markup=False)
 
+    @work(group="host-command")
+    async def _run_host_command(self, command, argument):
+        try:
+            if command == "hosts":
+                from .cli_remote import list_hosts, use_host
+                if argument:
+                    selected = await asyncio.to_thread(use_host, argument)
+                    self.write(f"下次启动默认连接 {selected['default']}。当前会话仍在 {target_label(self.client)}。", MINT)
+                    return
+                hosts = await asyncio.to_thread(list_hosts)
+                lines = [f"当前 {target_label(self.client)} · 下次启动 {hosts['default']}",
+                         "输入 /hosts 别名 或 /hosts local 更改下次启动的主机。"]
+                lines.extend(f"{row['alias']} · {row['base']}" for row in hosts["hosts"])
+                self.write("\n".join(lines), SILVER)
+                return
+            parts = argument.split(maxsplit=2) or ["list"]
+            if {"list": 1, "get": 2, "set": 3}.get(parts[0]) != len(parts):
+                raise CliError("用法 /settings list | get 字段 | set 字段 值")
+            result = await asyncio.to_thread(settings_result, self.client, *parts)
+            self.write(settings_text(result), SILVER)
+        except CliError as error:
+            self.notify(plain(error), severity="error", markup=False)
+
     @work(group="pending-devices", exclusive=True)
     async def _poll_pending_devices(self):
         try:
@@ -2299,7 +2327,7 @@ class AnYTerminal(App):
                 continue
             self._seen_pending_devices.add(rid)
             label = plain(req.get("label") or "新设备")
-            self.notify(f"设备「{label}」正在请求登录，输入 /device approve <6位验证码> 批准或 /device pending 查看。",
+            self.notify(f"设备「{label}」正在请求登录，输入 /device approve {rid} <6位验证码> 或 /device pending 查看。",
                         title="设备用户登录请求", markup=False, timeout=15)
 
     @work(group="device-cmd")
@@ -2313,24 +2341,17 @@ class AnYTerminal(App):
                 if not reqs:
                     self.write("当前没有待审批的设备登录请求。", MUTED_TEXT)
                     return
-                lines = ["待审批的设备用户登录请求（输入 /device approve <6位码> [--replace] 批准）："]
-                for req in reqs:
-                    dup = req.get("duplicate_device")
-                    dup_note = f"  [同名：{dup['label']}，加 --replace 可替换]" if dup else ""
-                    src = f" · {req['source']}" if req.get("source") else ""
-                    lines.append(f"  · {req['id']}  「{req['label']}」{src}{dup_note}")
+                lines = [f"{target_label(self.client)} · /device approve <请求ID或配对ID> <6位码> [--replace]"]
+                lines.extend(pending_line(req) for req in reqs)
                 self.write("\n".join(lines), SILVER)
                 return
             if sub in ("approve", "批准") and len(parts) >= 2:
-                code = parts[1]
-                replace = "--replace" in parts[2:]
-                payload = {"check": code}
-                if replace:
-                    pending = await self.request("/api/devices/pending")
-                    dups = [r.get("duplicate_device") for r in (pending.get("requests") or []) if r.get("duplicate_device")]
-                    if len(dups) == 1 and dups[0].get("id"):
-                        payload["replace_device_id"] = dups[0]["id"]
-                res = await self.request("/api/devices/pending/approve", payload)
+                replace = parts[-1] == "--replace"
+                params = parts[1:-1] if replace else parts[1:]
+                if len(params) not in (1, 2):
+                    raise CliError("用法 /device approve [请求ID或配对ID] <6位码> [--replace]")
+                res = await asyncio.to_thread(approve_device, self.client, params[0],
+                                              params[1] if len(params) > 1 else "", replace="__auto__" if replace else "")
                 dev = res.get("device") or {}
                 verb = "已替换并重连设备" if res.get("replaced") else "已允许新设备登录"
                 self.write(f"{verb}：「{dev.get('label', '我的设备')}」（{dev.get('id', '')}）", MINT)
@@ -2339,7 +2360,7 @@ class AnYTerminal(App):
                 await self.request("/api/devices/pending/reject", {"id": parts[1]})
                 self.write(f"已拒绝设备登录请求：{parts[1]}", SILVER)
                 return
-            self.notify("用法 /device pending | /device approve <6位验证码> [--replace] | /device reject <请求ID>", severity="warning")
+            self.notify("用法 /device pending | /device approve [请求ID或配对ID] <6位验证码> [--replace] | /device reject <请求ID>", severity="warning")
         except CliError as error:
             self.notify(plain(error), severity="error", markup=False)
 

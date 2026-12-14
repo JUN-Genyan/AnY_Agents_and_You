@@ -344,6 +344,9 @@ def create_code(label="新设备", ttl=CODE_TTL, default_dispatch=False, *, pers
     with LOCK:
         now = time.time()
         rows = [row for row in _codes() if not row.get("used") and float(row.get("expires") or 0) > now]
+        # Only the most recent instant-access QR should grant access.
+        if quick:
+            rows = [row for row in rows if not row.get("quick")]
         record_id = "code_" + secrets.token_hex(12)
         secret = secrets.token_urlsafe(24)
         expires = int(now + max(60, int(ttl)))
@@ -468,6 +471,29 @@ def enroll(token, label="", client_id="", previous_token=""):
         record["used"] = True
         _save("device_codes.json", {"codes": rows})
         return {"token": device_token, "device": public(row)}
+
+
+def active_quick_code():
+    with LOCK:
+        now = time.time()
+        generation = _state().get("generation", 0)
+        for row in reversed(_codes()):
+            if (row.get("quick") and not row.get("used") and row["expires"] > now
+                    and row.get("generation", 0) == generation):
+                return {"id": row["id"], "expires": row["expires"]}
+        return None
+
+
+def cancel_code(code_id, *, pending_only=False):
+    """Invalidate one unused code without affecting any issued device token."""
+    with LOCK:
+        rows = _codes()
+        record = next((row for row in rows if row.get("id") == code_id), None)
+        if not record or record.get("used") or (pending_only and not record.get("pending")):
+            raise DeviceError(409, "接入码已使用或已作废，请刷新设备列表")
+        rows.remove(record)
+        _save("device_codes.json", {"codes": rows})
+        return {"ok": True, "id": code_id}
 
 
 def code_status(code_id):
@@ -612,6 +638,28 @@ def request_login(label="我的设备", source="", client_id=""):
         }
 
 
+def pending_approvals():
+    """Include both approval flows, exposing neither credentials nor check digits."""
+    with LOCK:
+        requests = [dict(row, kind="login") for row in pending_login_requests()]
+        now = time.time()
+        generation = _state().get("generation", 0)
+        active = _devices()
+        for row in _codes():
+            pending = row.get("pending")
+            if (not pending or row.get("used") or row["expires"] <= now
+                    or row.get("generation", 0) != generation):
+                continue
+            label = pending["label"]
+            dup = (_find_client_row(active, pending.get("client_id") or "", now)
+                   or _find_duplicate_row(active, label, now))
+            requests.append({"id": row["id"], "kind": "pair", "label": label,
+                             "source": "配对链接", "created": row["created"], "expires": row["expires"],
+                             "duplicate_device": public(dup) if dup else None,
+                             "suggested_label": next_unique_label(label) if dup else label})
+        return sorted(requests, key=lambda row: row["created"], reverse=True)
+
+
 def pending_login_requests():
     """Return active client-initiated login requests for host approval UI/CLI (never exposes secrets or check codes)."""
     with LOCK:
@@ -654,8 +702,9 @@ def approve_login_request(check, *, request_id="", replace_device_id="", label="
                 continue
             saved_check = str(row.get("check") or "")
             if saved_check and secrets.compare_digest(normalized.encode(), saved_check.encode()):
+                if matched is not None:
+                    raise DeviceError(409, "有多个匹配请求，请指定请求 ID")
                 matched = row
-                break
         if matched is None:
             raise DeviceError(400, "验证码不正确或登录请求已过期")
 

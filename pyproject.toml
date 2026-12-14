@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-bridge-room"
-version = "2.8.74"
+version = "2.8.75"
 description = "本机多会议室：你 + 任意几个 AI（Claude Code、Codex、Gemini CLI、自己的 harness……）一起开会、一起干活"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,7 +21,7 @@ dependencies = []
 
 [project.optional-dependencies]
 desktop = ["pywebview>=5.3"]
-cli = ["textual>=8,<9", "rich>=14.2"]
+cli = ["textual>=8,<9", "rich>=14.2", "qrcode>=8,<9"]
 dev = ["mypy>=1.11", "ruff>=0.6"]
 
 [project.scripts]

@@ -580,7 +580,7 @@
     }
     if (session) {
       pane.innerHTML = (caps.test ? '<p class="hint">测试环境</p>' : '')
-        + '<section class="settings-group"><h4>云账号同步设备</h4><p class="hint">仅用于多设备登录同一云账号与同步偏好；如需用手机远程访问本机工作区，请前往「个人设置 → 本机直连设备」生成主机链接。</p><p class="hint" data-device-limit></p>'
+        + '<section class="settings-group"><h4>云账号同步设备</h4><p class="hint">仅用于多设备登录同一云账号与同步偏好；如需用手机远程访问本机工作区，请前往「设置 → 我的设备」生成主机链接。</p><p class="hint" data-device-limit></p>'
         + (caps.pairing ? '<div class="cloud-actions"><button type="button" data-pair-create>添加设备</button>'
           + '<button type="button" data-refresh-devices>刷新设备列表</button></div><div class="cloud-pairing" data-pair-output></div>' : '')
         + '<form class="cloud-actions" data-device-name><label>此设备名称<input name="name" maxlength="60" required></label>'

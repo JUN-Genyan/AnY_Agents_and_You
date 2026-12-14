@@ -50,9 +50,14 @@ python -m pip install -e ".[cli]"
 | `any network mode <local_only\|direct\|custom_domain>` | 切换仅本机 / 私有网络自动直连 / 自定义域名与反代 |
 | `any network set-url https://...` | 保存自定义对外域名并切为 `custom_domain` 模式 |
 | `any device list` / `any device pending [--json]` | 列出已配对设备与执行设备 / 查看待审批登录请求 |
+| `any status [--json]` | 当前主机、网络、云登录、设备、成员与任务概览 |
+| `any account status --json` | 本机云登录摘要，不输出令牌 |
+| `any settings list` / `get 字段` / `set 字段 值` | 本机应用设置，均支持 --json。与同后台桌面共用，布尔值用 true 或 false |
+| `any device qr [--ttl 30d] [--json]` | 10 分钟内一次有效，签发即作废上一张直连码。默认授权 30 天，可选 5m 到 90d 或 never |
+| `any device cancel 接入码ID` | 作废未使用的接入码，保留已连接设备 |
 | `any device add [--label 名称] [--base URL] [--ttl 30d]` | 自动选用推荐入口生成配对链接（支持 `7d`/`30d`/`90d`/`never`） |
 | `any device pair [BASE] [--ttl ...]` / `pair-status` | 生成一次性个人设备配对链接 / 查询状态 |
-| `any device approve <6位码> [--replace \| --new] [--ttl ...]` | 输入新设备 6 位验证码批准登录 |
+| `any device approve [请求ID或配对ID] <6位码> [--replace \| --new] [--ttl ...]` | 配对链接需配对 ID，地址登录可只填验证码。先用 any device pending 核对来源、期限和替换目标 |
 | `any device reject <ID>` / `revoke <ID>` / `config <ID>` | 拒绝请求、撤销已配对设备或修改名称/有效期 |
 | `any device pause` / `resume` / `workspace` | 暂停/恢复远程派活或按会话开放/收回远程干活目录权限 |
 | `any device worker-create` / `worker-revoke` | 创建或撤销外部 Agent 执行设备凭证 |
@@ -99,3 +104,12 @@ any messages "会话ID" --since 0
 ```
 
 脚本如果需要在网络中断后重试，请在首次发送时就指定编号，例如 `any send "会话ID" "请检查测试覆盖" --request-id task-42`。在同一设备和会话里，原样重试会返回原消息的 `id`，不会重复派活。换一条消息请换编号，沿用旧编号提交不同内容会收到 409。旧服务端可能忽略此参数，请先同步升级服务端。
+
+
+### 共用设置与设备审批
+
+用 any status 确认当前主机，再运行 any settings get approval_timeout_seconds 或 any settings set approval_timeout_seconds 120。命令输出包含后台端口与数据目录，便于核对是否连到了同一个后台。远程连接时请在目标电脑上使用 --host local 操作设置。
+
+终端会话支持 /settings list、/settings get 字段、/settings set 字段 值 和 /hosts。/hosts 别名 只修改下次启动的默认主机，当前会话保留原目标。F4 查看主机授权与登录设备，/device pending 查看请求，/device approve 请求ID或配对ID 6位码 批准指定请求。使用 --replace 前核对将被替换的设备。
+
+云账号下线、撤销主机授权和移除已保存的连接分别生效。直连码免确认，仅供本人使用。无可用入口时请先运行 any network status。

@@ -215,11 +215,16 @@ class Handler(BaseHTTPRequestHandler):
         return peer[:64]
 
     def _network_snapshot(self):
-        return network_settings.snapshot(
+        snapshot = network_settings.snapshot(
             lan_url=getattr(self.server, "lan_url", None),
             tailscale_url=getattr(self.server, "tailscale_url", None),
             tailscale_serve_url=getattr(self.server, "tailscale_serve_url", None),
         )
+
+        snapshot.update(device_ttl_seconds=devices.DEVICE_TTL,
+                        device_ttl_options=sorted(devices.DEVICE_LINK_TTLS),
+                        code_ttl_seconds=devices.CODE_TTL)
+        return snapshot
 
     def _remote_blocked(self):
         return network_settings.load()["mode"] == "local_only" and not self._is_local_owner()
@@ -387,6 +392,8 @@ class Handler(BaseHTTPRequestHandler):
                     "tailscale_serve_url": net["tailscale_serve_url"],
                     "preferred_public_base": net["preferred_public_base"],
                     "network_mode": net["mode"],
+                    "device_ttl_seconds": net["device_ttl_seconds"],
+                    "device_ttl_options": net["device_ttl_options"],
                     "custom_base_url": net["custom_base_url"],
                     "hostname_hint": net["hostname_hint"],
                     "native_members_supported": True,
@@ -490,7 +497,7 @@ class Handler(BaseHTTPRequestHandler):
             device_rows = devices.listing(getattr(self, "_device_id", ""),
                                           room_ids=[row["id"] for row in rooms], dispatch_map=dispatch_map)
             return self._json(200, {"account": devices.account(), "devices": device_rows, "rooms": rooms,
-                                    "pending_requests": devices.pending_login_requests(),
+                                    "pending_requests": devices.pending_approvals(),
                                     "network": self._network_snapshot(),
                                     "workers": devices.worker_devices(), "host": devices.host_identity(),
                                     "cloud_host": cloud_host.status(),
@@ -498,12 +505,15 @@ class Handler(BaseHTTPRequestHandler):
                                     "can_manage": self._can_manage_collaboration(),
                                     "dispatch_frozen": devices.dispatch_frozen()})
         if path == "/api/devices/pending":
-            return self._json(200, {"requests": devices.pending_login_requests()})
+            return self._json(200, {"requests": devices.pending_approvals()})
         if path == "/api/devices/code/status":
             status = devices.code_status((q.get("id") or [""])[0])
             return self._json(200, status) if status is not None else self._json(404, {"error": "接入码不存在"})
         if path == "/api/settings/network":
-            return self._json(200, self._network_snapshot())
+            snapshot = self._network_snapshot()
+            if self._is_host_owner():
+                snapshot["active_quick_code"] = devices.active_quick_code()
+            return self._json(200, snapshot)
         if path == "/api/settings/app":
             if not self._is_host_owner():
                 return self._json(403, {"error": "只有主机所有者可以查看应用行为设置"})
@@ -844,7 +854,7 @@ class Handler(BaseHTTPRequestHandler):
         if data is None:
             return
         if path in {"/api/agents/config", "/api/agents/config/mcp", "/api/server/exit", "/api/server/stop", "/api/rooms/delete",
-                    "/api/devices/management-keys", "/api/devices/resume", "/api/devices/link", "/api/devices/config", "/api/discovery/trust",
+                    "/api/devices/code/cancel", "/api/devices/management-keys", "/api/devices/resume", "/api/devices/link", "/api/devices/config", "/api/discovery/trust",
                     "/api/devices/workers/create", "/api/devices/workers/revoke",
                     "/api/agents/guest-runner", "/api/agents/transfer", "/api/agents/accept-transfer",
                     "/api/devices/cloud/bind", "/api/devices/cloud/recover",
@@ -1021,12 +1031,21 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
+        if path == "/api/devices/code/cancel":
+            try:
+                return self._json(200, devices.cancel_code(str(data.get("id") or "")))
+            except devices.DeviceError as error:
+                return self._json(error.code, {"error": str(error)})
         if path == "/api/devices/code":
             quick = data.get("quick") is True
             personal = data.get("personal") is True or quick
+            if network_settings.load()["mode"] == "local_only":
+                return self._json(409, {"error": "主机当前仅允许本机访问，请先调整网络与访问设置"})
             if (not personal or quick) and not self._is_host_owner():
                 return self._json(403, {"error": "请在主机电脑上生成扫码直连或受限接入码"})
             base = self._base_url(data.get("base")) or self._default_remote_base()
+            if quick and not base:
+                return self._json(409, {"error": "未检测到远程地址，请检查主机网络设置"})
             ttl_kwargs = {"ttl_seconds": data.get("ttl_seconds")} if "ttl_seconds" in data else {}
             try:
                 result = devices.create_code(str(data.get("label") or ""),
@@ -1038,11 +1057,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(error.code, {"error": str(error)})
             enroll_suffix = "/enroll#code=" + quote(result["token"]) + ("&quick=1" if quick else "")
             return self._json(200, {"ok": True, "id": result["id"], "code": result["token"], "expires": result["expires"],
-                                    "quick": quick,
+                                    "quick": quick, "ttl_seconds": data.get("ttl_seconds", devices.DEVICE_TTL),
                                     "duplicate_device": result.get("duplicate_device"),
                                     "suggested_label": result.get("suggested_label"),
                                     "url": (base.rstrip("/") + enroll_suffix) if base else ""})
-        if path == "/api/devices/approve":
+        if path == "/api/devices/approve" or (
+                path == "/api/devices/pending/approve" and str(data.get("id") or "").startswith("code_")):
             if not self._can_expand_trust(data):
                 return self._json(403, {"error": "请在主机确认，或通过 HTTPS 提供审批密钥"})
             ttl_kwargs = {"ttl_seconds": data.get("ttl_seconds")} if "ttl_seconds" in data else {}
@@ -1057,7 +1077,7 @@ class Handler(BaseHTTPRequestHandler):
             except devices.DeviceError as error:
                 return self._json(error.code, {"error": str(error)})
             logger.info("Personal device %s approved by %s", device["id"], getattr(self, "_device_id", "") or "local host")
-            return self._json(200, {"ok": True, "device": device})
+            return self._json(200, {"ok": True, "device": device, "replaced": bool(data.get("replace_device_id"))})
         if path == "/api/devices/pending/approve":
             if not self._can_expand_trust(data):
                 return self._json(403, {"error": "请在主机确认，或通过 HTTPS 提供审批密钥"})
@@ -1077,7 +1097,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True, "device": approved["device"], "replaced": approved["replaced"]})
         if path == "/api/devices/pending/reject":
             try:
-                result = devices.reject_login_request(str(data.get("id") or ""))
+                request_id = str(data.get("id") or "")
+                result = (devices.cancel_code(request_id, pending_only=True) if request_id.startswith("code_")
+                          else devices.reject_login_request(request_id))
             except devices.DeviceError as error:
                 return self._json(error.code, {"error": str(error)})
             return self._json(200, result)
@@ -1113,6 +1135,9 @@ class Handler(BaseHTTPRequestHandler):
                 )
             except network_settings.NetworkSettingsError as error:
                 return self._json(error.code, {"error": str(error)})
+            listeners = getattr(self.server, "remote_listeners", None)
+            if listeners is not None:
+                listeners.refresh()
             return self._json(200, {"ok": True, "network": self._network_snapshot()})
         if path == "/api/devices/management-keys":
             return self._json(200, devices.create_management_keys())
@@ -2132,27 +2157,52 @@ def main(*, headless: bool = False) -> None:
         _serve_core(srv, url, headless=headless)
 
 
+class RemoteListeners:
+    """Own the secondary HTTP servers throughout network mode changes."""
+    def __init__(self, server):
+        self.server = server
+        self.lock = threading.Lock()
+        self.extras = []
+        self.closed = False
+
+    def _stop(self):
+        for extra in self.extras:
+            extra.shutdown()
+            extra.server_close()
+        self.extras.clear()
+        self.server.lan_url = self.server.tailscale_url = self.server.tailscale_serve_url = None
+
+    def refresh(self):
+        with self.lock:
+            if self.closed:
+                return
+            if network_settings.load()["mode"] == "local_only":
+                self._stop()
+                return
+            if self.extras:
+                return
+            port = self.server.server_port
+            lan, lan_url = start_lan_listener()
+            ts, ts_url = start_tailscale_listener(local_port=port)
+            serve_url = ts.tailscale_serve_url if ts else tls.tailscale_https_status(local_port=port).get("serve_url")
+            self.extras = [item for item in (lan, ts) if item is not None]
+            for item in [self.server, *self.extras]:
+                item.lan_url = lan_url
+                item.tailscale_url = ts_url
+                item.tailscale_serve_url = serve_url
+                if hasattr(self.server, "owner_lifecycle"):
+                    item.owner_lifecycle = self.server.owner_lifecycle
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            self._stop()
+
+
 def _serve_core(srv, url, *, headless):
     from . import cloud_host, detached_jobs
     cloud_stop = threading.Event()
     threading.Thread(target=cloud_host.monitor, args=(cloud_stop,), daemon=True, name="cloud-host-security").start()
-    if network_settings.load()["mode"] == "local_only":
-        lan_srv, lan_url = None, None
-        ts_srv, tailscale_url = None, None
-        tailscale_serve_url = None
-    else:
-        lan_srv, lan_url = start_lan_listener()
-        ts_srv, tailscale_url = start_tailscale_listener(local_port=PORT)
-        tailscale_serve_url = (
-            ts_srv.tailscale_serve_url
-            if ts_srv is not None
-            else tls.tailscale_https_status(local_port=PORT).get("serve_url")
-        )
-    for extra in (srv, lan_srv, ts_srv):
-        if extra is not None:
-            extra.lan_url = lan_url
-            extra.tailscale_url = tailscale_url
-            extra.tailscale_serve_url = tailscale_serve_url
     if owner_lifecycle_enabled():
         from .owner_lifecycle import OwnerLifecycle
         drain = os.environ.get("ROUNDTABLE_NATIVE_LAUNCH") == "1"
@@ -2164,9 +2214,9 @@ def _serve_core(srv, url, *, headless):
         if os.environ.get("ROUNDTABLE_OWNER_LIFECYCLE") == "1":
             lease = float(os.environ.get("ROUNDTABLE_STARTUP_LEASE", "90") or "90")
             srv.owner_lifecycle.arm(lease)
-        for extra in (lan_srv, ts_srv):
-            if extra is not None:
-                extra.owner_lifecycle = srv.owner_lifecycle
+    srv.remote_listeners = RemoteListeners(srv)
+    srv.remote_listeners.refresh()
+    lan_url, tailscale_url, tailscale_serve_url = srv.lan_url, srv.tailscale_url, srv.tailscale_serve_url
     agents.start_reaper()
     threading.Thread(target=R.cleanup_expired_trash, daemon=True, name="trash-retention").start()
     discovery.ensure_scanned(async_scan=True)
@@ -2196,7 +2246,4 @@ def _serve_core(srv, url, *, headless):
     finally:
         cloud_stop.set()
         srv.server_close()
-        for extra in (lan_srv, ts_srv):
-            if extra is not None:
-                extra.shutdown()
-                extra.server_close()
+        srv.remote_listeners.close()

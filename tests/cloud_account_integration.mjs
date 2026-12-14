@@ -661,7 +661,7 @@ runpy.run_path('roundtable.py', run_name='__main__')
       await phone.goto(pairPage);
       const workspaceLink = phone.getByRole('link', { name: '进入会议室' });
       await workspaceLink.waitFor();
-      assert.equal(await workspaceLink.getAttribute('href'), phoneBase + '/enroll');
+      assert.equal(await workspaceLink.getAttribute('href'), phoneBase + '/');
       assert.equal(await phone.evaluate(() => localStorage.getItem('any-mobile-workspace-origin')), phoneBase);
       await workspaceLink.click();
       await phone.waitForURL(phoneBase + '/');

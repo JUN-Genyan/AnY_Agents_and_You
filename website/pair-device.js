@@ -116,8 +116,8 @@
     try {
       const url = new URL(value);
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search) return null;
-      if (url.pathname === '/' && !url.hash) return new URL('/enroll', url);
-      if (url.pathname === '/enroll' && /^#(?:device|code)=[\w.-]+$/.test(url.hash)) return url;
+      if (url.pathname === '/' && !url.hash) return url;
+      if (url.pathname === '/enroll' && /^#(?:device=[\w.-]+|code=[\w.-]+(?:&quick=1)?)$/.test(url.hash)) return url;
       if (url.pathname === '/join' && /^#(?:invite|key)=[\w.-]+$/.test(url.hash)) return url;
     } catch (_) { /* Treat malformed input as an invalid link. */ }
     return null;
@@ -143,7 +143,7 @@
       workspaceInput.reportValidity();
       return;
     }
-    if (target.pathname === '/enroll') localStorage.setItem(keys.workspace, target.origin);
+    if (target.pathname !== '/join') localStorage.setItem(keys.workspace, target.origin);
     workspaceInput.value = '';
     location.assign(target.href);
   };
