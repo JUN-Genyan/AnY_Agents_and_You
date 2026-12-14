@@ -1,9 +1,54 @@
 # AnY 交接摘要
 
+## AnY 2.8.77 / CLI 2.8.67 · 设置、账号与设备连接（2026-12-14）
+
+[审查基线](UI_UX_AUDIT_2026-12-14.md) → [桌面设置截图](assets/ui-ux-2026-12-14/after-personal.png) · [窄屏设置截图](assets/ui-ux-2026-12-14/after-narrow.png) · [命令说明](CLI.md) · [官网下载](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
+
+### 已交付与操作边界
+
+- 桌面设置按账号与设备、工作台、协作与执行、AI 与扩展、支持与更新分组，支持搜索。窄屏改用单个页签选择框。协作与执行设置支持切页保留草稿、保存和放弃修改。
+- 本地使用仍可免登录。云账号登录、主机授权、会话邀请和执行权限分别生效。退出云账号、撤销设备授权、移除连接记录分别处理。主机撤权后设备列表立即刷新。
+- 在「设置 → 我的设备」主动生成直连码。仅本人使用，扫码后免二次确认。一次有效，10 分钟过期，新码作废上一个。作废未用码不影响已连接设备。设备授权默认 30 天，可选 5 分钟到 90 天或永不过期。仅本机模式冷启动后切换网络可重新开启监听。手机账号页能识别快捷链接、普通配对、会话邀请和主机地址。
+- `any status --json` 核对目标，`any account status --json` 查看云登录摘要。用 `any settings list`、`get`、`set` 操作本机应用设置。与桌面共用设置的条件是同一后台，先核对端口和数据目录。远程会话不开放主机设置写入。
+- `any device qr`、`cancel` 管理直连码，`any device pending` 区分地址登录和配对请求，`any device approve <ID> <验证码>` 指定申请。全屏终端显示远程目标，F4 分列主机授权与云登录设备，新增 `/settings` 与 `/hosts`。`/hosts 别名` 只改变下次启动的默认目标。官网覆盖 58 条斜杠命令。
+
+### 发布依据
+
+- 功能 `76c6caf`，审批轮询与命令文档 `22d43e3`，撤权刷新、回归测试及最终版本 `8725b01`，官网清单 `050b716`。2.8.75 验证时发现命令文档缺项，2.8.76 出包后复测发现撤销列表刷新异常，已保留既有附件。官网从 2.8.74 直接更新到 2.8.77。四个源码标签均指向 `8725b01ea6f13f144cb24cace27cc2cd83c4ff11`，运行时 ABI 1，API 修订号 3。
+- [业务包 CI](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49223590986) 按文件隔离运行，共 818 项，跳过 1 项，失败模块 0。本地 Windows 的 `test_members` 已知子进程用例失败，CI 对应模块通过。静态检查、运行时 ABI、前端脚本与官网命令覆盖检查通过。
+- [Windows 构建](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49223567189)和[发布](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49251545074)通过，源工作树干净。验证 Electron 启动与恢复、安装卸载保护、数据保留及从 2.8.74 覆盖升级。[签名编排](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49223613089)在检查官方签名配置时失败，未执行签名发布。使用现有[未签名 Windows 渠道](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.77-unsigned-windows)，已核对 6 个包和构建报告的字节数及 SHA-256。
+- [macOS 构建](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49223572785)与[发布](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49251553653)通过，Apple 芯片与 Intel 均验证 DMG、安装与窗口启动。[双架构附件](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.77-macos-electron)使用临时签名，未经过 Apple 公证。[CLI 验证](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49223583695)在 Windows、macOS arm64、macOS x86_64 与 Ubuntu 通过。Linux 本轮沿用 CLI 渠道。
+- [Pages 部署及线上实下载](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49252287633)通过，Windows 安装版、便携版、两种 DMG、CLI、[热更新包](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.77-bundle)均通过线上哈希检查。另行读回首页、下载页、CLI 说明、手机配对脚本、[更新清单](https://lugen4570-hash.github.io/AnY_Agents_and_You/update.json)、[下载清单](https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/manifest.json)、三个 macOS 清单和 CLI 清单。已下载复核 CLI、便携版、热更新包、MCP 与 macOS Python 包。
+
+| 发布文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-Setup-2.8.77.exe` | 157686070 | `7f507ced20cf099d7719d98e39a5c910bbca37901f3167c5587b80332f701c2a` |
+| `AnY-Desktop-2.8.77-win64.zip` | 175854203 | `758e6b0f9770ad29a14a71e303b66c8defc0becc2da80dc65db4aa0d06f9e01d` |
+| `AnY-Portable-2.8.77.exe` | 16123295 | `cc002ff2c646ab2d1915e5cd7e1948398a28fc18a4a5c86bf31bfb7e8aa4ae87` |
+| `AnY-2.8.77-win64.zip` | 15872669 | `8e2a949b3d84a56ce4dbaaceaca92c5351088540147f7d0983e2aef975711d01` |
+| `AnY-App-2.8.77.zip` | 1551644 | `4020e3b4aa3ba874789b230473dac5a5d7a5e6335ae12cd2dfbffd072483ad5c` |
+| `AnY-Member-2.8.77.zip` | 422599 | `b26c27abaf12f46d78f510db9009a5cc69102e3b02f4b1610b7fb73b6db185e2` |
+| `AnY-2.8.77-macOS-arm64.dmg` | 138042956 | `f25ef0f1f35b24f066c19afb333cc22c46d896f7b139021fac7338e7bfb75c8f` |
+| `AnY-2.8.77-macOS-x86_64.dmg` | 144820650 | `208f374d315b4c38c1de96cd29f8963b2db2df3e836e545b2fa6195ebc2dcab3` |
+| `AnY-2.8.77-macOS-arm64.zip` | 133355178 | `c203f8df5e5f74ab56a6cdf46916a1b06a754274f4c4fd420376799c196a2255` |
+| `AnY-2.8.77-macOS-x86_64.zip` | 140120348 | `9dceabee50ae6c3467bd3a1b9947ec17997eb20b81831993e77586b2ddafd449` |
+| `AnY-macOS-Python.zip` | 2752970 | `28f4ccd9522dd042d65b16bb558b472fa1c8b8b342eca3464d7b00c57a5ea421` |
+| `AnY-MCP.zip` | 27908 | `f270ecefb0eb72ea6208f5b8c63dba99f2058033ef272b356fb25193f262bbd3` |
+| `any-cli-8725b01ea6f13f144cb24cace27cc2cd83c4ff11.tar.gz` | 1097108 | `9f62844512066a8d0503f839d7746582474c7dcf798a4e12374c29965938e90a` |
+
+[配套 Release](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.77)也提供 macOS Python 压缩包。上表采用官网对应的 macOS 发布渠道版本。已比较两个归档的 152 个条目，仅内嵌成员包和其校验记录不同。展开后，两个成员包与 Windows 发布的独立成员包所含 80 个文件逐项相同。
+
+### 实测与后续验收
+
+- 隔离的 Windows 本机后台与 Edge 验证桌面和 CLI 双向读写、搜索「扫码」、生成与作废、同时两条申请分别批准和拒绝、撤权后授权计数归零和空列表即时更新。1440、1024、768、390 像素宽度未观察到横向溢出。截图使用测试地址。
+- 本地 Deno、PGlite、模拟身份网关、Python 后台和 Edge 完成云同步、配对、登录、主机恢复、CLI 账号及浏览器六组端到端测试。浏览器切页时本机 HTTP 写响应曾记录 WinError 10053，断言均通过，进程退出码 0。未使用真实邮箱、第三方生产登录或变更线上云服务。
+- 官网便携版在隔离目录以仅本机模式启动，报告 2.8.77，首页加载的设置脚本与源码一致。官网 CLI 归档运行显示 2.8.67，连接该便携版后查询状态、读取审批超时、写入 150 秒、读回并还原原值，便携版自动退出码 0。官网 MCP 程序在标准输入关闭后正常退出。成员连接端已从发布包导入模块，启动并关闭隐藏的 Tk 窗口，核对 `member --help`。未在实体异机发起挂载或执行。
+- 后续仍需真机验证手机相机扫码、跨网断开重连、不同系统登录与长时间后台恢复。桌面多主机切换器、手机底部导航和 F4 内直接撤权尚未实现。当前通过设备管理页或命令撤权，切换主机后重新启动终端进入目标。
+
 ## 跨端 UI/UX 审查记录（2026-12-14）
 
 - [桌面设置、CLI、账号与设备连接审查](UI_UX_AUDIT_2026-12-14.md)收录 6 张界面截图、问题复现、整合建议和分端验收清单。审查基于本地 `1869eeb` 加当时的版本改动，包含尚未发布的功能。
-- 优先复核手机粘贴快捷链接、远程终端主机标识、扫码开关影响范围和两种验证码审批流程。各项仍待修复。本次只归档审查结果，未修改客户端或发布版本。
+- 优先复核手机粘贴快捷链接、远程终端主机标识、扫码开关影响范围和两种验证码审批流程。此条记录为实施前的审查快照。后续修复和验证见上方 2.8.77 记录。
 
 ## AnY 2.8.74（Windows / macOS / 热更业务包 / MCP）/ CLI 2.8.64 · CLI /model 交互式选择器与会议 @ 引用约束（2026-12-12）
 
