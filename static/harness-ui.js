@@ -2737,6 +2737,7 @@
     } else if (tab === 'desktop') {
       bindDesktopSettings(body);
     } else if (tab === 'personal') {
+      const personalQuickCard = document.getElementById('personalQuickQrMount');
       const devices = document.getElementById('settingsPersonalDevices');
       if (devices) devices.onclick = () => {
         pushModalBack(() => openAppSettings('personal'));
@@ -2797,6 +2798,132 @@
           }
         };
         loadPersonalDevices(true);
+
+        // Antigravity-aligned instant Remote Control QR card (local host only)
+        if (personalQuickCard && isLocalWorkspace()) {
+          let qrPollTimer = 0;
+          let activeQrCodeId = '';
+          let selectedBase = '';
+          const stopQrPoll = () => { if (qrPollTimer) { clearInterval(qrPollTimer); qrPollTimer = 0; } };
+          const renderQuickQr = async (net, forceRegen) => {
+            if (!personalQuickCard.isConnected) { stopQrPoll(); return; }
+            const enabled = net && net.mode !== 'local_only';
+            const candidates = [];
+            if (net && net.custom_base_url && net.mode === 'custom_domain') candidates.push([net.custom_base_url, '自定义域名（主入口）']);
+            if (net && net.tailscale_serve_url) candidates.push([net.tailscale_serve_url, 'Tailscale HTTPS（推荐）']);
+            if (net && net.tailscale_url) candidates.push([net.tailscale_url, net.tailscale_url.startsWith('https://') ? 'Tailscale HTTPS' : 'Tailscale 直连']);
+            if (net && net.lan_url) candidates.push([net.lan_url, net.lan_url.startsWith('https://') ? '局域网 HTTPS' : '局域网 Wi-Fi']);
+            const dedup = [];
+            const seen = new Set();
+            for (const pair of candidates) {
+              if (pair[0] && !seen.has(pair[0])) { seen.add(pair[0]); dedup.push(pair); }
+            }
+            if (!selectedBase || !dedup.some(([u]) => u === selectedBase)) {
+              selectedBase = (net && net.preferred_public_base) || (dedup[0] && dedup[0][0]) || '';
+            }
+            personalQuickCard.innerHTML = '<div class="remote-qr-card">'
+              + '<div class="remote-qr-head"><div><h4>远程控制 · 扫码直连</h4><p class="hint" style="margin:2px 0 0">开启后手机扫码直接进入本机工作台，免 6 位验证码；关闭重开网页也会保持已登录状态。</p></div>'
+              + '<label class="remote-qr-switch"><input type="checkbox" id="personalRemoteToggle"' + (enabled ? ' checked' : '') + '><span>' + (enabled ? '已开启' : '已关闭') + '</span></label></div>'
+              + (enabled
+                ? (selectedBase
+                  ? '<div class="remote-qr-body">'
+                    + '<div class="remote-qr-visual"><div id="personalQuickQrBox" class="remote-qr-box" aria-label="远程扫码直连二维码"><span class="hint">正在生成二维码…</span></div><div id="personalQuickQrStatus" class="remote-qr-status" role="status">10 分钟内有效 · 一次扫码自动绑定</div></div>'
+                    + '<div class="remote-qr-side">'
+                    + (dedup.length > 1 ? '<label class="remote-qr-addr"><span>连接入口</span><select id="personalQuickQrBase">' + dedup.map(([u, lbl]) => '<option value="' + esc(u) + '"' + (u === selectedBase ? ' selected' : '') + '>' + esc(lbl + ' · ' + u.replace(/^https?:\/\//, '')) + '</option>').join('') + '</select></label>' : '<div class="remote-qr-addr-single"><span>当前入口</span><code>' + esc(selectedBase) + '</code></div>')
+                    + '<ol class="remote-qr-steps"><li>用手机相机或浏览器扫描左侧二维码，自动连接进入 AnY。</li><li>建议在手机浏览器点击「添加到主屏幕」，以后直接点图标免登进入。</li><li>二维码与链接等同登录凭证，请勿分享给他人。</li></ol>'
+                    + '<div class="remote-qr-actions"><button type="button" id="personalQuickQrRefresh">刷新二维码</button><button type="button" id="personalQuickQrCopy">复制直连链接</button><button type="button" class="link-btn" id="personalQuickQrNetwork">网络设置 →</button></div>'
+                    + '</div></div>'
+                  : '<p class="hint" style="margin:10px 0 0">暂未检测到可用的局域网或 Tailscale 地址。请确认电脑已联网，或在 <button type="button" class="link-btn" id="personalQuickQrNetwork">网络与访问设置</button> 填写自定义域名。</p>')
+                : '<p class="hint" style="margin:10px 0 0">当前为「仅本机」模式，远程连接已关闭。打开右上角开关即可立即启用扫码直连。</p>')
+              + '</div>';
+            const toggleEl = document.getElementById('personalRemoteToggle');
+            if (toggleEl) toggleEl.onchange = async () => {
+              toggleEl.disabled = true;
+              const nextMode = toggleEl.checked ? ((net && net.custom_base_url) ? 'custom_domain' : 'direct') : 'local_only';
+              const payload = nextMode === 'custom_domain' ? { mode: nextMode, custom_base_url: net.custom_base_url } : { mode: nextMode };
+              const [ok, res] = await post('/api/settings/network', payload);
+              if (!personalQuickCard.isConnected) return;
+              if (!ok) {
+                toggleEl.checked = !toggleEl.checked;
+                toggleEl.disabled = false;
+                await notifyAlert((res && res.error) || '切换远程控制状态失败', { title: '切换失败' });
+                return;
+              }
+              stopQrPoll();
+              await renderQuickQr(res.network || { ...net, mode: nextMode }, true);
+            };
+            const netBtn = document.getElementById('personalQuickQrNetwork');
+            if (netBtn) netBtn.onclick = () => openAppSettings('network');
+            if (!enabled || !selectedBase) { stopQrPoll(); return; }
+            const baseSel = document.getElementById('personalQuickQrBase');
+            if (baseSel) baseSel.onchange = () => {
+              selectedBase = baseSel.value;
+              issueQuickQr();
+            };
+            const issueQuickQr = async () => {
+              stopQrPoll();
+              const qrBox = document.getElementById('personalQuickQrBox');
+              const stEl = document.getElementById('personalQuickQrStatus');
+              const copyBtn = document.getElementById('personalQuickQrCopy');
+              if (!qrBox || !qrBox.isConnected) return;
+              qrBox.innerHTML = '<span class="hint">正在生成二维码…</span>';
+              if (stEl) stEl.textContent = '正在生成一次有效直连码…';
+              const [ok, res] = await post('/api/devices/code', {
+                base: selectedBase,
+                label: '手机设备',
+                personal: true,
+                quick: true,
+                ttl_seconds: 7776000,
+              });
+              if (!qrBox.isConnected) return;
+              if (!ok || !res || !res.url) {
+                qrBox.innerHTML = '<span class="ext-error">' + esc((res && res.error) || '生成二维码失败') + '</span>';
+                return;
+              }
+              activeQrCodeId = res.id || '';
+              qrBox.innerHTML = '';
+              if (typeof renderConnectionQrUrl === 'function') renderConnectionQrUrl('personalQuickQrBox', res.url);
+              else qrBox.textContent = res.url;
+              if (stEl) stEl.textContent = '10 分钟内有效 · 扫码即连（90 天免登）';
+              if (copyBtn) {
+                copyBtn.textContent = '复制直连链接';
+                copyBtn.onclick = async () => {
+                  if (typeof copyText === 'function') await copyText(res.url);
+                  copyBtn.textContent = '已复制';
+                  setTimeout(() => { if (copyBtn.isConnected) copyBtn.textContent = '复制直连链接'; }, 1800);
+                };
+              }
+              if (activeQrCodeId) {
+                const watchedId = activeQrCodeId;
+                qrPollTimer = setInterval(async () => {
+                  if (!personalQuickCard.isConnected || watchedId !== activeQrCodeId) { stopQrPoll(); return; }
+                  try {
+                    const r = await fetch('/api/devices/code/status?id=' + encodeURIComponent(watchedId), { cache: 'no-store' });
+                    if (!r.ok || !personalQuickCard.isConnected) return;
+                    const st = await r.json();
+                    if (st.used) {
+                      stopQrPoll();
+                      if (stEl && stEl.isConnected) stEl.textContent = '✓ 新设备已扫码直连，已加入下方列表';
+                      personalDevicesCache = null;
+                      personalDevicesCacheAt = 0;
+                      await loadPersonalDevices(true);
+                    } else if (st.expired) {
+                      stopQrPoll();
+                      if (stEl && stEl.isConnected) stEl.textContent = '二维码已过期，点「刷新二维码」重新生成';
+                    }
+                  } catch (e) {}
+                }, 2000);
+              }
+            };
+            const refBtn = document.getElementById('personalQuickQrRefresh');
+            if (refBtn) refBtn.onclick = () => issueQuickQr();
+            if (forceRegen || !activeQrCodeId) await issueQuickQr();
+          };
+          fetch('/api/settings/network', { cache: 'no-store' })
+            .then(r => r.json().then(d => ({ ok: r.ok, d })))
+            .then(({ ok, d }) => { if (ok && personalQuickCard.isConnected) renderQuickQr(d, true); })
+            .catch(() => {});
+        }
       }
     } else if (tab === 'network') {
       const mount = document.getElementById('settingsNetworkMount');
@@ -3167,7 +3294,7 @@
       : settingsTab === 'privacy' ? renderPrivacyTab()
       : settingsTab === 'execution' ? renderAppSettingsTab('execution')
       : settingsTab === 'desktop' ? renderDesktopTab()
-      : settingsTab === 'personal' ? '<div id="personalPendingRequests" hidden></div><div class="settings-group"><div class="ext-toolbar"><div><h4>已连接这台主机的设备</h4><p class="hint" style="margin:0">手机、平板或远程电脑打开主机地址后，通过 6 位验证码或二维码即可直接访问这台主机。</p></div><div class="ext-actions"><button type="button" class="pri" id="settingsPersonalDevices">＋ 添加或审批设备</button></div></div><div id="personalDeviceList"><p class="hint">正在读取已连接设备…</p></div></div>'
+      : settingsTab === 'personal' ? '<div id="personalQuickQrMount" class="settings-group"></div><div id="personalPendingRequests" hidden></div><div class="settings-group"><div class="ext-toolbar"><div><h4>已连接这台主机的设备</h4><p class="hint" style="margin:0">扫码连接或经主机批准后，设备会持久记住身份，关闭网页重开可直接进入。</p></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">高级配对 / 审批</button></div></div><div id="personalDeviceList"><p class="hint">正在读取已连接设备…</p></div></div>'
       : settingsTab === 'network' ? '<div id="settingsNetworkMount"><p class="hint">正在读取网络与访问配置…</p></div>'
       : settingsTab === 'cloud' ? '<div id="settingsCloudMount"><p class="hint">正在加载云账号…</p></div><div id="settingsRecoveryMount" class="settings-group"></div>'
       : settingsTab === 'agents' ? renderAgentsTab()

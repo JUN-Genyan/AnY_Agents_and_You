@@ -5,6 +5,7 @@
 管理员接口只认页面注入的 X-RT-Token；
 外部程序用 /api/post 或 /mcp；钩子用 /api/guard/*（带钥匙）。"""
 import hmac, io, json, mimetypes, os, re, secrets, socket, ssl, sys, tempfile, threading, time, webbrowser
+from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 from subprocess import SubprocessError
@@ -129,13 +130,21 @@ class Handler(BaseHTTPRequestHandler):
             self._personal_device = False
             self._read_only_device = False
             return True
-        device = devices.verify(tok)
-        if not device:
+        status, device = self._verify_device_token(tok)
+        if status != "ok" or not device:
             return False
         self._device_id = device["id"]
         self._read_only_device = device["read_only"]
         self._personal_device = device["personal"] and not self._read_only_device
         return True
+
+    def _verify_device_token(self, token):
+        status, device = devices.verify_detail(token)
+        if status == "cloud_offline":
+            from . import cloud_host
+            cloud_host.ensure_current(timeout=3.0)
+            status, device = devices.verify_detail(token)
+        return status, device
 
     def _cookies(self):
         out = {}
@@ -148,9 +157,16 @@ class Handler(BaseHTTPRequestHandler):
     def _owner_cookie(self):
         return self._cookies().get("rt_owner") == RT_TOKEN
 
-    def _device_cookie(self):
+    def _device_cookie_info(self):
         token = self._cookies().get("any_device") or self._cookies().get("cojam_device") or ""
-        return token if token and devices.verify(token) else ""
+        if not token:
+            return "", None
+        status, device = self._verify_device_token(token)
+        return (token, device) if status == "ok" and device else ("", None)
+
+    def _device_cookie(self):
+        token, _ = self._device_cookie_info()
+        return token
 
     def _is_local_owner(self):
         host = (self.headers.get("Host") or "").split(":")[0].lower()
@@ -218,11 +234,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def _device_cookie_header(self, token, expires_at):
         # Browser storage has its own limits even for a credential with no deadline.
-        remaining = 31536000 if expires_at is None else max(0, expires_at - int(time.time()))
-        parts = ["any_device=" + token, "HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=" + str(remaining)]
+        now = int(time.time())
+        remaining = 31536000 if expires_at is None else max(0, int(expires_at) - now)
+        expires_http = formatdate(now + remaining, usegmt=True)
+        parts = [
+            "any_device=" + token,
+            "HttpOnly",
+            "SameSite=Lax",
+            "Path=/",
+            "Max-Age=" + str(remaining),
+            "Expires=" + expires_http,
+        ]
         if self._https():
             parts.append("Secure")
         return "; ".join(parts)
+
+    @staticmethod
+    def _safe_next_path(value):
+        text = str(value or "").strip()
+        if not text or not text.startswith("/") or text.startswith("//") or "\\" in text or any(ord(c) < 32 for c in text):
+            return "/"
+        return text
 
     @staticmethod
     def _base_url(value):
@@ -382,9 +414,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/join":
             return self._static("join.html", "text/html; charset=utf-8")
         if path in ("/", "/index.html"):
-            device_token = self._device_cookie()
-            if device_token:
-                return self._owner_page(device_token)
+            device_token, device_info = self._device_cookie_info()
+            if device_token and device_info:
+                return self._owner_page(device_token, {"Set-Cookie": self._device_cookie_header(device_token, device_info["expires_at"])})
             if self._is_local_owner():
                 return self._owner_page(RT_TOKEN, {"Set-Cookie": "rt_owner=" + RT_TOKEN + "; HttpOnly; SameSite=Strict; Path=/"})
             return self._static("join.html", "text/html; charset=utf-8")
@@ -631,6 +663,35 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True, "token": result["token"],
                                     "contact": result["contact"], "room": result["room"],
                                     "rooms": result["rooms"], "created": result["created"]})
+        if path == "/auth/restore":
+            n = self._length()
+            if n < 0 or n > MAX_BODY:
+                return self._send(303, b"", "text/plain; charset=utf-8", {"Location": "/"})
+            raw = self.rfile.read(n).decode("utf-8", "replace")
+            ctype = (self.headers.get("Content-Type") or "").lower()
+            if "application/json" in ctype:
+                try:
+                    parsed = json.loads(raw or "{}")
+                except Exception:
+                    parsed = {}
+                token = str(parsed.get("token") or "") if isinstance(parsed, dict) else ""
+                next_url = self._safe_next_path(parsed.get("next") if isinstance(parsed, dict) else "/")
+            else:
+                form = parse_qs(raw, keep_blank_values=True)
+                token = str((form.get("token") or [""])[0])
+                next_url = self._safe_next_path((form.get("next") or ["/"])[0])
+            status, device = self._verify_device_token(token)
+            if status == "ok" and device:
+                return self._send(
+                    303,
+                    b"",
+                    "text/plain; charset=utf-8",
+                    {
+                        "Location": next_url,
+                        "Set-Cookie": self._device_cookie_header(token, device["expires_at"]),
+                    },
+                )
+            return self._send(303, b"", "text/plain; charset=utf-8", {"Location": "/"})
         if path == "/api/devices/enroll":
             data = self._read_json()
             if data is None:
@@ -652,6 +713,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = devices.request_login(
                     label=str(data.get("label") or ""),
                     source=self._client_ip(),
+                    client_id=str(data.get("client_id") or ""),
                 )
             except devices.DeviceError as error:
                 return self._json(error.code, {"error": str(error)})
@@ -662,14 +724,16 @@ class Handler(BaseHTTPRequestHandler):
             if data is None:
                 return
             token = str(data.get("token") or "")
-            device = devices.verify(token)
-            if not device:
+            status, device = self._verify_device_token(token)
+            if status == "cloud_offline":
+                return self._json(503, {"error": "主机正在同步云端安全状态，请稍候自动重试。", "status": "cloud_sync_pending"})
+            if status != "ok" or not device:
                 req_status = devices.login_request_status(token)
                 if req_status == "pending":
                     return self._json(409, {"error": "等待主机确认", "status": "pending"})
                 if req_status == "rejected":
                     return self._json(401, {"error": "主机已拒绝此次登录请求", "status": "rejected"})
-                return self._json(401, {"error": "设备凭证无效、已过期或已撤销，请重新发起设备用户登录。"})
+                return self._json(401, {"error": "设备凭证无效、已过期或已撤销，请重新发起设备用户登录。", "status": "invalid"})
             return self._json(200, {"ok": True, "device": device}, {"Set-Cookie": self._device_cookie_header(token, device["expires_at"])})
         if path == "/api/devices/recover":
             if not self._secure_device_channel() and not self._is_local_owner():
@@ -958,22 +1022,26 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
         if path == "/api/devices/code":
-            personal = data.get("personal") is True
-            if not personal and not self._is_host_owner():
-                return self._json(403, {"error": "请在主机上生成受限接入码"})
+            quick = data.get("quick") is True
+            personal = data.get("personal") is True or quick
+            if (not personal or quick) and not self._is_host_owner():
+                return self._json(403, {"error": "请在主机电脑上生成扫码直连或受限接入码"})
             base = self._base_url(data.get("base")) or self._default_remote_base()
             ttl_kwargs = {"ttl_seconds": data.get("ttl_seconds")} if "ttl_seconds" in data else {}
             try:
                 result = devices.create_code(str(data.get("label") or ""),
-                                             default_dispatch=data.get("default_dispatch") is True,
+                                             default_dispatch=data.get("default_dispatch") is True or quick,
                                              personal=personal,
+                                             quick=quick,
                                              **ttl_kwargs)
             except devices.DeviceError as error:
                 return self._json(error.code, {"error": str(error)})
+            enroll_suffix = "/enroll#code=" + quote(result["token"]) + ("&quick=1" if quick else "")
             return self._json(200, {"ok": True, "id": result["id"], "code": result["token"], "expires": result["expires"],
+                                    "quick": quick,
                                     "duplicate_device": result.get("duplicate_device"),
                                     "suggested_label": result.get("suggested_label"),
-                                    "url": (base.rstrip("/") + "/enroll#code=" + quote(result["token"])) if base else ""})
+                                    "url": (base.rstrip("/") + enroll_suffix) if base else ""})
         if path == "/api/devices/approve":
             if not self._can_expand_trust(data):
                 return self._json(403, {"error": "请在主机确认，或通过 HTTPS 提供审批密钥"})
@@ -2065,6 +2133,9 @@ def main(*, headless: bool = False) -> None:
 
 
 def _serve_core(srv, url, *, headless):
+    from . import cloud_host, detached_jobs
+    cloud_stop = threading.Event()
+    threading.Thread(target=cloud_host.monitor, args=(cloud_stop,), daemon=True, name="cloud-host-security").start()
     if network_settings.load()["mode"] == "local_only":
         lan_srv, lan_url = None, None
         ts_srv, tailscale_url = None, None
@@ -2099,11 +2170,8 @@ def _serve_core(srv, url, *, headless):
     agents.start_reaper()
     threading.Thread(target=R.cleanup_expired_trash, daemon=True, name="trash-retention").start()
     discovery.ensure_scanned(async_scan=True)
-    from . import cloud_host, detached_jobs
     detached_jobs.reset_shutdown()
     threading.Thread(target=detached_jobs.recover_all, args=(R.rooms,), daemon=True, name="detached-recover").start()
-    cloud_stop = threading.Event()
-    threading.Thread(target=cloud_host.monitor, args=(cloud_stop,), daemon=True, name="cloud-host-security").start()
     print("会议室已启动：" + url)
     if lan_url:
         print("同一局域网（同一个 WiFi）可扫码或打开：" + lan_url)

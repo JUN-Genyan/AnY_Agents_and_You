@@ -855,6 +855,101 @@ class DeviceHTTP(unittest.TestCase):
         finally:
             call("/api/settings/network", {"mode": "direct"}, token=web.RT_TOKEN)
 
+    def test_quick_qr_direct_enroll_deduplicates_client_id_and_persists_cookie(self):
+        # Local host issues a quick Antigravity-style QR code (no 6-digit round trip)
+        st, body, _ = call(
+            "/api/devices/code",
+            {"label": "手机设备", "base": "https://host.example.ts.net", "personal": True, "quick": True, "ttl_seconds": 7776000},
+            token=web.RT_TOKEN,
+        )
+        self.assertEqual(st, 200, body)
+        issued = body_json(body)
+        self.assertTrue(issued["quick"])
+        self.assertIn("/enroll#code=", issued["url"])
+        self.assertIn("&quick=1", issued["url"])
+
+        # Scanning enrolls immediately as a personal device with Max-Age + Expires cookie
+        st, body, hdrs = call(
+            "/api/devices/enroll",
+            {"code": issued["code"], "label": "iPhone · Safari", "client_id": "dc_same_iphone_1"},
+            headers={"Host": "100.64.0.5:8767"},
+        )
+        self.assertEqual(st, 200, body)
+        first = body_json(body)
+        self.assertTrue(first["device"]["personal"])
+        self.assertTrue(first["device"]["default_dispatch"])
+        cookie_hdr = hdrs.get("Set-Cookie") or ""
+        self.assertIn("any_device=" + first["token"], cookie_hdr)
+        self.assertIn("Max-Age=", cookie_hdr)
+        self.assertIn("Expires=", cookie_hdr)
+
+        # GET / refreshes Set-Cookie so mobile WebKit keeps the device signed in
+        st, page, hdrs = call(
+            "/",
+            headers={"Host": "100.64.0.5:8767", "Cookie": "any_device=" + first["token"]},
+        )
+        self.assertEqual(st, 200)
+        self.assertIn(first["token"].encode(), page)
+        self.assertIn("any_device=" + first["token"], hdrs.get("Set-Cookie") or "")
+
+        # Re-scanning a fresh quick QR from the same browser (same client_id) updates in place instead of creating a duplicate
+        st, body, _ = call(
+            "/api/devices/code",
+            {"label": "手机设备", "base": "https://host.example.ts.net", "personal": True, "quick": True},
+            token=web.RT_TOKEN,
+        )
+        self.assertEqual(st, 200, body)
+        issued2 = body_json(body)
+        st, body, _ = call(
+            "/api/devices/enroll",
+            {"code": issued2["code"], "label": "iPhone · Safari", "client_id": "dc_same_iphone_1"},
+            headers={"Host": "100.64.0.5:8767"},
+        )
+        self.assertEqual(st, 200, body)
+        second = body_json(body)
+        self.assertEqual(second["device"]["id"], first["device"]["id"])
+
+        # Top-level POST /auth/restore sets cookie and redirects safely (rejecting open redirect)
+        class _NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+
+        opener = urllib.request.build_opener(_NoRedirect)
+        req = urllib.request.Request(
+            BASE + "/auth/restore",
+            data=("token=" + second["token"] + "&next=//evil.example").encode("utf-8"),
+            headers={"Host": "100.64.0.5:8767", "Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            opener.open(req, timeout=5)
+        self.assertEqual(ctx.exception.code, 303)
+        self.assertEqual(ctx.exception.headers.get("Location"), "/")
+        self.assertIn("any_device=" + second["token"], ctx.exception.headers.get("Set-Cookie") or "")
+
+    def test_restore_returns_503_not_401_when_cloud_sync_is_temporarily_offline(self):
+        from bridge import cloud_host
+
+        token, _, _ = self.make_device("iPhone")
+        with patch.object(devices, "cloud_host_current", return_value=False), \
+             patch.object(cloud_host, "ensure_current", return_value=False):
+            st, body, _ = call(
+                "/api/devices/restore",
+                {"token": token},
+                headers={"Host": "100.64.0.5:8767"},
+            )
+            self.assertEqual(st, 503, body)
+            self.assertEqual(body_json(body).get("status"), "cloud_sync_pending")
+
+            # Truly invalid tokens still return 401
+            st_bad, body_bad, _ = call(
+                "/api/devices/restore",
+                {"token": "dev_does_not_exist"},
+                headers={"Host": "100.64.0.5:8767"},
+            )
+            self.assertEqual(st_bad, 401, body_bad)
+            self.assertEqual(body_json(body_bad).get("status"), "invalid")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,6 +16,7 @@ LOGIN_REQUEST_RATE_LIMIT = 8
 DEVICE_TTL = 30 * 24 * 60 * 60
 DEVICE_LINK_TTLS = {300, 900, 3600, 86400, 604800, 1209600, DEVICE_TTL, 5184000, 7776000}
 ONLINE_WRITE_INTERVAL = 30
+CLOUD_HOST_STALE_SECONDS = 90
 _UNSET = object()
 _cloud_last_seen = 0.0
 _login_rate: dict[str, list[float]] = {}
@@ -93,6 +94,18 @@ def _find_duplicate_row(rows, label, now, exclude_id=""):
         if row.get("id") == exclude_id:
             continue
         if _active(row, now) and str(row.get("label") or "").strip().casefold() == needle:
+            return row
+    return None
+
+
+def _find_client_row(rows, client_id, now, exclude_id=""):
+    cid = _clean(client_id, "", limit=64)
+    if not cid:
+        return None
+    for row in rows:
+        if row.get("id") == exclude_id:
+            continue
+        if _active(row, now) and str(row.get("client_id") or "").strip() == cid:
             return row
     return None
 
@@ -319,7 +332,7 @@ def forget_agent_binding(pid):
                                    "discussion_images": images})
 
 
-def create_code(label="新设备", ttl=CODE_TTL, default_dispatch=False, *, personal=False, ttl_seconds=_UNSET):
+def create_code(label="新设备", ttl=CODE_TTL, default_dispatch=False, *, personal=False, quick=False, ttl_seconds=_UNSET):
     device_ttl_mode: str | int = "default"
     if ttl_seconds is not _UNSET:
         if ttl_seconds is None:
@@ -337,13 +350,15 @@ def create_code(label="新设备", ttl=CODE_TTL, default_dispatch=False, *, pers
         clean_label = _clean(label, "新设备")
         duplicate = _find_duplicate_row(_devices(), clean_label, now)
         rows.append({"id": record_id, "hash": _digest(secret), "label": clean_label,
-                     "default_dispatch": bool(default_dispatch),
-                     "personal": personal,
+                     "default_dispatch": bool(default_dispatch or quick),
+                     "personal": bool(personal or quick),
+                     "quick": bool(quick),
                      "device_ttl": device_ttl_mode,
                      "generation": _state().get("generation", 0),
                      "created": int(now), "expires": expires, "used": False})
         _save("device_codes.json", {"codes": rows})
         return {"id": record_id, "token": record_id + "." + secret, "expires": expires, "label": clean_label,
+                "quick": bool(quick),
                 "duplicate_device": public(duplicate) if duplicate else None,
                 "suggested_label": next_unique_label(clean_label) if duplicate else clean_label}
 
@@ -391,7 +406,8 @@ def enroll(token, label="", client_id="", previous_token=""):
             raise DeviceError(410, "接入码已过期，请让主机重新生成")
         if not secrets.compare_digest(str(record.get("hash") or ""), _digest(secret)):
             raise DeviceError(401, "接入码无效，请让主机重新生成")
-        if record.get("personal"):
+        cid = _clean(client_id, "", limit=64)
+        if record.get("personal") and not record.get("quick"):
             if record.get("pending"):
                 raise DeviceError(409, "接入码已有一台设备等待确认")
             token = "dev_" + secrets.token_urlsafe(32)
@@ -399,14 +415,38 @@ def enroll(token, label="", client_id="", previous_token=""):
             record["pending"] = {"id": "dev_" + secrets.token_hex(12),
                                  "secret_hash": _digest(token),
                                  "label": _clean(label or record.get("label"), "我的设备"),
+                                 "client_id": cid,
                                  "check": check}
             _save("device_codes.json", {"codes": rows})
             return {"pending": True, "token": token, "check": check, "expires": record["expires"]}
         device_token = "dev_" + secrets.token_urlsafe(32)
         now = int(time.time())
-        cid = _clean(client_id, "", limit=64)
         current = _devices()
         row = None
+        if record.get("quick"):
+            code_ttl = record.get("device_ttl", "default")
+            expires_at = None if code_ttl == "never" else (now + code_ttl if isinstance(code_ttl, int) else now + DEVICE_TTL)
+            if cid:
+                row = _find_client_row(current, cid, now)
+            if row is None:
+                desired_label = _clean(label or record.get("label"), "我的设备")
+                row = {"id": "dev_" + secrets.token_hex(12), "label": next_unique_label(desired_label),
+                       "secret_hash": _digest(device_token), "account_id": account()["id"],
+                       "personal": True, "default_dispatch": True,
+                       "created": now, "last_seen": now, "expires_at": expires_at, "revoked": False}
+                current.append(row)
+            else:
+                row.update({"secret_hash": _digest(device_token), "last_seen": now, "revoked": False,
+                            "personal": True, "default_dispatch": bool(row.get("default_dispatch", True))})
+                if label and not row.get("label"):
+                    row["label"] = _clean(label, "我的设备")
+                row["expires_at"] = expires_at
+            if cid:
+                row["client_id"] = cid
+            _save("devices.json", {"devices": current})
+            record["used"] = True
+            _save("device_codes.json", {"codes": rows})
+            return {"token": device_token, "device": public(row)}
         if cid and previous_token:
             previous_hash = _digest(previous_token)
             row = next((r for r in current if r.get("client_id") == cid and not r.get("personal")
@@ -442,7 +482,8 @@ def code_status(code_id):
         status = {"used": bool(record.get("used")), "expired": expired}
         pending = record.get("pending")
         if pending and not expired and not status["used"]:
-            dup = _find_duplicate_row(_devices(), pending["label"], now)
+            active_devices = _devices()
+            dup = _find_client_row(active_devices, pending.get("client_id") or "", now) or _find_duplicate_row(active_devices, pending["label"], now)
             status["pending"] = {
                 "label": pending["label"],
                 "duplicate_device": public(dup) if dup else None,
@@ -470,6 +511,7 @@ def approve_code(code_id, check, *, replace_device_id="", label="", ttl_seconds=
         default_expires = None if code_ttl == "never" else (now + code_ttl if isinstance(code_ttl, int) else now + DEVICE_TTL)
         expires_at = _resolve_expires(now, ttl_seconds, default_expires=default_expires)
         desired_label = _clean(label or pending["label"], "我的设备")
+        pending_cid = _clean(pending.get("client_id") or "", "", limit=64)
         if replace_device_id:
             target = next((item for item in rows if item.get("id") == replace_device_id and not item.get("revoked")), None)
             if target is None:
@@ -477,6 +519,8 @@ def approve_code(code_id, check, *, replace_device_id="", label="", ttl_seconds=
             target["secret_hash"] = pending["secret_hash"]
             target["last_seen"] = 0
             target["revoked"] = False
+            if pending_cid:
+                target["client_id"] = pending_cid
             if ttl_seconds is not _UNSET or not _active(target, now):
                 target["expires_at"] = expires_at
             _save("devices.json", {"devices": rows})
@@ -488,6 +532,8 @@ def approve_code(code_id, check, *, replace_device_id="", label="", ttl_seconds=
         row = {"id": pending["id"], "secret_hash": pending["secret_hash"], "label": final_label,
                "personal": True, "default_dispatch": True, "account_id": account()["id"],
                "created": now, "last_seen": 0, "expires_at": expires_at, "revoked": False}
+        if pending_cid:
+            row["client_id"] = pending_cid
         _save("devices.json", {"devices": [*rows, row]})
         record["used"] = True
         record.pop("pending")
@@ -509,7 +555,7 @@ def _prune_login_requests(rows, now, generation):
     return kept
 
 
-def request_login(label="我的设备", source=""):
+def request_login(label="我的设备", source="", client_id=""):
     """Client-initiated device user login request; returns plaintext token + 6-digit code once."""
     with LOCK:
         now = time.time()
@@ -541,11 +587,13 @@ def request_login(label="我的设备", source=""):
         req_id = "req_" + secrets.token_hex(12)
         token = "dev_" + secrets.token_urlsafe(32)
         clean_label = _clean(label, "我的设备")
+        clean_cid = _clean(client_id, "", limit=64)
         expires = int(now + LOGIN_REQUEST_TTL)
         record = {
             "id": req_id,
             "label": clean_label,
             "source": _clean(source, "", limit=64),
+            "client_id": clean_cid,
             "secret_hash": _digest(token),
             "check": check,
             "generation": generation,
@@ -575,7 +623,7 @@ def pending_login_requests():
         for row in sorted(rows, key=lambda item: item.get("created") or 0, reverse=True):
             if row.get("status") != "pending":
                 continue
-            dup = _find_duplicate_row(active_devices, row.get("label") or "", now)
+            dup = _find_client_row(active_devices, row.get("client_id") or "", now) or _find_duplicate_row(active_devices, row.get("label") or "", now)
             out.append({
                 "id": row["id"],
                 "label": row.get("label") or "我的设备",
@@ -614,6 +662,7 @@ def approve_login_request(check, *, request_id="", replace_device_id="", label="
         expires_at = _resolve_expires(now, ttl_seconds, default_expires=now + DEVICE_TTL)
         dev_rows = _devices()
         desired_label = _clean(label or matched.get("label"), "我的设备")
+        matched_cid = _clean(matched.get("client_id") or "", "", limit=64)
         replaced = False
         if replace_device_id:
             target = next((item for item in dev_rows if item.get("id") == replace_device_id and not item.get("revoked")), None)
@@ -622,6 +671,8 @@ def approve_login_request(check, *, request_id="", replace_device_id="", label="
             target["secret_hash"] = matched["secret_hash"]
             target["last_seen"] = 0
             target["revoked"] = False
+            if matched_cid:
+                target["client_id"] = matched_cid
             if ttl_seconds is not _UNSET or not _active(target, now_f):
                 target["expires_at"] = expires_at
             device_row = target
@@ -640,6 +691,8 @@ def approve_login_request(check, *, request_id="", replace_device_id="", label="
                 "expires_at": expires_at,
                 "revoked": False,
             }
+            if matched_cid:
+                device_row["client_id"] = matched_cid
             dev_rows.append(device_row)
 
         _save("devices.json", {"devices": dev_rows})
@@ -785,7 +838,7 @@ def update_cloud_epoch(url, account_id, epoch):
 
 def cloud_host_current():
     host = cloud_host()
-    return not host or host.get("pending") or (bool(_cloud_last_seen) and time.monotonic() - _cloud_last_seen <= 25)
+    return not host or host.get("pending") or (bool(_cloud_last_seen) and time.monotonic() - _cloud_last_seen <= CLOUD_HOST_STALE_SECONDS)
 
 
 def set_remote_workspace(path, allowed):
@@ -815,14 +868,12 @@ def dispatch_work_allowed(device_ids, path):
         return True
 
 
-def verify(token):
+def verify_detail(token):
     text = str(token or "")
     if not text.startswith("dev_"):
-        return None
+        return "invalid", None
     digest = _digest(text)
     with LOCK:
-        if not cloud_host_current():
-            return None
         rows = _devices()
         now = int(time.time())
         row = None
@@ -832,11 +883,18 @@ def verify(token):
                 row = item
                 break
         if row is None:
-            return None
+            return "invalid", None
+        if not cloud_host_current():
+            return "cloud_offline", None
         if now - int(row.get("last_seen") or 0) >= ONLINE_WRITE_INTERVAL:
             row["last_seen"] = now
             _save("devices.json", {"devices": rows})
-        return public(row)
+        return "ok", public(row)
+
+
+def verify(token):
+    status, device = verify_detail(token)
+    return device if status == "ok" else None
 
 
 def listing(current="", *, room_ids=None, dispatch_map=None):

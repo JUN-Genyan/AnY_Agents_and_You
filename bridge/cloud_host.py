@@ -2,10 +2,12 @@
 
 import secrets
 import threading
+import time
 
 from . import cloud_account, devices
 
 _LOCK = threading.RLock()
+_LAST_WARN = 0.0
 
 
 def _apply(url, result):
@@ -68,16 +70,34 @@ def recover(recovery, new_recovery, new_approval):
         return code, result
 
 
-def poll():
+def poll(timeout: float | None = None):
+    global _LAST_WARN
     with _LOCK:
         host = devices.cloud_host()
         if not host.get("account"):
-            return
+            return True
         url = host["url"]
         code, result = cloud_account.host_request("host_poll", {
-            "host": devices.host_identity()["device_id"], "host_key": host["key"]}, url, signed_in=False)
+            "host": devices.host_identity()["device_id"], "host_key": host["key"]}, url, signed_in=False, timeout=timeout)
         if code == 200:
             _apply(url, result)
+            return True
+        now = time.monotonic()
+        if now - _LAST_WARN >= 60:
+            _LAST_WARN = now
+            from .common import get_logger
+            get_logger(__name__).warning("Cloud host sync poll returned HTTP %s: %s", code, result.get("error") or "")
+        return False
+
+
+def ensure_current(timeout: float = 3.0) -> bool:
+    if devices.cloud_host_current():
+        return True
+    try:
+        poll(timeout=timeout)
+    except (OSError, devices.DeviceError):
+        return False
+    return devices.cloud_host_current()
 
 
 def monitor(stop):

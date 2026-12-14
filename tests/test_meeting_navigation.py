@@ -494,7 +494,31 @@ added.querySelector('.debate-event-open').onclick();
 assert.equal(debateBar.classList.contains('is-open'),true);
 assert.doesNotMatch(debateBar.innerHTML,/debate-bar-body" hidden/);
 
-// 3) debateForm leaves min_effective_rounds null when blank, and sends integer when filled.
+// 3) Finished debate hides top debateBar, moves collapsed record to right sidebar, and renders summary as standalone card.
+const sideDebateCard=makeNode('section'), sideDebateBox=makeNode('div'), sideDebateStatus=makeNode('span');
+sideDebateCard.classList.add('shut');
+nodes.sideDebateCard=sideDebateCard; nodes.sideDebateBox=sideDebateBox; nodes.sideDebateStatus=sideDebateStatus;
+let openedInspectorTab='';
+ctx.openInspectorTab=tab=>{openedInspectorTab=tab};
+ctx.S.debate={...ctx.S.debate,status:'completed',completed_rounds:2,effective_rounds:2};
+ctx.add({id:5,speaker:'antigravity',origin:'debate-summary',text:'## 最终结论\n\n采用方案 B。',time:'14:10:00'});
+const summaryNode=feed.children.find(n=>n.dataset.id===5);
+assert.ok(summaryNode.className.includes('debate-summary-card'));
+assert.match(summaryNode.innerHTML,/debate-summary-banner/);
+assert.match(summaryNode.innerHTML,/论道总结/);
+assert.match(summaryNode.innerHTML,/debate-summary-body/);
+ctx.drawDebate();
+assert.equal(debateBar.hidden,true);
+assert.equal(sideDebateCard.hidden,false);
+assert.equal(sideDebateCard.classList.contains('shut'),true);
+assert.match(sideDebateStatus.textContent,/已总结/);
+assert.match(sideDebateBox.innerHTML,/定位到总结/);
+assert.match(sideDebateBox.innerHTML,/继续论道/);
+ctx.setDebateBarOpen(true);
+assert.equal(openedInspectorTab,'board');
+assert.equal(sideDebateCard.classList.contains('shut'),false);
+
+// 4) debateForm leaves min_effective_rounds null when blank, and sends integer when filled.
 ctx.S.debate=null;
 (async()=>{
   await debateBtn.onclick();

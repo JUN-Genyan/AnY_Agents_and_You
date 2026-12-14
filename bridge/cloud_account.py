@@ -114,7 +114,7 @@ def _state() -> dict[str, Any]:
     return state
 
 
-def _call(url: str, payload: dict[str, Any], token: str):
+def _call(url: str, payload: dict[str, Any], token: str, timeout: float | None = None):
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
@@ -123,7 +123,7 @@ def _call(url: str, payload: dict[str, Any], token: str):
         headers["X-AnY-Test-Key"] = test
     request = Request(url, json.dumps(payload).encode(), headers, method="POST")
     try:
-        with build_opener(NoRedirect).open(request, timeout=16) as response:
+        with build_opener(NoRedirect).open(request, timeout=16 if timeout is None else timeout) as response:
             status, raw = response.status, response.read(65537)
     except HTTPError as response:
         with response:
@@ -230,7 +230,7 @@ def _finish_login(state: dict[str, Any], url: str, result: dict[str, Any]) -> No
         result["signed_in"] = True
 
 
-def host_request(action, payload, url, *, signed_in):
+def host_request(action, payload, url, *, signed_in, timeout: float | None = None):
     if not url or url != endpoint():
         return 409, {"error": "云端地址与该主机的登记不一致"}
     token = ""
@@ -242,7 +242,7 @@ def host_request(action, payload, url, *, signed_in):
         if not token:
             return 401, {"error": "请先登录云账号"}
     try:
-        return _call(url, {**payload, "action": action}, token)
+        return _call(url, {**payload, "action": action}, token, timeout=timeout)
     except (OSError, ValueError, URLError):
         return 503, {"error": "无法连接云端主机服务"}
 

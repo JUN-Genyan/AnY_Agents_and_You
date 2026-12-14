@@ -147,6 +147,7 @@ function add(m,existing){
   d.dataset.id=m.id;msgById[m.id]=m;
   const md=cls==='ai'||cls==='human'||cls==='me';
   const rawText=m.text||'';
+  const isDebateSummary=m.origin==='debate-summary'&&!m.recalled;
   const debateMatch=cls==='sys'?rawText.match(/^(开始论道：|继续论道：)([\s\S]*)$/):null;
   if(debateMatch){
     const lead=debateMatch[1]==='继续论道：'?'继续了论道':'开始了论道';
@@ -155,9 +156,28 @@ function add(m,existing){
     d.classList.add('debate-event');
     d.innerHTML='<div class="body"><span class="debate-event-label">'+esc(lead)+'</span>'
       +(snippet?'<span class="debate-event-snippet">'+esc(snippet)+'</span>':'')
-      +'<button type="button" class="debate-event-open">展开议题</button></div>';
+      +'<button type="button" class="debate-event-open">查看议题</button></div>';
     const openBtn=d.querySelector('.debate-event-open');
     if(openBtn)openBtn.onclick=()=>{if(typeof setDebateBarOpen==='function')setDebateBarOpen(true);};
+  }else if(isDebateSummary){
+    d.className='msg ai debate-summary-card'+(m.step!=null?' step':'');
+    const modName=speaker?.label||m.speaker;
+    d.innerHTML='<div class="debate-summary-banner">'
+      +'<div class="debate-summary-title">'
+      +'<span class="debate-summary-emblem" aria-hidden="true">✦</span>'
+      +'<span class="debate-summary-heading">论道总结</span>'
+      +'<span class="debate-summary-by">由 '+esc(modName)+' 综合结论</span>'
+      +'</div>'
+      +'<div class="debate-summary-meta">'
+      +'<span class="tm">'+esc(m.time)+'</span>'
+      +'<button type="button" class="debate-summary-topic-btn" title="查看论道议题与轮次记录">查看议题</button>'
+      +actions
+      +'</div></div>'
+      +q+(rawText?'<div class="body md debate-summary-body">'+render(rawText,true)+'</div>':'')
+      +attHtml(m.attachments)
+      +(m.step!=null?'<button type="button" class="undo" data-step="'+m.step+'">撤回这一步</button>':'');
+    const topicBtn=d.querySelector('.debate-summary-topic-btn');
+    if(topicBtn)topicBtn.onclick=()=>{if(typeof setDebateBarOpen==='function')setDebateBarOpen(true);};
   }else{
     if(cls==='sys'&&(rawText.length>90||rawText.includes('\n')))d.classList.add('is-multiline');
     d.innerHTML=who+q+(rawText?'<div class="body'+(md?' md':'')+'">'+render(rawText,md)+'</div>':'')+attHtml(m.attachments)+(m.step!=null?'<button type="button" class="undo" data-step="'+m.step+'">撤回这一步</button>':'');

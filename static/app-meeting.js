@@ -201,7 +201,8 @@ meetingSideBg.onclick=()=>setMeetingSide(false);
 meetingSide.querySelectorAll('.card').forEach(card=>{
   const heading=card.querySelector('h4'),button=document.createElement('button');
   const label=heading.querySelector('.ct').textContent;
-  button.type='button';button.className='card-fold';button.textContent='⌄';button.setAttribute('aria-label','收起'+label);button.setAttribute('aria-expanded','true');
+  const initiallyClosed=card.classList.contains('shut');
+  button.type='button';button.className='card-fold';button.textContent='⌄';button.setAttribute('aria-label',(initiallyClosed?'展开':'收起')+label);button.setAttribute('aria-expanded',String(!initiallyClosed));
   button.onclick=()=>{const closed=card.classList.toggle('shut');button.setAttribute('aria-expanded',String(!closed));button.setAttribute('aria-label',(closed?'展开':'收起')+label)};
   heading.appendChild(button);
 });
@@ -395,13 +396,37 @@ if(sideActionsBar&&!document.getElementById('bExportMd')){
 
 const debateBtn=document.getElementById('debateBtn');
 const debateBarOpen=new Map();
-let lastDebateBarSig='';
+let lastDebateBarSig='', lastSideDebateSig='';
+function isDebateActive(d){return !!(d&&d.topic&&['running','summarizing'].includes(d.status))}
 function isDebateBarOpen(){return !!(RID&&debateBarOpen.get(RID))}
+function setSideDebateExpanded(open){
+  const card=document.getElementById('sideDebateCard');
+  if(!card)return;
+  card.classList.toggle('shut',!open);
+  const fold=card.querySelector?.('.card-fold');
+  if(fold){
+    fold.setAttribute('aria-expanded',String(!!open));
+    fold.setAttribute('aria-label',(open?'收起':'展开')+'论道记录');
+  }
+}
 function setDebateBarOpen(open){
   if(!RID)return;
+  const d=S&&S.debate;
+  if(d&&d.topic&&!isDebateActive(d)){
+    if(open){
+      if(typeof openInspectorTab==='function')openInspectorTab('board');
+      else if(typeof setMeetingSide==='function')setMeetingSide(true);
+      drawSideDebate(d);
+      setSideDebateExpanded(true);
+      document.getElementById('sideDebateCard')?.scrollIntoView?.({block:'nearest',behavior:'smooth'});
+    }else{
+      setSideDebateExpanded(false);
+    }
+    return;
+  }
   debateBarOpen.set(RID,!!open);
   lastDebateBarSig='';
-  drawDebateBar(S&&S.debate);
+  drawDebateBar(d);
 }
 function canContinueDebate(){
   return !!(S&&S.meeting===RID&&!S.archived&&['completed','cancelled','failed','interrupted'].includes(S.debate?.status));
@@ -425,10 +450,23 @@ function debateRoundSummary(d){
   if(eff>0&&eff!==done)return head+' · 有效 '+eff+' 轮';
   return head;
 }
+function debateMetaParts(d,label){
+  const metaParts=[];
+  if(Array.isArray(d.participants)&&d.participants.length)metaParts.push('参辩：'+d.participants.map(label).join('、'));
+  if(d.moderator)metaParts.push('总结：'+label(d.moderator));
+  const roundBits=['已完成 '+(Number(d.completed_rounds)||0)+' 轮'];
+  if(d.min_effective_rounds!=null)roundBits.push('有效 '+(Number(d.effective_rounds)||0)+'/'+d.min_effective_rounds+' 轮');
+  else if(d.effective_rounds)roundBits.push('有效 '+d.effective_rounds+' 轮');
+  roundBits.push('最少 '+(Number(d.min_rounds)||0)+' 轮');
+  if(d.max_rounds!=null)roundBits.push('最多 '+d.max_rounds+' 轮');
+  metaParts.push(roundBits.join(' · '));
+  metaParts.push('首轮盲发：'+(d.blind_first===false?'关':'开'));
+  return metaParts;
+}
 function drawDebateBar(d){
   const bar=document.getElementById('debateBar');
   if(!bar)return;
-  if(!(S&&S.meeting===RID&&d&&d.topic)){
+  if(!(S&&S.meeting===RID&&isDebateActive(d))){
     lastDebateBarSig='';bar.hidden=true;bar.innerHTML='';return;
   }
   bar.hidden=false;
@@ -442,25 +480,15 @@ function drawDebateBar(d){
   const prevTopic=bar.querySelector?.('.debate-bar-topic-full');
   const prevScroll=prevTopic?prevTopic.scrollTop:0;
   lastDebateBarSig=sig;
-  const statusMap={running:['is-running','论道中'],summarizing:['is-running','总结中'],completed:['is-done','已总结'],cancelled:['is-muted','已取消'],interrupted:['is-muted','已中断'],failed:['is-warn','未完成']};
+  const statusMap={running:['is-running','论道中'],summarizing:['is-running','总结中']};
   const [badgeCls,badgeText]=statusMap[d.status]||['is-muted',d.status||'论道'];
   const firstLine=(String(d.topic).trim().split(/\r?\n/)[0]||'').trim();
   const roundText=debateRoundSummary(d);
   const blindText=blindDone.length?' · 已完成 '+blindDone.map(label).join('、')+'（等 '+(blindPending.length?blindPending.map(label).join('、'):'其他成员')+'）':'';
   const acts=[];
   if(d.status==='running')acts.push('<button type="button" id="debateBarFinish" class="debate-bar-act"'+(d.finish_requested?' disabled':'')+'>'+(d.finish_requested?'等待总结':'结束并总结')+'</button>');
-  else if(canContinueDebate())acts.push('<button type="button" id="debateBarContinue" class="debate-bar-act pri">继续论道</button>');
   acts.push('<button type="button" id="debateBarToggle" class="debate-bar-toggle" aria-expanded="'+(open?'true':'false')+'">'+(open?'收起':'展开')+'<svg class="debate-bar-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>');
-  const metaParts=[];
-  if(Array.isArray(d.participants)&&d.participants.length)metaParts.push('参辩：'+d.participants.map(label).join('、'));
-  if(d.moderator)metaParts.push('总结：'+label(d.moderator));
-  const roundBits=['已完成 '+(Number(d.completed_rounds)||0)+' 轮'];
-  if(d.min_effective_rounds!=null)roundBits.push('有效 '+(Number(d.effective_rounds)||0)+'/'+d.min_effective_rounds+' 轮');
-  else if(d.effective_rounds)roundBits.push('有效 '+d.effective_rounds+' 轮');
-  roundBits.push('最少 '+(Number(d.min_rounds)||0)+' 轮');
-  if(d.max_rounds!=null)roundBits.push('最多 '+d.max_rounds+' 轮');
-  metaParts.push(roundBits.join(' · '));
-  metaParts.push('首轮盲发：'+(d.blind_first===false?'关':'开'));
+  const metaParts=debateMetaParts(d,label);
   bar.classList.toggle('is-open',open);
   bar.innerHTML='<div class="debate-bar-head">'
     +'<button type="button" class="debate-bar-summary" aria-expanded="'+(open?'true':'false')+'">'
@@ -481,15 +509,59 @@ function drawDebateBar(d){
   if(sumBtn)sumBtn.onclick=()=>setDebateBarOpen(!isDebateBarOpen());
   if(togBtn)togBtn.onclick=()=>setDebateBarOpen(!isDebateBarOpen());
   const finBtn=bar.querySelector?.('#debateBarFinish');if(finBtn)finBtn.onclick=requestDebateFinish;
-  const contBtn=bar.querySelector?.('#debateBarContinue');if(contBtn)contBtn.onclick=openDebateContinue;
+}
+function latestDebateSummaryMessage(){
+  return Object.values(msgById||{}).filter(m=>m&&!m.recalled&&m.origin==='debate-summary').sort((a,b)=>Number(b.id)-Number(a.id))[0]||null;
+}
+function drawSideDebate(d){
+  const card=document.getElementById('sideDebateCard');
+  const box=document.getElementById('sideDebateBox');
+  const statusEl=document.getElementById('sideDebateStatus');
+  if(!card||!box)return;
+  const finished=!!(S&&S.meeting===RID&&d&&d.topic&&!isDebateActive(d));
+  if(!finished){
+    lastSideDebateSig='';card.hidden=true;box.innerHTML='';if(statusEl)statusEl.textContent='';return;
+  }
+  const label=id=>(typeof agentMeta==='function'&&(agentMeta(id)||{}).label)||id;
+  const summaryMsg=latestDebateSummaryMessage();
+  const sig=JSON.stringify([RID,d.topic,d.status,d.completed_rounds,d.effective_rounds,d.min_rounds,d.max_rounds,d.min_effective_rounds,d.blind_first,d.moderator,d.feedback,d.participants,!!S.archived,summaryMsg?summaryMsg.id:null]);
+  card.hidden=false;
+  if(sig===lastSideDebateSig)return;
+  lastSideDebateSig=sig;
+  const statusMap={completed:['is-done','已总结'],cancelled:['is-muted','已取消'],interrupted:['is-muted','已中断'],failed:['is-warn','未完成']};
+  const [badgeCls,badgeText]=statusMap[d.status]||['is-muted',d.status||'已结束'];
+  const roundText=debateRoundSummary(d);
+  if(statusEl)statusEl.textContent=badgeText+' · '+roundText;
+  const metaParts=debateMetaParts(d,label);
+  const actions=[];
+  if(summaryMsg)actions.push('<button type="button" id="sideDebateJumpSummary">定位到总结</button>');
+  if(canContinueDebate())actions.push('<button type="button" id="sideDebateContinue" class="pri">继续论道</button>');
+  box.innerHTML='<div class="side-debate-status-row"><span class="debate-bar-badge '+badgeCls+'">'+esc(badgeText)+'</span><span class="side-debate-rounds">'+esc(roundText)+'</span></div>'
+    +'<div class="side-debate-meta">'+esc(metaParts.join(' ｜ '))+'</div>'
+    +'<div class="side-debate-topic">'+esc(d.topic)+'</div>'
+    +(d.feedback?'<div class="side-debate-feedback"><b>补充反馈：</b>'+esc(d.feedback)+'</div>':'')
+    +(actions.length?'<div class="side-debate-actions">'+actions.join('')+'</div>':'');
+  const jumpBtn=box.querySelector?.('#sideDebateJumpSummary');
+  if(jumpBtn&&summaryMsg)jumpBtn.onclick=()=>{
+    const node=feed.querySelector('.msg[data-id="'+summaryMsg.id+'"]');
+    if(node){
+      if(!document.body?.classList?.contains('meeting-side-docked')&&typeof setMeetingSide==='function')setMeetingSide(false);
+      node.scrollIntoView({block:'center',behavior:'smooth'});
+      node.classList.add('flash');
+      setTimeout(()=>node.classList.remove('flash'),1200);
+    }
+  };
+  const contBtn=box.querySelector?.('#sideDebateContinue');
+  if(contBtn)contBtn.onclick=openDebateContinue;
 }
 function drawDebate(){
-  const d=S&&S.debate,active=d&&['running','summarizing'].includes(d.status);
+  const d=S&&S.debate,active=isDebateActive(d);
   debateBtn.disabled=!(S&&S.meeting)||!!(active&&(d.finish_requested||d.status==='summarizing'));
   debateBtn.textContent=!active?'多AI论道':d.status==='summarizing'?'正在总结':d.finish_requested?'等待总结':'结束并总结';
   debateBtn.title=active?d.topic+' · '+debateRoundSummary(d):'多轮论道：让多位 AI 先各自独立表达观点，再交叉反驳并总结结论';
   debateBtn.classList.toggle('is-debating',!!active);
   drawDebateBar(d);
+  drawSideDebate(d);
   let button=document.getElementById('debateContinueBtn');
   let message;
   if(canContinueDebate()){

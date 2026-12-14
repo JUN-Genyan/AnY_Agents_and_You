@@ -333,11 +333,18 @@ def _add_device_commands(commands):
     add_dev = actions.add_parser("add", help="自动选用推荐地址，生成设备配对链接")
     add_dev.add_argument("--label", default="个人设备", help="设备名称")
     add_dev.add_argument("--base", default="", help="设备可访问的 AnY 地址，默认使用后台推荐主入口")
-    add_dev.add_argument("--ttl", default="30d", help="连接有效期（如 7d / 30d / 90d / never）")
+    add_dev.add_argument("--ttl", default="90d", help="连接有效期（如 7d / 30d / 90d / never）")
+    add_dev.add_argument("--quick", action="store_true", help="扫码/打开即连，无需 6 位验证码确认（仅本机可用）")
     add_dev.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+    qr_dev = actions.add_parser("qr", help="生成扫码直连链接（对齐 Antigravity 远程扫码，免 6 位验证码）")
+    qr_dev.add_argument("--label", default="手机设备", help="设备名称")
+    qr_dev.add_argument("--base", default="", help="设备可访问的 AnY 地址，默认使用后台推荐主入口")
+    qr_dev.add_argument("--ttl", default="90d", help="连接有效期（默认 90d）")
+    qr_dev.add_argument("--json", action="store_true", help="以 JSON 输出结果")
     pair = actions.add_parser("pair", help="生成一次性个人设备配对链接")
     pair.add_argument("base", nargs="?", default="", help="新设备可以访问的 AnY 地址（留空自动选用推荐主入口）")
     pair.add_argument("--label", default="个人设备")
+    pair.add_argument("--quick", action="store_true", help="扫码/打开即连，无需 6 位验证码确认（仅本机可用）")
     pair.add_argument("--ttl", default="", help="连接有效期（如 7d / 30d / 90d / never）")
     pair.set_defaults(endpoint="/code", fields=("base", "label", "personal"), personal=True)
     status = actions.add_parser("pair-status", help="查询配对请求状态")
@@ -612,7 +619,7 @@ def _run_device(client, args):
             print("批准命令：any device approve <6位验证码> [--replace | --new]")
             return None
         return res
-    if args.device_action in ("add", "pair"):
+    if args.device_action in ("add", "pair", "qr"):
         base = getattr(args, "base", "") or ""
         if base:
             base = _share_base(base)
@@ -620,17 +627,23 @@ def _run_device(client, args):
             info = client.call("/api/server/info")
             preferred = info.get("preferred_public_base") or info.get("tailscale_serve_url") or info.get("tailscale_url") or info.get("lan_url") or ""
             base = _share_base(preferred) if preferred else ""
+        is_quick = args.device_action == "qr" or bool(getattr(args, "quick", False))
         payload = {"base": base, "label": args.label, "personal": True}
+        if is_quick:
+            payload["quick"] = True
         raw_ttl = getattr(args, "ttl", "") or ""
         if raw_ttl:
             payload["ttl_seconds"] = _parse_ttl_arg(raw_ttl)
         res = client.call("/api/devices/code", payload)
-        if args.device_action == "add" and not getattr(args, "json", False):
-            print(f"设备配对链接：{res.get('url') or '(未检测到远程地址，请用 --base 指定)'}")
-            dup = res.get("duplicate_device")
-            if dup:
-                print(f"提示：已存在同名设备「{dup['label']}」（{dup['id']}），确认时可加 --replace 替换旧设备。")
-            print(f"确认命令：any device approve {res.get('id')} <新设备上的6位码>")
+        if args.device_action in ("add", "qr") and not getattr(args, "json", False):
+            print(f"设备{'扫码直连' if is_quick else '配对'}链接：{res.get('url') or '(未检测到远程地址，请用 --base 指定)'}")
+            if is_quick:
+                print("手机打开或扫码即可直接进入 AnY（10 分钟内一次有效，无需 6 位验证码；关闭重开也会保持登录）。")
+            else:
+                dup = res.get("duplicate_device")
+                if dup:
+                    print(f"提示：已存在同名设备「{dup['label']}」（{dup['id']}），确认时可加 --replace 替换旧设备。")
+                print(f"确认命令：any device approve {res.get('id')} <新设备上的6位码>")
             return None
         return res
     if args.device_action == "approve":

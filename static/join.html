@@ -171,12 +171,18 @@ function updateDeviceTimer(){
   const m=Math.floor(left/60),s=String(left%60).padStart(2,'0');
   el('deviceLoginTimer').textContent='等待主机批准中… 剩余 '+m+':'+s;
 }
+function openAuthDb(){return new Promise(resolve=>{try{if(typeof indexedDB==='undefined')return resolve(null);const req=indexedDB.open('any_auth_store',1);req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('kv'))db.createObjectStore('kv')};req.onsuccess=()=>resolve(req.result);req.onerror=()=>resolve(null)}catch(e){resolve(null)}})}
+async function idbGet(key){const db=await openAuthDb();if(!db)return '';return new Promise(resolve=>{try{const tx=db.transaction('kv','readonly');const req=tx.objectStore('kv').get(key);req.onsuccess=()=>resolve(typeof req.result==='string'?req.result:'');req.onerror=()=>resolve('')}catch(e){resolve('')}})}
+async function idbSet(key,value){const db=await openAuthDb();if(!db)return;return new Promise(resolve=>{try{const tx=db.transaction('kv','readwrite');if(value)tx.objectStore('kv').put(value,key);else tx.objectStore('kv').delete(key);tx.oncomplete=()=>resolve();tx.onerror=()=>resolve()}catch(e){resolve()}})}
+async function persistentDeviceId(){let v=saved('any_device_id')||saved('cojam_device_id')||await idbGet('any_device_id');if(!v){v='dc_'+Date.now().toString(36)+Math.random().toString(36).slice(2,12)}save('any_device_id',v);await idbSet('any_device_id',v);return v}
+function submitRestoreNavigation(tok,nextPath){try{const k='any_restore_nav_try';if(sessionStorage.getItem(k)===tok)return false;sessionStorage.setItem(k,tok)}catch(e){}const form=document.createElement('form');form.method='POST';form.action='/auth/restore';form.style.display='none';const a=document.createElement('input');a.type='hidden';a.name='token';a.value=tok;const b=document.createElement('input');b.type='hidden';b.name='next';b.value=nextPath||'/';form.append(a,b);document.body.appendChild(form);form.submit();return true}
 async function pollDeviceLogin(){
   if(!activeLoginToken)return;
   const currentToken=activeLoginToken;
   try{
     const response=await fetch('/api/devices/restore',{
       method:'POST',
+      credentials:'same-origin',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({token:currentToken})
     });
@@ -184,7 +190,10 @@ async function pollDeviceLogin(){
     if(response.ok){
       stopDeviceLoginPoll();
       try{localStorage.setItem('any_owner_device_token',currentToken)}catch(e){}
-      location.replace('/');
+      await idbSet('any_owner_device_token',currentToken);
+      const html=await (await fetch('/',{cache:'no-store',credentials:'same-origin'})).text().catch(()=>'');
+      if(html.includes('name="rt-'+'token" content="'+currentToken+'"')){try{sessionStorage.removeItem('any_restore_nav_try')}catch(e){}location.replace('/')}
+      else if(!submitRestoreNavigation(currentToken,'/'))location.replace('/');
       return;
     }
     if(response.status===401){
@@ -200,10 +209,12 @@ el('deviceLoginStart').onclick=async()=>{
   el('deviceLoginStart').disabled=true;
   try{
     const label=(el('deviceLoginName').value||'').trim()||defaultDeviceLabel();
+    const client_id=await persistentDeviceId();
     const res=await fetch('/api/devices/request-login',{
       method:'POST',
+      credentials:'same-origin',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({label})
+      body:JSON.stringify({label,client_id})
     });
     const data=await res.json().catch(()=>({}));
     if(!res.ok)throw Error(data.error||'发起登录请求失败，请稍后重试。');
@@ -516,30 +527,49 @@ el('send').onsubmit=async e=>{
 setInterval(poll,1500);setInterval(refresh,5000);
 setInterval(()=>{if(token)request('/api/external/hello',{client:'AnY 游客'}).catch(e=>{if(e.status===401){clear();el('list').replaceChildren();el('identity').textContent='';showError('身份暂时无法验证或已被撤销，请检查连接或联系房主。')}})},20000);
 
+  let restoreRetryTimer=0;
   async function restoreOwnDevice(){
     const key='any_owner_device_token',legacyKey='cojam_owner_device_token';
     let own=saved(key)||saved(legacyKey);
+    if(!own&&typeof idbGet==='function'){own=await idbGet(key);if(own)save(key,own)}
     try{
       if(!own){
-        const page=await (await fetch('/',{cache:'no-store'})).text();
+        const page=await (await fetch('/',{cache:'no-store',credentials:'same-origin'})).text();
         const match=page.match(/<meta\s+name="rt-token"\s+content="(dev_[^"]+)"/);
         if(!match)return false;
-        own=match[1];save(key,own);
+        own=match[1];save(key,own);if(typeof idbSet==='function')await idbSet(key,own);
       }
-      const response=await fetch('/api/devices/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:own})});
-      if(response.status===401){save(key,'');save(legacyKey,'');return false}
+      const response=await fetch('/api/devices/restore',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:own})});
+      if(response.status===503){
+        if(typeof el==='function'&&el('deviceLoginError'))el('deviceLoginError').textContent='主机正在重启或同步安全状态，正在自动重连已授权设备…';
+        if(typeof setTimeout==='function'){if(typeof clearTimeout==='function')clearTimeout(restoreRetryTimer);restoreRetryTimer=setTimeout(()=>{restoreOwnDevice()},2500)}
+        return false;
+      }
+      if(response.status===401){
+        const body=typeof response.json==='function'?await response.json().catch(()=>({})):{};
+        if(!body||!body.status||body.status==='invalid'||body.status==='rejected'){
+          save(key,'');save(legacyKey,'');if(typeof idbSet==='function')await idbSet(key,'');
+        }
+        return false;
+      }
       if(!response.ok)return false;
-      const html=await (await fetch('/',{cache:'no-store'})).text();
-      if(!html.includes('name="rt-'+'token" content="'+own+'"'))return false;
+      if(typeof el==='function'&&el('deviceLoginError'))el('deviceLoginError').textContent='';
+      const html=await (await fetch('/',{cache:'no-store',credentials:'same-origin'})).text();
       let destination='/';
       const invite=new URLSearchParams(location.hash.slice(1)).get('invite');
-      if(invite){
+      if(invite&&html.includes('name="rt-'+'token" content="'+own+'"')){
         try{
-          const resolved=await fetch('/api/invites/resolve-owner',{method:'POST',headers:{'Content-Type':'application/json','X-RT-Token':own},body:JSON.stringify({invite})});
+          const resolved=await fetch('/api/invites/resolve-owner',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-RT-Token':own},body:JSON.stringify({invite})});
           if(resolved.ok){const data=await resolved.json();if(data.room)destination='/?r='+encodeURIComponent(data.room)}
         }catch(e){}
       }
-      location.replace(destination);return true;
+      if(html.includes('name="rt-'+'token" content="'+own+'"')){
+        try{if(typeof sessionStorage!=='undefined')sessionStorage.removeItem('any_restore_nav_try')}catch(e){}
+        location.replace(destination);
+        return true;
+      }
+      if(typeof submitRestoreNavigation==='function'&&submitRestoreNavigation(own,destination))return true;
+      return false;
     }catch(e){return false}
   }
 (async()=>{

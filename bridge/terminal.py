@@ -7,10 +7,12 @@ import time
 from contextlib import suppress
 from typing import Any
 
+from rich import box
 from rich.cells import cell_len, get_character_cell_size
 from rich.console import Group, Measurement
 from rich.markdown import Markdown
 from rich.padding import Padding
+from rich.panel import Panel
 from rich.rule import Rule
 from rich.segment import Segment
 from rich.style import Style
@@ -154,12 +156,24 @@ def transcript_entry(message, agents, colors, members):
         return Padding(block, (0, 0, 1, 0))
 
     color = colors.get(speaker) or GOLD
+    if message.get("origin") == "debate-summary" and not message.get("recalled"):
+        title = Text.assemble(("✦ 论道总结", f"bold {GOLD}"), (f" · 由 {name} 综合结论", f"dim {PAPER}"))
+        subtitle = Text(time_str, style=f"dim {MUTED_TEXT}") if time_str else None
+        panel = Panel(
+            content,
+            title=title,
+            title_align="left",
+            subtitle=subtitle,
+            subtitle_align="right",
+            border_style=GOLD,
+            box=box.ROUNDED,
+            padding=(1, 2),
+        )
+        return Padding(panel, (1, 0, 1, 0))
     header = Text.assemble((f"● {name}", f"bold {color}"), (" · AI", f"dim {GOLD}"))
     if name.casefold() != speaker.casefold():
         header.append(f"  @{plain(speaker)}", style=f"dim {MUTED_TEXT}")
-    if message.get("origin") == "debate-summary":
-        header.append("  论道总结", style=f"bold {GOLD}")
-    elif message.get("to_user"):
+    if message.get("to_user"):
         header.append("  → 用户", style=f"bold {SILVER}")
     if time_str:
         header.append(f"  {time_str}", style=f"dim {MUTED_TEXT}")
@@ -1687,7 +1701,8 @@ class AnYTerminal(App):
             toggle = self.query_one("#debate-bar-toggle", Button)
             body = self.query_one("#debate-bar-body", Static)
             topic = (debate or {}).get("topic") or ""
-            if not self.room or not topic:
+            st = ((debate or {}).get("status") or "").strip()
+            if not self.room or not topic or st not in ("running", "summarizing"):
                 bar.display = False
                 bar.remove_class("expanded")
                 summary.update("")
@@ -1697,9 +1712,7 @@ class AnYTerminal(App):
             opened = bool(self._debate_bar_open.get(self.room, False))
             bar.set_class(opened, "expanded")
             toggle.label = "收起 ▴" if opened else "展开 ▾"
-            st = (debate.get("status") or "").strip()
-            phase = {"running": "论道中", "summarizing": "总结中", "completed": "已总结",
-                     "interrupted": "已中断", "cancelled": "已取消", "failed": "未完成"}.get(st, "论道")
+            phase = {"running": "论道中", "summarizing": "总结中"}.get(st, "论道")
             done_r = int(debate.get("completed_rounds") or 0)
             eff_r = int(debate.get("effective_rounds") or 0)
             min_eff = debate.get("min_effective_rounds")

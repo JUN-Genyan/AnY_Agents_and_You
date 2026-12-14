@@ -37,31 +37,122 @@ button:disabled{opacity:.5;cursor:not-allowed}#error{color:var(--err);min-height
 const params = new URLSearchParams(location.hash.slice(1));
 const code = params.get('code') || '';
 const deviceLink = params.get('device') || '';
+const quickMode = params.get('quick') === '1';
 const recovering = new URLSearchParams(location.search).has('recover');
 const el = id => document.getElementById(id);
+function openAuthDb() {
+  return new Promise(resolve => {
+    try {
+      if (typeof indexedDB === 'undefined') return resolve(null);
+      const req = indexedDB.open('any_auth_store', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+}
+async function idbGet(key) {
+  const db = await openAuthDb();
+  if (!db) return '';
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction('kv', 'readonly');
+      const req = tx.objectStore('kv').get(key);
+      req.onsuccess = () => resolve(typeof req.result === 'string' ? req.result : '');
+      req.onerror = () => resolve('');
+    } catch (e) { resolve(''); }
+  });
+}
+async function idbSet(key, value) {
+  const db = await openAuthDb();
+  if (!db) return;
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction('kv', 'readwrite');
+      if (value) tx.objectStore('kv').put(value, key);
+      else tx.objectStore('kv').delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch (e) { resolve(); }
+  });
+}
+async function loadOwnerToken() {
+  let own = '';
+  try { own = localStorage.getItem('any_owner_device_token') || localStorage.getItem('cojam_owner_device_token') || ''; } catch (e) {}
+  if (!own) {
+    own = await idbGet('any_owner_device_token');
+    if (own) { try { localStorage.setItem('any_owner_device_token', own); } catch (e) {} }
+  }
+  return own;
+}
+async function saveOwnerToken(value) {
+  try {
+    if (value) localStorage.setItem('any_owner_device_token', value);
+    else { localStorage.removeItem('any_owner_device_token'); localStorage.removeItem('cojam_owner_device_token'); }
+  } catch (e) {}
+  await idbSet('any_owner_device_token', value || '');
+}
+function submitRestoreNavigation(token, nextPath) {
+  try {
+    const key = 'any_restore_nav_try';
+    if (sessionStorage.getItem(key) === token) return false;
+    sessionStorage.setItem(key, token);
+  } catch (e) {}
+  const form = document.createElement('form');
+  form.method = 'POST';
+  form.action = '/auth/restore';
+  form.style.display = 'none';
+  const t = document.createElement('input');
+  t.type = 'hidden'; t.name = 'token'; t.value = token;
+  const n = document.createElement('input');
+  n.type = 'hidden'; n.name = 'next'; n.value = nextPath || '/';
+  form.append(t, n);
+  document.body.appendChild(form);
+  form.submit();
+  return true;
+}
+async function navigateAuthenticated(token, nextPath) {
+  const target = nextPath || '/';
+  if (target === '/') location.replace('/');
+  else location.replace(target);
+}
 function defaultName() {
   const ua = navigator.userAgent;
-  return /iPhone/i.test(ua) ? 'iPhone' : /iPad/i.test(ua) ? 'iPad' : /Android/i.test(ua) ? 'Android'
+  const dev = /iPhone/i.test(ua) ? 'iPhone' : /iPad/i.test(ua) ? 'iPad' : /Android/i.test(ua) ? 'Android'
     : /Macintosh|Mac OS X/i.test(ua) ? 'Mac' : /Windows/i.test(ua) ? 'Windows' : '新设备';
+  if (/MicroMessenger/i.test(ua)) return dev + ' · 微信';
+  if (/Edg\//i.test(ua)) return dev + ' · Edge';
+  if (/CriOS|Chrome\//i.test(ua)) return dev + ' · Chrome';
+  if (/Safari\//i.test(ua) && /iPhone|iPad|Macintosh/i.test(ua)) return dev + ' · Safari';
+  return dev;
 }
-function clientId() {
+async function clientId() {
   // 同一浏览器的持久设备号：重复接入时主机端覆盖旧记录，不新增一条设备
   try {
-    let v = localStorage.getItem('any_device_id') || localStorage.getItem('cojam_device_id');
+    let v = localStorage.getItem('any_device_id') || localStorage.getItem('cojam_device_id') || await idbGet('any_device_id');
     if (!v) { v = 'dc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); }
     localStorage.setItem('any_device_id', v);
+    await idbSet('any_device_id', v);
     return v;
   } catch (e) { return ''; }
 }
 el('name').value = defaultName();
-el('address').textContent = '目标主机：' + location.origin + '。以后请固定用这个地址打开。';
-el('name-field').hidden = Boolean(deviceLink);
+const isInAppWebView = /MicroMessenger|DingTalk|QQ\//i.test(navigator.userAgent || '');
+el('address').textContent = '目标主机：' + location.origin + '。'
+  + (isInAppWebView ? '提示：建议点右上角「在浏览器中打开」并添加到主屏幕，关闭后也能直接免登进入。' : '以后固定用这个地址打开即可直接进入。');
+el('name-field').hidden = Boolean(deviceLink || quickMode);
 if (recovering) {
   document.querySelector('h1').textContent = '恢复主机访问';
   el('recovery-field').hidden = false;
   el('recovery-link').hidden = true;
   el('join').textContent = '恢复并撤销旧设备';
   el('address').textContent = '恢复会撤销这台主机的所有旧配对设备并暂停远程派活。';
+} else if (quickMode && code) {
+  document.querySelector('h1').textContent = '扫码连接 AnY 主机';
+  el('join').textContent = '立即连接主机';
 } else if (!code && !deviceLink) {
   el('join').disabled = true;
   el('error').textContent = '未检测到配对链接；如需直接连接主机，请返回登录页点击「请求连接此主机」。';
@@ -72,51 +163,44 @@ history.replaceState(null, '', location.pathname + location.search);
 // 重新点开旧接入链接时不用再要新码，直接进。
 async function alreadyEnrolled() {
   try {
-    const page = await (await fetch('/', {cache: 'no-store'})).text();
+    const page = await (await fetch('/', {cache: 'no-store', credentials: 'same-origin'})).text();
     const token = new DOMParser().parseFromString(page, 'text/html')
       .querySelector('meta[name="rt-token"]')?.content;
-    if (token) return true;
+    if (token) return token;
   } catch (e) {}
-  let own = '';
-  try { own = localStorage.getItem('any_owner_device_token') || localStorage.getItem('cojam_owner_device_token') || ''; } catch (e) {}
-  if (!own) return false;
+  const own = await loadOwnerToken();
+  if (!own) return '';
   try {
-    const response = await fetch('/api/devices/restore', {method: 'POST',
+    const response = await fetch('/api/devices/restore', {method: 'POST', credentials: 'same-origin',
       headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token: own})});
-    if (response.ok) return true;
-    if (response.status === 401) { try { localStorage.removeItem('any_owner_device_token'); localStorage.removeItem('cojam_owner_device_token'); } catch (e) {} }
+    if (response.ok) return own;
+    if (response.status === 503) {
+      el('error').textContent = '主机正在同步云端安全状态，请稍候片刻再重试。';
+      return '';
+    }
+    if (response.status === 401) {
+      await saveOwnerToken('');
+    }
   } catch (e) {}
-  return false;
+  return '';
 }
-(async () => {
-  if (recovering || !await alreadyEnrolled()) return;
-  if (code) {
-    el('error').textContent = '';
-    el('address').textContent = '当前浏览器已经接入过，不需要新的接入码。';
-    const enter = el('enter');
-    enter.hidden = false;
-    enter.onclick = () => location.replace('/');
-  } else {
-    el('error').textContent = '';
-    el('address').textContent = '当前浏览器已经接入过，正在进入…';
-    location.replace('/');
-  }
-})();
-el('join').onclick = async () => {
+async function performJoin() {
   el('join').disabled = true;
   el('error').textContent = '';
   try {
+    const cid = await clientId();
     const payload = recovering ? {key: el('recovery-key').value.trim(), label: el('name').value.trim()}
       : deviceLink ? {token: deviceLink}
-      : {code, label: el('name').value.trim() || defaultName(), client_id: clientId()};
+      : {code, label: el('name').value.trim() || defaultName(), client_id: cid};
     const response = await fetch(recovering ? '/api/devices/recover' : deviceLink ? '/api/devices/restore' : '/api/devices/enroll', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(payload)
     });
     if (!response.ok) {
       if (deviceLink && response.status === 401) throw Error('主机连接链接已失效，请在主机上生成新链接。');
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       throw Error(data.error || '连接失败，请稍后重试。');
     }
     const result = deviceLink ? {token: deviceLink} : await response.json();
@@ -130,7 +214,7 @@ el('join').onclick = async () => {
         await new Promise(resolve => setTimeout(resolve, 2000));
         let status;
         try {
-          status = await fetch('/api/devices/restore', {method: 'POST',
+          status = await fetch('/api/devices/restore', {method: 'POST', credentials: 'same-origin',
             headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token})});
         } catch (error) { continue; }
         if (status.ok) break;
@@ -138,12 +222,37 @@ el('join').onclick = async () => {
       }
       if (Date.now() >= result.expires * 1000) throw Error('配对请求已过期，请让主机重新生成。');
     }
-    if (!result.local) { try { localStorage.setItem('any_owner_device_token', token); } catch (e) {} }
-    location.replace('/');
+    if (!result.local) { await saveOwnerToken(token); }
+    await navigateAuthenticated(token, '/');
   } catch (error) {
     el('pair-check').hidden = true;
     el('error').textContent = error.message;
     el('join').disabled = false;
   }
-};
+}
+el('join').onclick = performJoin;
+(async () => {
+  if (recovering) return;
+  const existingToken = await alreadyEnrolled();
+  if (existingToken) {
+    if (code && !quickMode) {
+      el('error').textContent = '';
+      el('address').textContent = '当前浏览器已经接入过，不需要新的接入码。';
+      el('name-field').hidden = true;
+      el('join').hidden = true;
+      const enter = el('enter');
+      enter.hidden = false;
+      enter.onclick = () => navigateAuthenticated(existingToken, '/');
+    } else {
+      el('error').textContent = '';
+      el('address').textContent = '当前浏览器已经接入过，正在进入…';
+      await navigateAuthenticated(existingToken, '/');
+    }
+    return;
+  }
+  if (quickMode && code) {
+    el('address').textContent = '正在连接到你的 AnY 主机…';
+    await performJoin();
+  }
+})();
 </script></html>

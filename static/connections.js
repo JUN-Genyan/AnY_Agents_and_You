@@ -651,7 +651,9 @@ async function generateDeviceCode(w) {
   const nameInput = document.getElementById('connDeviceName');
   const baseSelect = document.getElementById('connDeviceBase');
   const duration = document.getElementById('connDeviceDuration').value;
-  const personal = document.getElementById('connDeviceType').value === 'personal';
+  const modeVal = document.getElementById('connDeviceType').value;
+  const quick = modeVal === 'quick';
+  const personal = modeVal === 'personal' || quick;
   if (nameInput) w.form.deviceName = nameInput.value;
   if (baseSelect) w.base = baseSelect.value === '__custom__'
     ? document.getElementById('connDeviceCustomBase').value.trim().replace(/\/+$/, '') : baseSelect.value;
@@ -664,13 +666,17 @@ async function generateDeviceCode(w) {
     const [ok, data] = await post(personal ? '/api/devices/code' : '/api/devices/link', {
       label: connectionDeviceName(w.form.deviceName), base: w.base,
       personal,
+      ...(quick ? {quick: true} : {}),
       ttl_seconds: duration === 'never' ? null : Number(duration),
       default_dispatch: Boolean(document.getElementById('connDeviceDefaultDispatch')?.checked),
     });
     if (!ok) throw Error(data.error || '生成失败');
     const issue = connectionBaseWarning(w.base);
     const box = document.getElementById('connDeviceResult');
-    box.innerHTML = personal ? '<p id="connDeviceLinkStatus">用新设备扫码或打开链接，然后在本页输入新设备显示的 6 位验证码。</p>'
+    box.innerHTML = quick ? '<p id="connDeviceLinkStatus">用手机相机或浏览器扫码即可直接进入 AnY，无需 6 位验证码。</p>'
+      + '<div class="connection-link-row"><input id="connDeviceUrl" readonly aria-label="设备接入链接"><button id="connDeviceCopy">复制接入链接</button></div>'
+      + (issue ? '<p class="hint connection-base-warning">' + esc(issue) + '</p>' : '<div id="connQr" class="connection-qr" aria-label="设备接入二维码"></div>')
+      : personal ? '<p id="connDeviceLinkStatus">用新设备扫码或打开链接，然后在本页输入新设备显示的 6 位验证码。</p>'
       + '<div id="connDeviceApproval" hidden>'
       + '<div id="connDeviceApprovalDup"></div>'
       + '<label>新设备上的 6 位验证码<input id="connDeviceCheck" inputmode="numeric" maxlength="7"></label>'
@@ -696,7 +702,7 @@ async function generateDeviceCode(w) {
     if (!issue) renderConnectionQrUrl('connQr', data.url || '');
     clearInterval(w.timer);
     w.timer = setInterval(() => personal ? pollPersonalEnrollment(w, data.id) : pollDeviceEnrollment(w, data.id), 2000);
-    if (personal) document.getElementById('connDeviceApprove').onclick = async event => {
+    if (personal && !quick) document.getElementById('connDeviceApprove').onclick = async event => {
       const button = event.currentTarget;
       button.disabled = true;
       const dupChoice = document.querySelector('input[name="pair_dup_' + data.id + '"]:checked')?.value || 'new';
@@ -723,8 +729,8 @@ async function pollPersonalEnrollment(w, id) {
   if (!wizardCurrent(w)) return;
   const approval = document.getElementById('connDeviceApproval');
   const message = document.getElementById('connDeviceLinkStatus');
-  if (!ok || !approval || !message) return;
-  approval.hidden = !status.pending;
+  if (!ok || !message) return;
+  if (approval) approval.hidden = !status.pending;
   if (status.used || status.expired) {
     clearInterval(w.timer);
     message.textContent = status.used ? '个人设备已确认，可直接进入 AnY。' : '配对码已过期，请重新生成。';
@@ -1065,7 +1071,9 @@ function renderConnectionSetup(w) {
       + '<label>连接有效期<select id="connDeviceDuration">' + DEVICE_LINK_DURATIONS.map(([value, label]) =>
         '<option value="' + value + '"' + (value === '2592000' ? ' selected' : '') + '>' + label + '</option>').join('') + '</select></label>'
       + '<details class="connection-advanced"><summary>高级：切换接入方式</summary>'
-      + '<label>接入方式<select id="connDeviceType"><option value="personal">确认添加个人设备（推荐，核对 6 位验证码）</option>'
+      + '<label>接入方式<select id="connDeviceType">'
+      + (deviceCanManageLocally() ? '<option value="quick" selected>扫码直连（推荐，手机扫码即进，免 6 位码）</option>' : '')
+      + '<option value="personal"' + (deviceCanManageLocally() ? '' : ' selected') + '>确认添加个人设备（核对 6 位验证码）</option>'
       + (deviceCanManageLocally() ? '<option value="link">生成受限直连链接（可复用，不走 6 位码）</option>' : '') + '</select></label>'
       + '</details>'
       + '<button id="connDeviceCreate" class="pri">生成配对二维码 / 链接</button>'
