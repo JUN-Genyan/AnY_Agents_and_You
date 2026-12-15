@@ -16,14 +16,13 @@ def lock_data_directory():
     os.makedirs(LOG_DIR, exist_ok=True)
     lock = open(os.path.join(LOG_DIR, ".any-core.lock"), "a+b")
     try:
-        if os.name == "nt":
+        if sys.platform == "win32":
             import msvcrt
             lock.seek(0)
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
-            flock = getattr(fcntl, "flock")
-            flock(lock.fileno(), getattr(fcntl, "LOCK_EX") | getattr(fcntl, "LOCK_NB"))
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         lock.close()
         raise

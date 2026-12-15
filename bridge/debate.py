@@ -243,6 +243,55 @@ def _publish_blind_results(room, participants, results, posts, rounds, require_s
     return ready, has_substantive
 
 
+def _run_blind_workers(room, participants, tags, turn, require_substantive, dispatch):
+    results, errors = {}, []
+    results_lock = threading.Lock()
+    blind_failed = threading.Event()
+
+    def _abort_others(failed_ai):
+        if room.closed or room.state.get("debate_cancelled") or blind_failed.is_set():
+            return
+        blind_failed.set()
+        others = [p for p in participants if p != failed_ai]
+        room.abort_blind_peers(others, failed_ai)
+
+    def _worker(ai, tag):
+        try:
+            res = room.process_job(ai, tag, debate_prompt=turn, debate_defer=True, **dispatch)
+            if (
+                res is not None
+                and require_substantive
+                and res["skipped"]
+                and not room.closed
+                and not room.state.get("debate_cancelled")
+            ):
+                with room.lock:
+                    retry_tag = room.job_tag(ai)
+                res = room.process_job(ai, retry_tag, debate_prompt=_PROBE_FOLLOWUP, debate_defer=True, **dispatch)
+        except Exception as exc:
+            with results_lock:
+                errors.append(exc)
+            _abort_others(ai)
+            return
+        with results_lock:
+            results[ai] = res
+        if res is None:
+            _abort_others(ai)
+        else:
+            with room.lock:
+                done = room.state.get("debate_blind_done")
+                if isinstance(done, list) and ai not in done:
+                    done.append(ai)
+
+    threads = [threading.Thread(target=_worker, args=(ai, tag), daemon=True,
+                                name=f"debate-blind-{room.id}-{ai}") for ai, tag in tags]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return results, errors
+
+
 def run(room):
     state = room.meta["debate"]
     device = state.get("device", "")
@@ -272,51 +321,7 @@ def run(room):
                     state["speaker"] = "、".join(participants)
                     room.save_meta()
                 turn = _blind_turn_prompt(state, rounds, require_substantive=require_substantive)
-                results, errors = {}, []
-                results_lock = threading.Lock()
-                blind_failed = threading.Event()
-
-                def _abort_others(failed_ai):
-                    if room.closed or room.state.get("debate_cancelled") or blind_failed.is_set():
-                        return
-                    blind_failed.set()
-                    others = [p for p in participants if p != failed_ai]
-                    room.abort_blind_peers(others, failed_ai)
-
-                def _worker(ai, tag):
-                    try:
-                        res = room.process_job(ai, tag, debate_prompt=turn, debate_defer=True, **dispatch)
-                        if (
-                            res is not None
-                            and require_substantive
-                            and res["skipped"]
-                            and not room.closed
-                            and not room.state.get("debate_cancelled")
-                        ):
-                            with room.lock:
-                                retry_tag = room.job_tag(ai)
-                            res = room.process_job(ai, retry_tag, debate_prompt=_PROBE_FOLLOWUP, debate_defer=True, **dispatch)
-                    except Exception as exc:
-                        with results_lock:
-                            errors.append(exc)
-                        _abort_others(ai)
-                        return
-                    with results_lock:
-                        results[ai] = res
-                    if res is None:
-                        _abort_others(ai)
-                    else:
-                        with room.lock:
-                            done = room.state.get("debate_blind_done")
-                            if isinstance(done, list) and ai not in done:
-                                done.append(ai)
-
-                threads = [threading.Thread(target=_worker, args=(ai, tag), daemon=True,
-                                            name=f"debate-blind-{room.id}-{ai}") for ai, tag in tags]
-                for t in threads:
-                    t.start()
-                for t in threads:
-                    t.join()
+                results, errors = _run_blind_workers(room, participants, tags, turn, require_substantive, dispatch)
                 with room.lock:
                     posts = room.state.pop("debate_blind_posts", {})
                     room.state.pop("debate_blind_done", None)

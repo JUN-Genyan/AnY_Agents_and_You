@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import test_contacts_access as support
 from bridge import updater
+from bridge.pal import _win32
 
 
 class Updates(unittest.TestCase):
@@ -182,6 +183,7 @@ class Updates(unittest.TestCase):
             self.addCleanup(lambda: (updater.STATE.clear(),updater.STATE.update(old_state),setattr(updater,'RELEASE',old_release)))
             updater.STATE.update(state='downloaded',path=str(installer));updater.RELEASE=release
             with patch.object(updater.sys,'platform','win32'), patch.object(updater.sys,'frozen',True,create=True), \
+                 patch.object(updater.pal, '_impl', _win32), \
                  patch.object(updater.sys,'executable',str(core)), patch.object(updater.subprocess,'Popen') as launch, \
                  patch.object(updater,'_watch_install'):
                 self.assertEqual(updater.start_install(lambda: True)['state'],'installing')
@@ -216,6 +218,7 @@ class Updates(unittest.TestCase):
             self.addCleanup(lambda: (updater.STATE.clear(),updater.STATE.update(old_state),setattr(updater,'RELEASE',old_release)))
             updater.STATE.update(state='downloaded',path=str(installer));updater.RELEASE=release
             with patch.object(updater.sys,'platform','win32'), patch.object(updater.sys,'frozen',True,create=True), \
+                 patch.object(updater.pal, '_impl', _win32), \
                  patch.object(updater.sys,'executable',str(core)), patch.object(updater.subprocess,'Popen') as launch, \
                  patch.object(updater,'_watch_install'):
                 self.assertTrue(updater.can_install())

@@ -458,6 +458,10 @@ class ShortcutDetection(Base):
         menu = os.path.join(DATA, "menu", "Microsoft", "Windows", "Start Menu", "Programs", "Devin")
         os.makedirs(menu, exist_ok=True)
         open(os.path.join(menu, "Devin.lnk"), "w", encoding="utf-8").close()
+        from bridge.pal import _win32
+        menu_dirs = patch.object(registry, "_start_menu_dirs", _win32.start_menu_dirs)
+        menu_dirs.start()
+        self.addCleanup(menu_dirs.stop)
         self.real_shortcut_target_exists = registry._shortcut_target_exists
         shortcut = patch.object(registry, "_shortcut_target_exists", return_value=True)
         shortcut.start()

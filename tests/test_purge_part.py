@@ -1,7 +1,7 @@
-import os, sys, tempfile, time, unittest, json, threading
+import os, sys, tempfile, time, unittest
 os.environ["ROUNDTABLE_LOG_DIR"] = tempfile.mkdtemp(prefix="rt_pp_")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from bridge import room as R, agents, common, web, workspace as ws
+from bridge import room as R, agents
 ROOM = None   # 这个测试文件当前在用的会议
 
 
@@ -85,7 +85,7 @@ class T(unittest.TestCase):
         wait_idle()
         sid = ROOM.meta["claude_session"]
         proj, _ = make_claude_files(sid)
-        b = new_room("共用乙")
+        new_room("共用乙")
         ROOM.meta["claude_session"] = sid    # 两场会议指向同一个会话（比如复制出来的）
         ROOM.save_meta()
         new_room("第三场")

@@ -15,8 +15,8 @@ import threading
 import time
 from typing import Any
 
-from . import agents, conn_settings, guard
-from .common import NO_WINDOW, get_logger, in_dir, kill_tree, resolve_cmd, timeout_for, timeout_text
+from . import agents, conn_settings, guard, pal
+from .common import get_logger, in_dir, kill_tree, resolve_cmd, timeout_for, timeout_text
 from .version import VERSION
 
 logger = get_logger(__name__)
@@ -62,7 +62,7 @@ class AcpProcess:
             stderr=subprocess.PIPE,
             cwd=cwd,
             env=full_env,
-            **NO_WINDOW,
+            **pal.agent_process_kwargs(),
         )
         self._closed = False
         threading.Thread(target=self._read_stdout, daemon=True, name="acp-out-" + pid).start()
@@ -230,7 +230,7 @@ class AcpProcess:
                     resp = q.get(timeout=min(0.25, rem))
                 except queue.Empty:
                     if not self.alive():
-                        raise AcpError("%s 的 ACP 进程意外退出" % self.pid)
+                        raise AcpError("%s 的 ACP 进程意外退出" % self.pid) from None
                     continue
                 while not self.notes.empty():
                     try:

@@ -1,0 +1,40 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python -m pip install -e ".[dev,cli]" pillow
+      - run: ruff check
+      - run: mypy bridge bridge_boot.py
+      - run: python packaging/check_runtime_abi.py
+      - run: python packaging/check_versions.py
+      - name: Check JavaScript syntax
+        shell: bash
+        run: |
+          for file in static/*.js desktop_electron/*.cjs website/*.js; do
+            node --check "$file"
+          done
+      - run: node desktop_electron/tests/bundle-hot-restart.cjs
+      - run: python tests/run_all.py

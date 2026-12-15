@@ -80,7 +80,43 @@ done
 if [[ ${ANY_CLI_MANAGED_PYTHON:-0} == 1 ]] || ! py=$(find_python); then
   echo "未检测到可用的 Python 3.11+（含 venv）环境，正在自动配置独立 Python 运行环境…"
   if ! uv_bin=$(find_uv); then
-    curl -LsSf https://astral.sh/uv/0.13.9/install.sh | UV_UNMANAGED_INSTALL="$uv_dir" sh
+    case "$(uname -m)" in
+      arm64|aarch64) arch=aarch64 ;;
+      amd64|x86_64) arch=x86_64 ;;
+      *) echo "请先安装适用于当前架构的 uv 或 Python 3.11+" >&2; exit 1 ;;
+    esac
+    case "$(uname -s)" in
+      Darwin) target="$arch-apple-darwin" ;;
+      Linux)
+        target="$arch-unknown-linux-gnu"
+        if [[ $(ldd --version 2>&1 || true) == *musl* ]]; then target="$arch-unknown-linux-musl"; fi ;;
+      *) echo "请先安装 uv 或 Python 3.11+" >&2; exit 1 ;;
+    esac
+    # SHA-256 from the official astral-sh/uv 0.13.9 release assets.
+    case "$target" in
+      aarch64-apple-darwin) expected=5aeca67f2283f75235de40d0bd9c0a5bbc5fce23b6d48b3bf9fa1b2db08382ca ;;
+      aarch64-unknown-linux-gnu) expected=0797542018e541a9288855df555c8077eed06f7a47d206362030480e8ecc9f3d ;;
+      aarch64-unknown-linux-musl) expected=37fbb7c5bc66cf99c12aa881949d216181e201dec449772c4329e56487d61179 ;;
+      x86_64-apple-darwin) expected=617a3211261b0fc739562f0071aa34e9739797c510208ede8e2977c30903d041 ;;
+      x86_64-unknown-linux-gnu) expected=a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5 ;;
+      x86_64-unknown-linux-musl) expected=58ccf5f1792b8a5a88d01bc910ea131a8b3db4a319a17ad5fad75e0845a3e271 ;;
+      *) exit 1 ;;
+    esac
+    mkdir -p "$uv_dir"
+    stage=$(mktemp -d "$uv_dir/.uv-XXXXXX")
+    trap 'rm -rf "$stage"' EXIT
+    archive="$stage/uv.tar.gz"
+    curl --proto '=https' --proto-redir '=https' -fsSL "https://github.com/astral-sh/uv/releases/download/0.13.9/uv-$target.tar.gz" -o "$archive"
+    if command -v sha256sum >/dev/null 2>&1; then
+      actual=$(sha256sum "$archive")
+    else
+      actual=$(shasum -a 256 "$archive")
+    fi
+    [[ ${actual%% *} == "$expected" ]] || { echo "uv 校验失败" >&2; exit 1; }
+    tar -xzf "$archive" -C "$stage" "uv-$target/uv"
+    mv -f "$stage/uv-$target/uv" "$uv_dir/uv"
+    rm -rf "$stage"
+    trap - EXIT
     uv_bin="$uv_dir/uv"
   fi
   "$uv_bin" python install --no-bin 3.12

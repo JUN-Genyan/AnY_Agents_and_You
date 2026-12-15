@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """会议目录的增删、归档、回收站；模型设置；命令行；身份规则。"""
-import os, sys, json, tempfile, subprocess, threading, urllib.request, urllib.error, unittest, shutil, time
+import os, sys, json, tempfile, subprocess, threading, urllib.request, urllib.error, unittest, shutil
 from unittest.mock import patch
 from urllib.parse import quote
 
@@ -73,7 +73,7 @@ class T(unittest.TestCase):
         self.assertIs(R.rooms.get(a.id), a, "两场都在内存里，各跑各的")
 
     def test_archive(self):
-        a, b, c = new("甲"), new("乙"), new("丙")
+        a, _b, c = new("甲"), new("乙"), new("丙")
         s, j = call("POST", "/api/rooms/archive", {"id": c.id, "on": True})
         self.assertEqual(s, 200)
         self.assertEqual(status_of(c.id), "archived")

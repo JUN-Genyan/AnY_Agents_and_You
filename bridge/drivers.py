@@ -186,7 +186,7 @@ def _pos_ratio(v):
 def _usage_from_dict(u):
     if not isinstance(u, dict):
         return 0, 0, 0.0
-    cache = u.get("cache") if isinstance(u.get("cache"), dict) else {}
+    cache = u["cache"] if isinstance(u.get("cache"), dict) else {}
     inp = (
         _pos_int(u.get("input_tokens"))
         or _pos_int(u.get("inputTokens"))
@@ -370,7 +370,7 @@ def _parse_ndjson(p, stdout, res=None):
         if p["filter"] and any(_get_path(obj, k) != v for k, v in p["filter"].items()):
             continue
         if isinstance(res, dict):
-            rdict = obj.get("result") if isinstance(obj.get("result"), dict) else obj
+            rdict = obj["result"] if isinstance(obj.get("result"), dict) else obj
             err = rdict.get("error")
             if isinstance(err, str) and err.strip():
                 res["error"] = err.strip()
@@ -564,7 +564,7 @@ def call_cli(pid, spec, prompt, session_id, images, mode, room):
     if to:
         from .common import timeout_text
         return False, timeout_text(pid, to, mode), session_id, []
-    res = {}
+    res: dict = {}
     text, sess = _parse(spec, stdout, res)
     if session_id:
         resume_missing = pid == "antigravity" and any(
@@ -591,6 +591,13 @@ def call_cli(pid, spec, prompt, session_id, images, mode, room):
 
 
 # ===================== HTTP =====================
+class _SameOriginRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if registry.http_origin(req.full_url) != registry.http_origin(newurl):
+            raise urllib.error.HTTPError(req.full_url, code, "跨来源重定向已阻止", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def call_http(pid, spec, prompt, session_id, images, mode, room):
     """把这一轮 POST 给用户自己的服务。请求 / 回复的格式见 docs/PROVIDERS.md。
 
@@ -612,10 +619,11 @@ def call_http(pid, spec, prompt, session_id, images, mode, room):
     headers.update(spec.get("headers") or {})
     if spec.get("token"):
         headers["Authorization"] = "Bearer " + spec["token"]
-    req = urllib.request.Request(spec["endpoint"], data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-                                 headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=total) as r:
+        registry.http_origin(spec["endpoint"])
+        req = urllib.request.Request(spec["endpoint"], data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                                     headers=headers, method="POST")
+        with urllib.request.build_opener(_SameOriginRedirect()).open(req, timeout=total) as r:
             raw = r.read().decode("utf-8", "replace")
             ctype = (r.headers.get("Content-Type") or "").lower()
     except urllib.error.HTTPError as e:
@@ -623,7 +631,8 @@ def call_http(pid, spec, prompt, session_id, images, mode, room):
         return False, "%s 的服务返回 %s\n%s" % (pid, e.code, tail), session_id, []
     except Exception as e:
         return False, "连不上 %s 的服务（%s）：%s" % (pid, spec["endpoint"], e), session_id, []
-    text, sess, res = raw.strip(), None, {}
+    res: dict = {}
+    text, sess = raw.strip(), None
     if "json" in ctype or raw.lstrip().startswith("{"):
         try:
             data = json.loads(raw)

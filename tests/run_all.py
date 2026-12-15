@@ -4,16 +4,26 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 scratch = ROOT / ".test-tmp"
 scratch.mkdir(exist_ok=True)
-env = dict(os.environ, TEMP=str(scratch), TMP=str(scratch), PYTHONWARNINGS="ignore::ResourceWarning",
+# Room tests stub the AI callers but discovery still checks for both executables.
+# Never run a developer's logged-in harness during the suite.
+fixtures = tempfile.TemporaryDirectory(dir=scratch, ignore_cleanup_errors=True)
+for name in ("claude", "codex"):
+    command = Path(fixtures.name) / (name + ".cmd" if os.name == "nt" else name)
+    command.write_text("@exit /b 1\n" if os.name == "nt" else "#!/bin/sh\nexit 1\n")
+    command.chmod(0o755)
+env = dict(os.environ, PATH=fixtures.name + os.pathsep + os.environ.get("PATH", ""),
+           TMPDIR=str(scratch), TEMP=str(scratch), TMP=str(scratch), PYTHONWARNINGS="ignore::ResourceWarning",
            GIT_CEILING_DIRECTORIES=str(scratch))
 failed = []
 total = 0
 skipped = 0
 for file in sorted((ROOT / "tests").glob("test_*.py")):
+    env["ROUNDTABLE_LOG_DIR"] = str(Path(fixtures.name) / file.stem)
     try:
         result = subprocess.run([sys.executable, str(file)], cwd=ROOT, env=env, capture_output=True,
                                 text=True, encoding="utf-8", errors="replace", timeout=120)

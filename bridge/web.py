@@ -4,6 +4,7 @@
 会议相关的接口都带会议号：/api/r/<会议号>/<动作>，每个浏览器标签页可以开着不同的会议，互不影响。
 管理员接口只认页面注入的 X-RT-Token；
 外部程序用 /api/post 或 /mcp；钩子用 /api/guard/*（带钥匙）。"""
+import queue
 import hmac, io, json, mimetypes, os, re, secrets, socket, ssl, sys, tempfile, threading, time, webbrowser
 from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -610,6 +611,8 @@ class Handler(BaseHTTPRequestHandler):
         path, _, qs = self.path.partition("?")
         if self._remote_blocked():
             return self._json(403, {"error": "当前主机处于「仅本机」网络模式，已关闭远程访问。"})
+        if path.endswith("/upload") or path == "/api/send":
+            self.connection.settimeout(120)
         if path == "/mcp":
             return self._mcp()
         if path.startswith("/api/guard/"):
@@ -643,7 +646,10 @@ class Handler(BaseHTTPRequestHandler):
             if not pid:
                 return self._json(401, {"error": "接入密钥无效"})
             try:
-                result = members.handle(pid, key, path.rsplit("/", 1)[1], data)
+                action = path.rsplit("/", 1)[1]
+                if action in {"receive", "standby"}:
+                    self.connection.settimeout(70)
+                result = members.handle(pid, key, action, data)
                 if not key.startswith("worker_"):
                     connections.seen(pid, key, "member", data.get("device"))
                 return self._json(200, result)
@@ -1033,7 +1039,7 @@ class Handler(BaseHTTPRequestHandler):
             if any(row.get("running") or row.get("queued") for row in R.rooms.listing()):
                 return self._json(409, {"error": "仍有任务运行或排队，请等待结束后再更新"})
             self._json(200, {"ok": True})
-            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            threading.Thread(target=stop_application, args=(self.server,), daemon=True).start()
             return
         if path == "/api/devices/code/cancel":
             try:
@@ -1156,15 +1162,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(error.code, {"error": str(error)})
             return self._json(code, result)
         if path == "/api/devices/workers/create":
-            agents = data.get("agents")
-            if not isinstance(agents, list) or not agents or len(agents) > 32 or not all(isinstance(pid, str) for pid in agents):
+            agent_ids = data.get("agents")
+            if not isinstance(agent_ids, list) or not agent_ids or len(agent_ids) > 32 or not all(isinstance(pid, str) for pid in agent_ids):
                 return self._json(400, {"error": "请选择 1 至 32 个远端 Agent"})
-            for pid in agents:
+            for pid in agent_ids:
                 spec = registry.get(pid)
                 if not spec or not spec["enabled"] or spec["driver"] != "external" or spec["kind"] == "user":
                     return self._json(400, {"error": "只能挂载已启用的外部 Agent"})
             try:
-                device = devices.create_worker_device(data.get("label"), list(dict.fromkeys(agents)))
+                device = devices.create_worker_device(data.get("label"), list(dict.fromkeys(agent_ids)))
             except devices.DeviceError as error:
                 return self._json(error.code, {"error": str(error)})
             for room in R.rooms.all():
@@ -1849,7 +1855,10 @@ class Handler(BaseHTTPRequestHandler):
         n = self._length()
         if n < 0 or n > MAX_BODY * 4:
             return self._json(413, {"error": "too large"})
-        code, resp = mcp.handle_http(self.rfile.read(n), self._bearer())
+        body = self.rfile.read(n)
+        # MCP polling is capped at 55s. Keep the shorter timeout for reading the body.
+        self.connection.settimeout(70)
+        code, resp = mcp.handle_http(body, self._bearer())
         if resp is None:
             self.send_response(code)
             self.send_header("Content-Length", "0")
@@ -1892,6 +1901,8 @@ class ExclusiveServer(ThreadingHTTPServer):
     daemon_threads = True
     # A browser behind an HTTPS proxy can open many upstream sockets during a cold page load.
     request_queue_size = 64
+    max_workers = 64
+    request_timeout = 15.0
     lan_url: str | None = None
     tailscale_url: str | None = None
     tailscale_serve_url: str | None = None
@@ -1900,6 +1911,11 @@ class ExclusiveServer(ThreadingHTTPServer):
     owner_lifecycle: Any = None
 
     def __init__(self, *args, **kwargs):
+        self._requests: queue.Queue = queue.Queue(maxsize=self.max_workers)
+        self._pool_lock = threading.Lock()
+        self._workers = 0
+        self._inflight = 0
+        self._closing = False
         # Keep one UI/backend generation together until restart. Previously an
         # old process hot-served a new UI from disk and silently lost its APIs.
         with open(INDEX, "rb") as f:
@@ -1950,6 +1966,45 @@ class ExclusiveServer(ThreadingHTTPServer):
         except OSError:   # Expected: best-effort cleanup/probe; failure safely falls back.
             pass
 
+    def process_request(self, request, client_address):
+        # Grow on demand, bounding both live handlers and queued sockets.
+        # Daemon workers let the app exit while member requests are polling.
+        with self._pool_lock:
+            if self._closing or self._inflight >= self.max_workers:
+                self.shutdown_request(request)
+                return
+            if self._workers == self._inflight:
+                threading.Thread(target=self._worker, daemon=True, name="any-http").start()
+                self._workers += 1
+            self._inflight += 1
+            self._requests.put_nowait((request, client_address))
+
+    def _worker(self):
+        while True:
+            item = self._requests.get()
+            if item is None:
+                self._requests.task_done()
+                return
+            request, client_address = item
+            try:
+                self.process_request_thread(request, client_address)
+            except Exception:
+                self.handle_error(request, client_address)
+                self.close_request(request)
+            finally:
+                with self._pool_lock:
+                    self._inflight -= 1
+                self._requests.task_done()
+
+    def server_close(self):
+        super().server_close()
+        with self._pool_lock:
+            if self._closing:
+                return
+            self._closing = True
+        for _ in range(self._workers):
+            self._requests.put(None)
+
     def process_request_thread(self, request, client_address):
         conn = request
         if self.tls_context is not None:
@@ -1969,12 +2024,12 @@ class ExclusiveServer(ThreadingHTTPServer):
             try:
                 conn.settimeout(15.0)
                 conn = self.tls_context.wrap_socket(conn, server_side=True)
-                conn.settimeout(None)
             except (ssl.SSLError, OSError) as err:
                 logger.debug("TLS 握手失败（%s）：%s", client_address[0], err)
                 self.close_request(conn)
                 return
         try:
+            conn.settimeout(self.request_timeout)
             self.finish_request(conn, client_address)
         except Exception:
             self.handle_error(conn, client_address)
@@ -1982,11 +2037,22 @@ class ExclusiveServer(ThreadingHTTPServer):
             self.shutdown_request(conn)
 
 
-def _stop_runtime() -> None:
+_shutdown_lock = threading.Lock()
+
+
+def _stop_runtime(*, idle_update: bool = False) -> None:
     """Close AnY-owned idle handles while keeping detached harness workers alive by default."""
     from . import detached_jobs
-    keep_detached = os.environ.get("ROUNDTABLE_KEEP_DETACHED_ON_EXIT", "1") != "0"
-    detached_jobs.begin_shutdown()
+    with _shutdown_lock:
+        if detached_jobs.is_shutting_down():
+            return
+        detached_jobs.begin_shutdown()
+        keep_detached = idle_update or os.environ.get("ROUNDTABLE_KEEP_DETACHED_ON_EXIT", "1") != "0"
+        _close_runtime_resources(keep_detached)
+
+
+def _close_runtime_resources(keep_detached: bool) -> None:
+    from . import detached_jobs
     snapshot = R.rooms.all()
     for room in snapshot:
         try:
@@ -1998,16 +2064,16 @@ def _stop_runtime() -> None:
                 detached_jobs.cancel_jobs(room)
         except Exception as error:
             logger.warning("退出时停止会话失败: %s", error, exc_info=True)
+        for stop_room in (agents.stop_codex, acp.stop):
+            try:
+                stop_room(room)
+            except Exception as error:
+                logger.warning("退出时停止会话子进程失败: %s", error, exc_info=True)
+    for stop_all in (agents.stop_all_codex, acp.stop):
         try:
-            agents.stop_codex(room)
-            acp.stop(room)
+            stop_all()
         except Exception as error:
-            logger.warning("退出时停止会话子进程失败: %s", error, exc_info=True)
-    try:
-        agents.stop_all_codex()
-        acp.stop()
-    except Exception as error:
-        logger.warning("退出时停止后台 Agent 会话失败: %s", error, exc_info=True)
+            logger.warning("退出时停止后台 Agent 会话失败: %s", error, exc_info=True)
 
 
 def stop_application(server: Any) -> None:
@@ -2031,11 +2097,7 @@ def stop_idle_for_update(server: Any, on_abort: Any = None) -> bool:
                         except Exception as err:
                             logger.debug("Update abort callback failed: %s", err)
                     return
-        for room in snapshot:
-            agents.stop_codex(room)
-            acp.stop(room)
-        agents.stop_all_codex()
-        acp.stop()
+        _stop_runtime(idle_update=True)
         server.shutdown()
     threading.Thread(target=shutdown, daemon=True).start()
     return True
@@ -2132,7 +2194,7 @@ def main(*, headless: bool = False) -> None:
         if action != "stopped":
             if headless:
                 print(message, file=sys.stderr)
-                raise SystemExit(1)
+                raise SystemExit(1) from None
             show_startup_error(message)
             return
         try:
@@ -2140,7 +2202,7 @@ def main(*, headless: bool = False) -> None:
         except OSError:
             if headless:
                 print("旧后台尚未退出，请稍后重新启动 AnY。", file=sys.stderr)
-                raise SystemExit(1)
+                raise SystemExit(1) from None
             show_startup_error("旧后台尚未退出，请稍后重新打开 AI Bridge。")
             return
     from .server_runtime import lock_data_directory, show_startup_error
@@ -2245,8 +2307,7 @@ def _serve_core(srv, url, *, headless):
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        if headless:
-            _stop_runtime()
+        _stop_runtime()
     finally:
         cloud_stop.set()
         srv.server_close()

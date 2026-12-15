@@ -18,7 +18,7 @@ import threading
 import time
 from typing import Any
 
-from . import access, agents, common, drivers, execution, guard, registry
+from . import access, agents, common, drivers, execution, guard, pal, registry
 from .common import HERE, PROJECT, get_logger, mode_key, now_str, read_json, write_json
 
 logger = get_logger(__name__)
@@ -59,35 +59,48 @@ def jobs_dir(room_dir: str) -> str:
     return os.path.join(room_dir, "jobs")
 
 
-def pid_alive(pid: int) -> bool:
-    if not isinstance(pid, int) or pid <= 0:
-        return False
-    if sys.platform == "win32":
+pid_alive = pal.pid_alive
+_launch_lock = threading.Lock()
+_collecting: set[str] = set()
+
+
+def read_job(path: str) -> dict[str, Any] | None:
+    """Overlay parent-owned metadata, including legacy inline PID/status."""
+    data = read_json(path)
+    if not isinstance(data, dict):
+        return None
+    if not data.get("pid"):
+        data["pid"] = read_json(path + ".pid", 0)
+    if os.path.exists(path + ".cancel"):
+        data["status"] = "cancelled"
+    return data
+
+
+def _remove_job(path: str) -> None:
+    # Remove payload first so a failed deletion never resurrects a cancelled job.
+    if not os.path.basename(path).startswith("job_") or not path.endswith(".json"):
+        return
+    for suffix in ("", ".pid", ".cancel"):
         try:
-            import ctypes
-            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-            STILL_ACTIVE = 259
-            handle = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-            if not handle:
-                return False
-            try:
-                code = ctypes.c_ulong()
-                if ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-                    return code.value == STILL_ACTIVE
-                return False
-            finally:
-                ctypes.windll.kernel32.CloseHandle(handle)
-        except Exception:
-            return False
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
+            os.unlink(path + suffix)
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            logger.warning("Failed to clean job %s: %s", path, error)
+            return
+
+
+def _pending_job(path: str) -> dict[str, Any] | None:
+    with _launch_lock:
+        data = read_job(path)
+        if data and data.get("status") in ("collected", "cancelled"):
+            if data.get("status") == "collected" or not pid_alive(data.get("pid") or 0):
+                _remove_job(path)
+            return None
+        return data
 
 
 def kill_pid_tree(pid: int) -> None:
-    from . import pal
     pal.kill_pid_tree(pid)
 
 
@@ -194,12 +207,22 @@ def spawn_job(
         "result": None,
         "created_at": time.time(),
     }
-    write_json(job_path, payload)
-    worker_env = dict(os.environ)
+    worker_env = dict(os.environ, ANY_DETACHED_WORKER="1")
     worker_env["ROUNDTABLE_LOG_DIR"] = str(getattr(common, "LOG_DIR", "") or getattr(registry, "LOG_DIR", ""))
-    proc = subprocess.Popen(_worker_cmd(job_path), env=worker_env, **_detach_popen_kwargs())
-    payload["pid"] = proc.pid
-    write_json(job_path, payload)
+    with _launch_lock:
+        write_json(job_path, payload)
+        try:
+            proc = subprocess.Popen(_worker_cmd(job_path), env=worker_env, **_detach_popen_kwargs())
+        except OSError:
+            _remove_job(job_path)
+            raise
+        # Reap exited children even when watchers detach (kill(pid, 0) sees zombies).
+        threading.Thread(target=proc.wait, daemon=True, name="reap-" + job_id).start()
+        try:
+            write_json(job_path + ".pid", proc.pid)
+        except OSError as error:
+            # The worker also publishes its PID when it starts.
+            logger.warning("Failed to save worker PID: %s", error)
     return job_path
 
 
@@ -213,7 +236,7 @@ def wait_for_job(
     """Wait until job finishes, is cancelled, worker dies, or AnY begins shutting down.
 
     Returns (state, job_data) where state is one of:
-    'done' | 'detached' | 'cancelled' | 'dead'.
+    'done' | 'detached' | 'cancelled' | 'collected' | 'dead'.
     """
     last_live = ""
     last_tool = ""
@@ -222,12 +245,12 @@ def wait_for_job(
     startup_deadline = time.time() + 15.0
     while True:
         if is_shutting_down():
-            return "detached", read_json(job_path)
+            return "detached", read_job(job_path)
         if is_cancelled and is_cancelled():
-            return "cancelled", read_json(job_path)
-        data = read_json(job_path)
+            return "cancelled", read_job(job_path)
+        data = read_job(job_path)
         if not isinstance(data, dict):
-            return "dead", None
+            return ("collected" if not os.path.exists(job_path) else "dead"), None
         status = data.get("status")
         if on_live:
             live_tool = str(data.get("live_tool") or "")
@@ -253,11 +276,13 @@ def wait_for_job(
         if status in ("collected", "cancelled"):
             return status, data
         pid = int(data.get("pid") or 0)
-        if pid and not pid_alive(pid):
+        if (pid and not pid_alive(pid)) or (not pid and time.time() > startup_deadline):
             # Re-read once to avoid race with final write before process exit.
-            data2 = read_json(job_path)
-            if isinstance(data2, dict) and data2.get("status") == "done":
-                return "done", data2
+            data2 = read_job(job_path)
+            if isinstance(data2, dict) and data2.get("status") in ("done", "cancelled", "collected"):
+                return data2["status"], data2
+            if not data2 and not os.path.exists(job_path):
+                return "collected", None
             if time.time() > startup_deadline or status == "running":
                 return "dead", data2 if isinstance(data2, dict) else data
         time.sleep(poll_interval)
@@ -271,13 +296,18 @@ def cancel_jobs(room: Any, targets: list[str] | None = None, *, source: int | No
     jdir = jobs_dir(room_dir)
     if not os.path.isdir(jdir):
         return 0
+    with _launch_lock:
+        return _cancel_jobs(jdir, targets, source)
+
+
+def _cancel_jobs(jdir: str, targets: list[str] | None, source: int | None) -> int:
     wanted = set(targets) if targets is not None else None
     killed = 0
     for name in sorted(os.listdir(jdir)):
-        if not name.endswith(".json"):
+        if not name.startswith("job_") or not name.endswith(".json"):
             continue
         path = os.path.join(jdir, name)
-        data = read_json(path)
+        data = read_job(path)
         if not isinstance(data, dict):
             continue
         if data.get("status") not in ("starting", "running"):
@@ -287,8 +317,7 @@ def cancel_jobs(room: Any, targets: list[str] | None = None, *, source: int | No
         if source is not None and data.get("source_message") != source:
             continue
         pid = int(data.get("pid") or 0)
-        data["status"] = "cancelled"
-        write_json(path, data)
+        write_json(path + ".cancel", True)
         if pid:
             kill_pid_tree(pid)
         killed += 1
@@ -311,9 +340,9 @@ def has_active_jobs(room: Any) -> bool:
     if not os.path.isdir(jdir):
         return False
     for name in os.listdir(jdir):
-        if not name.endswith(".json"):
+        if not name.startswith("job_") or not name.endswith(".json"):
             continue
-        data = read_json(os.path.join(jdir, name))
+        data = read_job(os.path.join(jdir, name))
         if isinstance(data, dict) and data.get("status") in ("starting", "running"):
             pid = int(data.get("pid") or 0)
             if pid and pid_alive(pid):
@@ -342,14 +371,21 @@ def _authorized_dispatch(room, data):
 def apply_job_result(room: Any, job_path: str, data: dict[str, Any], *, was_stopped: bool = False) -> bool:
     """Atomically claim a finished job and apply its reply/state into `room`."""
     with _collect_lock:
-        fresh = read_json(job_path)
-        if not isinstance(fresh, dict) or fresh.get("status") != "done":
+        fresh = read_job(job_path)
+        if not fresh or fresh.get("status") != "done" or job_path in _collecting:
             return False
-        fresh["status"] = "collected"
-        fresh["collected_at"] = time.time()
-        write_json(job_path, fresh)
-        data = fresh
+        _collecting.add(job_path)
+    try:
+        applied = _apply_result(room, fresh, was_stopped)
+        if applied:
+            _remove_job(job_path)
+        return applied
+    finally:
+        with _collect_lock:
+            _collecting.discard(job_path)
 
+
+def _apply_result(room: Any, data: dict[str, Any], was_stopped: bool) -> bool:
     ai = data.get("ai") or ""
     mode = data.get("mode") or room.mode()
     res = data.get("result") or {}
@@ -440,10 +476,10 @@ def collect_for_room(room: Any) -> int:
         return 0
     collected = 0
     for name in sorted(os.listdir(jdir)):
-        if not name.endswith(".json"):
+        if not name.startswith("job_") or not name.endswith(".json"):
             continue
         path = os.path.join(jdir, name)
-        data = read_json(path)
+        data = _pending_job(path)
         if not isinstance(data, dict):
             continue
         status = data.get("status")
@@ -460,13 +496,12 @@ def collect_for_room(room: Any) -> int:
                 _reattach_watcher(room, path, data)
             else:
                 # Re-check in case worker just finished
-                fresh = read_json(path)
+                fresh = read_job(path)
                 if isinstance(fresh, dict) and fresh.get("status") == "done":
                     if apply_job_result(room, path, fresh):
                         collected += 1
                 elif isinstance(fresh, dict) and fresh.get("status") in ("starting", "running"):
-                    fresh["status"] = "collected"
-                    write_json(path, fresh)
+                    _remove_job(path)
                     ai = fresh.get("ai") or "AI"
                     room.add_turn_failure(ai, "%s 之前的后台任务已意外退出，未返回结果。" % ai,
                                           fresh.get("mode") or room.mode(), fresh.get("source_message"))
@@ -524,8 +559,7 @@ def _reattach_watcher(room: Any, job_path: str, data: dict[str, Any]) -> None:
                             room.state["stopped"].discard(ai)
                         apply_job_result(room, job_path, final_data, was_stopped=was_stopped)
                     elif state == "dead" and isinstance(final_data, dict):
-                        final_data["status"] = "collected"
-                        write_json(job_path, final_data)
+                        _remove_job(job_path)
                         room.add_message("系统", "%s 后台任务意外退出，未返回结果。" % ai)
                 finally:
                     with room.turn_ready:
@@ -558,9 +592,9 @@ def recover_all(rooms_store: Any) -> int:
             continue
         has_pending = False
         for name in os.listdir(jdir):
-            if not name.endswith(".json"):
+            if not name.startswith("job_") or not name.endswith(".json"):
                 continue
-            d = read_json(os.path.join(jdir, name))
+            d = _pending_job(os.path.join(jdir, name))
             if isinstance(d, dict) and d.get("status") in ("starting", "running", "done"):
                 has_pending = True
                 break
@@ -716,15 +750,17 @@ class _DetachedRoomProxy:
 def run_worker(job_path: str) -> int:
     """Entry point executed inside the detached worker process."""
     registry.ensure()
-    job = read_json(job_path)
+    job = read_job(job_path)
     if not isinstance(job, dict):
         return 2
-    if job.get("status") == "cancelled":
+    if job.get("status") != "starting":
         return 0
     job["pid"] = os.getpid()
     job["status"] = "running"
     job["started_at"] = time.time()
     write_json(job_path, job)
+    if os.path.exists(job_path + ".cancel"):
+        return 0
 
     ai = job.get("ai") or ""
     prompt = job.get("prompt") or ""
@@ -753,10 +789,13 @@ def run_worker(job_path: str) -> int:
         except Exception as error:
             logger.debug("停止 worker 的 ACP 会话时出错: %s", error)
 
-    cur = read_json(job_path)
-    if not isinstance(cur, dict):
-        cur = job
-    if cur.get("status") == "cancelled":
+    with proxy._live_lock:
+        return _finish_job(job_path, proxy, ok, out, new_sid, edits)
+
+
+def _finish_job(job_path, proxy, ok, out, new_sid, edits):
+    cur = read_job(job_path)
+    if not cur or cur.get("status") == "cancelled":
         return 0
     cur["status"] = "done"
     cur["finished_at"] = time.time()

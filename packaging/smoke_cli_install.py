@@ -12,7 +12,7 @@ import tempfile
 from threading import Thread
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ("bridge", "static", "index.html", "roundtable.py", "pyproject.toml", "README.md", "LICENSE",
+SOURCES = ("bridge", "bridge_boot.py", "static", "index.html", "roundtable.py", "pyproject.toml", "README.md", "LICENSE",
            "docs/CLI.md", "packaging/member-readme.md", "packaging/start-member.bat", "packaging/start-member.command")
 
 

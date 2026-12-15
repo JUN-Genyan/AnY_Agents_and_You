@@ -71,7 +71,7 @@ class Members(unittest.TestCase):
     def tearDown(self):
         for r in self.rooms:
             r.stop_ais()
-            wait_until(lambda: not r.busy_for())
+            wait_until(lambda r=r: not r.busy_for())
         R.ai_caller = self.original
 
     def room(self, ids=None):

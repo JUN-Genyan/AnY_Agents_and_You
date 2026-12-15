@@ -153,7 +153,7 @@ assert.ok(html.includes('<strong>加粗</strong>'), 'markdown still works');
         import urllib.error
         import urllib.request
 
-        import test_multiroom as support  # noqa: 复用它的隔离实例
+        import test_multiroom as support  # 复用它的隔离实例
 
         def fetch(path):
             req = urllib.request.Request(

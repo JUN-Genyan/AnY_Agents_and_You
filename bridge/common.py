@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib, ipaddress, json, logging, logging.handlers, os, re, socket, subprocess, sys, tempfile, threading, time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence, TextIO
 
 from . import pal
 
@@ -333,13 +335,21 @@ def now_str() -> str:
 
 
 def write_json(path: str, obj: Any) -> None:
+    with atomic_writer(path) as f:
+        json.dump(obj, f, ensure_ascii=False, indent=2)
+
+
+@contextmanager
+def atomic_writer(path: str) -> Iterator[TextIO]:
     # Windows readers / antivirus can briefly deny replacement. Use a unique
     # temporary file so concurrent writers do not share a .tmp file, and retry
     # only this transient error. The original JSON survives any failed write.
     fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(os.path.abspath(path)))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False, indent=2)
+            yield f
+            f.flush()
+            os.fsync(f.fileno())
         for attempt in range(10):
             try:
                 os.replace(tmp, path)
@@ -536,7 +546,7 @@ def run_stream(
     full_env = dict(os.environ, PYTHONIOENCODING="utf-8")
     full_env.update(env or {})
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         cwd=cwd, env=full_env, **NO_WINDOW)
+                         cwd=cwd, env=full_env, **pal.agent_process_kwargs())
     if reg:
         reg(p)
     lines: list[str] = []

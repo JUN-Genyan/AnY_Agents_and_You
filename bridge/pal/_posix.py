@@ -19,7 +19,11 @@ logger = logging.getLogger(__name__)
 
 
 def platform_command_dirs(home: str) -> list[str]:
-    return common_dot_dirs(home)
+    paths = common_dot_dirs(home)
+    paths.append(os.path.join(home, ".npm-global", "bin"))
+    if sys.platform == "darwin":
+        paths.extend(["/opt/homebrew/bin", "/usr/local/bin"])
+    return paths
 
 
 def find_command_path(name: str, extra_paths: Sequence[str] | None = None) -> str | None:
@@ -36,7 +40,11 @@ def tailscale_command_path(
         from ._win32 import tailscale_command_path as win_tailscale
 
         return win_tailscale(which=which, isfile=isfile, windows=True)
-    return which("tailscale")
+    cli = which("tailscale")
+    app = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+    if not cli and sys.platform == "darwin" and isfile(app):
+        return app
+    return cli
 
 
 def subprocess_kwargs() -> dict[str, Any]:
@@ -57,6 +65,16 @@ def resolve_command(
     return [path] if path else None
 
 
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except (OSError, OverflowError):
+        return False
+
+
 def kill_pid_tree(pid: int) -> None:
     if not isinstance(pid, int) or pid <= 0:
         return
@@ -75,6 +93,13 @@ def kill_pid_tree(pid: int) -> None:
 
 
 def kill_process_tree(proc: subprocess.Popen[Any]) -> None:
+    if sys.platform != "win32" and isinstance(proc.pid, int) and proc.pid > 0:
+        try:
+            if os.getpgid(proc.pid) == proc.pid and proc.pid != os.getpgrp():
+                os.killpg(proc.pid, signal.SIGKILL)
+                return
+        except OSError as error:
+            logger.debug("Process group unavailable: %s", error)
     try:
         proc.kill()
     except OSError as error:

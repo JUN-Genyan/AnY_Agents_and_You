@@ -126,7 +126,6 @@ class TestDiscovery(unittest.TestCase):
         self.assertFalse(item['present'])
 
     def test_failed_mcp_install_preserves_direct_driver_and_credentials(self):
-        from bridge import agent_settings
         desktop=Path(self.tmp.name,'desktop.exe');desktop.write_text('fake desktop',encoding='utf-8')
         host={'id':'preserve-host','label':'Desktop','kind':'json-serverurl','path':str(Path(self.tmp.name,'mcp.json')),'detect':[str(desktop)]}
         entry={'id':'preserve-agent','label':'Preserve','cli':{'bin':[sys.executable]},'desktop':{'detect':[str(desktop)]},'mcp':host}

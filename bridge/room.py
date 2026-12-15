@@ -16,7 +16,7 @@ from urllib.parse import quote
 from . import access, agents, app_settings, debate, detached_jobs, devices, drivers, execution, model_catalog, registry, workspace as ws
 from .common import (AIS, ATT_BASE, LAST_FILE, LOG_DIR, MAX_ATTACH, MAX_IMAGES, MAX_UPLOAD, MEET_DIR, MODES, PROJECT,
                      ROOM_RE, TRASH_DIR, current_mode_line, get_logger, in_dir, is_archived, kill_tree, kind_of, mentions, mode_key,
-                     norm, now_str, preamble, read_json, ref_safe, safe_title, sanitize_name, write_json)
+                     norm, now_str, preamble, read_json, ref_safe, safe_title, sanitize_name, write_json, atomic_writer)
 from .guard import guard
 
 logger = get_logger(__name__)
@@ -1956,28 +1956,29 @@ class Room:
                     previous = entry.get("answer", "") if entry.get("answer_item") == item else ""
                     entry.update(answer_item=item, answer=(previous + res["answer_delta"])[-12000:])
             return
-        t = res.pop("live", None)
-        tool = res.pop("tool", None)
-        entry = self.live.get(ai)
-        if entry is None or self.turn_recalled(ai):
-            return
-        if tool and (title := tool.strip()[:300]) and title != entry.get("last_tool"):
-            entry["last_tool"] = title
-            details = entry.get("details", "")
-            entry["details"] = (details + ("\n\n" if details else "") + title)[-12000:]
-            entry["latest"] = ""
-            entry["text"] = title
+        with self.lock:
+            t = res.pop("live", None)
+            tool = res.pop("tool", None)
+            entry = self.live.get(ai)
+            if entry is None or self.turn_recalled(ai):
+                return
+            if tool and (title := tool.strip()[:300]) and title != entry.get("last_tool"):
+                entry["last_tool"] = title
+                details = entry.get("details", "")
+                entry["details"] = (details + ("\n\n" if details else "") + title)[-12000:]
+                entry["latest"] = ""
+                entry["text"] = title
+                entry["time"] = datetime.now().strftime("%H:%M:%S")
+            if not t or not (t := t.strip()):
+                return
+            previous, latest = entry.get("details", ""), entry.get("latest", "")
+            if t != latest:
+                if latest and t.startswith(latest):
+                    previous = previous[:-len(latest)]
+                entry["details"] = (previous + ("\n\n" if previous else "") + t)[-12000:]
+                entry["latest"] = t
+            entry["text"] = t if len(t) <= 400 else t[:400] + "…"
             entry["time"] = datetime.now().strftime("%H:%M:%S")
-        if not t or not (t := t.strip()):
-            return
-        previous, latest = entry.get("details", ""), entry.get("latest", "")
-        if t != latest:
-            if latest and t.startswith(latest):
-                previous = previous[:-len(latest)]
-            entry["details"] = (previous + ("\n\n" if previous else "") + t)[-12000:]
-            entry["latest"] = t
-        entry["text"] = t if len(t) <= 400 else t[:400] + "…"
-        entry["time"] = datetime.now().strftime("%H:%M:%S")
 
     def run_job(self, job, user):
         ai, tag, source, context = job
@@ -2198,8 +2199,8 @@ class Room:
                         on_live=lambda rr: self.push_live(ai, rr),
                         is_cancelled=lambda: ai in self.state["stopped"] or self.turn_recalled(ai),
                     )
-                    if jstate == "detached":
-                        # AnY is shutting down while optional detached persistence is enabled.
+                    if jstate in ("detached", "collected"):
+                        # The watcher detached or another collector already applied the reply.
                         return
                     if jstate == "done" and isinstance(jdata, dict):
                         with self.lock:
@@ -2519,13 +2520,15 @@ class Room:
 
     # ---------- 停 ----------
     def turn_recalled(self, ai):
-        return self.turn_sources.get(ai) in self.recalled
+        with self.lock:
+            return self.turn_sources.get(ai) in self.recalled
 
     def turn_revoked(self, ai):
-        context = self.turn_dispatch.get(ai)
-        return ai not in self.ais or bool(context and (
-            any(not self.device_can_dispatch(device) for device in context.devices())
-            or (context.ceiling == "work" and not devices.dispatch_work_allowed(context.devices(), self.workdir()))))
+        with self.lock:
+            context = self.turn_dispatch.get(ai)
+            return ai not in self.ais or bool(context and (
+                any(not self.device_can_dispatch(device) for device in context.devices())
+                or (context.ceiling == "work" and not devices.dispatch_work_allowed(context.devices(), self.workdir()))))
 
     def register_process(self, ai, proc):
         with self.lock:
@@ -2799,6 +2802,7 @@ def scan(base):
     return out
 
 
+_log_cache_lock = threading.Lock()
 _log_cache: dict[str, tuple[tuple[int, float], int, int, str]] = {}   # 会议目录 -> ((大小, 修改时间), 条数, 最后一条 → 用户 的编号, 最后一条的时间)
 
 
@@ -2809,7 +2813,8 @@ def log_stats(d):
     except OSError:
         return 0, -1, ""
     sig = (st.st_size, st.st_mtime)
-    hit = _log_cache.get(d)
+    with _log_cache_lock:
+        hit = _log_cache.get(d)
     if hit and hit[0] == sig:
         return hit[1:]
     n, last_tu, last_t = 0, -1, ""
@@ -2826,7 +2831,10 @@ def log_stats(d):
                 last_tu = n
             last_t = x.get("time", "")
             n += 1
-    _log_cache[d] = (sig, n, last_tu, last_t)
+    with _log_cache_lock:
+        if len(_log_cache) >= 512 and d not in _log_cache:
+            del _log_cache[next(iter(_log_cache))]
+        _log_cache[d] = (sig, n, last_tu, last_t)
     return n, last_tu, last_t
 
 
@@ -3098,7 +3106,7 @@ def last_room():
 def set_last(rid):
     try:
         os.makedirs(LOG_DIR, exist_ok=True)
-        with open(LAST_FILE, "w", encoding="utf-8") as f:
+        with atomic_writer(LAST_FILE) as f:
             f.write(rid or "")
     except OSError as error:
         logger.warning("Failed writing last room marker %s: %s", LAST_FILE, error)
@@ -3186,7 +3194,7 @@ def remove_contact(pid):
             updates.append((key_path, old_keys, new_keys, None))
         written = []
         try:
-            for path, old, new, loaded in updates:
+            for path, old, new, _loaded in updates:
                 write_json(path, new)
                 written.append((path, old))
             devices.forget_agent_binding(pid)
@@ -3199,7 +3207,7 @@ def remove_contact(pid):
             for path, old in reversed(written):
                 write_json(path, old)
             raise
-        for path, old, new, loaded in updates:
+        for _path, _old, new, loaded in updates:
             if loaded is not None:
                 loaded.meta = new
                 with keys_lock:

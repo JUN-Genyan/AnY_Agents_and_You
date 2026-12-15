@@ -6,6 +6,7 @@ on:
       - "v*.*.*"
       - "!v*-macos-electron"
       - "!v*-bundle"
+      - "!v*-unsigned-windows"
 
 permissions:
   actions: read

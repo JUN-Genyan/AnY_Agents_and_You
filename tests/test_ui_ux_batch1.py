@@ -307,7 +307,7 @@ class CliSyncBatch1Tests(unittest.TestCase):
     def test_p15_account_status_shows_real_identity_and_plaintext_otp(self):
         from contextlib import redirect_stdout
         from io import StringIO
-        from bridge import cli_account, cli as cli_mod
+        from bridge import cli_account
 
         class FakeClient:
             port = 8765

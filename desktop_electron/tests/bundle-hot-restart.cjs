@@ -49,6 +49,8 @@ function writeValidGen(appDir, dirName, version, runtimeAbi, bundleSha, indexCon
 }
 
 async function test() {
+  delete process.env.ROUNDTABLE_LOG_DIR;
+  delete process.env.PORTABLE_EXECUTABLE_DIR;
   const coreMod = loadCore();
   assert.equal(typeof coreMod.resolveBundleState, 'function', 'resolveBundleState must be exported');
   assert.equal(typeof coreMod.rollbackPendingBundle, 'function', 'rollbackPendingBundle must be exported');
@@ -89,6 +91,11 @@ async function test() {
     assert.equal(resolved.isBundle, true);
     assert.equal(resolved.versionFile, path.join(genDir, 'bridge', 'version.py'));
     assert.equal(resolved.assetsDir, genDir);
+
+    const extra = path.join(genDir, 'bridge', 'unlisted.py');
+    fs.writeFileSync(extra, '# not in checksums');
+    assert.equal(coreMod.resolveBundleState(dataDir, baseVersion, baseAssets, { isPackaged: true }).assetsDir, prevDir);
+    fs.unlinkSync(extra);
 
     // 4. runtime_abi mismatch -> falls back to base
     writeVersionPy(baseVersion, '3.0.0', 3, 2);

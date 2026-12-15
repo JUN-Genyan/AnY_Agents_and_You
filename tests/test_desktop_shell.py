@@ -418,6 +418,7 @@ class FindCore(unittest.TestCase):
         self.assertEqual(Path(command[-1]), ROOT / "roundtable.py")
         self.assertTrue(Path(command[-1]).is_file())
 
+    @patch.object(backend, "CORE_NAMES", ("AnYCore.exe", "AnY.exe"))
     def test_packaged_mode_uses_sibling_exe(self):
         with tempfile.TemporaryDirectory() as tmp:
             core = Path(tmp) / "AnY.exe"
@@ -425,6 +426,7 @@ class FindCore(unittest.TestCase):
             found = backend.find_core(frozen=True, executable=str(Path(tmp) / "AnYDesktop.exe"))
             self.assertEqual(found, ([str(core.resolve())], str(Path(tmp).resolve())))
 
+    @patch.object(backend, "CORE_NAMES", ("AnYCore.exe", "AnY.exe"))
     def test_packaged_mode_prefers_core_exe(self):
         with tempfile.TemporaryDirectory() as tmp:
             shell = Path(tmp) / "AnY.exe"

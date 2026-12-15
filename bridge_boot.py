@@ -7,8 +7,10 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
+import time
 from collections.abc import Mapping, MutableMapping
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -121,7 +123,16 @@ def write_state_atomic(app_dir: Path, state: dict[str, Any]) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(payload)
-        tmp_path.replace(state_path)
+            handle.flush()
+            os.fsync(handle.fileno())
+        for attempt in range(10):
+            try:
+                tmp_path.replace(state_path)
+                break
+            except PermissionError:
+                if attempt == 9:
+                    raise
+                time.sleep(.01 * (attempt + 1))
     finally:
         tmp_path.unlink(missing_ok=True)
 
@@ -143,9 +154,15 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _is_link(path: Path) -> bool:
+    # Include Windows junctions on Python 3.11 (before Path.is_junction).
+    info = path.lstat()
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
 def verify_generation(gen_dir: Path, expected_sha256: str, base_runtime_abi: int) -> dict[str, Any]:
     """Verify .complete, BUNDLE.json, and all CHECKSUMS.json entries for a bundle generation."""
-    if not gen_dir.is_dir() or gen_dir.is_symlink():
+    if not gen_dir.is_dir() or _is_link(gen_dir):
         raise ValueError("热更目录不存在或无效")
     expected_hex = str(expected_sha256 or "").strip().lower()
     if not _SHA256_RE.fullmatch(expected_hex):
@@ -182,6 +199,17 @@ def verify_generation(gen_dir: Path, expected_sha256: str, base_runtime_abi: int
         if required not in checksums:
             raise ValueError(f"CHECKSUMS.json 缺少关键条目: {required}")
 
+    allowed = set(checksums) | {".complete", "CHECKSUMS.json"}
+    pending = [gen_dir]
+    while pending:
+        for entry in pending.pop().iterdir():
+            if _is_link(entry):
+                raise ValueError(f"热更目录含链接: {entry.name}")
+            if entry.is_dir():
+                pending.append(entry)
+            elif not entry.is_file() or entry.relative_to(gen_dir).as_posix() not in allowed:
+                raise ValueError(f"热更目录含未登记文件: {entry.name}")
+
     gen_root = gen_dir.resolve()
     for rel, digest in checksums.items():
         posix = _is_safe_rel_path(rel)
@@ -215,7 +243,7 @@ def _valid_entry_dir(app_dir: Path, entry: Any) -> Path | None:
     name = str(entry.get("dir") or "")
     if not _SAFE_GEN_DIR_RE.fullmatch(name):
         return None
-    return (app_dir / name).resolve()
+    return app_dir.resolve() / name  # Keep the leaf intact for the link check.
 
 
 def _rollback_state(state: dict[str, Any], app_dir: Path, base_runtime_abi: int) -> dict[str, Any]:
@@ -299,6 +327,8 @@ def activate_bundle(
         resolved_str = str(gen_dir)
         while resolved_str in path_list:
             path_list.remove(resolved_str)
+        if path_list is sys.path:
+            sys.dont_write_bytecode = True  # Never add unlisted .pyc files to a verified generation.
         path_list.insert(0, resolved_str)
         env["ANY_ACTIVE_BUNDLE_DIR"] = resolved_str
         return gen_dir

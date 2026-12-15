@@ -116,7 +116,7 @@ def build_board() -> str:
     evo_html = "".join(evo_parts)
 
     cards_html = []
-    for i, v in enumerate(VARIANTS):
+    for _i, v in enumerate(VARIANTS):
         svg_path = os.path.join(DIR, v["file"])
         c = v["code"].lower()
         cards_html.append(f"""

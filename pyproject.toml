@@ -36,6 +36,7 @@ Repository = "https://github.com/lugen4570-hash/AnY_Agents_and_You"
 
 [tool.setuptools]
 packages = ["bridge", "bridge.pal"]
+py-modules = ["bridge_boot"]
 include-package-data = true
 
 [tool.setuptools.package-data]
@@ -68,13 +69,8 @@ disallow_untyped_defs = true
 warn_return_any = true
 no_implicit_optional = true
 
-[[tool.mypy.overrides]]
-module = ["bridge.drivers"]
-ignore_errors = true
-
 [tool.ruff]
 target-version = "py312"
-exclude = ["bridge/drivers.py"]
 
 [tool.ruff.lint]
-select = ["E9", "F", "W6"]
+select = ["E9", "F", "W6", "B"]

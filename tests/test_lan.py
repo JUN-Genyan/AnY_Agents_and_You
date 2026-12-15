@@ -38,8 +38,9 @@ class LanAddress(unittest.TestCase):
             self.assertEqual(common.tailscale_ipv4(), '100.64.0.5')
 
     def test_tailscale_address_is_none_when_unavailable(self):
-        with patch('shutil.which', return_value=None), \
-             patch.object(common.os, 'name', 'nt'), \
+        from bridge.pal import _win32
+        with patch.object(common.pal, "_impl", _win32), patch.object(common.os, "name", "nt"), \
+             patch('shutil.which', return_value=None), \
              patch.object(common.os.path, 'isfile', return_value=False):
             self.assertIsNone(common.tailscale_ipv4())
         with patch('shutil.which', return_value='/usr/bin/tailscale'), \

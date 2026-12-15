@@ -210,7 +210,7 @@ def list_extensions(
 
 def _open_os_folder(path: str) -> None:
     if sys.platform == "win32":
-        getattr(os, "startfile")(path)
+        os.startfile(path)
     elif sys.platform == "darwin":
         subprocess.Popen(["open", path])
     else:

@@ -147,7 +147,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as wd:
     time.sleep(0.5)
     killed = detached_jobs.cancel_jobs(r, ['slow-cli'])
     assert killed == 1
-    d = read_json(job_path) or {}
+    d = detached_jobs.read_job(job_path) or {}
     assert d.get('status') == 'cancelled'
     deadline = time.time() + 5
     while time.time() < deadline and detached_jobs.pid_alive(int(d.get('pid') or 0)):
@@ -177,7 +177,7 @@ paths = [detached_jobs.spawn_job(r, 'recall-cli', 'test', None, [], 'discuss', u
 try:
     code, result = r.recall_message(first, '你')
     assert code == 200 and result['draft']['text'] == 'recall this', result
-    stopped, untouched = map(read_json, paths)
+    stopped, untouched = map(detached_jobs.read_job, paths)
     assert stopped['status'] == 'cancelled', stopped
     assert untouched['status'] in ('starting', 'running'), untouched
     deadline = time.monotonic() + 5
@@ -463,7 +463,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as wd, \
 
     # 4. Claude precomputed plugins & session_named avoid claude_plugins() subprocess and duplicate -n
     agents.named[('claude', 'c-sid-1')] = r.session_name()
-    dummy_proc = type('Proc', (), {'pid': 43210})()
+    dummy_proc = type('Proc', (), {'pid': 43210, 'wait': lambda self: 0})()
     with patch.object(agents, 'claude_plugins', return_value=[{'id': 'p1@m', 'enabled': True, 'hooks': False, 'synced': False}]) as cp_mock, \
          patch.object(detached_jobs.subprocess, 'Popen', return_value=dummy_proc):
         with agents._disc_lock:

@@ -23,7 +23,7 @@ class MacDistribution(unittest.TestCase):
             fixture = Path(temp) / 'repo'
             fixture.mkdir()
             # Build a small clean repository fixture, never mutating the user's repo.
-            paths = ['bridge', 'static', 'index.html', 'roundtable.py', 'LICENSE', 'pyproject.toml',
+            paths = ['bridge_boot.py', 'bridge', 'static', 'index.html', 'roundtable.py', 'LICENSE', 'pyproject.toml',
                      'desktop_launcher.py', 'desktop_shell',
                      'packaging/member-readme.md', 'packaging/start-member.command', 'packaging/start-member.bat']
             archive = subprocess.check_output(['git', 'archive', 'HEAD', '--', *paths], cwd=ROOT)
@@ -64,7 +64,7 @@ class MacDistribution(unittest.TestCase):
                 self.assertNotIn(b'\r', bundle.read('AnY/packaging/build_macos.sh'))
                 self.assertIn('AnY/roundtable.icns', names)
                 self.assertEqual(bundle.read('AnY/roundtable.icns')[:4], b'icns')
-                for resource in ('desktop_launcher.py', 'desktop_shell/main.py', 'desktop_shell/backend.py',
+                for resource in ('bridge_boot.py', 'desktop_launcher.py', 'desktop_shell/main.py', 'desktop_shell/backend.py',
                                  'pyproject.toml', 'packaging/member-readme.md',
                                  'packaging/start-member.command', 'packaging/start-member.bat'):
                     self.assertIn('AnY/' + resource, names)

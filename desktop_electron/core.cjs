@@ -188,6 +188,18 @@ function isValidGenerationDir(appDir, entry, expectedAbi) {
     for (const required of ['BUNDLE.json', 'index.html', 'bridge/version.py']) {
       if (!(required in checksums)) return null;
     }
+    if (fs.lstatSync(genDir).isSymbolicLink()) return null;
+    const allowed = new Set([...Object.keys(checksums), '.complete', 'CHECKSUMS.json']);
+    const pending = [''];
+    while (pending.length) {
+      const dir = pending.pop();
+      for (const entry of fs.readdirSync(path.join(genDir, dir), { withFileTypes: true })) {
+        const rel = dir ? dir + '/' + entry.name : entry.name;
+        if (entry.isSymbolicLink()) return null;
+        if (entry.isDirectory()) pending.push(rel);
+        else if (!entry.isFile() || !allowed.has(rel)) return null;
+      }
+    }
     const genReal = fs.realpathSync(genDir);
     for (const [rel, expectedFileSha] of Object.entries(checksums)) {
       if (rel === '.complete' || rel === 'CHECKSUMS.json') return null;

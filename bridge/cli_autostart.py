@@ -9,7 +9,7 @@ import sys
 from threading import Thread
 import time
 
-from . import cli
+from . import cli, pal
 
 
 def _path_exists(path: Path) -> bool:
@@ -65,7 +65,7 @@ def server_ready(port):
 
 def _port_is_free(port):
     with socket.socket() as probe:
-        if os.name == "nt":
+        if sys.platform == "win32":
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         else:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -100,7 +100,7 @@ def ensure_backend(port):
     directory = Path(os.environ.get("ROUNDTABLE_LOG_DIR") or data_directory()).resolve()
     log = directory / "cli-server.log"
     env = dict(os.environ, ROUNDTABLE_LOG_DIR=str(directory), ROUNDTABLE_OWNER_LIFECYCLE="1", ROUNDTABLE_CLI_MODE="1")
-    options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+    options = pal.subprocess_kwargs() if pal.IS_WINDOWS else {"start_new_session": True}
     try:
         directory.mkdir(parents=True, exist_ok=True)
         with log.open("ab") as stream:

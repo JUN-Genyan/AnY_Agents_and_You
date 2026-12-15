@@ -77,10 +77,17 @@ def _read_npm_prefix_dirs(home: str) -> list[str]:
     return out
 
 
+def _registry() -> Any:
+    if sys.platform == "win32":
+        import winreg
+        return winreg
+    raise ImportError("Windows registry is unavailable")
+
+
 def platform_command_dirs(home: str) -> list[str]:
     paths = common_dot_dirs(home)
     try:
-        import winreg
+        winreg = _registry()
 
         for root, key in (
             (winreg.HKEY_CURRENT_USER, r"Environment"),
@@ -137,7 +144,7 @@ def installed_app_names(ttl: float = 30.0) -> frozenset[str]:
             return _APP_NAMES["names"]
     names: set[str] = set()
     try:
-        import winreg
+        winreg = _registry()
 
         roots = (
             (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
@@ -243,7 +250,7 @@ def _unwrap_batch_shim(shim_path: str) -> list[str]:
         return [shim_path]
     shim_dir = os.path.dirname(shim_path)
     for match in _SHIM_TARGET_RE.finditer(txt):
-        target = os.path.normpath(os.path.join(shim_dir, match.group(1)))
+        target = os.path.normpath(os.path.join(shim_dir, match.group(1).replace("\\", os.sep)))
         if not os.path.isfile(target):
             continue
         lower = target.lower()
@@ -310,15 +317,49 @@ def _win32_process_create_time(kernel32: Any, pid: int) -> int | None:
         kernel32.CloseHandle(handle)
 
 
+def _kernel32() -> Any:
+    loader = getattr(ctypes, "WinDLL", None)
+    if loader is None:
+        raise OSError("kernel32 unavailable")
+    api = loader("kernel32", use_last_error=True)
+    handle, dword, boolean = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL
+    filetime = ctypes.POINTER(wintypes.FILETIME)
+    entry = ctypes.POINTER(_PROCESSENTRY32W)
+    for fn, args, result in (
+        (api.OpenProcess, [dword, boolean, dword], handle),
+        (api.CreateToolhelp32Snapshot, [dword, dword], handle),
+        (api.Process32FirstW, [handle, entry], boolean),
+        (api.Process32NextW, [handle, entry], boolean),
+        (api.GetProcessTimes, [handle, filetime, filetime, filetime, filetime], boolean),
+        (api.GetExitCodeProcess, [handle, ctypes.POINTER(dword)], boolean),
+        (api.TerminateProcess, [handle, wintypes.UINT], boolean),
+        (api.CloseHandle, [handle], boolean),
+    ):
+        fn.argtypes, fn.restype = args, result
+    return api
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        api = _kernel32()
+        handle = api.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return False
+        try:
+            code = wintypes.DWORD()
+            return bool(api.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value == 259)
+        finally:
+            api.CloseHandle(handle)
+    except OSError:
+        return False
+
+
 def kill_pid_tree(pid: int) -> None:
     """Terminate a Windows process and all of its live descendants without spawning taskkill."""
     if not isinstance(pid, int) or pid <= 0:
         return
-    windll = getattr(ctypes, "WinDLL", None)
-    if windll is None:
-        return
     try:
-        kernel32 = windll("kernel32", use_last_error=True)
+        kernel32 = _kernel32()
     except OSError as error:
         logger.debug("kill_pid_tree: kernel32 unavailable for pid=%s: %s", pid, error)
         return

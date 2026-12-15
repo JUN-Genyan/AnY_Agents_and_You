@@ -98,12 +98,14 @@ def in_git(cwd):
         return False
 
 
+_info_cache_lock = threading.Lock()
 _info_cache: dict[str, tuple[float, dict[str, object] | None]] = {}   # 工作文件夹 -> (时间, 结果)；页面 1.5 秒拉一次状态，git 别跟着跑那么勤
 
 
 def git_info(cwd, ttl=10):
     """右边面板"环境"那栏：分支、没提交的改动数。不是 git 仓库返回 None。"""
-    hit = _info_cache.get(cwd)
+    with _info_cache_lock:
+        hit = _info_cache.get(cwd)
     if hit and time.time() - hit[0] < ttl:
         return hit[1]
     info = None
@@ -118,7 +120,10 @@ def git_info(cwd, ttl=10):
                     "track": m.group(1).replace("ahead", "领先").replace("behind", "落后") if m else ""}
     except Exception as error:
         logger.debug("git_info failed for %s: %s", cwd, error)
-    _info_cache[cwd] = (time.time(), info)
+    with _info_cache_lock:
+        if len(_info_cache) >= 512 and cwd not in _info_cache:
+            del _info_cache[next(iter(_info_cache))]
+        _info_cache[cwd] = (time.time(), info)
     return info
 
 
@@ -130,7 +135,7 @@ def _converted_paths(top, paths, *, tree=None):
         args[1:1] = ["--source=" + tree]
     data = git(args, top, input_data=b"\0".join(paths) + b"\0")
     fields = data.split(b"\0")
-    return {path for path, value in zip(fields[0::3], fields[2::3]) if value not in (b"unspecified", b"unset")}
+    return {path for path, value in zip(fields[0::3], fields[2::3], strict=False) if value not in (b"unspecified", b"unset")}
 
 
 def legacy_snapshot_converts(top, tree, rels):
@@ -169,7 +174,7 @@ def _raw_snapshot_blobs(top, env):
     if len(oids) != len(paths):
         raise RuntimeError("无法读取 Git 存档的原始文件内容")
     updates = []
-    for path, oid in zip(paths, oids):
+    for path, oid in zip(paths, oids, strict=True):
         mode, filtered = entries[path]
         if oid != filtered:
             updates.append(mode + b" " + oid + b"\t" + path + b"\0")
@@ -316,7 +321,7 @@ def tree_blobs(cwd, tree, rels: list[str]) -> dict[str, str | None]:
         raise RuntimeError("无法读取 Git 存档，不能判断文件是否已存在")
     oid_size = len(tree_info[1])
     out: dict[str, str | None] = {}
-    for rel, query, line in zip(rels, encoded[1:], lines[1:-1]):
+    for rel, query, line in zip(rels, encoded[1:], lines[1:-1], strict=True):
         if line == query + b" missing":
             out[rel] = None
             continue

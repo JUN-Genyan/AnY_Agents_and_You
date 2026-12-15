@@ -1,6 +1,5 @@
 """Native conversation handoff, endpoint isolation, and scoped desktop task leases."""
 import json
-import os
 from pathlib import Path
 import sys
 import tempfile

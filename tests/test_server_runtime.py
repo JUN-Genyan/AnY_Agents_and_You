@@ -134,7 +134,8 @@ class Runtime(unittest.TestCase):
             def shutdown(self):
                 self.done.set()
 
-        from bridge import acp
+        from bridge import acp, detached_jobs
+        self.addCleanup(detached_jobs.reset_shutdown)
         idle_room = FakeRoom(False)
         srv1 = FakeSrv()
         with patch.object(web.R.rooms, "all", return_value=[idle_room]), \
@@ -146,6 +147,7 @@ class Runtime(unittest.TestCase):
             self.assertGreaterEqual(stop_codex.call_count, 1)
             self.assertGreaterEqual(stop_acp.call_count, 1)
 
+        detached_jobs.reset_shutdown()  # New runtime, same test process.
         srv2 = FakeSrv()
         with patch.object(web.R.rooms, "all", return_value=[idle_room]), \
              patch.object(web.R.rooms, "listing", return_value=[{"running": [], "queued": 0}]), \

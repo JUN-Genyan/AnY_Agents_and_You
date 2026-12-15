@@ -204,7 +204,7 @@ class ContextUsageExtractionTests(unittest.TestCase):
     def test_http_extracts_real_usage_and_ignores_missing(self):
         spec = {'id': 'myhttp', 'driver': 'http', 'endpoint': 'http://127.0.0.1:9999/chat', 'default': ['', '']}
         r = self._new_room(['claude'])
-        with patch('urllib.request.urlopen', return_value=_DummyResp(json.dumps({
+        with patch('urllib.request.OpenerDirector.open', return_value=_DummyResp(json.dumps({
             'text': 'ok', 'session': 'hs1', 'usage': {'input_tokens': 1200, 'output_tokens': 300}, 'context_window': 128000,
         }).encode())):
             ok, text, sess, _ = drivers.call_http('claude', spec, 'hi', None, (), 'discuss', r)
@@ -216,7 +216,7 @@ class ContextUsageExtractionTests(unittest.TestCase):
 
         # Without usage: does not fabricate or overwrite with estimation
         r2 = self._new_room(['claude'])
-        with patch('urllib.request.urlopen', return_value=_DummyResp(json.dumps({'text': 'no usage'}).encode())):
+        with patch('urllib.request.OpenerDirector.open', return_value=_DummyResp(json.dumps({'text': 'no usage'}).encode())):
             ok, _, _, _ = drivers.call_http('claude', spec, 'hi', None, (), 'discuss', r2)
         self.assertTrue(ok)
         self.assertNotIn('claude', r2.last_ctx)

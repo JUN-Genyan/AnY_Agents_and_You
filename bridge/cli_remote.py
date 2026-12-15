@@ -78,7 +78,7 @@ def parse_connect_target(raw: str) -> dict:
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise CliError("请输入以 http:// 或 https:// 开头的主机地址或配对链接")
     try:
-        parsed.port
+        _ = parsed.port  # Access triggers validation of the port.
     except ValueError as error:
         raise CliError("主机端口无效") from error
     if parsed.path == "/join":

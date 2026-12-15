@@ -166,7 +166,7 @@ class PalTests(unittest.TestCase):
             QueryValueEx=lambda key, name: (key._value, 1),
         )
         _win32._APP_NAMES.update(at=0.0, names=frozenset())
-        with patch.dict(sys.modules, {"winreg": fake_winreg}):
+        with patch.object(_win32, "_registry", return_value=fake_winreg):
             names = _win32.installed_app_names(ttl=30.0)
             self.assertIn("cursor app", names)
 
@@ -246,9 +246,9 @@ class PalTests(unittest.TestCase):
             core = Path(tmp) / "AnYCore.exe"
             gui = Path(tmp) / "AnY.exe"
             core.write_bytes(b"")
-            self.assertFalse(_win32.can_install_desktop_update(True, str(core)))
+            self.assertFalse(_win32.can_install_desktop_update(True, str(core), platform="win32"))
             gui.write_bytes(b"")
-            self.assertTrue(_win32.can_install_desktop_update(True, str(core)))
+            self.assertTrue(_win32.can_install_desktop_update(True, str(core), platform="win32"))
             self.assertFalse(_win32.can_install_desktop_update(False, str(core)))
 
     def test_common_aliases_match_pal(self):

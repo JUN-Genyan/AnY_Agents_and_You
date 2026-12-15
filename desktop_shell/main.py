@@ -57,7 +57,7 @@ def _system_dark():
             return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
         finally:
             winreg.CloseKey(key)
-    except OSError:
+    except (ImportError, OSError):
         return False
 
 

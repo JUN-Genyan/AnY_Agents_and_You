@@ -51,6 +51,17 @@ def resolve_command(
     return _impl.resolve_command(name, find_fn=find_fn)
 
 
+def pid_alive(pid: int) -> bool:
+    return isinstance(pid, int) and 0 < pid <= 0xffffffff and _impl.pid_alive(pid)
+
+
+def agent_process_kwargs() -> dict[str, Any]:
+    # Detached workers already own a group. Keep their descendants in it.
+    if IS_WINDOWS or os.environ.get("ANY_DETACHED_WORKER") == "1":
+        return subprocess_kwargs()
+    return {"start_new_session": True}
+
+
 def kill_pid_tree(pid: int) -> None:
     _impl.kill_pid_tree(pid)
 
@@ -147,6 +158,9 @@ def prepend_member_gui_paths() -> None:
 __all__ = [
     "IS_MACOS",
     "IS_WINDOWS",
+    "agent_process_kwargs",
+    "pid_alive",
+    "kill_pid_tree",
     "apply_exclusive_socket",
     "can_install_desktop_update",
     "cli_shell_command",

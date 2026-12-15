@@ -151,28 +151,28 @@ class TerminalAccountTests(unittest.TestCase):
                     screen = app.screen
                     if command == "login":
                         provider = screen.query_one(Select)
-                        await wait_for(lambda: provider.display)
+                        await wait_for(lambda provider=provider: provider.display)
                         provider.value = "email"
                         screen.query_one(Checkbox).value = True
                         screen.query_one("#account-email", Input).value = "self@example.test"
-                        await wait_for(lambda: not screen.query_one("#account-login").disabled)
+                        await wait_for(lambda screen=screen: not screen.query_one("#account-login").disabled)
                         screen.query_one("#account-email", Input).focus()
                         await pilot.press("enter")
                         code = screen.query_one("#account-code", Input)
-                        await wait_for(lambda: code.display)
+                        await wait_for(lambda code=code: code.display)
                         self.assertFalse(code.password)
                         code.value = "12345678"
                         await pilot.press("enter")
                         await wait_for(lambda: "已登录" in str(entry.label))
                         self.assertEqual(backend.verified, ("self@example.test", "12345678", "fixture"))
                     elif command == "logout":
-                        await wait_for(lambda: screen.query_one("#account-logout").display)
+                        await wait_for(lambda screen=screen: screen.query_one("#account-logout").display)
                         screen.query_one("#account-logout", Button).focus()
                         await pilot.press("enter")
                         await wait_for(lambda: "未登录" in str(entry.label))
                         self.assertFalse(backend.signed_in)
                     else:
-                        await wait_for(lambda: screen.account_status == "signed_out")
+                        await wait_for(lambda screen=screen: screen.account_status == "signed_out")
                     await pilot.press("escape")
 
         asyncio.run(run())

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 from urllib.parse import urlsplit
 import urllib.request
@@ -99,7 +100,11 @@ public static class AnYUpdateWindows {
   $arguments = @('/SP-', '/SILENT', '/NORESTART', '/CLOSEAPPLICATIONS',
     '/NOFORCECLOSEAPPLICATIONS', '/NORESTARTAPPLICATIONS',
     ('/DIR="' + $env:ANY_UPDATE_DIRECTORY + '"'))
-  $setup = Start-Process -FilePath $env:ANY_UPDATE_INSTALLER -ArgumentList $arguments -Wait -PassThru
+  $file = [IO.File]::Open($env:ANY_UPDATE_INSTALLER, 'Open', 'Read', 'Read')
+  try {
+    if ((Get-FileHash -InputStream $file -Algorithm SHA256).Hash -ne $env:ANY_UPDATE_SHA256) { throw '更新包校验失败，请重新下载。' }
+    $setup = Start-Process -FilePath $env:ANY_UPDATE_INSTALLER -ArgumentList $arguments -Wait -PassThru
+  } finally { $file.Dispose() }
   if ($setup.ExitCode -ne 0) { throw '更新安装未完成，请手动运行已下载的安装程序。' }
   Start-Process -FilePath $shellPath -WorkingDirectory $env:ANY_UPDATE_DIRECTORY | Out-Null
 } catch { ReportFailure $_.Exception.Message; exit 1 }
@@ -120,9 +125,18 @@ try {
   }
   $exe = $env:ANY_UPDATE_CORE_EXECUTABLE
   $bak = "$exe.old"
-  if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue }
-  if (Test-Path -LiteralPath $exe) { Move-Item -LiteralPath $exe -Destination $bak -Force }
-  Copy-Item -LiteralPath $env:ANY_UPDATE_INSTALLER -Destination $exe -Force
+  $file = [IO.File]::Open($env:ANY_UPDATE_INSTALLER, 'Open', 'Read', 'Read')
+  try {
+    if ((Get-FileHash -InputStream $file -Algorithm SHA256).Hash -ne $env:ANY_UPDATE_SHA256) { throw '更新包校验失败，请重新下载。' }
+    Move-Item -LiteralPath $exe -Destination $bak -Force
+    try {
+      Copy-Item -LiteralPath $env:ANY_UPDATE_INSTALLER -Destination $exe -Force
+      if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $env:ANY_UPDATE_SHA256) { throw '复制校验失败。' }
+    } catch {
+      Move-Item -LiteralPath $bak -Destination $exe -Force
+      throw
+    }
+  } finally { $file.Dispose() }
   Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) | Out-Null
 } catch { ReportFailure $_.Exception.Message; exit 1 }
 '''
@@ -620,7 +634,7 @@ def start_install(stop_backend=None):
                 os.environ,
                 ANY_UPDATE_CORE_PID=str(os.getpid()),
                 ANY_UPDATE_CORE_EXECUTABLE=str(Path(sys.executable).resolve()),
-                ANY_UPDATE_INSTALLER=str(installer),
+                ANY_UPDATE_SHA256=release['sha256'], ANY_UPDATE_INSTALLER=str(installer),
             )
             encoded = base64.b64encode(_PORTABLE_INSTALL_HELPER.encode('utf-16le')).decode('ascii')
             proc = pal.launch_hidden_powershell(encoded, environment, popen=subprocess.Popen)
@@ -661,7 +675,7 @@ def start_install(stop_backend=None):
             if digest.hexdigest() != release['sha256']:
                 raise ValueError('安装包校验失败，请重新下载。')
             environment = dict(os.environ, ANY_UPDATE_CORE_PID=str(os.getpid()), ANY_UPDATE_CORE_EXECUTABLE=str(core),
-                               ANY_UPDATE_INSTALLER=str(installer), ANY_UPDATE_DIRECTORY=str(root))
+                               ANY_UPDATE_SHA256=release['sha256'], ANY_UPDATE_INSTALLER=str(installer), ANY_UPDATE_DIRECTORY=str(root))
             encoded = base64.b64encode(_INSTALL_HELPER.encode('utf-16le')).decode('ascii')
             proc = pal.launch_hidden_powershell(encoded, environment, popen=subprocess.Popen)
         except OSError as error:
@@ -702,6 +716,7 @@ class _ProgressTracker:
     """Thread-safe download progress and transfer speed tracker."""
 
     def __init__(self, limit: int) -> None:
+        self.abort = threading.Event()
         self.limit = limit
         self.total = 0
         self.started = time.monotonic()
@@ -744,11 +759,12 @@ def _write_slice_response(
     pos: int,
     end: int,
     tracker: _ProgressTracker,
-) -> int:
+) -> Iterator[int]:
+    """Publish the committed offset after each chunk, even if the next read fails."""
     expected = end - pos + 1
     written = 0
     while written < expected:
-        if _CANCEL_EVENT.is_set():
+        if _CANCEL_EVENT.is_set() or tracker.abort.is_set():
             raise _DownloadCancelled()
         chunk = response.read(min(CHUNK_SIZE, expected - written))
         if not chunk:
@@ -758,7 +774,7 @@ def _write_slice_response(
             out.write(chunk)
         written += len(chunk)
         tracker.add(len(chunk))
-    return pos + written
+        yield pos + written
 
 
 def _download_slice(
@@ -776,21 +792,27 @@ def _download_slice(
     for attempt in range(RANGE_RETRIES + 1):
         try:
             if response is None:
+                if tracker.abort.is_set() or _CANCEL_EVENT.is_set():
+                    raise _DownloadCancelled()
                 response = _open(url, headers={'Range': f'bytes={pos}-{end}'})
+            with response:
                 if not _parse_content_range(response, pos, end, total_size):
                     raise ValueError('分片响应无效')
-            with response:
-                pos = _write_slice_response(response, out, file_lock, pos, end, tracker)
+                for offset in _write_slice_response(response, out, file_lock, pos, end, tracker):
+                    pos = offset
             if pos > end:
                 return
             raise ValueError('分片下载未完成')
         except _DownloadCancelled:
             raise
         except Exception:
-            if _CANCEL_EVENT.is_set() or attempt >= RANGE_RETRIES:
+            if _CANCEL_EVENT.is_set() or tracker.abort.is_set():
+                raise _DownloadCancelled() from None
+            if attempt >= RANGE_RETRIES or pos > end:
                 raise
             response = None
-            time.sleep(0.3 * (attempt + 1))
+            if tracker.abort.wait(0.3 * (attempt + 1)):
+                raise _DownloadCancelled() from None
 
 
 def _stream_single(response: Any, out: Any, limit: int, tracker: _ProgressTracker) -> None:
@@ -831,7 +853,9 @@ def _download_to_temp(url: str, size: int, fd: int) -> None:
             try:
                 _download_slice(url, s, e, size, out, file_lock, tracker, initial_response=resp)
             except BaseException as exc:
-                errors.append(exc)
+                with file_lock:
+                    errors.append(exc)
+                    tracker.abort.set()
 
         threads = [threading.Thread(target=run_slice, args=(s, e), daemon=True) for s, e in ranges[1:]]
         for thread in threads:
@@ -859,8 +883,13 @@ def _download(release, directory=None, auto_install=False, busy=None, stop_backe
     created = None
     try:
         is_bundle = release.get('update_mode') == 'bundle'
-        folder = Path(directory or release.get('app_dir')) if (directory or (is_bundle and release.get('app_dir'))) else Path.home() / 'Downloads'
-        folder.mkdir(parents=True, exist_ok=True)
+        if directory or (is_bundle and release.get('app_dir')):
+            folder = Path(directory or release['app_dir'])
+        elif release.get('macos'):
+            folder = Path.home() / 'Downloads'
+        else:
+            folder = Path(_current_log_dir() or Path.home() / '.any') / 'updates'
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd, temp_file = tempfile.mkstemp(prefix='.any-update-', suffix='.tmp', dir=folder)
         temp = temp_file
         _download_to_temp(release['url'], release['size'], fd)

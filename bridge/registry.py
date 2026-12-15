@@ -18,6 +18,7 @@ r"""参与者注册表：会议室里能有哪些 AI、每一个怎么叫。
 """
 import copy, glob, json, os, re, shutil, threading
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import common, pal
 from .common import LOG_DIR, find_executable, get_logger, read_json, resolve_cmd, write_json
@@ -171,6 +172,14 @@ def _upgrade_legacy_antigravity(raw: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def http_origin(url: str) -> tuple[str, str, int]:
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("driver=http 的 endpoint 必须是有效的 http/https 地址")
+    port = parsed.port
+    return parsed.scheme, parsed.hostname, port if port is not None else (443 if parsed.scheme == "https" else 80)
+
+
 def _norm(raw, idx=0):
     """把一段配置规整成能用的一版。字段不对就抛 ValueError（调用方决定是跳过还是报错）。"""
     if not isinstance(raw, dict):
@@ -270,8 +279,8 @@ def _norm(raw, idx=0):
         spec["prompt"] = "arg"
     if spec["context"] not in ("delta", "full"):
         spec["context"] = "delta"
-    if driver == "http" and not spec["endpoint"]:
-        raise ValueError("driver=http 得写 endpoint")
+    if driver == "http":
+        http_origin(spec["endpoint"])
     if driver == "bridge":
         if not spec["endpoint"]:
             raise ValueError("driver=bridge 得写 endpoint")
@@ -320,7 +329,7 @@ def _read_file(path):
         out = [data]
     else:
         raise ValueError("看不懂这个文件的结构（要 {\"agents\": [...]} 或 [ ... ] 或单个对象）")
-    for i, x in enumerate(out):
+    for x in out:
         if isinstance(x, dict) and not x.get("source"):
             x["source"] = os.path.basename(path)
     return out
@@ -379,7 +388,7 @@ def load():
         for where, files in _sources():
             for path in files:
                 try:
-                    for i, raw in enumerate(_read_file(path)):
+                    for raw in _read_file(path):
                         spec = _norm(agent_settings.overlay(raw, saved), len(specs))
                         spec["source"] = raw.get("source") or os.path.basename(path)
                         spec["user"] = (where == "agents.d")

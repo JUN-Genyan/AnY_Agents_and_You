@@ -13,7 +13,7 @@ import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-INPUTS = ['bridge', 'static', 'index.html', 'roundtable.py', 'roundtable.icns', 'LICENSE', 'pyproject.toml',
+INPUTS = ['bridge_boot.py', 'bridge', 'static', 'index.html', 'roundtable.py', 'roundtable.icns', 'LICENSE', 'pyproject.toml',
           'desktop_launcher.py', 'desktop_shell', 'packaging/build-any.command', 'packaging/build_macos.sh',
           'packaging/start-any.command', 'packaging/macos-python-readme.txt',
           'packaging/member-readme.md', 'packaging/start-member.command', 'packaging/start-member.bat']
@@ -52,7 +52,7 @@ def build(source_ref='HEAD', output_dir=None):
                  '构建 AnY 桌面版.command': (clean / 'packaging/build-any.command').read_bytes(),
                  'README.txt': (clean / 'packaging/macos-python-readme.txt').read_bytes(),
                  **{name: (clean / name).read_bytes() for name in
-                    ('index.html', 'roundtable.py', 'roundtable.icns', 'LICENSE', 'pyproject.toml', 'desktop_launcher.py',
+                    ('bridge_boot.py', 'index.html', 'roundtable.py', 'roundtable.icns', 'LICENSE', 'pyproject.toml', 'desktop_launcher.py',
                      'packaging/build_macos.sh', 'packaging/member-readme.md',
                      'packaging/start-member.command', 'packaging/start-member.bat')}}
         for folder in ('bridge', 'static', 'desktop_shell'):

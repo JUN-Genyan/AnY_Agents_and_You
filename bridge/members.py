@@ -341,7 +341,7 @@ class Broker:
         try:
             wait = max(0, min(55, int(data.get("timeout", conn_settings.get("long_poll", pid)))))
         except (TypeError, ValueError):
-            raise MemberError("timeout 必须是整数", 400)
+            raise MemberError("timeout 必须是整数", 400) from None
         end = time.time() + wait
         scope = str(data.get("room") or "")
         worker_id = str(data.get("worker") or "")

@@ -349,7 +349,7 @@ class T(unittest.TestCase):
 
             with mock.patch.object(ws, "git_dirs", side_effect=synchronized_git_dirs):
                 workers = [threading.Thread(target=preview, args=(room, seq), daemon=True)
-                           for room, seq in zip((first, second), steps)]
+                           for room, seq in zip((first, second), steps, strict=True)]
                 for worker in workers:
                     worker.start()
                 for worker in workers:

@@ -274,7 +274,7 @@ class LocalExecutor:
             self.exclusive.listen(1)
         except OSError:
             self.exclusive.close()
-            raise ValueError("已有同一配置的成员连接端在运行，请先关闭它")
+            raise ValueError("已有同一配置的成员连接端在运行，请先关闭它") from None
         self.server = tool_server
         self.owns_server = tool_server is None
         if self.owns_server:
@@ -397,7 +397,7 @@ def run_device(runners, tool_server):
             while thread.is_alive():
                 thread.join(0.2)
     finally:
-        for (client, executor), thread in zip(runners, threads):
+        for (client, executor), thread in zip(runners, threads, strict=True):
             if thread.is_alive():
                 client.stop()
                 executor.cancel()

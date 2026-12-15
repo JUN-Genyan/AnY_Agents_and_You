@@ -12,7 +12,7 @@ r"""最小的 harness 桥：让你的 AI 进程以 driver=http 坐进会议室�
 
 **接你自己的东西只有一处要改**：下面 answer() 里的 TODO。
 """
-import json, os, sys, threading
+import json, os, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 try:                     # 边跑边打印，别等缓冲满了才看见

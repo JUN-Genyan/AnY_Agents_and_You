@@ -1173,7 +1173,7 @@ class CodexServer:
             cmd, env = codex_launch(None, "discuss")
             self.cmd, self.env = cmd, env
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  cwd=PROJECT, env=codex_env(self.env), **NO_WINDOW)
+                                  cwd=PROJECT, env=codex_env(self.env), **pal.agent_process_kwargs())
         with _codex_lock:
             _active_codex.add(self)
         self.q = queue.Queue()
@@ -1262,7 +1262,7 @@ class CodexServer:
             try:
                 m = q.get(timeout=left)
             except queue.Empty:
-                raise TimeoutError()
+                raise TimeoutError() from None
             if m is None:
                 return None
             if "method" in m and "id" in m:

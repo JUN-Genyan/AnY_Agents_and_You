@@ -79,7 +79,7 @@ def _hex_rgb(value):
 
 
 def _lerp(c1, c2, t):
-    return tuple(a + (b - a) * t for a, b in zip(c1, c2))
+    return tuple(a + (b - a) * t for a, b in zip(c1, c2, strict=True))
 
 
 _INK_RGB = _hex_rgb(INK)

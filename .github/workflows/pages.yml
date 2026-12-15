@@ -14,6 +14,7 @@ on:
       - "desktop_launcher.py"
       - "index.html"
       - "roundtable.py"
+      - "bridge_boot.py"
       - "roundtable.icns"
       - "pyproject.toml"
   workflow_dispatch:
@@ -256,7 +257,7 @@ jobs:
           }
 
           $cliSources = @(
-            'bridge', 'static', 'index.html', 'roundtable.py', 'pyproject.toml', 'README.md', 'LICENSE', 'docs/CLI.md',
+            'bridge', 'bridge_boot.py', 'static', 'index.html', 'roundtable.py', 'pyproject.toml', 'README.md', 'LICENSE', 'docs/CLI.md',
             'packaging/member-readme.md', 'packaging/start-member.bat', 'packaging/start-member.command'
           )
           New-Item -ItemType Directory -Force -Path _site/cli | Out-Null

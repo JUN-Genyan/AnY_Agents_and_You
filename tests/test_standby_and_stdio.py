@@ -63,14 +63,14 @@ class TestStandbyAndPrompts(unittest.TestCase):
         self.assertIn("error", rpc("resources/read", uri="ui://any/unknown"))
         for i in range(2):
             notice, reply = {}, []
-            listener = threading.Thread(target=lambda: notice.update(payload(tool("desktop_listen", worker="panel-a"))), daemon=True)
+            listener = threading.Thread(target=lambda notice=notice: notice.update(payload(tool("desktop_listen", worker="panel-a"))), daemon=True)
             listener.start()
             for _ in range(100):
                 if members.broker.status("ide-agent")["automatic"]:
                     break
                 time.sleep(.02)
             self.assertFalse(members.broker.status("ide-agent")["allow_work"])
-            caller = threading.Thread(target=lambda: reply.extend(drivers.call("ide-agent", "private prompt", None, (), "discuss", self.room)), daemon=True)
+            caller = threading.Thread(target=lambda reply=reply: reply.extend(drivers.call("ide-agent", "private prompt", None, (), "discuss", self.room)), daemon=True)
             caller.start()
             listener.join(6)
             self.assertEqual(set(notice), {"task", "status"})

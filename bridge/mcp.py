@@ -209,7 +209,7 @@ def call_room_tool(rid: str, ai: str, name: str, args: dict[str, Any]) -> str:
         if name == "post" and args.get("files"):
             access.require(r, ai, "files")
     except PermissionError as e:
-        raise ToolError(str(e))
+        raise ToolError(str(e)) from e
     who = (r.id, ai)
     if (registry.get(ai) or {}).get("driver") == "external" and name in ("claim_files", "release_files"):
         raise ToolError("成员的文件护栏由执行设备管理，不能占用会议室宿主文件")
@@ -294,7 +294,7 @@ def call_ext_tool(name: str, args: dict[str, Any], pid: str | None = None, key: 
                 members.handle(pid, key, "connect", args)
             return json.dumps(members.handle(pid, key, actions[name], args), ensure_ascii=False)
         except members.MemberError as e:
-            raise ToolError(str(e))
+            raise ToolError(str(e)) from e
     r: R.Room | None = None
     if name != "list_rooms":
         rid = str(args.get("room") or "")
@@ -317,7 +317,7 @@ def call_ext_tool(name: str, args: dict[str, Any], pid: str | None = None, key: 
             limit = max(1, min(200, int(args.get("limit") or 30)))
             since = max(0, int(args.get("since") or 0))
         except (TypeError, ValueError):
-            raise ToolError("since / limit 要是整数")
+            raise ToolError("since / limit 要是整数") from None
         snapshot = r.messages_since(since, external_pid=pid)
         msgs = snapshot["messages"][-limit:]
         if access.human(pid):
@@ -349,7 +349,7 @@ def call_ext_tool(name: str, args: dict[str, Any], pid: str | None = None, key: 
             since = max(0, int(args.get("since") or 0))
             wait = max(1, min(55, int(args.get("timeout") or 30)))
         except (TypeError, ValueError):
-            raise ToolError("since / timeout 要是整数")
+            raise ToolError("since / timeout 要是整数") from None
         end = time.time() + wait
         while True:
             if not access.external_allowed(r, pid, str(args.get("worker") or ""), str(args.get("binding_token") or "")):

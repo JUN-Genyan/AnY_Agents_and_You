@@ -55,6 +55,25 @@ def _write_generation(
 
 
 class BundleBootTests(unittest.TestCase):
+    def test_generation_rejects_unlisted_nested_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gen = _write_generation(Path(tmp), "release-2.9.1-aaaaaaaaaaaa")
+            bridge_boot.verify_generation(gen, "a" * 64, 1)
+            (gen / "bridge" / "unlisted.py").write_text("# extra", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "未登记"):
+                bridge_boot.verify_generation(gen, "a" * 64, 1)
+
+    @unittest.skipIf(os.name == "nt", "symlink creation requires Windows privileges")
+    def test_generation_root_cannot_be_a_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp, "app")
+            app.mkdir()
+            gen = _write_generation(Path(tmp), "outside")
+            (app / "release-linked").symlink_to(gen, target_is_directory=True)
+            entry = bridge_boot._valid_entry_dir(app, {"dir": "release-linked"})
+            with self.assertRaises(ValueError):
+                bridge_boot.verify_generation(entry, "a" * 64, 1)
+
     def test_activate_skips_unfrozen_and_msix(self):
         with tempfile.TemporaryDirectory() as tmp:
             app_dir = Path(tmp) / "data" / "app"

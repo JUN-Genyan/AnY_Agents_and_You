@@ -1,7 +1,7 @@
 import os, sys, tempfile, time, unittest
 os.environ["ROUNDTABLE_LOG_DIR"] = tempfile.mkdtemp(prefix="rt_board_")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from bridge import room as R, agents, common, web, workspace as ws
+from bridge import room as R, agents, common, workspace as ws
 ROOM = None   # 这个测试文件当前在用的会议
 
 
