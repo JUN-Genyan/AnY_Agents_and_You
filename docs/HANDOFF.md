@@ -1,5 +1,10 @@
 # AnY 交接摘要
 
+## 团队协作与桌面自动回复调研（2026-12-15）
+
+- [团队协作与研究组设计](AnY-团队协作与研究组设计-2026-12-15.md) 保留云端讨论原稿。文中的成熟度为主观估计，最后一段描述原稿写作时的状态。
+- [桌面自动回复可行性与验证](DESKTOP_AUTO_REPLY_2026-12-15.md) 对照 12 项桌面预设。Windows 上使用真实 Codex App Server 和本地模拟模型，已完成 AnY 房间两轮点名与回帖。尚未验证真实桌面窗口和在线模型。此次仅整理文档，无客户端版本变更。
+
 ## AnY 2.8.80 / CLI 2.8.70 · 修复设置页与 Antigravity 桌面自动接听（2026-12-14）
 
 [源码 8b2f2e0](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/8b2f2e02795b7bc73c449b5c0f6ce158507bef40) · [接入步骤](../website/mcp-setup.md) · [Antigravity MCP Apps](https://antigravity.google/docs/mcp-apps/) · [下载与更新](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
