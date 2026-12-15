@@ -435,7 +435,8 @@ class MultiRoom(unittest.TestCase):
         from unittest import mock
         r = R.rooms.create("缓存扫描", "")
         R.scan(R.MEET_DIR)
-        real_read_json = R.read_json
+        from bridge import room_history
+        real_read_json = room_history.read_json
         calls = []
 
         def tracked(p):
@@ -443,7 +444,7 @@ class MultiRoom(unittest.TestCase):
                 calls.append(p)
             return real_read_json(p)
 
-        with mock.patch.object(R, "read_json", side_effect=tracked):
+        with mock.patch.object(room_history, "read_json", side_effect=tracked):
             first = R.scan(R.MEET_DIR)
             self.assertEqual(calls, [], "未修改的 meeting.json 二次 scan 不应重复读盘解析")
             hit = [x for x in first if x["id"] == r.id][0]

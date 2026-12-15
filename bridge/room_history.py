@@ -1,0 +1,103 @@
+"""Read-only meeting directory and message log indexes."""
+import json
+import os
+import stat
+import threading
+from typing import Any
+
+from . import common
+from .common import norm, is_archived, read_json
+
+
+_scan_lock = threading.Lock()
+_scan_cache: dict[tuple[str, str], tuple[tuple[int, int], dict[str, Any] | None]] = {}   # (norm(base), name) -> ((大小, 修改时间纳秒), 条目字典或 None)
+
+
+def scan(base):
+    out: list[dict[str, Any]] = []
+    if not os.path.isdir(base):
+        return out
+    base_key = norm(base)
+    seen = set()
+    for name in os.listdir(base):
+        p = os.path.join(base, name, "meeting.json")
+        try:
+            st_res = os.stat(p)
+        except OSError:
+            continue
+        if not stat.S_ISREG(st_res.st_mode):
+            continue
+        seen.add(name)
+        sig = (st_res.st_size, st_res.st_mtime_ns)
+        ckey = (base_key, name)
+        with _scan_lock:
+            hit = _scan_cache.get(ckey)
+        if hit is not None and hit[0] == sig:
+            entry = hit[1]
+        else:
+            m = read_json(p)
+            if not isinstance(m, dict):
+                entry = None
+            else:
+                st = m.get("status", "closed")
+                entry = {"id": name, "title": m.get("title", name), "created": m.get("created", ""),
+                         "status": st, "archived": is_archived(st), "workdir": m.get("workdir") or common.PROJECT,
+                         "project": m.get("project", ""),
+                         "standalone": bool(m.get("standalone")) and not (m.get("project") or ""),
+                         "participants": m.get("participants", ["claude", "codex"]),
+                         "mode": m.get("mode", "discuss")}
+            with _scan_lock:
+                _scan_cache[ckey] = (sig, entry)
+        if entry is not None:
+            item = dict(entry)
+            if isinstance(item.get("participants"), list):
+                item["participants"] = list(item["participants"])
+            out.append(item)
+    with _scan_lock:
+        for k in [k for k in _scan_cache if k[0] == base_key and k[1] not in seen]:
+            del _scan_cache[k]
+    return out
+
+
+_log_cache_lock = threading.Lock()
+_log_cache: dict[str, tuple[tuple[int, float], int, int, str]] = {}   # 会议目录 -> ((大小, 修改时间), 条数, 最后一条 → 用户 的编号, 最后一条的时间)
+
+
+def log_stats(d):
+    p = os.path.join(d, "log.jsonl")
+    try:
+        st = os.stat(p)
+    except OSError:
+        return 0, -1, ""
+    sig = (st.st_size, st.st_mtime)
+    with _log_cache_lock:
+        hit = _log_cache.get(d)
+    if hit and hit[0] == sig:
+        return hit[1:]
+    n, last_tu, last_t = 0, -1, ""
+    with open(p, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                x = json.loads(line)
+            except Exception:
+                continue
+            if x.get("to_user"):
+                last_tu = n
+            last_t = x.get("time", "")
+            n += 1
+    with _log_cache_lock:
+        if len(_log_cache) >= 512 and d not in _log_cache:
+            del _log_cache[next(iter(_log_cache))]
+        _log_cache[d] = (sig, n, last_tu, last_t)
+    return n, last_tu, last_t
+
+
+def unique_name(base_dir, name):
+    new, i = name, 1
+    while os.path.exists(os.path.join(base_dir, new)):
+        i += 1
+        new = "%s_%d" % (name, i)
+    return new

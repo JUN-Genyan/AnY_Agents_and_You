@@ -5,7 +5,8 @@ import subprocess
 import threading
 import uuid
 
-from .common import LOG_DIR, PROJECT, read_json, write_json
+from . import common
+from .common import read_json, write_json
 from .workspace import git
 
 LOCK = threading.RLock()
@@ -28,12 +29,12 @@ def choose_macos_workdir():
 
 
 def legacy_id(workdir):
-    return "folder-" + hashlib.sha256(os.path.normcase(os.path.abspath(workdir or PROJECT)).encode()).hexdigest()[:16]
+    return "folder-" + hashlib.sha256(os.path.normcase(os.path.abspath(workdir or common.PROJECT)).encode()).hexdigest()[:16]
 
 
 def listing(conversations):
     with LOCK:
-        saved = read_json(os.path.join(LOG_DIR, "projects.json")) or []
+        saved = read_json(os.path.join(common.LOG_DIR, "projects.json")) or []
         result = {p["id"]: p for p in saved}
         for r in conversations:
             if not r.get("project") and r.get("standalone"):
@@ -71,11 +72,11 @@ def _settings(name, workdir, workdirs, existing=()):
 def create(name, workdir=None, workdirs=None):
     settings = _settings(name, workdir, workdirs)
     with LOCK:
-        path = os.path.join(LOG_DIR, "projects.json")
+        path = os.path.join(common.LOG_DIR, "projects.json")
         saved = read_json(path) or []
         p = {"id": uuid.uuid4().hex, **settings}
         saved.append(p)
-        os.makedirs(LOG_DIR, exist_ok=True)
+        os.makedirs(common.LOG_DIR, exist_ok=True)
         write_json(path, saved)
         return p
 
@@ -86,10 +87,10 @@ def update(pid, name, workdirs, conversations):
         if project is None:
             return None
         settings = _settings(name, None, workdirs, project["workdirs"])
-        path = os.path.join(LOG_DIR, "projects.json")
+        path = os.path.join(common.LOG_DIR, "projects.json")
         saved = {p["id"]: p for p in read_json(path) or []}
         saved[pid] = {**project, **settings}
-        os.makedirs(LOG_DIR, exist_ok=True)
+        os.makedirs(common.LOG_DIR, exist_ok=True)
         write_json(path, list(saved.values()))
         return saved[pid]
 
@@ -121,7 +122,7 @@ def workspaces(project):
 
 def delete(pid, conversations=None):
     with LOCK:
-        path = os.path.join(LOG_DIR, "projects.json")
+        path = os.path.join(common.LOG_DIR, "projects.json")
         saved = read_json(path) or []
         remaining = [project for project in saved if project["id"] != pid]
         if len(remaining) != len(saved):
@@ -131,3 +132,6 @@ def delete(pid, conversations=None):
                for room in (conversations or [])):
             return True, ""
         return False, "项目不存在"
+
+
+__getattr__ = common.legacy_path  # legacy path imports

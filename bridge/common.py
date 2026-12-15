@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""路径、上限、规矩文本、小工具。别的模块都从这里拿，测试改环境变量要在 import 之前。"""
+"""路径、上限、规矩文本、小工具。数据路径由当前 AppContext 提供。"""
 from __future__ import annotations
 
 import hashlib, ipaddress, json, logging, logging.handlers, os, re, socket, subprocess, sys, tempfile, threading, time
@@ -7,6 +7,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Callable, Iterable, Mapping, Sequence, TextIO
+
+from contextvars import ContextVar, copy_context
+from dataclasses import dataclass, field
 
 from . import pal
 
@@ -41,7 +44,83 @@ if getattr(sys, "frozen", False):
     _APPDIR = os.path.dirname(os.path.abspath(sys.executable))      # 数据放 exe 旁边，别放进临时目录
 else:
     _APPDIR = HERE
-LOG_DIR = os.environ.get("ROUNDTABLE_LOG_DIR", os.path.join(_APPDIR, "data"))   # 会议记录、附件、私有 index；不进 git
+
+
+@dataclass
+class AppContext:
+    """One data root and its runtime services. Child workers inherit it explicitly."""
+
+    log_dir: str = field(default_factory=lambda: os.environ.get("ROUNDTABLE_LOG_DIR") or os.path.join(_APPDIR, "data"))
+    project: str = field(default_factory=lambda: os.path.normpath(os.environ.get("ROUNDTABLE_DEFAULT_DIR") or os.path.expanduser("~")))
+    participants: list[str] = field(default_factory=lambda: ["claude", "codex"], init=False)
+    keys: dict[str, tuple[str, str]] = field(default_factory=dict, init=False, repr=False)
+    _services: dict[str, Any] = field(default_factory=dict, init=False, repr=False)
+    _lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
+
+    def service(self, name: str, factory: Callable[[], Any]) -> Any:
+        with self._lock:
+            if name not in self._services:
+                self._services[name] = factory()
+            return self._services[name]
+
+
+_context: ContextVar[AppContext | None] = ContextVar("any_context", default=None)
+_default_context = AppContext()
+
+
+def app_context() -> AppContext:
+    return _context.get() or _default_context
+
+
+@contextmanager
+def use_context(context: AppContext) -> Iterator[AppContext]:
+    token = _context.set(context)
+    try:
+        from . import registry
+        registry.ensure()
+        yield context
+    finally:
+        _context.reset(token)
+
+
+class ContextService:
+    """Resolve shared services at call time, including legacy from-imports."""
+
+    def __init__(self, factory: Callable[[], Any]) -> None:
+        self._factory = factory
+
+    def __getattr__(self, name: str) -> Any:
+        factory = self._factory
+        return getattr(app_context().service(factory.__name__, factory), name)
+
+
+def context_thread(*, target: Callable[..., Any], args: tuple = (), **kwargs: Any) -> threading.Thread:
+    return threading.Thread(target=copy_context().run, args=(target, *args), **kwargs)
+
+
+def __getattr__(name: str) -> Any:
+    if name in ("AIS", "EXTERNAL_SPEAKERS"):
+        return app_context().participants
+    return legacy_path(name)
+
+
+def legacy_path(name: str) -> str:
+    # Legacy module attributes remain strings for os.environ, JSON and subprocess.
+    if name not in ("LOG_DIR", "PROJECT", "ATT_BASE", "MEET_DIR", "TRASH_DIR", "LAST_FILE"):
+        raise AttributeError(name)
+    ctx = app_context()
+    root: str = globals().get("LOG_DIR", ctx.log_dir)
+    project: str = globals().get("PROJECT", ctx.project)
+    if name == "LOG_DIR":
+        return root
+    if name == "PROJECT":
+        return project
+    if name == "ATT_BASE":
+        # Keep existing relative attachment paths readable, even across drives.
+        return project if os.path.normcase(os.path.abspath(root)).startswith(os.path.normcase(os.path.abspath(project)) + os.sep) else root
+    return os.path.join(root, {"MEET_DIR": "meetings", "TRASH_DIR": "trash", "LAST_FILE": "current.txt"}[name])
+
+
 LOG_FILENAME = "bridge.log"
 LOG_MAX_BYTES = 2 * 1024 * 1024
 LOG_BACKUP_COUNT = 3
@@ -82,7 +161,7 @@ def setup_logging(
             reset_logging()
         logger.setLevel(level)
         logger.propagate = False
-        target_dir = LOG_DIR if log_dir is None else log_dir
+        target_dir = legacy_path("LOG_DIR") if log_dir is None else log_dir
         try:
             os.makedirs(target_dir, exist_ok=True)
             handler: logging.Handler = logging.handlers.RotatingFileHandler(
@@ -107,29 +186,22 @@ def get_logger(name: str = "bridge") -> logging.Logger:
 
 _logger = get_logger("bridge.common")
 # 默认工作文件夹：老会议没记工作文件夹时用它，新会议弹窗没东西可带时也用它
-PROJECT = os.path.normpath(os.environ.get("ROUNDTABLE_DEFAULT_DIR") or os.path.expanduser("~"))
-
-
 def default_workspace_dir() -> str:
     """Return a dedicated default workspace directory instead of exposing the entire home folder."""
     explicit = (os.environ.get("ROUNDTABLE_DEFAULT_DIR") or "").strip()
     if explicit:
         return os.path.normpath(os.path.expanduser(explicit))
     home = os.path.normpath(os.path.expanduser("~"))
-    if os.path.normcase(os.path.abspath(PROJECT)) != os.path.normcase(os.path.abspath(home)):
-        return PROJECT
+    project = legacy_path("PROJECT")
+    if os.path.normcase(os.path.abspath(project)) != os.path.normcase(os.path.abspath(home)):
+        return project
     target = os.path.normpath(os.path.join(home, "AnY-Workspace"))
     try:
         os.makedirs(target, exist_ok=True)
     except OSError:
-        return PROJECT
+        return project
     return target
-# 附件路径相对谁记：会议记录目录在默认工作文件夹里就相对它（最早的记录都是这么存的），不在就相对会议记录目录（跨盘也不出错）。
-# 现在的记录都是相对会议记录目录的（meetings/<会议>/files/…）；公式别改，改了老记录里的附件就找不到了
-ATT_BASE = PROJECT if os.path.normcase(os.path.abspath(LOG_DIR)).startswith(os.path.normcase(os.path.abspath(PROJECT)) + os.sep) else LOG_DIR
-MEET_DIR = os.path.join(LOG_DIR, "meetings")
-TRASH_DIR = os.path.join(LOG_DIR, "trash")
-LAST_FILE = os.path.join(LOG_DIR, "current.txt")   # 最近打开的会议（外部程序没指定会议时发到这里；页面没带会议号时打开它）
+
 
 MAX_BODY = 64 * 1024
 MAX_UPLOAD = 25 * 1024 * 1024
@@ -141,12 +213,6 @@ TIMEOUT = 600          # 会议室自己跑的小命令（压缩之类）
 IDLE_LIMIT = {"discuss": 600, "work": 1200}
 TOTAL_LIMIT = {"discuss": 1800, "work": 7200}
 MODES = ("discuss", "work")
-# 能进会议室的 AI：由 registry 在加载配置后原地改这个 list（别的模块 import 到的是同一个对象，不用改 import）。
-# 默认就是原来那两个；装了别的 CLI 或写了 agents.d 配置，这里会变成更多。
-AIS: list[str] = ["claude", "codex"]
-# 外部程序经 /api/post 或 MCP 只能以这些身份发言（会议室外的同名 AI，消息带 origin=external）。
-# 你 / 系统 不在内：你 = 只能来自网页上用户的操作；系统 = 会议室自己
-EXTERNAL_SPEAKERS = AIS
 SID_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z\-]{7,63}$")   # 会话 id 只能是这种字符，防止拼路径拼出别的地方
 ROOM_RE = re.compile(r"^[^\\/:*?\"<>|\x00-\x1f]{1,120}$")   # 会议目录名（会议号）
 
@@ -250,9 +316,9 @@ def display_name(pid: str) -> str:
 
 def preamble(mode: str, wd: str, ais: Sequence[str] | None = None, current: str | None = None) -> str:
     """给某个 AI 的开场说明。ais = 这场会议有谁（不传就用注册表里启用的全部）。"""
-    ids = [a for a in (AIS if ais is None else ais)]
+    ids = [a for a in (app_context().participants if ais is None else ais)]
     if not ids:
-        ids = list(AIS)
+        ids = list(app_context().participants)
     names = "、".join(display_name(a) for a in ids)
     stateless: list[str] = []
     try:
@@ -414,7 +480,7 @@ def _mention_re(ids: Sequence[str]) -> re.Pattern[str]:
 def mentions(text: str, exclude: str | None = None) -> list[str]:
     """按出现顺序返回名字列表：注册表里的 agent id / 用户。"""
     seen: list[str] = []
-    for mt in _mention_re(list(AIS)).finditer(_strip_code_for_mentions(text)):
+    for mt in _mention_re(list(app_context().participants)).finditer(_strip_code_for_mentions(text)):
         n = mt.group(1).lower()
         if n == "user":
             n = "用户"
@@ -555,34 +621,36 @@ def run_stream(
     def rd_out() -> None:
         if p.stdout is None:
             return
-        for raw in p.stdout:
-            line = raw.decode("utf-8", "replace").rstrip("\r\n")
-            last[0] = time.time()
-            lines.append(line)
-            if on_line:
-                try:
-                    on_line(line)
-                except Exception as error:
-                    _logger.warning("run_stream on_line callback error: %s", error, exc_info=True)
+        with p.stdout:
+            for raw in p.stdout:
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                last[0] = time.time()
+                lines.append(line)
+                if on_line:
+                    try:
+                        on_line(line)
+                    except Exception as error:
+                        _logger.warning("run_stream on_line callback error: %s", error, exc_info=True)
 
     def rd_err() -> None:
         if p.stderr is not None:
-            errs.append(p.stderr.read())
+            with p.stderr:
+                errs.append(p.stderr.read())
 
     def wr_in() -> None:
         if p.stdin is None:
             return
         try:
-            if prompt:
-                p.stdin.write(prompt.encode("utf-8"))
-            p.stdin.close()
+            with p.stdin:
+                if prompt:
+                    p.stdin.write(prompt.encode("utf-8"))
         except (OSError, ValueError):
             # Expected: child process may close stdin before prompt finishes writing.
             pass
 
-    ts = [threading.Thread(target=rd_out, daemon=True),
-          threading.Thread(target=rd_err, daemon=True),
-          threading.Thread(target=wr_in, daemon=True)]
+    ts = [context_thread(target=rd_out, daemon=True),
+          context_thread(target=rd_err, daemon=True),
+          context_thread(target=wr_in, daemon=True)]
     for t in ts:
         t.start()
     timed_out = None

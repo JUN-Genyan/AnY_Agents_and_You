@@ -6,7 +6,8 @@ import re
 import threading
 from urllib.parse import urlsplit
 
-from .common import LOG_DIR, read_json, write_json
+from . import common
+from .common import read_json, write_json
 
 LOCK = threading.RLock()
 
@@ -23,7 +24,7 @@ class NetworkSettingsError(Exception):
 
 
 def _path() -> str:
-    return os.path.join(LOG_DIR, "network_settings.json")
+    return os.path.join(common.LOG_DIR, "network_settings.json")
 
 
 def clean_base_url(value: str | None) -> str:
@@ -91,7 +92,7 @@ def save(*, mode: str | None = None, custom_base_url: str | None = None) -> dict
             "mode": next_mode,
             "custom_base_url": next_custom,
         }
-        os.makedirs(LOG_DIR, exist_ok=True)
+        os.makedirs(common.LOG_DIR, exist_ok=True)
         write_json(_path(), data)
         return {**data, "cloud_relay_ready": False}
 
@@ -187,3 +188,6 @@ def snapshot(
             },
         ],
     }
+
+
+__getattr__ = common.legacy_path  # legacy path imports

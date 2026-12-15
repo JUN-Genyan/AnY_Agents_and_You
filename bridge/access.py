@@ -8,8 +8,9 @@ import threading
 from dataclasses import asdict, dataclass, replace
 from typing import Any, cast
 
+from . import common
 from . import devices, registry
-from .common import LOG_DIR, in_dir, read_json, write_json
+from .common import in_dir, read_json, write_json
 
 LOCK = threading.RLock()
 PERMISSIONS = {"read": True, "post": True, "trigger": True, "board": False, "files": True, "work": False}
@@ -268,7 +269,7 @@ def credential(pid: str, revoke: bool = False) -> str:
     spec = registry.get(pid)
     if not spec or not spec["enabled"]:
         raise ValueError("联系人不存在或未启用")
-    path = os.path.join(LOG_DIR, "contact_keys.json")
+    path = os.path.join(common.LOG_DIR, "contact_keys.json")
     with LOCK:
         if not revoke and devices.worker_binding(pid):
             raise ValueError("此 Agent 已绑定执行设备，请先撤销该设备")
@@ -277,7 +278,7 @@ def credential(pid: str, revoke: bool = False) -> str:
         keys.pop(pid, None)
         if token:
             keys[pid] = hashlib.sha256(token.encode()).hexdigest()
-        os.makedirs(LOG_DIR, exist_ok=True)
+        os.makedirs(common.LOG_DIR, exist_ok=True)
         write_json(path, keys)
         if token:
             devices.release_worker_binding(pid)
@@ -291,7 +292,7 @@ def identify(token: str) -> str | None:
         return None
     digest = hashlib.sha256(token.encode()).hexdigest()
     with LOCK:
-        keys = read_json(os.path.join(LOG_DIR, "contact_keys.json")) or {}
+        keys = read_json(os.path.join(common.LOG_DIR, "contact_keys.json")) or {}
         for pid, saved in keys.items():
             if secrets.compare_digest(saved, digest):
                 spec = registry.get(pid)
@@ -317,3 +318,6 @@ def visible_rooms(pid: str, worker: str = "", token: str = "") -> list[dict[str,
     if human(pid):
         return [{**row, "workdir": "", "running": []} for row in visible]
     return visible
+
+
+__getattr__ = common.legacy_path  # legacy path imports

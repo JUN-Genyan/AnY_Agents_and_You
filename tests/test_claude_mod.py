@@ -59,6 +59,9 @@ class ClaudeModEndToEnd(unittest.TestCase):
                 self.proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+                self.proc.wait(timeout=5)
+        if self.proc and self.proc.stdout:
+            self.proc.stdout.close()
         self.home_patch.stop()
         shutil.rmtree(self.claude_home, ignore_errors=True)
         self.room.stop_ais()

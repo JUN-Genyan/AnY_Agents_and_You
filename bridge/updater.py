@@ -102,7 +102,10 @@ public static class AnYUpdateWindows {
     ('/DIR="' + $env:ANY_UPDATE_DIRECTORY + '"'))
   $file = [IO.File]::Open($env:ANY_UPDATE_INSTALLER, 'Open', 'Read', 'Read')
   try {
-    if ((Get-FileHash -InputStream $file -Algorithm SHA256).Hash -ne $env:ANY_UPDATE_SHA256) { throw '更新包校验失败，请重新下载。' }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $hash = [BitConverter]::ToString($sha.ComputeHash($file)).Replace('-', '') }
+    finally { $sha.Dispose() }
+    if ($hash -ne $env:ANY_UPDATE_SHA256) { throw '更新包校验失败，请重新下载。' }
     $setup = Start-Process -FilePath $env:ANY_UPDATE_INSTALLER -ArgumentList $arguments -Wait -PassThru
   } finally { $file.Dispose() }
   if ($setup.ExitCode -ne 0) { throw '更新安装未完成，请手动运行已下载的安装程序。' }
@@ -127,11 +130,18 @@ try {
   $bak = "$exe.old"
   $file = [IO.File]::Open($env:ANY_UPDATE_INSTALLER, 'Open', 'Read', 'Read')
   try {
-    if ((Get-FileHash -InputStream $file -Algorithm SHA256).Hash -ne $env:ANY_UPDATE_SHA256) { throw '更新包校验失败，请重新下载。' }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $hash = [BitConverter]::ToString($sha.ComputeHash($file)).Replace('-', '') }
+    finally { $sha.Dispose() }
+    if ($hash -ne $env:ANY_UPDATE_SHA256) { throw '更新包校验失败，请重新下载。' }
     Move-Item -LiteralPath $exe -Destination $bak -Force
     try {
       Copy-Item -LiteralPath $env:ANY_UPDATE_INSTALLER -Destination $exe -Force
-      if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $env:ANY_UPDATE_SHA256) { throw '复制校验失败。' }
+      $copy = [IO.File]::OpenRead($exe)
+      $sha = [Security.Cryptography.SHA256]::Create()
+      try { $hash = [BitConverter]::ToString($sha.ComputeHash($copy)).Replace('-', '') }
+      finally { $copy.Dispose(); $sha.Dispose() }
+      if ($hash -ne $env:ANY_UPDATE_SHA256) { throw '复制校验失败。' }
     } catch {
       Move-Item -LiteralPath $bak -Destination $exe -Force
       throw

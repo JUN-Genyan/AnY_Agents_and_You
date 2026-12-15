@@ -90,7 +90,7 @@ class PlatformTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "POSIX process groups")
     def test_kill_group_closes_grandchild_pipe(self):
         script = ("import subprocess, sys, time\n"
-                  "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'])\n"
+                  "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'])\n"
                   "print('ready', flush=True)\ntime.sleep(10)")
         with subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE,
                               **pal.agent_process_kwargs()) as process:
@@ -161,7 +161,7 @@ class NetworkTests(unittest.TestCase):
         self.assertIsNotNone(redirect.redirect_request(req, None, 302, "", {}, "https://host:443/b"))
 
     def test_caches_remain_bounded(self):
-        from bridge import room, workspace
+        from bridge import room_history as room, workspace
         old = {str(i): None for i in range(512)}
         with tempfile.TemporaryDirectory() as tmp, patch.object(room, "_log_cache", old.copy()), \
                 patch.object(workspace, "_info_cache", old.copy()), patch.object(workspace, "git") as git:
@@ -230,8 +230,8 @@ class Updates(unittest.TestCase):
 
     def test_post_exit_hash_check_precedes_use_and_copy_failure_restores_backup(self):
         for script, operation in ((updater._INSTALL_HELPER, "Start-Process"), (updater._PORTABLE_INSTALL_HELPER, "Copy-Item")):
-            self.assertLess(script.index("while ("), script.index("Get-FileHash"))
-            self.assertLess(script.index("Get-FileHash"), script.index(operation))
+            self.assertLess(script.index("while ("), script.index("ComputeHash"))
+            self.assertLess(script.index("ComputeHash"), script.index(operation))
             self.assertIn("$env:ANY_UPDATE_SHA256", script)
         self.assertIn("Move-Item -LiteralPath $bak -Destination $exe", updater._PORTABLE_INSTALL_HELPER)
 

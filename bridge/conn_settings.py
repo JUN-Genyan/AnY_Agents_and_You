@@ -12,7 +12,8 @@ import threading
 import time
 from typing import Any
 
-from .common import LOG_DIR, read_json, write_json
+from . import common
+from .common import read_json, write_json
 
 # 名称: (默认, 最小, 最大)。单位都是秒，standby_max / idle_reap 是分钟。
 FIELDS = {
@@ -52,7 +53,7 @@ STAT_TTL = 1.0   # 一秒内重复读不重复 stat：status() 会被调用得�
 
 
 def _path() -> str:
-    return os.path.join(LOG_DIR, "connection_settings.json")
+    return os.path.join(common.LOG_DIR, "connection_settings.json")
 
 
 def _clean(values: object, partial: bool = False) -> dict[str, int]:
@@ -154,7 +155,7 @@ def save(global_values=None, pid=None, contact_values=None, clear_contact=False)
                     new["contacts"][pid] = cleaned
                 else:
                     new["contacts"].pop(pid, None)
-        os.makedirs(LOG_DIR, exist_ok=True)
+        os.makedirs(common.LOG_DIR, exist_ok=True)
         write_json(_path(), new)
         _cache.update(mtime=None, data=None)
         _stat.update(checked=0.0)   # 下次读立刻重新 stat，别把刚保存的值挡住
@@ -168,3 +169,6 @@ def member_config(pid):
             "long_poll": s["long_poll"], "standby_poll": s["standby_poll"],
             "reconnect": bool(s["reconnect"]), "reconnect_max": s["reconnect_max"],
             "standby_max": s["standby_max"]}
+
+
+__getattr__ = common.legacy_path  # legacy path imports

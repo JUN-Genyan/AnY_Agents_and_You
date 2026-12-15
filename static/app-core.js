@@ -57,7 +57,22 @@ let RID=new URLSearchParams(location.search).get('r')||null;
 const api=a=>'/api/r/'+encodeURIComponent(RID||'-')+'/'+a;
 if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations)navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{});
 if(window.caches&&caches.keys)caches.keys().then(ks=>ks.forEach(k=>{if(k.startsWith('ai-bridge-'))caches.delete(k)})).catch(()=>{});
-function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+// Keep trusted templates separate from plain user text. Classic scripts load in order.
+const AnyDOM = (() => {
+  const entities = Object.freeze({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'});
+  function escape(value) { return String(value).replace(/[&<>"']/g, c => entities[c]); }
+  function text(parent, value, detail = '') {
+    parent.textContent = String(value);
+    if (detail) {
+      const suffix = document.createElement('span');
+      suffix.className = 'wdn';
+      suffix.textContent = '· ' + detail;
+      parent.append(' ', suffix);
+    }
+  }
+  return Object.freeze({escape, text});
+})();
+function esc(s){return AnyDOM.escape(s)}
 const modal=document.getElementById('modal'),mbox=document.getElementById('mbox');
 let modalReturnFocus=null,modalBeforeClose=null,modalClosing=false;
 const modalBackStack=[];

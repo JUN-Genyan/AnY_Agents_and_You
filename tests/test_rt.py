@@ -83,9 +83,9 @@ class T(unittest.TestCase):
         # 老数据 closed 读作已归档（没读进内存的会议从磁盘读）
         R.rooms.unload(a.id)
         p = os.path.join(common.MEET_DIR, a.id, "meeting.json")
-        m = json.load(open(p, encoding="utf-8"))
+        m = common.read_json(p)
         m["status"] = "closed"
-        json.dump(m, open(p, "w", encoding="utf-8"), ensure_ascii=False)
+        common.write_json(p, m)
         self.assertTrue(next(x for x in R.rooms.listing() if x["id"] == a.id)["archived"])
         call("POST", "/api/rooms/archive", {"id": c.id, "on": False})
         self.assertEqual(status_of(c.id), "open")
@@ -101,9 +101,10 @@ class T(unittest.TestCase):
     def _fake_global(self):
         d = tempfile.mkdtemp(dir=TMP)
         cs, cc = os.path.join(d, "settings.json"), os.path.join(d, "config.toml")
-        json.dump({"model": "opus", "modelSettings": {"claude-sonnet-5": {"effortLevel": "low"},
-                                                      "claude-opus-4-8": {"effortLevel": "high"}}}, open(cs, "w"))
-        open(cc, "w", encoding="utf-8").write('model = "gpt-x"\nmodel_reasoning_effort = "medium"\n[desktop]\nenabled-reasoning-efforts = ["low","high","max"]\n')
+        common.write_json(cs, {"model": "opus", "modelSettings": {"claude-sonnet-5": {"effortLevel": "low"},
+                                                      "claude-opus-4-8": {"effortLevel": "high"}}})
+        with open(cc, "w", encoding="utf-8") as stream:
+            stream.write('model = "gpt-x"\nmodel_reasoning_effort = "medium"\n[desktop]\nenabled-reasoning-efforts = ["low","high","max"]\n')
         agents.CLAUDE_SETTINGS, agents.CODEX_CONFIG = cs, cc
 
     def test_models(self):
@@ -240,7 +241,7 @@ class T(unittest.TestCase):
         self.assertEqual(R.trash_meeting(a.id), (True, ""))
         names = [x["id"] for x in R.list_trash()]
         self.assertEqual(names, [a.id + "_2"])
-        self.assertEqual(json.load(open(os.path.join(common.TRASH_DIR, a.id + "_2", "meeting.json"), encoding="utf-8"))["ref_name"], common.ref_safe(a.id))
+        self.assertEqual(common.read_json(os.path.join(common.TRASH_DIR, a.id + "_2", "meeting.json"))["ref_name"], common.ref_safe(a.id))
 
     def test_path_traversal(self):
         a = new("甲")

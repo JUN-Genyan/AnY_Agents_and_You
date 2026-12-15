@@ -9,8 +9,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import common
 from . import access, registry
-from .common import LOG_DIR, NO_WINDOW, read_json, write_json
+from .common import NO_WINDOW, read_json, write_json
 
 LOCK = threading.RLock()
 FRESH_SECONDS = 90   # 默认值；实际 = 1.5 × AnY「连接与心跳」里的掉线时间
@@ -25,7 +26,7 @@ def fresh_seconds(pid=None):
 
 
 def _path():
-    return os.path.join(LOG_DIR, "connections.json")
+    return os.path.join(common.LOG_DIR, "connections.json")
 
 
 def _signature(spec):
@@ -37,7 +38,7 @@ def forget(pid):
     with LOCK:
         data = read_json(_path()) or {}
         data.pop(pid, None)
-        os.makedirs(LOG_DIR, exist_ok=True)
+        os.makedirs(common.LOG_DIR, exist_ok=True)
         write_json(_path(), data)
 
 
@@ -58,7 +59,7 @@ def seen(pid, key, channel, client=""):
                          "mcp_seen": time.time() if channel == "mcp" else old.get("mcp_seen") if same else None,
                          "channel": old.get("channel", channel) if same and channel == "http" else channel,
                          "client": str(client or (old.get("client") if same else "") or "")[:60]})
-            os.makedirs(LOG_DIR, exist_ok=True)
+            os.makedirs(common.LOG_DIR, exist_ok=True)
             write_json(_path(), data)
 
 
@@ -67,7 +68,7 @@ def status(pid):
     if not spec:
         return {"state": "missing", "label": "联系人不存在", "has_key": False}
     with access.LOCK:
-        keys = read_json(os.path.join(LOG_DIR, "contact_keys.json")) or {}
+        keys = read_json(os.path.join(common.LOG_DIR, "contact_keys.json")) or {}
         digest = keys.get(pid)
         with LOCK:
             evidence = (read_json(_path()) or {}).get(pid, {})
@@ -186,6 +187,9 @@ def check(pid):
         data = read_json(_path()) or {}
         data[pid] = dict(data.get(pid) or {}, signature=_signature(spec), checked_at=time.time(), ok=ok, detail=detail,
                          **({"version": version} if version else {}))
-        os.makedirs(LOG_DIR, exist_ok=True)
+        os.makedirs(common.LOG_DIR, exist_ok=True)
         write_json(_path(), data)
     return status(pid)
+
+
+__getattr__ = common.legacy_path  # legacy path imports

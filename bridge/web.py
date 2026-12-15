@@ -4,19 +4,18 @@
 会议相关的接口都带会议号：/api/r/<会议号>/<动作>，每个浏览器标签页可以开着不同的会议，互不影响。
 管理员接口只认页面注入的 X-RT-Token；
 外部程序用 /api/post 或 /mcp；钩子用 /api/guard/*（带钥匙）。"""
-import queue
-import hmac, io, json, mimetypes, os, re, secrets, socket, ssl, sys, tempfile, threading, time, webbrowser
+import hmac, io, json, mimetypes, os, re, secrets, ssl, sys, tempfile, threading, time, webbrowser
 from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from socketserver import TCPServer
 from subprocess import SubprocessError
 from typing import Any, Mapping
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import access, acp, agent_settings, agents, app_settings, common, conn_settings, connections, data_export, debate, devices, discovery, execution, extensions, install, invites, mcp, members, model_catalog, network_settings, pal, projects, registry, room as R, tls
-from .common import (HERE, HOST, MAX_ANN, MAX_BODY, MAX_UPLOAD, MEET_DIR, PORT, PROJECT,
+from .common import (HERE, HOST, MAX_ANN, MAX_BODY, MAX_UPLOAD, PORT,
                      in_dir, kind_of)
 from .guard import USER, guard
+from .http_server import BoundedServer, page_headers
 from .version import VERSION, API_REVISION
 
 RT_TOKEN = secrets.token_urlsafe(24)   # 每次启动随机；页面加载时注入 HTML，前端每个请求带 X-RT-Token
@@ -33,6 +32,10 @@ class Handler(BaseHTTPRequestHandler):
     server: ThreadingHTTPServer
     server_version = "AIBridge"
 
+    def handle(self):
+        with R.rooms.request_scope():
+            super().handle()
+
     def log_message(self, *a):
         pass
 
@@ -42,6 +45,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if ctype.startswith("text/html"):
+            extra = {**page_headers(body), **(extra or {})}
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -315,7 +320,7 @@ class Handler(BaseHTTPRequestHandler):
         rel = unquote(rel)
         if "\x00" in rel:
             return self._send(400, b"bad", "text/plain")
-        base = os.path.realpath(MEET_DIR)
+        base = os.path.realpath(common.MEET_DIR)
         full = os.path.realpath(os.path.join(base, rel.replace("/", os.sep)))
         if not in_dir(full, base):
             return self._send(403, b"forbidden", "text/plain")
@@ -470,9 +475,8 @@ class Handler(BaseHTTPRequestHandler):
             from . import updater
             return self._json(200, updater.check() if path == "/api/update/check" else updater.status())
         if path == "/api/server/runtime":
-            from .common import LOG_DIR
             from .server_runtime import installation
-            return self._json(200, {"install": installation(), "data": os.path.realpath(LOG_DIR)})
+            return self._json(200, {"install": installation(), "data": os.path.realpath(common.LOG_DIR)})
         if path == "/api/rooms":
             with R.rooms.lock:
                 rows = R.rooms.listing()
@@ -480,7 +484,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not row.get("project") and not row.get("standalone"):
                         row["project"] = projects.legacy_id(row["workdir"])
                 groups = projects.listing(rows)
-            return self._json(200, {"rooms": rows, "projects": groups, "last": R.last_room(), "default_workdir": PROJECT})
+            return self._json(200, {"rooms": rows, "projects": groups, "last": R.last_room(), "default_workdir": common.PROJECT})
         if path == "/api/trash":
             rows = R.list_trash()
             for row in rows:
@@ -1032,14 +1036,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         if path == "/api/server/exit":
             self._json(200, {"ok": True})
-            threading.Thread(target=lambda: stop_application(self.server), daemon=True).start()
+            common.context_thread(target=lambda: stop_application(self.server), daemon=True).start()
             return
         if path == "/api/server/stop":
             # The launcher uses this only after confirming the same installation/data.
             if any(row.get("running") or row.get("queued") for row in R.rooms.listing()):
                 return self._json(409, {"error": "仍有任务运行或排队，请等待结束后再更新"})
             self._json(200, {"ok": True})
-            threading.Thread(target=stop_application, args=(self.server,), daemon=True).start()
+            common.context_thread(target=stop_application, args=(self.server,), daemon=True).start()
             return
         if path == "/api/devices/code/cancel":
             try:
@@ -1895,27 +1899,8 @@ def _int(q, name):
         return 0
 
 
-class ExclusiveServer(ThreadingHTTPServer):
-    """端口独占：已经有会议室在跑时绑定失败，而不是两个进程悄悄共用一个端口。"""
-    allow_reuse_address = pal.socket_reuse_allowed()   # Windows 的 SO_REUSEADDR 会允许重复绑定；别的系统上它只管 TIME_WAIT，留着
-    daemon_threads = True
-    # A browser behind an HTTPS proxy can open many upstream sockets during a cold page load.
-    request_queue_size = 64
-    max_workers = 64
-    request_timeout = 15.0
-    lan_url: str | None = None
-    tailscale_url: str | None = None
-    tailscale_serve_url: str | None = None
-    tls_context: ssl.SSLContext | None = None
-    tls_redirect_base: str | None = None
-    owner_lifecycle: Any = None
-
+class ExclusiveServer(BoundedServer):
     def __init__(self, *args, **kwargs):
-        self._requests: queue.Queue = queue.Queue(maxsize=self.max_workers)
-        self._pool_lock = threading.Lock()
-        self._workers = 0
-        self._inflight = 0
-        self._closing = False
         # Keep one UI/backend generation together until restart. Previously an
         # old process hot-served a new UI from disk and silently lost its APIs.
         with open(INDEX, "rb") as f:
@@ -1930,111 +1915,6 @@ class ExclusiveServer(ThreadingHTTPServer):
                 with open(full, "rb") as f:
                     self.ui_assets[rel] = f.read()
         super().__init__(*args, **kwargs)
-
-    def server_bind(self):
-        pal.apply_exclusive_socket(self.socket)
-        # HTTPServer.server_bind performs reverse DNS, which can stall startup
-        # before the desktop window can connect. The listener already has an IP.
-        TCPServer.server_bind(self)
-        host, port = self.server_address[:2]
-        self.server_name, self.server_port = str(host), int(port)
-
-    def _redirect_plain_http(self, conn: socket.socket) -> None:
-        base = (self.tls_redirect_base or "").rstrip("/")
-        if not base:
-            return
-        path = "/"
-        try:
-            raw = conn.recv(4096).decode("latin-1", errors="ignore")
-            first_line = raw.split("\r\n", 1)[0]
-            parts = first_line.split()
-            if len(parts) >= 2 and parts[1].startswith("/") and not parts[1].startswith("//"):
-                cand = parts[1].replace("\r", "").replace("\n", "")
-                if cand:
-                    path = cand
-        except OSError:   # Expected: best-effort cleanup/probe; failure safely falls back.
-            pass
-        location = base + path
-        payload = (
-            f"HTTP/1.1 308 Permanent Redirect\r\n"
-            f"Location: {location}\r\n"
-            f"Content-Length: 0\r\n"
-            f"Connection: close\r\n\r\n"
-        ).encode("ascii")
-        try:
-            conn.sendall(payload)
-        except OSError:   # Expected: best-effort cleanup/probe; failure safely falls back.
-            pass
-
-    def process_request(self, request, client_address):
-        # Grow on demand, bounding both live handlers and queued sockets.
-        # Daemon workers let the app exit while member requests are polling.
-        with self._pool_lock:
-            if self._closing or self._inflight >= self.max_workers:
-                self.shutdown_request(request)
-                return
-            if self._workers == self._inflight:
-                threading.Thread(target=self._worker, daemon=True, name="any-http").start()
-                self._workers += 1
-            self._inflight += 1
-            self._requests.put_nowait((request, client_address))
-
-    def _worker(self):
-        while True:
-            item = self._requests.get()
-            if item is None:
-                self._requests.task_done()
-                return
-            request, client_address = item
-            try:
-                self.process_request_thread(request, client_address)
-            except Exception:
-                self.handle_error(request, client_address)
-                self.close_request(request)
-            finally:
-                with self._pool_lock:
-                    self._inflight -= 1
-                self._requests.task_done()
-
-    def server_close(self):
-        super().server_close()
-        with self._pool_lock:
-            if self._closing:
-                return
-            self._closing = True
-        for _ in range(self._workers):
-            self._requests.put(None)
-
-    def process_request_thread(self, request, client_address):
-        conn = request
-        if self.tls_context is not None:
-            try:
-                conn.settimeout(3.0)
-                head = conn.recv(1, socket.MSG_PEEK)
-            except OSError:
-                self.close_request(conn)
-                return
-            if not head:
-                self.close_request(conn)
-                return
-            if head != b"\x16":
-                self._redirect_plain_http(conn)
-                self.close_request(conn)
-                return
-            try:
-                conn.settimeout(15.0)
-                conn = self.tls_context.wrap_socket(conn, server_side=True)
-            except (ssl.SSLError, OSError) as err:
-                logger.debug("TLS 握手失败（%s）：%s", client_address[0], err)
-                self.close_request(conn)
-                return
-        try:
-            conn.settimeout(self.request_timeout)
-            self.finish_request(conn, client_address)
-        except Exception:
-            self.handle_error(conn, client_address)
-        finally:
-            self.shutdown_request(conn)
 
 
 _shutdown_lock = threading.Lock()
@@ -2099,7 +1979,7 @@ def stop_idle_for_update(server: Any, on_abort: Any = None) -> bool:
                     return
         _stop_runtime(idle_update=True)
         server.shutdown()
-    threading.Thread(target=shutdown, daemon=True).start()
+    common.context_thread(target=shutdown, daemon=True).start()
     return True
 
 
@@ -2125,7 +2005,7 @@ def start_lan_listener(port: int | None = None) -> tuple[ExclusiveServer | None,
             logger.warning("局域网 HTTPS 证书加载失败，回退 HTTP：%s", error)
     if not srv.lan_url:
         srv.lan_url = "http://%s:%d" % (ip, srv.server_address[1])
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    common.context_thread(target=srv.serve_forever, daemon=True).start()
     return srv, srv.lan_url
 
 
@@ -2167,7 +2047,7 @@ def start_tailscale_listener(
                 logger.warning("Tailscale HTTPS 证书加载失败，回退 HTTP：%s", error)
     if not srv.tailscale_url:
         srv.tailscale_url = "http://%s:%d" % (ip, srv.server_address[1])
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    common.context_thread(target=srv.serve_forever, daemon=True).start()
     return srv, srv.tailscale_url
 
 
@@ -2268,7 +2148,7 @@ class RemoteListeners:
 def _serve_core(srv, url, *, headless):
     from . import cloud_host, detached_jobs
     cloud_stop = threading.Event()
-    threading.Thread(target=cloud_host.monitor, args=(cloud_stop,), daemon=True, name="cloud-host-security").start()
+    common.context_thread(target=cloud_host.monitor, args=(cloud_stop,), daemon=True, name="cloud-host-security").start()
     if owner_lifecycle_enabled():
         from .owner_lifecycle import OwnerLifecycle
         drain = os.environ.get("ROUNDTABLE_NATIVE_LAUNCH") == "1"
@@ -2284,10 +2164,10 @@ def _serve_core(srv, url, *, headless):
     srv.remote_listeners.refresh()
     lan_url, tailscale_url, tailscale_serve_url = srv.lan_url, srv.tailscale_url, srv.tailscale_serve_url
     agents.start_reaper()
-    threading.Thread(target=R.cleanup_expired_trash, daemon=True, name="trash-retention").start()
+    common.context_thread(target=R.cleanup_expired_trash, daemon=True, name="trash-retention").start()
     discovery.ensure_scanned(async_scan=True)
     detached_jobs.reset_shutdown()
-    threading.Thread(target=detached_jobs.recover_all, args=(R.rooms,), daemon=True, name="detached-recover").start()
+    common.context_thread(target=detached_jobs.recover_all, args=(R.rooms,), daemon=True, name="detached-recover").start()
     print("会议室已启动：" + url)
     if lan_url:
         print("同一局域网（同一个 WiFi）可扫码或打开：" + lan_url)
@@ -2312,3 +2192,6 @@ def _serve_core(srv, url, *, headless):
         cloud_stop.set()
         srv.server_close()
         srv.remote_listeners.close()
+
+
+__getattr__ = common.legacy_path  # legacy path imports

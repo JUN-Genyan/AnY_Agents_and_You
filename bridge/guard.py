@@ -13,8 +13,9 @@ import os, threading, time
 from contextlib import contextmanager
 from itertools import chain
 
+from . import common
 from . import app_settings
-from .common import LOG_DIR, get_logger, norm, now_str, read_json, write_json
+from .common import get_logger, norm, now_str, read_json, write_json
 
 logger = get_logger(__name__)
 
@@ -66,7 +67,7 @@ def who_text(it):
 class FileGuard:
     def __init__(self, path=None):
         self.lock = threading.Lock()
-        self.path = path or os.path.join(LOG_DIR, "claims.json")
+        self.path = path or os.path.join(common.LOG_DIR, "claims.json")
         self.items = {}      # 规范化路径 -> {key, shown, dir, room, room_title, ai, kind, since, last, until, reason}
         self.undo_paths = {}
         self._load()
@@ -254,4 +255,7 @@ def block_note(ai, path, hit):
     return "文件护栏挡下了 %s：它想改 %s，这个文件正被 %s %s" % (ai, path, who_text(hit), how)
 
 
-guard = FileGuard()
+guard = common.ContextService(FileGuard)
+
+
+__getattr__ = common.legacy_path  # legacy path imports

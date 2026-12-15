@@ -15,10 +15,10 @@ from bridge import common, drivers, registry, room as R
 
 FAKE = os.path.join(DATA, "fake_agent.py")
 REC = os.path.join(DATA, "calls.jsonl")
-open(FAKE, "w", encoding="utf-8").write(
+Path(FAKE).write_text(
     "import json, sys\n"
     "open(%r, 'a', encoding='utf-8').write(json.dumps(sys.argv[1:], ensure_ascii=False) + chr(10))\n"
-    "print(json.dumps({'reply': 'fake 说：收到', 'sid': 'sid-fake-1'}, ensure_ascii=False))\n" % REC)
+    "print(json.dumps({'reply': 'fake 说：收到', 'sid': 'sid-fake-1'}, ensure_ascii=False))\n" % REC, encoding="utf-8")
 
 
 def write_cfg(name, obj):
@@ -227,6 +227,7 @@ class HttpDriver(Base):
             self.assertEqual((got_body['model'], got_body['effort']), ('service-model', 'high'))
         finally:
             srv.shutdown()
+            srv.server_close()
 
 
 class Participants(Base):
@@ -401,7 +402,7 @@ class PresetHiding(Base):
         self.assertTrue(ok, msg)
         self.assertNotIn("cli1", registry.SPECS)
         self.assertNotIn("cli1", [a["id"] for a in registry.catalog()["agents"]])
-        self.assertIn("cli1", json.load(open(self.hidden, encoding="utf-8")))
+        self.assertIn("cli1", json.loads(Path(self.hidden).read_text(encoding="utf-8")))
         self.assertIn("cli1", [a["id"] for a in registry.discover_hidden_presets()])
         self.assertTrue(registry.restore_preset("cli1"))
         self.assertIn("cli1", registry.SPECS)
@@ -414,12 +415,12 @@ class PresetHiding(Base):
         self.assertTrue(ok, msg)
         self.assertIn("cli1", registry.SPECS)
         self.assertTrue(registry.get("cli1")["user"])
-        self.assertNotIn("cli1", json.load(open(self.hidden, encoding="utf-8")))
+        self.assertNotIn("cli1", json.loads(Path(self.hidden).read_text(encoding="utf-8")))
 
     def test_agents_d_override_wins_over_hidden_preset(self):
         self._write_preset("cli1.json", dict(CLI_CFG, id="cli1", label="预置 CLI"))
         write_cfg("cli1.json", dict(CLI_CFG, id="cli1", label="我自己的"))
-        json.dump(["cli1"], open(self.hidden, "w", encoding="utf-8"))
+        Path(self.hidden).write_text(json.dumps(["cli1"]), encoding="utf-8")
         registry.load()
         spec = registry.get("cli1")
         self.assertTrue(spec["user"])            # agents.d 的同名配置盖过被隐藏的预置

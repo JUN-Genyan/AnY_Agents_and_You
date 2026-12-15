@@ -10,8 +10,8 @@ r"""验一个 agent 能不能接上：拿一句无伤大雅的问话真跑一次
 """
 import sys, time
 
+from . import common
 from . import drivers, registry
-from .common import LOG_DIR
 
 
 def _show(spec):
@@ -34,7 +34,7 @@ def main(argv):
     registry.load()
     args = [a for a in argv if not a.startswith("-")]
     if not args:
-        print("读到的 agent（数据目录：%s）\n" % LOG_DIR)
+        print("读到的 agent（数据目录：%s）\n" % common.LOG_DIR)
         for s in registry.all_specs():
             _show(s)
         if registry.ERRORS:
@@ -79,3 +79,6 @@ def cli():
 if __name__ == "__main__":
     import os
     sys.exit(main(sys.argv[1:]))
+
+
+__getattr__ = common.legacy_path  # legacy path imports

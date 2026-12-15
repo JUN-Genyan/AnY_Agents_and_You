@@ -12,10 +12,11 @@ import re
 import secrets
 import threading
 import time
-from typing import Any, Collection
+from typing import Any, Collection, cast
 
+from . import common
 from . import access, conn_settings, devices, registry
-from .common import LOG_DIR, read_json, write_json, timeout_for
+from .common import read_json, write_json, timeout_for
 
 WORKER_TTL = 60   # 仅作默认值；实际按 conn_settings 的 offline_after（可按联系人设置）
 STANDBY_STOP_COOLDOWN = 600   # 点了「停止待命」后，这段时间内再调用也不会自动复活
@@ -44,12 +45,30 @@ def fingerprint(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
+_key_stamp: tuple[str, int, int, int, int] | None = None
+_key_cache: dict[str, str] = {}
+
+
 def current_digest(pid: str) -> str | None:
     assigned = devices.worker_digest(pid)
     if assigned is not None:
         return assigned or None
     with access.LOCK:
-        val = (read_json(os.path.join(LOG_DIR, "contact_keys.json")) or {}).get(pid)
+        global _key_stamp, _key_cache
+        path = os.path.join(common.LOG_DIR, "contact_keys.json")
+        try:
+            st = os.stat(path)
+        except OSError:
+            _key_stamp, _key_cache = None, {}
+            return None
+        stamp = (path, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
+        if stamp != _key_stamp:
+            entries = read_json(path)
+            if not isinstance(entries, dict):
+                _key_stamp, _key_cache = None, {}
+                return None
+            _key_stamp, _key_cache = stamp, entries
+        val = _key_cache.get(pid)
         return str(val) if isinstance(val, str) else None
 
 
@@ -76,22 +95,22 @@ class Broker:
         self.workers: dict[str | tuple[str, str], dict[str, Any]] = {}
         self.tasks: dict[str, dict[str, Any]] = {}
         self.standby_stopped: dict[str, float] = {}   # pid -> 点「停止待命」的时间；冷却期内不自动复活
-        saved = read_json(os.path.join(LOG_DIR, "member_tasks.json"))
+        saved = read_json(os.path.join(common.LOG_DIR, "member_tasks.json"))
         self.revocations = {row["id"]: row for row in saved if isinstance(row, dict) and row.get("id")
                             and row.get("state") in REVOCATION_STATES} if isinstance(saved, list) else {}
         # 任务闭环证据：{pid: {transport: 首次完成时间}}。心跳只证明通道活着，
         # 完成过真实任务才证明这条通道的执行链路真能跑通。
-        raw_roundtrips = read_json(os.path.join(LOG_DIR, "member_roundtrips.json"))
+        raw_roundtrips = read_json(os.path.join(common.LOG_DIR, "member_roundtrips.json"))
         self.roundtrips: dict[str, dict[str, float]] = {
             str(pid): {str(tr): float(ts) for tr, ts in rows.items() if isinstance(ts, (int, float))}
             for pid, rows in raw_roundtrips.items() if isinstance(rows, dict)
         } if isinstance(raw_roundtrips, dict) else {}
 
     def _journal(self) -> None:
-        os.makedirs(LOG_DIR, exist_ok=True)
+        os.makedirs(common.LOG_DIR, exist_ok=True)
         rows = [{k: t[k] for k in ("id", "room", "member", "state", "created", "updated", "reason")}
                 for t in list(self.tasks.values())[-100:] if t["id"] not in self.revocations]
-        write_json(os.path.join(LOG_DIR, "member_tasks.json"), rows + list(self.revocations.values()))
+        write_json(os.path.join(common.LOG_DIR, "member_tasks.json"), rows + list(self.revocations.values()))
 
     def _record_roundtrip(self, pid: str, transport: str) -> None:
         rows = self.roundtrips.setdefault(pid, {})
@@ -99,8 +118,8 @@ class Broker:
             return
         rows[transport] = time.time()
         try:
-            os.makedirs(LOG_DIR, exist_ok=True)
-            write_json(os.path.join(LOG_DIR, "member_roundtrips.json"), self.roundtrips)
+            os.makedirs(common.LOG_DIR, exist_ok=True)
+            write_json(os.path.join(common.LOG_DIR, "member_roundtrips.json"), self.roundtrips)
         except OSError:   # Expected: best-effort cleanup/probe; failure safely falls back.
             pass   # 证据写盘失败不影响任务闭环本身
 
@@ -624,7 +643,7 @@ class Broker:
         return {"result": result, "board": r.meta["board"]}
 
 
-broker = Broker()
+broker = cast(Broker, common.ContextService(Broker))
 
 
 def handle(pid: str, key: str, action: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -675,3 +694,6 @@ def handle(pid: str, key: str, action: str, data: dict[str, Any]) -> dict[str, A
         cfg = conn_settings.member_config(pid)
         return {"ok": True, "settings": cfg, "settings_rev": cfg["rev"]}
     raise MemberError("没有此成员操作", 404)
+
+
+__getattr__ = common.legacy_path  # legacy path imports

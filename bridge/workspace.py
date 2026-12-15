@@ -1,12 +1,28 @@
 # -*- coding: utf-8 -*-
 """干活模式：存档点、改动清单、撤回要用到的 git 小工具。都按传进来的工作文件夹干活，不认"当前会议"。"""
+import weakref
 import difflib, hashlib, os, re, shutil, subprocess, threading, time, unicodedata
 
-from .common import LOG_DIR, NO_WINDOW, get_logger, in_dir, norm
+from . import common
+from .common import NO_WINDOW, get_logger, in_dir, norm
 
 logger = get_logger(__name__)
 
-snap_lock = threading.Lock()   # 几个会议室同一个仓库拍快照时共用一份私有 index，得排队
+_snap_guard = threading.Lock()
+_snap_locks: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
+
+
+def snapshot_lock(top):
+    key = os.path.normcase(os.path.realpath(top))
+    with _snap_guard:
+        return _snap_locks.setdefault(key, threading.Lock())
+
+
+def _data_root():
+    return globals().get("LOG_DIR", common.LOG_DIR)
+
+
+
 GIT_C = ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.quotepath=false",
          "-c", "commit.gpgsign=false", "-c", "core.fsmonitor=false"]
 GIT_IDENT = {"GIT_AUTHOR_NAME": "roundtable", "GIT_AUTHOR_EMAIL": "roundtable@localhost",
@@ -88,7 +104,7 @@ def git_dirs(cwd):
 def snapshot_index(top):
     """私有 index 每个仓库一份（换了工作文件夹不能混用）。"""
     key = os.path.normcase(os.path.realpath(top))
-    return os.path.join(LOG_DIR, "snapshot-%s.index" % hashlib.sha1(key.encode("utf-8")).hexdigest()[:10])
+    return os.path.join(_data_root(), "snapshot-%s.index" % hashlib.sha1(key.encode("utf-8")).hexdigest()[:10])
 
 
 def in_git(cwd):
@@ -212,17 +228,17 @@ def _excluded_paths(top, env):
 def snapshot_tree(cwd):
     """不碰用户的 index 和当前分支，把工作区现状（不含 .gitignore 忽略的、不含会议室自己的目录）拍成一棵 tree，返回 tree id。
     用一份私有 index 文件（首次从用户 index 复制，之后沿用，保住文件状态缓存，不用每次重算大文件）。"""
-    with snap_lock:
-        top, gd = git_dirs(cwd)
-        if in_dir(top, LOG_DIR):
+    top, gd = git_dirs(cwd)
+    with snapshot_lock(top):
+        if in_dir(top, _data_root()):
             raise ValueError("工作仓库与 AnY 数据目录重叠，请为 AnY 设置单独的数据目录")
         idx = snapshot_index(top)
-        os.makedirs(LOG_DIR, exist_ok=True)
+        os.makedirs(_data_root(), exist_ok=True)
         env = {"GIT_INDEX_FILE": idx}
         spec = [":/"]
         # 会议室目录不在这个仓库里（工作文件夹换到别的盘时 relpath 会直接抛 ValueError）：不用排除，也不用算相对路径
-        inside = in_dir(LOG_DIR, top)
-        rel = os.path.relpath(os.path.realpath(LOG_DIR), os.path.realpath(top)).replace("\\", "/") if inside else ""
+        inside = in_dir(_data_root(), top)
+        rel = os.path.relpath(os.path.realpath(_data_root()), os.path.realpath(top)).replace("\\", "/") if inside else ""
         if rel:
             spec.append(":(exclude,top,literal)" + rel)
         extra_excludes: list[str] = []
@@ -334,7 +350,7 @@ def tree_blobs(cwd, tree, rels: list[str]) -> dict[str, str | None]:
 
 def snap_excluded(full):
     """AnY's local application data stays out of Git snapshots."""
-    return in_dir(full, LOG_DIR)
+    return in_dir(full, _data_root())
 
 
 def is_ignored(cwd, full):
@@ -461,7 +477,7 @@ def files_text(ai, files, outside=(), clash=None, ncmd=0):
 
 def full_of(top, rel):
     full = os.path.normpath(os.path.join(top, rel))
-    if not in_dir(full, top) or in_dir(full, LOG_DIR):
+    if not in_dir(full, top) or in_dir(full, _data_root()):
         raise ValueError("路径不安全：" + rel)
     return full
 
@@ -474,3 +490,6 @@ def remove_empty_dirs(full, top):
         except OSError:
             break
         d = os.path.dirname(d)
+
+
+__getattr__ = common.legacy_path  # legacy path imports

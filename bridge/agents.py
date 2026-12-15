@@ -9,8 +9,9 @@ import glob, json, os, queue, re, shlex, shutil, subprocess, sys, tempfile, thre
 from datetime import datetime
 from typing import Any
 
+from . import common
 from . import pal, registry
-from .common import (LOG_DIR, NO_WINDOW, PORT, PROJECT, get_logger, in_dir, kill_tree, read_json,
+from .common import (NO_WINDOW, PORT, get_logger, in_dir, kill_tree, read_json,
                      resolve_cmd, run_cmd, run_stream, timeout_for, timeout_text)
 from .guard import block_note, block_text, guard
 
@@ -751,8 +752,8 @@ def build_cmd(ai, mode, sid, exe, images=(), outf=None, model="", effort="", roo
         # MCP：只接 bridge + 这场会议勾上的（干活模式）；用户平时的 MCP 不自动带上（回得快）
         cmd += ["--strict-mcp-config", "--mcp-config", claude_mcp_config(room, mode, key or "-"),
                 "--settings", claude_settings(room, mode, key or "-")]
-        if not in_dir(LOG_DIR, (room.workdir() if room is not None else PROJECT)):
-            cmd += ["--add-dir", LOG_DIR]   # 工作文件夹不是本项目时，附件在会议室目录里，得让它能读
+        if not in_dir(common.LOG_DIR, (room.workdir() if room is not None else common.PROJECT)):
+            cmd += ["--add-dir", common.LOG_DIR]   # 工作文件夹不是本项目时，附件在会议室目录里，得让它能读
         cmd += ["--output-format", "stream-json", "--verbose"]   # 逐行事件：拿干净的最终回复，也拿它自己的写文件操作
         if sid:
             cmd += ["--resume", sid]
@@ -850,7 +851,7 @@ def call_ai(ai, prompt, session_id=None, images=(), mode=None, room=None):
         mode = room.mode() if room is not None else "discuss"
     sid = session_id
     mo_m, mo_e = room.effective_models(ai) if room is not None else ROOM_DEFAULTS[ai]   # 没设也明着传会议室默认
-    wd = room.workdir() if room is not None else PROJECT
+    wd = room.workdir() if room is not None else common.PROJECT
     key = room.keys[ai] if room is not None else ""
     try:
         if ai == "claude":
@@ -943,7 +944,7 @@ def compact_native(ai, sid, room=None):
             return False
         srv = codex_for(room, room.member_mode(ai) if room is not None else "discuss")
         try:
-            return srv.compact(sid, room.workdir() if room is not None else PROJECT)
+            return srv.compact(sid, room.workdir() if room is not None else common.PROJECT)
         except Exception:
             stop_codex(room)   # 下一轮自动重起
             raise
@@ -956,7 +957,7 @@ def compact_native(ai, sid, room=None):
     try:
         r = run_cmd(exe + ["-p", "--resume", sid, "--allowedTools", CLAUDE_READ, "--output-format", "text",
                      "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--settings", '{"disableAllHooks":true}'],
-                    "/compact", room.workdir() if room is not None else PROJECT)
+                    "/compact", room.workdir() if room is not None else common.PROJECT)
     except Exception:
         return False
     if r.returncode != 0:
@@ -1099,7 +1100,7 @@ def codex_hook_args(exe):
     with _hook_lock:
         trust = _hook_cache.get(hook)
         if trust is None:
-            path = os.path.join(LOG_DIR, "codex_hook_trust.json")
+            path = os.path.join(common.LOG_DIR, "codex_hook_trust.json")
             saved = read_json(path, {}) or {}
             trust = saved.get(hook)
             if not trust:
@@ -1107,7 +1108,7 @@ def codex_hook_args(exe):
                 if trust:
                     saved[hook] = trust
                     try:
-                        os.makedirs(LOG_DIR, exist_ok=True)
+                        os.makedirs(common.LOG_DIR, exist_ok=True)
                         from .common import write_json
                         write_json(path, saved)
                     except OSError as error:
@@ -1122,7 +1123,7 @@ def _probe_hook_trust(exe, flag, hook):
     srv = CodexServer(list(exe) + flag + ["app-server", "--listen", "stdio://"], {})
     try:
         srv.start()
-        r = srv.request("hooks/list", {"cwds": [PROJECT]}, timeout=60)
+        r = srv.request("hooks/list", {"cwds": [common.PROJECT]}, timeout=60)
         for d in r.get("data") or []:
             for h in d.get("hooks") or []:
                 if h.get("source") == "sessionFlags" and h.get("command") == hook and h.get("currentHash") and "'" not in h.get("key", ""):
@@ -1173,7 +1174,7 @@ class CodexServer:
             cmd, env = codex_launch(None, "discuss")
             self.cmd, self.env = cmd, env
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  cwd=PROJECT, env=codex_env(self.env), **pal.agent_process_kwargs())
+                                  cwd=common.PROJECT, env=codex_env(self.env), **pal.agent_process_kwargs())
         with _codex_lock:
             _active_codex.add(self)
         self.q = queue.Queue()
@@ -1182,19 +1183,21 @@ class CodexServer:
 
         def rd_out():
             if p.stdout is not None:
-                for raw in p.stdout:
-                    try:
-                        q.put(json.loads(raw.decode("utf-8", "replace")))
-                    except Exception as error:
-                        logger.debug("Codex stdout non-JSON line skipped: %s", error)
+                with p.stdout:
+                    for raw in p.stdout:
+                        try:
+                            q.put(json.loads(raw.decode("utf-8", "replace")))
+                        except Exception as error:
+                            logger.debug("Codex stdout non-JSON line skipped: %s", error)
             q.put(None)
 
         def rd_err():
             if p.stderr is None:
                 return
-            for raw in p.stderr:
-                self.err.append(raw.decode("utf-8", "replace").rstrip())
-                del self.err[:-40]
+            with p.stderr:
+                for raw in p.stderr:
+                    self.err.append(raw.decode("utf-8", "replace").rstrip())
+                    del self.err[:-40]
 
         threading.Thread(target=rd_out, daemon=True).start()
         threading.Thread(target=rd_err, daemon=True).start()
@@ -1213,6 +1216,10 @@ class CodexServer:
                     logger.debug("CodexServer stdin close failed: %s", error)
             if self.p.poll() is None:
                 kill_tree(self.p)
+                try:
+                    self.p.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    common.context_thread(target=self.p.wait, daemon=True).start()
         self.p = None
 
     def err_tail(self, n=6):
@@ -1294,8 +1301,9 @@ class CodexServer:
         self.used = time.time()
 
     # --- 一轮 ---
-    def run_turn(self, sid, prompt, images, mode, model, effort, edits, res, cwd=PROJECT, name="", goal=None, on_live=None, instructions=None):
+    def run_turn(self, sid, prompt, images, mode, model, effort, edits, res, cwd=None, name="", goal=None, on_live=None, instructions=None):
         """返回 (ok, 回复, 会话 id)。edits 边跑边填（崩了也留着）。goal 不是 None 时，开跑前把会话的目标同步成它。"""
+        cwd = cwd or common.PROJECT
         with self.call_lock:
             self.ensure()
             policy = codex_policy(mode)
@@ -1423,9 +1431,10 @@ class CodexServer:
             out = "\n\n".join(final) if final else (msgs[-1] if msgs else "")
             return True, out, sid
 
-    def compact(self, sid, cwd=PROJECT, res=None):
+    def compact(self, sid, cwd=None, res=None):
         """手动压缩一个会话：thread/resume → thread/compact/start → 等这一轮 turn/completed → thread/unsubscribe。
         返回 True = 看到了压缩（contextCompaction 条目或 thread/compacted 通知）。"""
+        cwd = cwd or common.PROJECT
         with self.call_lock:
             self.ensure()
             base = {"cwd": cwd, "approvalPolicy": "never", "sandbox": "read-only"}
@@ -1546,7 +1555,7 @@ def call_codex_appserver(room, prompt, sid, images, mode, model, effort, edits, 
         goal = room.goal() if room is not None else None
         on_live = (lambda rr: room.push_live("codex", rr)) if room is not None else None
         ok, out, new_sid = srv.run_turn(sid, prompt, list(images), mode, model, effort, edits, res,
-                                        cwd=room.workdir() if room is not None else PROJECT,
+                                        cwd=room.workdir() if room is not None else common.PROJECT,
                                         name=room.session_name() if room is not None else "",
                                         goal=goal, on_live=on_live,
                                         instructions=room.system_instructions("codex", mode) if room is not None else None)
@@ -1641,3 +1650,6 @@ def guard_decide(kind, room, ai, data):
                                                "permissionDecisionReason": block_text(p, hit)}}
         return {}
     return guard_allow(kind)
+
+
+__getattr__ = common.legacy_path  # legacy path imports

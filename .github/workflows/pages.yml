@@ -137,17 +137,14 @@ jobs:
           }
           $bundleVer = if ($manifest.bundle -and $manifest.bundle.version) { [string]$manifest.bundle.version } else { $sourceVersion }
           if ($bundleVer -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid bundle version: $bundleVer" }
-          $bundleRef = "HEAD"
-          if ($bundleVer -ne $sourceVersion) {
-            if (git ls-remote --tags origin "v$bundleVer-bundle") {
-              git fetch --no-tags --depth=1 origin tag "v$bundleVer-bundle"
-              $bundleRef = "refs/tags/v$bundleVer-bundle"
-            } elseif (git ls-remote --tags origin "v$bundleVer") {
-              git fetch --no-tags --depth=1 origin tag "v$bundleVer"
-              $bundleRef = "refs/tags/v$bundleVer"
-            } else {
-              throw "Cannot resolve bundle source ref for version $bundleVer"
-            }
+          if (git ls-remote --tags origin "v$bundleVer-bundle") {
+            git fetch --no-tags --depth=1 origin tag "v$bundleVer-bundle"
+            $bundleRef = "refs/tags/v$bundleVer-bundle"
+          } elseif (git ls-remote --tags origin "v$bundleVer") {
+            git fetch --no-tags --depth=1 origin tag "v$bundleVer"
+            $bundleRef = "refs/tags/v$bundleVer"
+          } else {
+            throw "Cannot resolve bundle source ref for version $bundleVer"
           }
           python packaging/build_app_bundle.py --output-dir _site/downloads --source-ref $bundleRef
           if ($LASTEXITCODE -ne 0) { throw "Failed to build AnY-App-$bundleVer.zip" }

@@ -21,7 +21,7 @@ import time
 from typing import Any
 
 from . import adapters, common, connections, install, registry
-from .common import LOG_DIR, read_json, write_json
+from .common import read_json, write_json
 
 logger = common.get_logger(__name__)
 
@@ -35,11 +35,11 @@ SCAN_TTL = 60.0   # 60 秒内重复打开「接入」不重复扫盘；手动 sc
 
 
 def _seen_path():
-    return os.path.join(LOG_DIR, "discovery_seen.json")
+    return os.path.join(common.LOG_DIR, "discovery_seen.json")
 
 
 def _cache_path():
-    return os.path.join(LOG_DIR, "discovery.json")
+    return os.path.join(common.LOG_DIR, "discovery.json")
 
 
 def seen_ids():
@@ -56,7 +56,7 @@ def dismiss(pid):
                     s.add(item["id"])
         elif pid:
             s.add(str(pid))
-        os.makedirs(LOG_DIR, exist_ok=True)
+        os.makedirs(common.LOG_DIR, exist_ok=True)
         write_json(_seen_path(), sorted(s))
         for item in _state["items"]:
             item["dismissed"] = item["id"] in s
@@ -516,7 +516,7 @@ def scan():
         with _lock:
             _state.update(scanning=False, last_scan=now, items=items)
             try:
-                os.makedirs(LOG_DIR, exist_ok=True)
+                os.makedirs(common.LOG_DIR, exist_ok=True)
                 write_json(_cache_path(), {"last_scan": now, "items": items})
             except OSError as error:
                 logger.warning("Failed writing discovery cache: %s", error)
@@ -767,3 +767,6 @@ def connect(pid, via=None, replace_key=False):
         return result["ok"], result
     except (ValueError, OSError) as error:
         return False, {"ok":False,"error":str(error),"discovery":status()}
+
+
+__getattr__ = common.legacy_path  # legacy path imports

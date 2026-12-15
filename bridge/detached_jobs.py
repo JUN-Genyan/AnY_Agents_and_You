@@ -16,10 +16,10 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 from . import access, agents, common, drivers, execution, guard, pal, registry
-from .common import HERE, PROJECT, get_logger, mode_key, now_str, read_json, write_json
+from .common import HERE, get_logger, mode_key, now_str, read_json, write_json
 
 logger = get_logger(__name__)
 
@@ -146,6 +146,7 @@ def spawn_job(
     model_revision: str = "",
     source: int | None = None,
     dispatch: dict[str, Any] | None = None,
+    cancelled: Callable[[], bool] | None = None,
 ) -> str:
     """Persist job spec to disk and launch a detached worker process. Returns job_path."""
     jdir = jobs_dir(room.dir)
@@ -210,6 +211,8 @@ def spawn_job(
     worker_env = dict(os.environ, ANY_DETACHED_WORKER="1")
     worker_env["ROUNDTABLE_LOG_DIR"] = str(getattr(common, "LOG_DIR", "") or getattr(registry, "LOG_DIR", ""))
     with _launch_lock:
+        if cancelled and cancelled():
+            return ""
         write_json(job_path, payload)
         try:
             proc = subprocess.Popen(_worker_cmd(job_path), env=worker_env, **_detach_popen_kwargs())
@@ -217,7 +220,7 @@ def spawn_job(
             _remove_job(job_path)
             raise
         # Reap exited children even when watchers detach (kill(pid, 0) sees zombies).
-        threading.Thread(target=proc.wait, daemon=True, name="reap-" + job_id).start()
+        common.context_thread(target=proc.wait, daemon=True, name="reap-" + job_id).start()
         try:
             write_json(job_path + ".pid", proc.pid)
         except OSError as error:
@@ -404,14 +407,27 @@ def _apply_result(room: Any, data: dict[str, Any], was_stopped: bool) -> bool:
     t0 = float(data.get("t0") or time.time())
     t1 = float(data.get("finished_at") or time.time())
     source = data.get("source_message")
-    if source in room.recalled:
+    job_id = str(data.get("id") or "")
+    receipt = ("detached:" + job_id, job_id) if job_id else None
+
+    def save_step():
         if pre_tree is not None:
-            room.record_step(ai, pre_tree, edits, t0, t1, raw_snapshot=raw_snapshot)
+            return room.record_step(ai, pre_tree, edits, t0, t1, raw_snapshot=raw_snapshot, job_id=job_id)
+        return None
+
+    if receipt:
+        with room.lock:
+            delivered = receipt[0] in room.send_receipts
+        if delivered:
+            # A crash can leave the job between the durable reply and cleanup.
+            save_step()
+            return True
+    if source in room.recalled:
+        save_step()
         return True
     context = _authorized_dispatch(room, data)
     if context is None:
-        if pre_tree is not None:
-            room.record_step(ai, pre_tree, edits, t0, t1, raw_snapshot=raw_snapshot)
+        save_step()
         return True
 
     from . import model_catalog
@@ -447,25 +463,24 @@ def _apply_result(room: Any, data: dict[str, Any], was_stopped: bool) -> bool:
             rest, sent, errs = room.apply_send_cmds(rest, ai)
             if rest or sent or not (ch or errs):
                 from .common import mentions
-                room.add_message(ai, rest, sent, to_user="用户" in mentions(rest, exclude=ai), source=source)
+                room.add_message(ai, rest, sent, to_user="用户" in mentions(rest, exclude=ai), source=source, receipt=receipt)
             room.board_note(ai, ch, not_for=ai)
             room.send_note(ai, errs)
         else:
-            room.handle_message(ai, out, source=source, dispatch=context)
+            room.handle_message(ai, out, source=source, dispatch=context, receipt=receipt)
     else:
         if new_sid and new_sid != data.get("sid"):
             with room.lock:
                 room.meta[ai + "_session"] = new_sid
                 room.save_meta()
-        step = room.record_step(ai, pre_tree, edits, t0, t1, raw_snapshot=raw_snapshot) if pre_tree is not None else None
+        step = save_step()
         if was_stopped:
-            room.add_message("系统", out or ("%s 被你打断了" % ai))
+            room.add_message("系统", out or ("%s 被你打断了" % ai), receipt=receipt)
         else:
-            room.add_turn_failure(ai, out or ("%s 后台任务失败" % ai), mode, source, step)
+            room.add_turn_failure(ai, out or ("%s 后台任务失败" % ai), mode, source, step, receipt=receipt)
         return True
 
-    if pre_tree is not None:
-        room.record_step(ai, pre_tree, edits, t0, t1, raw_snapshot=raw_snapshot)
+    save_step()
     return True
 
 
@@ -575,7 +590,7 @@ def _reattach_watcher(room: Any, job_path: str, data: dict[str, Any]) -> None:
             with _reattach_lock:
                 _reattached.discard(job_path)
 
-    threading.Thread(target=watch, daemon=True, name="reattach-" + (data.get("id") or ai)).start()
+    common.context_thread(target=watch, daemon=True, name="reattach-" + (data.get("id") or ai)).start()
 
 
 def recover_all(rooms_store: Any) -> int:
@@ -586,8 +601,7 @@ def recover_all(rooms_store: Any) -> int:
         if not rid:
             continue
         # Check jobs dir directly via common.MEET_DIR to avoid loading idle rooms with no jobs.
-        from .common import MEET_DIR
-        jdir = jobs_dir(os.path.join(MEET_DIR, rid))
+        jdir = jobs_dir(os.path.join(common.MEET_DIR, rid))
         if not os.path.isdir(jdir):
             continue
         has_pending = False
@@ -612,7 +626,7 @@ class _DetachedRoomProxy:
 
     def __init__(self, job: dict[str, Any], job_path: str):
         self.id = job.get("room_id") or ""
-        self._workdir = job.get("workdir") or PROJECT
+        self._workdir = job.get("workdir") or common.PROJECT
         self._title = job.get("title") or self.id
         self._session_name = job.get("session_name") or ""
         self._goal = job.get("goal") or ""
@@ -822,3 +836,6 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+__getattr__ = common.legacy_path  # legacy path imports

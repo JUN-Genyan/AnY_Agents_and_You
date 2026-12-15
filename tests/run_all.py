@@ -17,7 +17,7 @@ for name in ("claude", "codex"):
     command.write_text("@exit /b 1\n" if os.name == "nt" else "#!/bin/sh\nexit 1\n")
     command.chmod(0o755)
 env = dict(os.environ, PATH=fixtures.name + os.pathsep + os.environ.get("PATH", ""),
-           TMPDIR=str(scratch), TEMP=str(scratch), TMP=str(scratch), PYTHONWARNINGS="ignore::ResourceWarning",
+           TMPDIR=str(scratch), TEMP=str(scratch), TMP=str(scratch), PYTHONWARNINGS="default::ResourceWarning",
            GIT_CEILING_DIRECTORIES=str(scratch))
 failed = []
 total = 0
@@ -35,6 +35,8 @@ for file in sorted((ROOT / "tests").glob("test_*.py")):
         skipped += count
         status = "PASS" if result.returncode == 0 else "FAIL"
         print(file.name, status + (f" ({count} skipped)" if count else ""), flush=True)
+        if not result.returncode and "ResourceWarning:" in output:
+            print("\n".join(line for line in output.splitlines() if "ResourceWarning:" in line), flush=True)
         if result.returncode:
             failed.append(file.name)
             print(output, flush=True)

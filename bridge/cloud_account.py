@@ -20,8 +20,8 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 import webbrowser
+from . import common
 
-from .common import LOG_DIR
 
 _LOCK = threading.RLock()
 _ACTION_FIELDS = {
@@ -78,7 +78,7 @@ def endpoint() -> str:
 
 
 def _state_path() -> Path:
-    return Path(LOG_DIR) / "cloud-account.json"
+    return Path(common.LOG_DIR) / "cloud-account.json"
 
 
 def _save(state: dict[str, Any]) -> None:
@@ -334,3 +334,6 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
         return status, result
     except (OSError, ValueError, URLError):
         return 503, {"error": "cloud_unavailable"}
+
+
+__getattr__ = common.legacy_path  # legacy path imports

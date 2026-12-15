@@ -7,17 +7,19 @@
 3. 增量在拿到锁之后才取快照，所以排着队的那段时间里新来的消息也会带上。
 
 本文件后半段是会议目录的增删（新建、列表、归档、回收站）和 Rooms（已经读进内存的会议）。"""
-import copy, json, math, os, queue, re, secrets, shutil, stat, subprocess, tempfile, threading, time
-from contextlib import ExitStack
+import copy, json, math, os, queue, re, secrets, shutil, subprocess, tempfile, threading, time
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
-from typing import Any, Sequence
+from typing import Any, Sequence, TYPE_CHECKING
 from urllib.parse import quote
 
+from . import common
 from . import access, agents, app_settings, debate, detached_jobs, devices, drivers, execution, model_catalog, registry, workspace as ws
-from .common import (AIS, ATT_BASE, LAST_FILE, LOG_DIR, MAX_ATTACH, MAX_IMAGES, MAX_UPLOAD, MEET_DIR, MODES, PROJECT,
-                     ROOM_RE, TRASH_DIR, current_mode_line, get_logger, in_dir, is_archived, kill_tree, kind_of, mentions, mode_key,
+from .common import (MAX_ATTACH, MAX_IMAGES, MAX_UPLOAD, MODES,
+                     ROOM_RE, current_mode_line, get_logger, in_dir, is_archived, kill_tree, kind_of, mentions, mode_key,
                      norm, now_str, preamble, read_json, ref_safe, safe_title, sanitize_name, write_json, atomic_writer)
 from .guard import guard
+from .room_history import log_stats, scan, unique_name
 
 logger = get_logger(__name__)
 registry.ensure()
@@ -39,7 +41,6 @@ MD_IMAGE = re.compile(r"!\[([^\]\n]*)\]\(\s*(<[^>\n]+>|(?:[^()\s]|\([^()\n]*\))(
 CLOSING = "现在轮到你（%s）回复。只输出你要说的话，不要加发言人前缀。"
 
 # 每场会议每个 AI 一把钥匙：会议室起 claude / codex 时带上，它们的钩子、MCP 调用拿这把钥匙证明"我是哪场会议的哪个 AI"
-KEYS: dict[str, tuple[str, str]] = {}            # 钥匙 -> (会议号, ai)
 keys_lock = threading.Lock()
 
 
@@ -64,7 +65,7 @@ def _replace_undo_file(full, data, suffix):
 
 def who_by_key(key: str | None) -> tuple[str, str] | None:
     with keys_lock:
-        return KEYS.get(key or "")
+        return common.app_context().keys.get(key or "")
 
 
 # 每个 AI 各一份的那些字段，缺了按这里的默认值补（装了新 agent 之后老会议也能用）
@@ -74,18 +75,18 @@ PER_AI_EMPTY = {"last_seen": -1, "announcement_seen": 0, "handed_off": False, "r
 
 def default_meta(title, ann, wd=None):
     return {"title": title or "会议", "announcement": ann or "", "ann_ver": 1, "created": now_str(),
-            "workdir": wd or PROJECT,
+            "workdir": wd or common.PROJECT,
             "status": "open",
-            "last_seen": {a: -1 for a in AIS}, "announcement_seen": {a: 0 for a in AIS},
-            "handed_off": {a: False for a in AIS}, "returned": {a: False for a in AIS},
-            "mode": "discuss", "mode_seen": {a: "discuss" for a in AIS},
+            "last_seen": {a: -1 for a in common.AIS}, "announcement_seen": {a: 0 for a in common.AIS},
+            "handed_off": {a: False for a in common.AIS}, "returned": {a: False for a in common.AIS},
+            "mode": "discuss", "mode_seen": {a: "discuss" for a in common.AIS},
             "step_seq": 0, "steps": {},
-            "board": [], "board_seq": 0, "ctx": {a: None for a in AIS},
-            "models": {a: {"model": "", "effort": ""} for a in AIS},
-            "tools": {a: agents.default_tools(a) for a in AIS},
+            "board": [], "board_seq": 0, "ctx": {a: None for a in common.AIS},
+            "models": {a: {"model": "", "effort": ""} for a in common.AIS},
+            "tools": {a: agents.default_tools(a) for a in common.AIS},
             "goal_synced": {"codex": None},
             "participants": registry.default_participants(),
-            "old_sessions": {a: [] for a in AIS}}
+            "old_sessions": {a: [] for a in common.AIS}}
 
 
 def member_permissions_error(ids, permissions):
@@ -106,21 +107,21 @@ def fix_meta(m):
     for k, empty in PER_AI_EMPTY.items():
         if not isinstance(m.get(k), dict):
             m[k] = dict(d.get(k) or {})
-        for a in AIS:
+        for a in common.AIS:
             if a in d.get(k, {}):
                 m[k].setdefault(a, d[k][a])
             else:
                 m[k].setdefault(a, list() if isinstance(empty, list) else empty)
     if not isinstance(m.get("models"), dict):
         m["models"] = dict(d["models"])
-    for a in AIS:
+    for a in common.AIS:
         if not isinstance(m["models"].get(a), dict):
             m["models"][a] = {"model": "", "effort": ""}
         m["models"][a].setdefault("model", "")
         m["models"][a].setdefault("effort", "")
     if not isinstance(m.get("tools"), dict):
         m["tools"] = dict(d["tools"])
-    for a in AIS:
+    for a in common.AIS:
         m["tools"][a] = agents.fix_tools(a, m["tools"].get(a))
     if not isinstance(m.get("goal_synced"), dict):
         m["goal_synced"] = {"codex": None}
@@ -153,14 +154,14 @@ def _safe_relpath(path, start):
 def make_attachment(full):
     full = os.path.normpath(full)
     real_full = os.path.realpath(full)
-    real_meet = os.path.realpath(MEET_DIR)
+    real_meet = os.path.realpath(common.MEET_DIR)
     try:
         same_meet = in_dir(real_full, real_meet)
     except ValueError:
         same_meet = False
     url = ("/files/" + quote(_safe_relpath(real_full, real_meet))) if same_meet else ""
     return {"name": os.path.basename(full).split("_", 1)[-1],
-            "path": _safe_relpath(full, ATT_BASE),
+            "path": _safe_relpath(full, common.ATT_BASE),
             "url": url,
             "kind": kind_of(full), "size": os.path.getsize(full)}
 
@@ -169,7 +170,7 @@ def abs_path(att):
     p = att["path"]
     if os.path.isabs(p) or (len(p) >= 2 and p[1] == ":" and p[0].isalpha()):
         return os.path.normpath(p)
-    return os.path.normpath(os.path.join(ATT_BASE, p))
+    return os.path.normpath(os.path.join(common.ATT_BASE, p))
 
 
 def fmt_message(m):
@@ -264,7 +265,7 @@ class Room:
             "running": [], "chain": 0,         # running：正在跑的名字列表（压缩时是 "compact:claude" 这样）
             "compacting": set(),                # 排上或正在压缩的 AI（每个 AI 各压各的）
             "force_work": set(),                # 下一轮不管会议在什么模式都按干活模式叫的 AI（落盘用）
-            "epoch": {a: 0 for a in AIS},       # 停了谁就给谁加一；排队时记下，开跑时对不上就不跑
+            "epoch": {a: 0 for a in common.AIS},       # 停了谁就给谁加一；排队时记下，开跑时对不上就不跑
             "stopped": set(),                   # 被"停"打断、还没收尾的 AI
         }
         self.live = {}        # ai -> {"text": 这一轮最近说的一句中途的话, "time": 时:分:秒, "since": 开跑的时间戳}
@@ -277,26 +278,30 @@ class Room:
         self.codex = None     # agents.CodexServer，第一次叫 codex 时起
         self.keys = {}
         with keys_lock:
-            for a in AIS:
+            for a in common.AIS:
                 k = secrets.token_urlsafe(18)
                 self.keys[a] = k
-                KEYS[k] = (rid, a)
+                common.app_context().keys[k] = (rid, a)
         # 联系人定义可能比房间先退役或消失；即使 id 已不在注册表，也补齐每个成员
         # 的元数据，让旧房间按“不可用”降级展示，而不是在加载或渲染时抛 KeyError。
         self._ensure_meta_for(self.ais)
         self.closed = False
+        self._step_lock = threading.Lock()
+        self._undoing = False
+        self._recovering = False
+        self._leases = 0
         self.touched = time.time()
         self._send_allow = set()
-        threading.Thread(target=self._worker, daemon=True, name="room-" + rid).start()
-        threading.Thread(target=agents.prewarm, args=(self.workdir(),), daemon=True).start()
-        detached_jobs.collect_for_room(self)
+        common.context_thread(target=self._worker, daemon=True, name="room-" + rid).start()
+        common.context_thread(target=agents.prewarm, args=(self.workdir(),), daemon=True).start()
+
 
     # ---------- 基本 ----------
     @property
     def ais(self):
         """这场会议有哪些 AI。注册表里启用的 + 会外参与者（自己经 /api/post 报到的，注册表里没有）。"""
         cur = self.meta.get("participants") or []
-        got = [a for a in cur if a in AIS or registry.get(a) is None]
+        got = [a for a in cur if a in common.AIS or registry.get(a) is None]
         return got
 
     def is_guest(self, ai):
@@ -322,7 +327,7 @@ class Room:
 
     def workdir(self):
         """这场会议的工作文件夹：两个 AI 在这里跑、git 存档 / 撤回也在这里。开会时定死（claude 的会话按文件夹存，中途换了接不上）。"""
-        return self.meta.get("workdir") or PROJECT
+        return self.meta.get("workdir") or common.PROJECT
 
     def title(self):
         return self.meta.get("title") or self.id
@@ -381,7 +386,7 @@ class Room:
         acp.stop(self)
         with keys_lock:
             for k in self.keys.values():
-                KEYS.pop(k, None)
+                common.app_context().keys.pop(k, None)
         if release_guard:
             guard.release_room(self.id)
 
@@ -443,6 +448,9 @@ class Room:
                     f.write("\n")
                 with open(os.path.join(self.dir, "log.jsonl"), "a", encoding="utf-8") as f:
                     f.write(json.dumps(m, ensure_ascii=False) + "\n")
+                    if receipt:
+                        f.flush()
+                        os.fsync(f.fileno())
                 if receipt:
                     self.send_receipts[receipt[0]] = (receipt[1], m["id"])
         return m
@@ -539,7 +547,7 @@ class Room:
         for a in raw[:MAX_ATTACH]:
             if not isinstance(a, dict):
                 continue
-            full = os.path.normpath(os.path.join(ATT_BASE, str(a.get("path", ""))))
+            full = os.path.normpath(os.path.join(common.ATT_BASE, str(a.get("path", ""))))
             if in_dir(full, fd_) and os.path.isfile(full):
                 out.append(make_attachment(full))
         return out
@@ -575,7 +583,7 @@ class Room:
                 for item in selected:
                     if item["size"] > MAX_UPLOAD:
                         raise ValueError("附件超过可分享大小")
-                    full = os.path.join(ATT_BASE, item["path"])
+                    full = os.path.join(common.ATT_BASE, item["path"])
                     with open(full, "rb") as reader:
                         copy_path = self.save_upload(item["name"], reader.read, item["size"])
                     paths.append(copy_path)
@@ -1037,7 +1045,7 @@ class Room:
             if a not in self.keys:
                 with keys_lock:
                     self.keys[a] = secrets.token_urlsafe(18)
-                    KEYS[self.keys[a]] = (self.id, a)
+                    common.app_context().keys[self.keys[a]] = (self.id, a)
 
     def set_participants(self, ids, member_permissions=None, guest_discussion=None, dispatch_devices=None):
         """Change members and optional permissions in one metadata save; an empty room is valid."""
@@ -1095,7 +1103,7 @@ class Room:
                         grants.pop(pid, None)
             if dispatch_devices is not None:
                 self.meta["dispatch_devices"] = list(dispatch_devices)
-            self.meta["tools"] = {a: self.meta["tools"].get(a) or agents.default_tools(a) for a in AIS}
+            self.meta["tools"] = {a: self.meta["tools"].get(a) or agents.default_tools(a) for a in common.AIS}
             if member_permissions is not None:
                 self.meta["permissions"] = {
                     pid: dict(access.HUMAN_PERMISSIONS if access.human(pid) else access.PERMISSIONS,
@@ -1406,8 +1414,17 @@ class Room:
         return True, ""
 
     # ---------- 干活模式：一步一步的改动记录、撤回 ----------
-    def record_step(self, ai, pre_tree, edits, t0, t1, *, raw_snapshot=True):
+    def record_step(self, ai, pre_tree, edits, t0, t1, *, raw_snapshot=True, job_id=""):
         """AI 跑完后，按它自己的操作记录生成这一步的改动清单（只有记录里出现的文件才算）。有改动就记一步、插系统消息。"""
+        with self._step_lock:
+            if job_id:
+                with self.lock:
+                    for seq, step in self.meta["steps"].items():
+                        if step.get("job_id") == job_id:
+                            return int(seq)
+            return self._record_step(ai, pre_tree, edits, t0, t1, raw_snapshot=raw_snapshot, job_id=job_id)
+
+    def _record_step(self, ai, pre_tree, edits, t0, t1, *, raw_snapshot, job_id):
         edits = [{"path": e} if isinstance(e, str) else e for e in edits or [] if isinstance(e, (str, dict))]
         ncmd = sum(1 for e in edits if e.get("op") == "command")
         wd = self.workdir()
@@ -1430,17 +1447,23 @@ class Room:
                 for f in o["files"]:
                     if f["path"] in mine:
                         clash.setdefault(f["path"], o["ai"] if who == self.id else "%s（会议「%s」）" % (o["ai"], room_title_of(who)))
-        with self.lock:
-            if files:
-                self.meta["step_seq"] += 1
-                seq = self.meta["step_seq"]
-                ref = None
-                try:
-                    ref = ws.save_checkpoint(wd, self.ref_name(), seq, pre_tree, files)
-                except Exception as e:
-                    self.add_message("系统", "存档点引用没存上（%s），撤回仍可用，但 git gc 后可能失效" % e)
+        if files:
+            with self.lock:
+                if self.closed:
+                    return None
+                seq = self.meta["step_seq"] + 1
+                name = self.ref_name()
+            ref = None
+            try:
+                ref = ws.save_checkpoint(wd, name, seq, pre_tree, files)
+            except Exception as e:
+                self.add_message("系统", "存档点引用没存上（%s），撤回仍可用，但 git gc 后可能失效" % e)
+            with self.lock:
+                self.meta["step_seq"] = seq
                 step = {"v": 2, "raw_snapshot": raw_snapshot, "ai": ai, "pre_tree": pre_tree, "ref": ref, "files": files, "outside": outside,
                         "commands": ncmd, "undone": False, "time": now_str(), "t0": t0, "t1": t1}
+                if job_id:
+                    step["job_id"] = job_id
                 self.meta["steps"] = {**self.meta["steps"], str(seq): step}
                 self.save_meta()
         self.add_message("系统", ws.files_text(ai, files, outside, clash, ncmd), step=seq, not_for=ai)
@@ -1467,7 +1490,7 @@ class Room:
             return {"seq": seq, "ai": st.get("ai", "?"), "time": st.get("time", ""), "undone": bool(st.get("undone")),
                     "files": [{"path": f.get("path", ""), "st": f.get("st", "M")} for f in st.get("files") or []]}
 
-    def add_turn_failure(self, ai, text, mode, source, step=None, retryable=True):
+    def add_turn_failure(self, ai, text, mode, source, step=None, retryable=True, receipt=None):
         with self.lock:
             if source in self.recalled:
                 return
@@ -1476,7 +1499,7 @@ class Room:
                             and not any(f.get("nb") for f in saved["files"]))
             context = self.turn_dispatch.get(ai) or self.dispatch_context(source, mode)
             self.add_message("系统", text or "%s 执行失败" % ai, source=source,
-                             progress=self.live.get(ai, {}).get("details"), duration=self.turn_secs(ai),
+                             progress=self.live.get(ai, {}).get("details"), duration=self.turn_secs(ai), receipt=receipt,
                              failure={"ai": ai, "mode": mode, "step": step, "undo_possible": can_undo,
                                       "dispatch": context.stored() if context else None,
                                       "changes": "recorded" if step is not None else "none" if mode == "discuss" else "unknown",
@@ -1567,7 +1590,7 @@ class Room:
                 return False, error, None
             if not failure.get("undo_possible"):
                 return False, "这一步的改动无法完整撤回", None
-            return self.undo_preview(failure["step"])
+        return self.undo_preview(failure["step"])
 
     def retry_turn(self, message_id, action, device=""):
         with self.lock:
@@ -1580,9 +1603,14 @@ class Room:
             if action == "undo":
                 if not failure.get("undo_possible"):
                     return False, "这一步的改动无法完整撤回"
-                ok, error = self.undo_step(failure["step"])
-                if not ok:
-                    return False, error
+        if action == "undo":
+            ok, error = self.undo_step(failure["step"])
+            if not ok:
+                return False, error
+        with self.lock:
+            failure, source, error = self._retry_candidate(message_id)
+            if not failure:
+                return False, error
             self.add_message("系统", "你让 %s 重试" % ai, source=source, retry_ai=ai)
             self.state["chain"] = 0
             context = access.DispatchContext.restore(failure["dispatch"]) if failure.get("dispatch") else self.dispatch_context(source, failure["mode"])
@@ -1592,15 +1620,27 @@ class Room:
             self.enqueue(ai, user=True, source=source, dispatch=context)
             return True, ""
 
+    @contextmanager
+    def _undo_operation(self):
+        with self._step_lock:
+            with self.turn_ready:
+                self._undoing = True
+            try:
+                yield
+            finally:
+                with self.turn_ready:
+                    self._undoing = False
+                    self.turn_ready.notify_all()
+
     def _undo_target(self, seq):
-        """调用方持有 lock，返回 (错误, 步骤, 仓库路径, 可撤回文件)。"""
-        st = self.meta["steps"].get(str(seq))
-        if not st:
-            return "没有这一步", None, None, None
-        if st.get("undone"):
-            return "这一步已经撤回过了", None, None, None
-        if self.busy_for(st["ai"]):
-            return "%s 还在回复，等它说完再撤回" % st["ai"], None, None, None
+        with self.lock:
+            st = self.meta["steps"].get(str(seq))
+            if not st or self.closed:
+                return "没有这一步", None, None, None
+            if st.get("undone"):
+                return "这一步已经撤回过了", None, None, None
+            if self.busy_for(st["ai"]):
+                return "%s 还在回复，等它说完再撤回" % st["ai"], None, None, None
         try:
             top, _ = ws.git_dirs(self.workdir())
             paths = {f["path"]: ws.full_of(top, f["path"]) for f in st["files"] if not f.get("nb")}
@@ -1673,7 +1713,7 @@ class Room:
 
     def undo_preview(self, seq):
         """给确认框用：返回 (ok, 错误, 清单)。"""
-        with self.lock:
+        with self._undo_operation():
             error, st, top, paths = self._undo_target(seq)
             if error:
                 return False, error, None
@@ -1683,7 +1723,7 @@ class Room:
 
     def undo_step(self, seq):
         """撤回某一步：只动这个 AI 这一步记录里的文件。返回 (ok, 错误)。"""
-        with self.lock, ExitStack() as reservation:
+        with self._undo_operation(), ExitStack() as reservation:
             error, st, top, paths = self._undo_target(seq)
             if error:
                 return False, error
@@ -1736,8 +1776,9 @@ class Room:
                     except Exception as rb_err:
                         logger.warning("Undo rollback failed for %s: %s", self.id, rb_err, exc_info=True)
                 return False, "撤回出错：%s" % e
-            self.meta["steps"] = {**self.meta["steps"], str(seq): {**st, "undone": True}}
-            self.save_meta()
+            with self.lock:
+                self.meta["steps"] = {**self.meta["steps"], str(seq): {**st, "undone": True}}
+                self.save_meta()
             nb = len(st["files"]) - len(todo)
         self.add_message("系统", "已撤回 %s 的这一步（%d 个文件%s）" % (ai, len(todo), "，另有 %d 个撤不回" % nb if nb else ""))
         return True, ""
@@ -1756,7 +1797,7 @@ class Room:
     def busy_for(self, ai=None):
         with self.lock:
             if ai is None:
-                return bool(self.state["running"] or self.pending or self.state["compacting"] or self.state.get("debate_active"))
+                return bool(self._step_lock.locked() or self._undoing or self._recovering or self.state["running"] or self.pending or self.state["compacting"] or self.state.get("debate_active"))
             return ai in self.state["running"] or any(job[0] == ai for job in self.pending) or ai in self.state["compacting"]
 
     def queued_count(self):
@@ -1788,7 +1829,7 @@ class Room:
                 return
             self.pending.append(job)
             if user:
-                threading.Thread(target=self.run_job, args=(job, True), daemon=True).start()
+                common.context_thread(target=self.run_job, args=(job, True), daemon=True).start()
             else:
                 self.jobs.put(job)
 
@@ -1802,7 +1843,7 @@ class Room:
             if not 0 <= mid < len(self.messages) or mid in self.recalled:
                 return None
             m = self.messages[mid]
-        if m["speaker"] not in ("你",) + tuple(AIS):
+        if m["speaker"] not in ("你",) + tuple(common.AIS):
             return None
         t = re.sub(r"(\*\*|__|~~|`+|^#+\s*|^\s*[-*>]\s+)", "", m.get("text") or "", flags=re.M)   # 摘要里不要 markdown 符号
         t = " ".join(t.split())
@@ -1855,7 +1896,7 @@ class Room:
             if external and speaker in self.state.get("debate_blind_posts", {}):
                 return self.post_progress(speaker, text, attachments) is not None
             cmd = text.strip().lower().split()
-            if allow_dispatch and speaker == "你" and not attachments and cmd and cmd[0] == "/compact" and len(cmd) <= 2 and set(cmd[1:]) <= set(AIS):
+            if allow_dispatch and speaker == "你" and not attachments and cmd and cmd[0] == "/compact" and len(cmd) <= 2 and set(cmd[1:]) <= set(common.AIS):
                 self.request_compact(cmd[1:] or self.ais)
                 return True
             outside_human = access.human(speaker)
@@ -2114,7 +2155,7 @@ class Room:
         """叫一次 AI。整个过程持有这个 AI 自己的锁（同一个 AI 永远串行）；增量在拿到锁之后才取快照。"""
         with self.ai_lock(ai):
             with self.turn_ready:
-                self.turn_ready.wait_for(lambda: ai not in self.interrupting)
+                self.turn_ready.wait_for(lambda: ai not in self.interrupting and not self._undoing)
                 if job is not None:
                     if job not in self.pending:
                         return
@@ -2189,11 +2230,13 @@ class Room:
                     with self.lock:
                         if self.turn_recalled(ai) or self.turn_revoked(ai):
                             return
-                        job_path = detached_jobs.spawn_job(
-                            self, ai, prompt, sid, imgs, mode,
-                            upto=upto, ver=ver, pre_tree=pre, raw_snapshot=pre is not None, t0=t0, model_revision=model_revision, source=source,
-                            dispatch=context.stored(),
-                        )
+                    job_path = detached_jobs.spawn_job(
+                        self, ai, prompt, sid, imgs, mode,
+                        upto=upto, ver=ver, pre_tree=pre, raw_snapshot=pre is not None, t0=t0, model_revision=model_revision, source=source,
+                        dispatch=context.stored(), cancelled=lambda: ai in self.state["stopped"] or source in self.recalled or self.closed,
+                    )
+                    if not job_path:
+                        return
                     jstate, jdata = detached_jobs.wait_for_job(
                         job_path,
                         on_live=lambda rr: self.push_live(ai, rr),
@@ -2353,7 +2396,7 @@ class Room:
             if todo:
                 self.system_note("开始压缩：" + "、".join(todo))
         for a in todo:
-            threading.Thread(target=self.process_compact, args=(a,), daemon=True).start()
+            common.context_thread(target=self.process_compact, args=(a,), daemon=True).start()
         return todo
 
     def compact_one(self, ai):
@@ -2716,7 +2759,7 @@ class Room:
                     "agent_policies": self.meta.get("agent_policies", {}),
                     "archived": is_archived(self.meta["status"]),
                     "announcement": self.meta["announcement"], "ann_ver": self.meta["ann_ver"], "ais": ais,
-                    "board": self.meta["board"], "workdir": self.workdir(), "default_workdir": PROJECT, "stop_each": True,
+                    "board": self.meta["board"], "workdir": self.workdir(), "default_workdir": common.PROJECT, "stop_each": True,
                     "wrapup_target": self._wrapup_target(),
                     "mode": self.mode(),
                     "debate": debate.snapshot(self),
@@ -2752,106 +2795,12 @@ class Room:
 
 
 # ===================== 会议目录的增删 =====================
-_scan_lock = threading.Lock()
-_scan_cache: dict[tuple[str, str], tuple[tuple[int, int], dict[str, Any] | None]] = {}   # (norm(base), name) -> ((大小, 修改时间纳秒), 条目字典或 None)
-
-
-def scan(base):
-    out: list[dict[str, Any]] = []
-    if not os.path.isdir(base):
-        return out
-    base_key = norm(base)
-    seen = set()
-    for name in os.listdir(base):
-        p = os.path.join(base, name, "meeting.json")
-        try:
-            st_res = os.stat(p)
-        except OSError:
-            continue
-        if not stat.S_ISREG(st_res.st_mode):
-            continue
-        seen.add(name)
-        sig = (st_res.st_size, st_res.st_mtime_ns)
-        ckey = (base_key, name)
-        with _scan_lock:
-            hit = _scan_cache.get(ckey)
-        if hit is not None and hit[0] == sig:
-            entry = hit[1]
-        else:
-            m = read_json(p)
-            if not isinstance(m, dict):
-                entry = None
-            else:
-                st = m.get("status", "closed")
-                entry = {"id": name, "title": m.get("title", name), "created": m.get("created", ""),
-                         "status": st, "archived": is_archived(st), "workdir": m.get("workdir") or PROJECT,
-                         "project": m.get("project", ""),
-                         "standalone": bool(m.get("standalone")) and not (m.get("project") or ""),
-                         "participants": m.get("participants", ["claude", "codex"]),
-                         "mode": m.get("mode", "discuss")}
-            with _scan_lock:
-                _scan_cache[ckey] = (sig, entry)
-        if entry is not None:
-            item = dict(entry)
-            if isinstance(item.get("participants"), list):
-                item["participants"] = list(item["participants"])
-            out.append(item)
-    with _scan_lock:
-        for k in [k for k in _scan_cache if k[0] == base_key and k[1] not in seen]:
-            del _scan_cache[k]
-    return out
-
-
-_log_cache_lock = threading.Lock()
-_log_cache: dict[str, tuple[tuple[int, float], int, int, str]] = {}   # 会议目录 -> ((大小, 修改时间), 条数, 最后一条 → 用户 的编号, 最后一条的时间)
-
-
-def log_stats(d):
-    p = os.path.join(d, "log.jsonl")
-    try:
-        st = os.stat(p)
-    except OSError:
-        return 0, -1, ""
-    sig = (st.st_size, st.st_mtime)
-    with _log_cache_lock:
-        hit = _log_cache.get(d)
-    if hit and hit[0] == sig:
-        return hit[1:]
-    n, last_tu, last_t = 0, -1, ""
-    with open(p, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                x = json.loads(line)
-            except Exception:
-                continue
-            if x.get("to_user"):
-                last_tu = n
-            last_t = x.get("time", "")
-            n += 1
-    with _log_cache_lock:
-        if len(_log_cache) >= 512 and d not in _log_cache:
-            del _log_cache[next(iter(_log_cache))]
-        _log_cache[d] = (sig, n, last_tu, last_t)
-    return n, last_tu, last_t
-
-
-def unique_name(base_dir, name):
-    new, i = name, 1
-    while os.path.exists(os.path.join(base_dir, new)):
-        i += 1
-        new = "%s_%d" % (name, i)
-    return new
-
-
 def meeting_sessions(m):
     """一场会议用过的全部会话 id：{ai: [id, ...]}（当前的 + 压缩续接换下来的旧的）。"""
     out: dict[str, list[str]] = {}
     if not isinstance(m, dict):
         return out
-    keys = list(AIS)
+    keys = list(common.AIS)
     for k in m:
         if isinstance(k, str) and k.endswith("_session"):
             aid = k[:-8]
@@ -2880,7 +2829,31 @@ class Rooms:
     def __init__(self):
         self.lock = threading.RLock()
         self.loaded = {}
+        self._requests = threading.local()
         self.max_loaded = MAX_LOADED_ROOMS
+
+    @contextmanager
+    def request_scope(self):
+        """Hold every room resolved by this request until its last write finishes."""
+        previous = getattr(self._requests, "held", None)
+        held: set[Room] = set()
+        self._requests.held = held
+        try:
+            yield
+        finally:
+            self._requests.held = previous
+            with self.lock:
+                for r in held:
+                    r._leases -= 1
+                evicted = self._collect_evict()
+            for r in evicted:
+                r.close(release_guard=False)
+
+    def _pin(self, room):
+        held = getattr(self._requests, "held", None)
+        if held is not None and room not in held:
+            held.add(room)
+            room._leases += 1
 
     def _collect_evict(self, keep=None):
         """需在持有 self.lock 时调用；挑选超限的最久未用空闲会议并从 loaded 移除，由调用方在锁外关闭。"""
@@ -2893,9 +2866,11 @@ class Rooms:
                 break
             if k == keep:
                 continue
-            if cand.busy_for() or not cand.jobs.empty():
-                continue
-            self.loaded.pop(k, None)
+            with cand.lock:
+                if cand._leases or cand.busy_for() or not cand.jobs.empty():
+                    continue
+                cand.closed = True
+                self.loaded.pop(k, None)
             evicted.append(cand)
         return evicted
 
@@ -2908,8 +2883,9 @@ class Rooms:
             r = self.loaded.get(rid)
             if r is not None and not r.closed:
                 r.touched = time.time()
+                self._pin(r)
                 return r
-            d = os.path.join(MEET_DIR, rid)
+            d = os.path.join(common.MEET_DIR, rid)
             m = read_json(os.path.join(d, "meeting.json"))
             if not isinstance(m, dict):
                 return None
@@ -2927,10 +2903,17 @@ class Rooms:
                             except Exception as error:
                                 logger.warning("Skipping corrupt message line in %s: %s", jl, error)
             r = Room(rid, d, fix_meta(m), msgs)
+            r._recovering = True
+            self._pin(r)
             self.loaded[rid] = r
             evicted = self._collect_evict(keep=rid)
         for cand in evicted:
             cand.close(release_guard=False)
+        try:
+            detached_jobs.collect_for_room(r)
+        finally:
+            with r.lock:
+                r._recovering = False
         return r
 
     def all(self) -> list[Room]:
@@ -2942,14 +2925,14 @@ class Rooms:
         out: dict[str, list[str]] = {}
         with self.lock:
             loaded = dict(self.loaded)
-        for row in scan(MEET_DIR):
+        for row in scan(common.MEET_DIR):
             rid = row["id"]
             room = loaded.get(rid)
             if room is not None:
                 with room.lock:
                     devs = list(room.meta.get("dispatch_devices", []))
             else:
-                meta = read_json(os.path.join(MEET_DIR, rid, "meeting.json"))
+                meta = read_json(os.path.join(common.MEET_DIR, rid, "meeting.json"))
                 raw = meta.get("dispatch_devices", []) if isinstance(meta, dict) else []
                 devs = [str(d) for d in raw if isinstance(d, str)]
             for dev in devs:
@@ -2960,7 +2943,7 @@ class Rooms:
         """Synchronize dispatch authorization for device_id across existing rooms."""
         want = set(room_ids)
         currently_allowed = set(self.device_dispatch_map().get(device_id, []))
-        known_ids = {row["id"] for row in scan(MEET_DIR)}
+        known_ids = {row["id"] for row in scan(common.MEET_DIR)}
         for rid in known_ids:
             if (rid in want) != (rid in currently_allowed):
                 room = self.get(rid)
@@ -2996,15 +2979,16 @@ class Rooms:
             meta["files_perm_v2"] = True   # 新房按新默认/显式选择落定，不走存量迁移
         evicted = []
         with self.lock:
-            os.makedirs(MEET_DIR, exist_ok=True)
-            name = unique_name(MEET_DIR, "%s_%s" % (now.strftime("%Y-%m-%d_%H%M"), safe_title(title)))
-            d = os.path.join(MEET_DIR, name)
+            os.makedirs(common.MEET_DIR, exist_ok=True)
+            name = unique_name(common.MEET_DIR, "%s_%s" % (now.strftime("%Y-%m-%d_%H%M"), safe_title(title)))
+            d = os.path.join(common.MEET_DIR, name)
             os.makedirs(os.path.join(d, "files"))
             write_json(os.path.join(d, "meeting.json"), meta)
             with open(os.path.join(d, "log.md"), "w", encoding="utf-8") as f:
                 f.write("# %s\n\n创建于 %s\n\n" % (title, meta["created"]))
             open(os.path.join(d, "log.jsonl"), "a").close()
             r = Room(name, d, meta, [])
+            self._pin(r)
             self.loaded[name] = r
             evicted = self._collect_evict(keep=name)
         for cand in evicted:
@@ -3024,12 +3008,12 @@ class Rooms:
         with self.lock:
             loaded = dict(self.loaded)
         out = []
-        for x in scan(MEET_DIR):
+        for x in scan(common.MEET_DIR):
             r = loaded.get(x["id"])
             if r is not None:
                 out.append(r.summary())
                 continue
-            n, last_tu, last_t = log_stats(os.path.join(MEET_DIR, x["id"]))
+            n, last_tu, last_t = log_stats(os.path.join(common.MEET_DIR, x["id"]))
             x.update({"loaded": False, "running": [], "queued": 0, "count": n, "last_to_user": last_tu, "last_time": last_t})
             out.append(x)
         out.sort(key=lambda x: (x["created"], x["id"]), reverse=True)
@@ -3039,12 +3023,12 @@ class Rooms:
     def move_project(self, rid, project_id):
         """Change the room's project without rebinding its native sessions or workdir."""
         with self.lock:
-            row = next((item for item in scan(MEET_DIR) if item["id"] == rid), None)
+            row = next((item for item in scan(common.MEET_DIR) if item["id"] == rid), None)
             if row is None:
                 return False, "没有这场会议"
             r = self.loaded.get(rid)
             if r is None:
-                path = os.path.join(MEET_DIR, rid, "meeting.json")
+                path = os.path.join(common.MEET_DIR, rid, "meeting.json")
                 meta = read_json(path)
                 if not isinstance(meta, dict):
                     return False, "无法读取会话设置"
@@ -3066,14 +3050,21 @@ class Rooms:
         return [r for r in self.all() if r.busy_for()]
 
 
-rooms = Rooms()
+if TYPE_CHECKING:
+    rooms: Rooms
+
+
+def _rooms() -> Rooms:
+    store: Rooms = common.app_context().service("Rooms", Rooms)
+    return store
+
 
 
 def room_title_of(rid):
-    r = rooms.loaded.get(rid)
+    r = _rooms().loaded.get(rid)
     if r is not None:
         return r.title()
-    m = read_json(os.path.join(MEET_DIR, rid, "meeting.json")) or {}
+    m = read_json(os.path.join(common.MEET_DIR, rid, "meeting.json")) or {}
     return m.get("title") or rid
 
 
@@ -3082,49 +3073,49 @@ def steps_in_repo(top):
     out, seen = [], set()
     # 已发布的 steps 映射和记录不再原地修改。调用者可能持有自己的 Room.lock，
     # 这里也不拿 Rooms.lock，因为加载会议时会持有它检查其他会议是否空闲。
-    for r in rooms.loaded.copy().values():
+    for r in _rooms().loaded.copy().values():
         seen.add(r.id)
         if in_dir(r.workdir(), top):
             out += [(r.id, s) for s in r.meta["steps"].values()]
-    for x in scan(MEET_DIR):
+    for x in scan(common.MEET_DIR):
         if x["id"] in seen or not in_dir(x["workdir"], top):
             continue
-        m = read_json(os.path.join(MEET_DIR, x["id"], "meeting.json")) or {}
+        m = read_json(os.path.join(common.MEET_DIR, x["id"], "meeting.json")) or {}
         out += [(x["id"], s) for s in (m.get("steps") or {}).values() if isinstance(s, dict)]
     return out
 
 
 def last_room():
     try:
-        with open(LAST_FILE, encoding="utf-8") as f:
+        with open(common.LAST_FILE, encoding="utf-8") as f:
             rid = f.read().strip()
     except OSError:
         return None
-    return rid if rid and os.path.isfile(os.path.join(MEET_DIR, rid, "meeting.json")) else None
+    return rid if rid and os.path.isfile(os.path.join(common.MEET_DIR, rid, "meeting.json")) else None
 
 
 def set_last(rid):
     try:
-        os.makedirs(LOG_DIR, exist_ok=True)
-        with atomic_writer(LAST_FILE) as f:
+        os.makedirs(common.LOG_DIR, exist_ok=True)
+        with atomic_writer(common.LAST_FILE) as f:
             f.write(rid or "")
     except OSError as error:
-        logger.warning("Failed writing last room marker %s: %s", LAST_FILE, error)
+        logger.warning("Failed writing last room marker %s: %s", common.LAST_FILE, error)
 
 
 def set_archived(rid, on):
     """归档 / 取消归档：只改标记。返回 (ok, 错误)。"""
-    with rooms.lock:
-        if rid not in [x["id"] for x in scan(MEET_DIR)]:
+    with _rooms().lock:
+        if rid not in [x["id"] for x in scan(common.MEET_DIR)]:
             return False, "没有这场会议"
         st = "archived" if on else "open"
-        r = rooms.loaded.get(rid)
+        r = _rooms().loaded.get(rid)
         if r is not None:
             with r.lock:
                 r.meta["status"] = st
                 r.save_meta()
         else:
-            p = os.path.join(MEET_DIR, rid, "meeting.json")
+            p = os.path.join(common.MEET_DIR, rid, "meeting.json")
             m = read_json(p) or {}
             m["status"] = st
             write_json(p, m)
@@ -3160,8 +3151,8 @@ def _move_meeting(src_base, dst_base, name):
 def remove_contact(pid):
     """Detach a contact everywhere before removing it; keep historical messages."""
     from . import acp, connections, members
-    with rooms.lock, ExitStack() as locks:
-        affected = [r for r in rooms.loaded.values() if pid in r.meta.get("participants", [])]
+    with _rooms().lock, ExitStack() as locks:
+        affected = [r for r in _rooms().loaded.values() if pid in r.meta.get("participants", [])]
         for r in sorted(affected, key=lambda item: item.id):
             locks.enter_context(r.lock)
         locks.enter_context(access.LOCK)
@@ -3173,10 +3164,10 @@ def remove_contact(pid):
         if not spec:
             return False, "联系人不存在"
         updates = []
-        for base in (MEET_DIR, TRASH_DIR):
+        for base in (common.MEET_DIR, common.TRASH_DIR):
             for row in scan(base):
                 path = os.path.join(base, row["id"], "meeting.json")
-                loaded = rooms.loaded.get(row["id"]) if base == MEET_DIR else None
+                loaded = _rooms().loaded.get(row["id"]) if base == common.MEET_DIR else None
                 old = copy.deepcopy(loaded.meta if loaded is not None else read_json(path) or {})
                 if pid not in old.get("participants", []):
                     continue
@@ -3186,7 +3177,7 @@ def remove_contact(pid):
                     if isinstance(new.get(key), dict):
                         new[key].pop(pid, None)
                 updates.append((path, old, new, loaded))
-        key_path = os.path.join(LOG_DIR, "contact_keys.json")
+        key_path = os.path.join(common.LOG_DIR, "contact_keys.json")
         old_keys = read_json(key_path) or {}
         if pid in old_keys:
             new_keys = dict(old_keys)
@@ -3211,7 +3202,7 @@ def remove_contact(pid):
             if loaded is not None:
                 loaded.meta = new
                 with keys_lock:
-                    KEYS.pop(loaded.keys.pop(pid, ""), None)
+                    common.app_context().keys.pop(loaded.keys.pop(pid, ""), None)
                 try:
                     guard.release((loaded.id, pid))
                 except OSError as error:
@@ -3238,7 +3229,7 @@ def _unused_sessions(meta, exclude_dir=None):
     sids = meeting_sessions(meta)
     used: set[tuple[str, str]] = set()
     excluded = norm(exclude_dir) if exclude_dir else ""
-    for base in (MEET_DIR, TRASH_DIR):
+    for base in (common.MEET_DIR, common.TRASH_DIR):
         for x in scan(base):
             room_dir = os.path.join(base, x["id"])
             if excluded and norm(room_dir) == excluded:
@@ -3253,21 +3244,21 @@ def _unused_sessions(meta, exclude_dir=None):
 
 def trash_meeting(rid, cleanup=None):
     """移进回收站。这场会议的 AI 在跑时不行（别的会议在跑没关系）。若无成员交给终端运行，同时清理各 Agent 端会话。"""
-    with rooms.lock:
-        r = rooms.loaded.get(rid)
+    with _rooms().lock:
+        r = _rooms().loaded.get(rid)
         if r is not None and r.busy_for():
             return False, "这场会议的 AI 还在回复，等它们说完再删"
-        if rid not in [x["id"] for x in scan(MEET_DIR)]:
+        if rid not in [x["id"] for x in scan(common.MEET_DIR)]:
             return False, "没有这场会议"
         if r is not None:
-            rooms.unload(rid)
+            _rooms().unload(rid)
         else:
             guard.release_room(rid)
         try:
-            new = _move_meeting(MEET_DIR, TRASH_DIR, rid)
+            new = _move_meeting(common.MEET_DIR, common.TRASH_DIR, rid)
         except Exception as e:
             return False, str(e)
-        d = os.path.join(TRASH_DIR, new)
+        d = os.path.join(common.TRASH_DIR, new)
         m = read_json(os.path.join(d, "meeting.json")) or {}
         m["trashed_at"] = time.time()
         try:
@@ -3281,7 +3272,7 @@ def trash_meeting(rid, cleanup=None):
         set_last("")
     if not handed_off and any(sids.values()):
         if cleanup is None:
-            threading.Thread(target=delete_sessions, args=(title, sids), name="trash-session-cleanup").start()
+            common.context_thread(target=delete_sessions, args=(title, sids), name="trash-session-cleanup").start()
         else:
             cleanup.extend(delete_sessions(title, sids))
     elif cleanup is not None and shared:
@@ -3304,9 +3295,9 @@ def cleanup_expired_trash(cleanup=None):
         return 0
     cutoff = time.time() - days * 86400
     purged = 0
-    for row in scan(TRASH_DIR):
+    for row in scan(common.TRASH_DIR):
         name = row.get("id") or ""
-        d = os.path.join(TRASH_DIR, name)
+        d = os.path.join(common.TRASH_DIR, name)
         meta_path = os.path.join(d, "meeting.json")
         m = read_json(meta_path) or {}
         try:
@@ -3335,15 +3326,15 @@ def cleanup_expired_trash(cleanup=None):
 
 def list_trash():
     cleanup_expired_trash()
-    out = scan(TRASH_DIR)
+    out = scan(common.TRASH_DIR)
     out.sort(key=lambda x: (x["created"], x["id"]), reverse=True)
     return out
 
 
 def restore_meeting(name):
-    with rooms.lock:
+    with _rooms().lock:
         try:
-            new = _move_meeting(TRASH_DIR, MEET_DIR, name)
+            new = _move_meeting(common.TRASH_DIR, common.MEET_DIR, name)
         except Exception as e:
             return False, str(e), None
     return True, "", new
@@ -3351,7 +3342,7 @@ def restore_meeting(name):
 
 def purge_all(cleanup=None):
     """清空回收站。返回 (ok, 错误)。"""
-    for n in [x["id"] for x in scan(TRASH_DIR)]:
+    for n in [x["id"] for x in scan(common.TRASH_DIR)]:
         ok, msg = purge_meeting(n, cleanup)
         if not ok:
             return False, msg
@@ -3360,38 +3351,38 @@ def purge_all(cleanup=None):
 
 def purge_meeting(name, cleanup=None):
     """彻底删除回收站里的一场。返回 (ok, 错误)。"""
-    with rooms.lock:
-        item = next((x for x in scan(TRASH_DIR) if x["id"] == name), None)
+    with _rooms().lock:
+        item = next((x for x in scan(common.TRASH_DIR) if x["id"] == name), None)
         if os.path.basename(name or "") != name or not item:
             return False, "回收站里没有这场会议"
-        d = os.path.join(TRASH_DIR, name)
-        if not in_dir(d, TRASH_DIR) or norm(os.path.dirname(d)) != norm(TRASH_DIR):
+        d = os.path.join(common.TRASH_DIR, name)
+        if not in_dir(d, common.TRASH_DIR) or norm(os.path.dirname(d)) != norm(common.TRASH_DIR):
             return False, "路径不安全"
         m = read_json(os.path.join(d, "meeting.json")) or {}
         ref_name = m.get("ref_name") or ref_safe(name)
-        wd = m.get("workdir") or PROJECT
+        wd = m.get("workdir") or common.PROJECT
         handed_off = _room_has_handed_off_agent(m)
         raw_sids = meeting_sessions(m)
         shutil.rmtree(d)
-        try:
-            if os.path.isdir(wd):
-                ws.purge_refs(ref_name, wd)
-        except Exception as error:
-            logger.debug("purge_refs failed for room %s (%s): %s", ref_name, wd, error)
         title = m.get("title") or name
-        if handed_off:
-            if cleanup is not None:
-                cleanup.extend({"room": title, "ai": a, "session": v, "status": "handed_off",
-                                "message": "已有 Agent 交给终端运行，已保留"}
-                               for a, ss in raw_sids.items() for v in ss)
-            return True, ""
-        sids, shared = _unused_sessions(m)
+        sids, shared = ({}, []) if handed_off else _unused_sessions(m)
+    try:
+        if os.path.isdir(wd):
+            ws.purge_refs(ref_name, wd)
+    except Exception as error:
+        logger.debug("purge_refs failed for room %s (%s): %s", ref_name, wd, error)
+    if handed_off:
         if cleanup is not None:
-            cleanup.extend({"room": title, "ai": a, "session": v, "status": "shared", "message": "其他会话仍在使用，已保留"}
-                           for a, v in shared)
+            cleanup.extend({"room": title, "ai": a, "session": v, "status": "handed_off",
+                            "message": "已有 Agent 交给终端运行，已保留"}
+                           for a, ss in raw_sids.items() for v in ss)
+        return True, ""
+    if cleanup is not None:
+        cleanup.extend({"room": title, "ai": a, "session": v, "status": "shared", "message": "其他会话仍在使用，已保留"}
+                       for a, v in shared)
     if any(sids.values()):
         if cleanup is None:
-            threading.Thread(target=delete_sessions, args=(title, sids), daemon=True).start()
+            common.context_thread(target=delete_sessions, args=(title, sids), daemon=True).start()
         else:
             cleanup.extend(delete_sessions(title, sids))
     return True, ""
@@ -3431,3 +3422,12 @@ def delete_sessions(title, sids):
                 status, message = "failed", "没删成（%s）" % error
             results.append({"room": title, "ai": agent_id, "session": sid, "status": status, "message": message})
     return results
+
+
+# Compatibility for callers importing paths from this module.
+def __getattr__(name: str) -> Any:
+    if name == "KEYS":
+        return common.app_context().keys
+    if name == "rooms":
+        return _rooms()
+    return common.__getattr__(name)

@@ -26,6 +26,7 @@ from textual.widgets import Button, Checkbox, Input, Label, OptionList, RichLog,
 from textual.widgets.option_list import Option
 
 from . import cli_updater
+from .terminal_filter import filter_tui_rooms, parse_room_filter_query as parse_room_filter_query
 from .cli import (CliError, approve_device, external_contact, pending_line, room_path, settings_result,
                   settings_text, share_options, share_room, target_label)
 from .terminal_account import ACCOUNT_LABELS, AccountScreen, account_label, account_state
@@ -306,81 +307,6 @@ class SessionSearch(Input):
 
     def action_next_room(self):
         self.screen.query_one(OptionList).action_cursor_down()
-
-
-def parse_room_filter_query(value: str) -> dict[str, Any]:
-    """Parse TUI room filter string supporting keywords plus p:/@/a:/m:/s: tokens."""
-    tokens: list[str] = []
-    project = ""
-    agent = ""
-    mode = ""
-    status = "all"
-    for raw in str(value or "").split():
-        low = raw.casefold()
-        if low.startswith(("p:", "project:")):
-            project = raw.split(":", 1)[1].strip().casefold()
-        elif low.startswith("@") and len(raw) > 1:
-            agent = raw[1:].strip().casefold()
-        elif low.startswith(("a:", "agent:")):
-            agent = raw.split(":", 1)[1].strip().casefold()
-        elif low.startswith(("m:", "mode:")):
-            val = raw.split(":", 1)[1].strip().casefold()
-            if val in ("work", "干活"):
-                mode = "work"
-            elif val in ("discuss", "讨论"):
-                mode = "discuss"
-        elif low.startswith(("s:", "status:")):
-            val = raw.split(":", 1)[1].strip().casefold()
-            if val in ("running", "运行", "运行中"):
-                status = "running"
-            elif val in ("archived", "归档", "已归档"):
-                status = "archived"
-            elif val in ("all", "全部"):
-                status = "all"
-            elif val in ("active", "活跃"):
-                status = "active"
-        else:
-            tokens.append(low)
-    return {"words": tokens, "project": project, "agent": agent, "mode": mode, "status": status}
-
-
-def filter_tui_rooms(rooms, projects_map, value: str):
-    """Filter TUI room list using structured filter query."""
-    parsed = parse_room_filter_query(value)
-    out = []
-    for item in rooms or ():
-        archived = bool(item.get("archived"))
-        if parsed["status"] == "active" and archived:
-            continue
-        if parsed["status"] == "archived" and not archived:
-            continue
-        if parsed["status"] == "running":
-            running = [x for x in (item.get("running") or ()) if not str(x).startswith("compact:")]
-            if archived or not running:
-                continue
-        if parsed["mode"] and str(item.get("mode") or "discuss").casefold() != parsed["mode"]:
-            continue
-        participants = [str(p).casefold() for p in (item.get("participants") or ())]
-        if parsed["agent"] and parsed["agent"] not in participants:
-            continue
-        project_name = projects_map.get(item.get("project"), "独立会话")
-        if parsed["project"]:
-            if parsed["project"] in ("standalone", "独立", "独立会话"):
-                if item.get("project"):
-                    continue
-            elif parsed["project"] not in project_name.casefold() and parsed["project"] != str(item.get("project") or "").casefold():
-                continue
-        searchable = " ".join((
-            str(item.get("title") or ""),
-            project_name,
-            str(item.get("workdir") or ""),
-            str(item.get("id") or ""),
-            " ".join(participants),
-        )).casefold()
-        if not all(word in searchable for word in parsed["words"]):
-            continue
-        out.append(item)
-    return out
 
 
 class SessionPicker(ModalScreen):

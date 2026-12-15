@@ -5,7 +5,8 @@ import secrets
 import threading
 import time
 
-from .common import LOG_DIR, read_json, write_json
+from . import common
+from .common import read_json, write_json
 
 LOCK = threading.RLock()
 CODE_TTL = 600
@@ -29,11 +30,11 @@ class DeviceError(Exception):
 
 
 def _path(name):
-    return os.path.join(LOG_DIR, name)
+    return os.path.join(globals().get("LOG_DIR", common.LOG_DIR), name)
 
 
 def _save(name, data):
-    os.makedirs(LOG_DIR, exist_ok=True)
+    os.makedirs(globals().get("LOG_DIR", common.LOG_DIR), exist_ok=True)
     if name == "devices.json":
         data = {**_state(), **data}
     write_json(_path(name), data)
@@ -1048,3 +1049,6 @@ def revoke(device_id):
         row["revoked"] = True
         _save("devices.json", {"devices": rows})
         return public(row)
+
+
+__getattr__ = common.legacy_path  # legacy path imports

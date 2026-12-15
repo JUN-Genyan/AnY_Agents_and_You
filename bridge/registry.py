@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from . import common, pal
-from .common import LOG_DIR, find_executable, get_logger, read_json, resolve_cmd, write_json
+from .common import find_executable, get_logger, read_json, resolve_cmd, write_json
 
 _DEFAULT_FIND_EXECUTABLE = find_executable
 
@@ -51,8 +51,17 @@ DRIVER_CAPS = {
     "external": {"images": True, "native_compact": False, "handoff": False, "tools": False, "edits": False},
 }
 
-SPECS: dict[str, dict[str, Any]] = {}          # id -> 规整过的配置（按加载顺序）
-_loaded = False
+class _Catalog:
+    def __init__(self):
+        self.specs: dict[str, dict[str, Any]] = {}
+        self.errors: list[str] = []
+        self.loaded = False
+
+
+def _catalog() -> _Catalog:
+    return common.app_context().service("registry", _Catalog)
+
+
 _lock = threading.RLock()
 
 
@@ -339,9 +348,9 @@ def _sources():
     """(说明, 路径列表)，按优先级从低到高。"""
     out = [("presets", [] if os.environ.get("ROUNDTABLE_NO_PRESETS") else
             sorted(glob.glob(os.path.join(PRESET_DIR, "*.json"))))]
-    d = os.path.join(LOG_DIR, "agents.d")
+    d = os.path.join(common.LOG_DIR, "agents.d")
     out.append(("agents.d", sorted(glob.glob(os.path.join(d, "*.json")))))
-    one = os.path.join(LOG_DIR, "agents.json")
+    one = os.path.join(common.LOG_DIR, "agents.json")
     out.append(("agents.json", [one] if os.path.isfile(one) else []))
     env = os.environ.get("ROUNDTABLE_AGENTS")
     if env:
@@ -354,7 +363,7 @@ def _sources():
 
 def _hidden_path():
     """用户在界面上删掉的预置联系人名单（想恢复：删掉名单里的 id 或重新接入同名联系人）。"""
-    return os.path.join(LOG_DIR, "hidden_presets.json")
+    return os.path.join(common.LOG_DIR, "hidden_presets.json")
 
 
 def _hidden_ids():
@@ -369,16 +378,14 @@ def _set_hidden(ids):
     write_json(_hidden_path(), sorted(set(ids)))
 
 
-ERRORS: list[str] = []     # 读配置时出的错，界面上能看（"加了一个但没生效"时好查）
 
 
 def load():
-    """重新读一遍所有配置，返回 id -> spec。读坏的跳过并记进 ERRORS，不影响别的。"""
-    global _loaded
+    """重新读一遍所有配置，返回 id -> spec。读坏的跳过并记进 _catalog().errors，不影响别的。"""
     with _locker():
         from . import agent_settings
         saved = agent_settings.patches()
-        ERRORS[:] = []
+        _catalog().errors[:] = []
         specs = {}
         hidden = _hidden_ids()
         for i, s in enumerate(builtin()):
@@ -396,40 +403,40 @@ def load():
                             continue    # 用户在界面上删掉的预置联系人，不再出现
                         specs[spec["id"]] = spec
                 except Exception as e:
-                    ERRORS.append("%s：%s" % (os.path.basename(path), e))
-        SPECS.clear()
-        SPECS.update(specs)
-        _loaded = True
+                    _catalog().errors.append("%s：%s" % (os.path.basename(path), e))
+        _catalog().specs.clear()
+        _catalog().specs.update(specs)
+        _catalog().loaded = True
         _sync_common()
-        return dict(SPECS)
+        return dict(_catalog().specs)
 
 
 def _sync_common():
     """把启用列表原地写进 common.AIS（其它模块早就 import 了同一个 list 对象）。"""
     from . import common
-    ids = [pid for pid, s in SPECS.items() if s["enabled"]]
+    ids = [pid for pid, s in _catalog().specs.items() if s["enabled"]]
     common.AIS[:] = ids   # 一个都没装就空着：空会话有接入引导，不再塞一个用不了的幻影联系人
 
 
 def ensure():
     with _locker():
-        if not _loaded:
+        if not _catalog().loaded:
             load()
 
 
 def get(pid):
     ensure()
-    return SPECS.get(pid)
+    return _catalog().specs.get(pid)
 
 
 def all_specs():
     ensure()
-    return [dict(v) for v in SPECS.values()]
+    return [dict(v) for v in _catalog().specs.values()]
 
 
 def enabled_ids():
     ensure()
-    return [pid for pid, s in SPECS.items() if s["enabled"]]
+    return [pid for pid, s in _catalog().specs.items() if s["enabled"]]
 
 
 def default_participants():
@@ -438,8 +445,8 @@ def default_participants():
     ids = enabled_ids()
     core = [a for a in ("claude", "codex") if a in ids]
     original = core or list(ids)
-    return [pid for pid in ids if SPECS[pid].get("default_join") is True or
-            (SPECS[pid].get("default_join") is None and pid in original)]
+    return [pid for pid in ids if _catalog().specs[pid].get("default_join") is True or
+            (_catalog().specs[pid].get("default_join") is None and pid in original)]
 
 
 def public(spec):
@@ -461,14 +468,14 @@ def public(spec):
 
 def catalog():
     ensure()
-    return {"agents": [public(v) for v in SPECS.values()], "errors": list(ERRORS),
+    return {"agents": [public(v) for v in _catalog().specs.values()], "errors": list(_catalog().errors),
             "default_participants": default_participants(),
-            "active": [pid for pid, s in SPECS.items() if s["enabled"]]}
+            "active": [pid for pid, s in _catalog().specs.items() if s["enabled"]]}
 
 
 def discover_hidden_presets():
     """Find installed presets hidden from contacts without changing pairings."""
-    hidden = set(_hidden_ids()).difference(SPECS)
+    hidden = set(_hidden_ids()).difference(_catalog().specs)
     if not hidden:
         return []
     found = []
@@ -505,11 +512,11 @@ def save_agent(raw):
     """把界面上填的一份配置存成 data/agents.d/<id>.json 并立刻生效。返回 (ok, 错误)。"""
     with _locker():
         try:
-            spec = _norm(raw, len(SPECS))
-            cur = SPECS.get(spec["id"])
+            spec = _norm(raw, len(_catalog().specs))
+            cur = _catalog().specs.get(spec["id"])
             if cur and cur["builtin"]:
                 return False, "%s 是内置的，不能改" % spec["id"]
-            d = os.path.join(LOG_DIR, "agents.d")
+            d = os.path.join(common.LOG_DIR, "agents.d")
             os.makedirs(d, exist_ok=True)
             path = os.path.join(d, spec["id"] + ".json")
             write_json(path, raw)
@@ -519,7 +526,7 @@ def save_agent(raw):
         if spec["id"] in hidden:      # 重新接入被删掉的预置联系人 = 解除隐藏
             _set_hidden([x for x in hidden if x != spec["id"]])
         load()
-        if spec["id"] not in SPECS:
+        if spec["id"] not in _catalog().specs:
             return False, "存是存了，但没读出来"
         return True, ""
 
@@ -531,7 +538,7 @@ def remove_agent(pid):
 
 
 def _remove_agent(pid):
-    cur = SPECS.get(pid)
+    cur = _catalog().specs.get(pid)
     if not cur:
         return False, "没有这个 AI"
     if cur["builtin"]:
@@ -540,7 +547,7 @@ def _remove_agent(pid):
             _set_hidden(hidden + [pid])
         load()
         return True, ""
-    path = os.path.join(LOG_DIR, "agents.d", pid + ".json")
+    path = os.path.join(common.LOG_DIR, "agents.d", pid + ".json")
     if os.path.isfile(path):
         # Removing a user override must not reveal the same bundled contact again.
         hidden = _hidden_ids()
@@ -578,3 +585,12 @@ def exe_of(spec):
         if got:
             return got
     return None
+
+
+# Compatibility for callers importing paths from this module.
+def __getattr__(name: str) -> Any:
+    if name == "SPECS":
+        return _catalog().specs
+    if name == "ERRORS":
+        return _catalog().errors
+    return common.__getattr__(name)

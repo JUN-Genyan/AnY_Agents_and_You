@@ -5,8 +5,9 @@ import secrets
 import threading
 import time
 
+from . import common
 from . import access, app_settings, registry, room as R
-from .common import LOG_DIR, get_logger, is_archived, read_json, write_json
+from .common import get_logger, is_archived, read_json, write_json
 
 logger = get_logger(__name__)
 
@@ -21,11 +22,11 @@ class InviteError(Exception):
 
 
 def _path(name):
-    return os.path.join(LOG_DIR, name)
+    return os.path.join(common.LOG_DIR, name)
 
 
 def _save(name, data):
-    os.makedirs(LOG_DIR, exist_ok=True)
+    os.makedirs(common.LOG_DIR, exist_ok=True)
     write_json(_path(name), data)
 
 
@@ -281,3 +282,6 @@ def remove_guest(pid):
         guests.pop(pid, None)
         _save_guests(guests)
         return {"ok": True, "id": pid}
+
+
+__getattr__ = common.legacy_path  # legacy path imports

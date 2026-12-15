@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """文件护栏（谁占着哪个文件，跨会议）、claude 编辑前钩子来问的接口、会议室自己的 MCP 服务。"""
+from pathlib import Path
 import json, os, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 
 os.environ["ROUNDTABLE_LOG_DIR"] = tempfile.mkdtemp(prefix="rt_guard_")
@@ -9,9 +10,9 @@ from bridge.guard import FileGuard, guard
 
 WD = tempfile.mkdtemp(prefix="rt_guard_wd_")
 for n in ("a.txt", "b.txt"):
-    open(os.path.join(WD, n), "w").write("x")
+    Path(WD, n).write_text("x")
 os.makedirs(os.path.join(WD, "assets"))
-open(os.path.join(WD, "assets", "c.png"), "w").write("x")
+Path(WD, "assets", "c.png").write_text("x")
 F = lambda n: os.path.join(WD, n)
 
 R.ai_caller = lambda ai, prompt, sid, imgs, mode=None, room=None: (True, "@用户 好", sid or "s-" + ai, [])

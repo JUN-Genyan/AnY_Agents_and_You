@@ -25,6 +25,10 @@ from bridge.cli import CliError, LocalClient, main, room_path
 from bridge.cli_autostart import server_ready
 
 
+def tearDownModule():
+    DATA.cleanup()
+
+
 class CojamCliTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
