@@ -45,6 +45,25 @@ let updatePoll = null;
 let tray = null;
 let boundsSaveTimer = null;
 let workspaceQuery = `?owner_tab=${tab}&native_shell=1`;
+let lastLoadedAssetsDir = '';
+
+async function clearRendererCaches() {
+  const ses = window?.webContents?.session;
+  if (!ses) return;
+  await ses.clearCache?.().catch(() => {});
+  if (typeof ses.clearCodeCaches === 'function') {
+    await ses.clearCodeCaches({ urls: [origin] }).catch(() => {});
+  }
+}
+
+async function loadWorkspace({ forceClearCache = false } = {}) {
+  const currentDir = activeAssets();
+  if (forceClearCache || (lastLoadedAssetsDir && lastLoadedAssetsDir !== currentDir)) {
+    await clearRendererCaches();
+  }
+  lastLoadedAssetsDir = currentDir;
+  await window.loadURL(origin + '/' + workspaceQuery);
+}
 
 function setStatus(phase, message) {
   status = { phase, message };
@@ -76,7 +95,7 @@ function connect(message = '正在连接本机核心…') {
       if (closing) return;
       await core.lease(tab, 'open');
       setStatus('ready', '本机核心已连接');
-      await window.loadURL(origin + '/' + workspaceQuery);
+      await loadWorkspace();
       heartbeatTimer = setInterval(tick, 5000);
     } catch (error) {
       setStatus('error', error.message);
@@ -152,7 +171,7 @@ async function restartCoreForUpdate() {
     if (closing) return;
     await core.lease(tab, 'open');
     setStatus('ready', '本机核心已连接');
-    if (window && !window.isDestroyed()) await window.loadURL(origin + '/' + workspaceQuery);
+    if (window && !window.isDestroyed()) await loadWorkspace({ forceClearCache: true });
     heartbeatTimer = setInterval(tick, 5000);
   } catch (error) {
     setStatus('error', error.message);
@@ -185,7 +204,15 @@ function watchUpdateState(state) {
 }
 
 async function fileResponse(filename) {
-  return net.fetch(pathToFileURL(filename).href).catch(() => new Response(null, { status: 404 }));
+  try {
+    const response = await net.fetch(pathToFileURL(filename).href);
+    if (!response.ok) return response;
+    const headers = new Headers(response.headers);
+    headers.set('Cache-Control', 'no-store');
+    return new Response(response.body, { status: response.status, headers });
+  } catch {
+    return new Response(null, { status: 404 });
+  }
 }
 
 async function serve(request) {
@@ -198,13 +225,19 @@ async function serve(request) {
       `<meta name="any-browser-origin" content="${core.origin}">
       <link rel="stylesheet" href="/renderer/workspace.css">
       <script src="/renderer/workspace.js" defer></script></head>`);
-    return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp } });
+    return new Response(html, { headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': csp,
+      'Cache-Control': 'no-store',
+    } });
   }
   if (route === '/renderer/startup.html') {
     let page = await fileResponse(path.join(renderer, 'startup.html'));
     if (!page.ok) page = await fileResponse(path.join(__dirname, 'startup-fallback.html'));
     return new Response(page.body, { status: page.status, headers: {
-      'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp,
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': csp,
+      'Cache-Control': 'no-store',
     } });
   }
   if (/^\/renderer\/[\w.-]+$/.test(route) && !route.endsWith('.html')) {
@@ -360,7 +393,8 @@ function destroyTray() {
 function ensureTray() {
   if (tray) return tray;
   try {
-    const iconFile = path.join(defaultAssets, 'static', 'icon-192.png');
+    const activeIcon = path.join(activeAssets(), 'static', 'icon-192.png');
+    const iconFile = fsSync.existsSync(activeIcon) ? activeIcon : path.join(defaultAssets, 'static', 'icon-192.png');
     const img = nativeImage.createFromPath(iconFile);
     tray = new Tray(img.isEmpty() ? img : img.resize({ width: 16, height: 16 }));
     tray.setToolTip('AnY · 本地多 AI 协作工作台');

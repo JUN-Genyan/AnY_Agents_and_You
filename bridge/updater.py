@@ -174,6 +174,13 @@ def _current_log_dir() -> str | None:
         return None
 
 
+def _is_electron_hosted_core() -> bool:
+    return (
+        Path(sys.executable).name.lower() in ('anycore', 'anycore.exe')
+        and os.environ.get('ROUNDTABLE_OWNER_LIFECYCLE') == '1'
+    )
+
+
 def _bundle_root() -> tuple[Path | None, str]:
     return pal.bundle_install_root(
         frozen=getattr(sys, 'frozen', False),
@@ -335,7 +342,7 @@ def _select_release(manifest: dict[str, Any], *, macos: bool) -> dict[str, Any]:
             'bundle_runtime_abi': bundle['runtime_abi'],
             'app_dir': str(app_dir),
             'bundle_mode': bundle_mode,
-            'hot_restart': bundle_mode in ('windows_electron', 'macos_electron'),
+            'hot_restart': bundle_mode in ('windows_electron', 'macos_electron') or _is_electron_hosted_core(),
             'portable_exe': False,
         }
 
@@ -573,7 +580,11 @@ def _start_bundle_install(release: dict[str, Any], stop_backend: Any) -> dict[st
 
     proc = None
     try:
-        if bundle_mode == 'portable':
+        electron_hosted = bundle_mode in ('windows_electron', 'macos_electron') or _is_electron_hosted_core()
+        if electron_hosted:
+            if os.environ.get('ROUNDTABLE_OWNER_LIFECYCLE') != '1':
+                raise ValueError('当前窗口壳未托管后台进程，请退出后重新打开完成更新。')
+        elif bundle_mode == 'portable':
             environment = dict(
                 os.environ,
                 ANY_UPDATE_CORE_PID=str(os.getpid()),
@@ -581,7 +592,7 @@ def _start_bundle_install(release: dict[str, Any], stop_backend: Any) -> dict[st
             )
             encoded = base64.b64encode(_PORTABLE_BUNDLE_RELAUNCH.encode('utf-16le')).decode('ascii')
             proc = pal.launch_hidden_powershell(encoded, environment, popen=subprocess.Popen)
-        elif not (bundle_mode in ('windows_electron', 'macos_electron') and os.environ.get('ROUNDTABLE_OWNER_LIFECYCLE') == '1'):
+        else:
             raise ValueError('当前窗口壳未托管后台进程，请退出后重新打开完成更新。')
 
         STATE.update(state='restarting', error='')

@@ -67,24 +67,50 @@ def resolve_data_dir(
     return (exe.parent / "data").resolve()
 
 
-def read_base_runtime_abi(
+def _version_key(raw: Any) -> tuple[int, ...] | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    parts = text.split(".")
+    if not all(part.isdigit() for part in parts):
+        return None
+    return tuple(int(part) for part in parts)
+
+
+def _is_newer_version(candidate: Any, base_version: str | None) -> bool:
+    if not base_version:
+        return True
+    cand_key = _version_key(candidate)
+    base_key = _version_key(base_version)
+    if cand_key is None or base_key is None:
+        return False
+    return cand_key > base_key
+
+
+def read_base_runtime_info(
     frozen: bool,
     *,
     meipass: str | None = None,
     root_dir: Path | None = None,
-) -> int:
-    """Read RUNTIME_ABI from the frozen base or repo without leaving bridge.* in sys.modules."""
+) -> tuple[int, str]:
+    """Read (RUNTIME_ABI, VERSION) from the frozen base or repo without leaving bridge.* in sys.modules."""
     base = Path(meipass) if (frozen and meipass) else (root_dir or Path(__file__).resolve().parent)
     version_file = base / "bridge" / "version.py"
     if version_file.is_file():
         try:
             tree = ast.parse(version_file.read_text(encoding="utf-8"))
+            abi_val: int | None = None
+            ver_val = ""
             for node in tree.body:
                 if isinstance(node, ast.Assign):
                     for target in node.targets:
-                        if isinstance(target, ast.Name) and target.id == "RUNTIME_ABI":
-                            if isinstance(node.value, ast.Constant) and isinstance(node.value.value, int):
-                                return int(node.value.value)
+                        if isinstance(target, ast.Name) and isinstance(node.value, ast.Constant):
+                            if target.id == "RUNTIME_ABI" and isinstance(node.value.value, int):
+                                abi_val = int(node.value.value)
+                            elif target.id == "VERSION" and isinstance(node.value.value, str):
+                                ver_val = str(node.value.value).strip()
+            if abi_val is not None:
+                return abi_val, ver_val
         except (OSError, SyntaxError, ValueError):
             pass
     if frozen:
@@ -92,13 +118,24 @@ def read_base_runtime_abi(
             import bridge.version as base_version
 
             abi = getattr(base_version, "RUNTIME_ABI", 1)
-            return int(abi) if isinstance(abi, int) else 1
+            ver = getattr(base_version, "VERSION", "")
+            return (int(abi) if isinstance(abi, int) else 1), (str(ver).strip() if isinstance(ver, str) else "")
         except Exception:
-            return 1
+            return 1, ""
         finally:
             sys.modules.pop("bridge.version", None)
             sys.modules.pop("bridge", None)
-    return 1
+    return 1, ""
+
+
+def read_base_runtime_abi(
+    frozen: bool,
+    *,
+    meipass: str | None = None,
+    root_dir: Path | None = None,
+) -> int:
+    """Read RUNTIME_ABI from the frozen base or repo without leaving bridge.* in sys.modules."""
+    return read_base_runtime_info(frozen, meipass=meipass, root_dir=root_dir)[0]
 
 
 def read_state(app_dir: Path) -> dict[str, Any]:
@@ -160,7 +197,13 @@ def _is_link(path: Path) -> bool:
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
-def verify_generation(gen_dir: Path, expected_sha256: str, base_runtime_abi: int) -> dict[str, Any]:
+def verify_generation(
+    gen_dir: Path,
+    expected_sha256: str,
+    base_runtime_abi: int,
+    *,
+    base_version: str | None = None,
+) -> dict[str, Any]:
     """Verify .complete, BUNDLE.json, and all CHECKSUMS.json entries for a bundle generation."""
     if not gen_dir.is_dir() or _is_link(gen_dir):
         raise ValueError("热更目录不存在或无效")
@@ -191,6 +234,8 @@ def verify_generation(gen_dir: Path, expected_sha256: str, base_runtime_abi: int
     api_revision = meta.get("api_revision")
     if not version or type(api_revision) is not int or api_revision < 1:
         raise ValueError("BUNDLE.json 版本信息无效")
+    if not _is_newer_version(version, base_version):
+        raise ValueError("BUNDLE.json 版本不高于当前底座")
 
     checksums = json.loads(checksums_path.read_text(encoding="utf-8"))
     if not isinstance(checksums, dict) or not checksums:
@@ -246,11 +291,24 @@ def _valid_entry_dir(app_dir: Path, entry: Any) -> Path | None:
     return app_dir.resolve() / name  # Keep the leaf intact for the link check.
 
 
-def _rollback_state(state: dict[str, Any], app_dir: Path, base_runtime_abi: int) -> dict[str, Any]:
+def _entry_matches_base(entry: Any, base_runtime_abi: int, base_version: str | None = None) -> bool:
+    return (
+        isinstance(entry, dict)
+        and entry.get("runtime_abi") == base_runtime_abi
+        and _is_newer_version(entry.get("version"), base_version)
+    )
+
+
+def _rollback_state(
+    state: dict[str, Any],
+    app_dir: Path,
+    base_runtime_abi: int,
+    base_version: str | None = None,
+) -> dict[str, Any]:
     prev = state.get("previous")
     next_state = dict(state)
     next_state["pending"] = None
-    if isinstance(prev, dict) and prev.get("runtime_abi") == base_runtime_abi:
+    if _entry_matches_base(prev, base_runtime_abi, base_version):
         next_state["active"] = prev
         next_state["previous"] = None
     else:
@@ -266,6 +324,9 @@ def activate_bundle(
     base_runtime_abi: int,
     environ: MutableMapping[str, str] | None = None,
     sys_path: list[str] | None = None,
+    *,
+    base_version: str | None = None,
+    track_pending: bool = True,
 ) -> Path | None:
     """Validate and activate the current bundle generation before bridge.* is imported."""
     env = os.environ if environ is None else environ
@@ -280,24 +341,28 @@ def activate_bundle(
     if not isinstance(active, dict):
         return None
 
-    if active.get("runtime_abi") != base_runtime_abi:
+    if not _entry_matches_base(active, base_runtime_abi, base_version):
         prev = state.get("previous")
+        candidate = prev if _entry_matches_base(prev, base_runtime_abi, base_version) else None
         cleaned = {
-            "active": None,
-            "previous": prev if isinstance(prev, dict) and prev.get("runtime_abi") == base_runtime_abi else None,
+            "active": candidate,
+            "previous": None,
             "pending": None,
         }
         try:
             write_state_atomic(app_dir, cleaned)
         except OSError:
             pass
-        return None
+        state = cleaned
+        active = state.get("active")
+        if not isinstance(active, dict):
+            return None
 
     pending = state.get("pending")
     if isinstance(pending, dict) and pending.get("dir") == active.get("dir"):
         attempts = _safe_attempts(pending.get("attempts"))
         if attempts >= _MAX_PENDING_ATTEMPTS:
-            state = _rollback_state(state, app_dir, base_runtime_abi)
+            state = _rollback_state(state, app_dir, base_runtime_abi, base_version)
             active = state.get("active")
             if not isinstance(active, dict):
                 return None
@@ -310,13 +375,13 @@ def activate_bundle(
         try:
             if gen_dir is None:
                 raise ValueError("热更目录名无效")
-            verify_generation(gen_dir, str(active.get("sha256") or ""), base_runtime_abi)
+            verify_generation(gen_dir, str(active.get("sha256") or ""), base_runtime_abi, base_version=base_version)
         except (OSError, ValueError):
-            state = _rollback_state(state, app_dir, base_runtime_abi)
+            state = _rollback_state(state, app_dir, base_runtime_abi, base_version)
             continue
 
         pending = state.get("pending")
-        if isinstance(pending, dict) and pending.get("dir") == active.get("dir"):
+        if track_pending and isinstance(pending, dict) and pending.get("dir") == active.get("dir"):
             updated = dict(state)
             updated["pending"] = {"dir": active["dir"], "attempts": _safe_attempts(pending.get("attempts")) + 1}
             try:

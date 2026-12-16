@@ -811,6 +811,53 @@ class Updates(unittest.TestCase):
                 self.assertTrue(web.stop_idle_for_update(Mock(), on_abort=aborted_event.set))
                 self.assertTrue(aborted_event.wait(2))
 
+    def test_portable_electron_core_uses_owner_hot_restart_without_relaunch_helper(self):
+        bundle_bytes = self._make_bundle_zip(version='99.0.1', runtime_abi=updater.RUNTIME_ABI)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / 'portable-data'
+            app_dir = data_dir / 'app'
+            core = root / 'temp-unpack' / 'resources' / 'core' / 'AnYCore.exe'
+            core.parent.mkdir(parents=True)
+            core.write_bytes(b'core')
+
+            manifest = dict(
+                self.manifest(),
+                runtime_abi=updater.RUNTIME_ABI,
+                bundle={
+                    'version': '99.0.1',
+                    'api_revision': updater.API_REVISION,
+                    'runtime_abi': updater.RUNTIME_ABI,
+                    'url': updater.DOWNLOAD_ROOT + 'AnY-App-99.0.1.zip',
+                    'sha256': hashlib.sha256(bundle_bytes).hexdigest(),
+                    'size': len(bundle_bytes),
+                    'notes': 'bundle note',
+                },
+            )
+            old_state = dict(updater.STATE)
+            old_release = updater.RELEASE
+            self.addCleanup(lambda: (updater.STATE.clear(), updater.STATE.update(old_state), setattr(updater, 'RELEASE', old_release)))
+
+            with patch.object(updater.sys, 'platform', 'win32'), \
+                 patch.object(updater.sys, 'frozen', True, create=True), \
+                 patch.object(updater.sys, 'executable', str(core)), \
+                 patch.dict('os.environ', {
+                     'PORTABLE_EXECUTABLE_DIR': str(root),
+                     'ROUNDTABLE_OWNER_LIFECYCLE': '1',
+                 }, clear=False), \
+                 patch('bridge.common.LOG_DIR', str(data_dir)), \
+                 patch.object(updater, '_open', return_value=io.BytesIO(bundle_bytes)), \
+                 patch.object(updater.pal, 'launch_hidden_powershell') as relaunch_mock:
+                selected = updater._select_release(updater.parse_manifest(manifest), macos=False)
+                self.assertEqual(selected['update_mode'], 'bundle')
+                self.assertTrue(selected['hot_restart'])
+                updater.RELEASE = selected
+                updater.STATE.update(state='downloading', update_mode='bundle', hot_restart=True)
+                updater._download(selected, str(app_dir))
+                res = updater.start_install(lambda on_abort=None: True)
+                self.assertEqual(res['state'], 'restarting')
+                relaunch_mock.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

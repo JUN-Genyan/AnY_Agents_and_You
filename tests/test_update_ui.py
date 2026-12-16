@@ -253,5 +253,47 @@ vm.runInContext(fs.readFileSync('static/update.js','utf8'),ctx);
         r = subprocess.run(['node', '-e', code], cwd=root, capture_output=True, text=True, timeout=15)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    @unittest.skipUnless(shutil.which('node'), 'Node is needed for the update UI test')
+    def test_fast_bundle_shutdown_during_download_poll_transitions_to_restarting(self):
+        root = Path(__file__).resolve().parents[1]
+        code = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const elements={};
+function node(id){return elements[id]||=({innerHTML:'',textContent:'',disabled:false,hidden:true,classList:{toggle(){}},insertAdjacentHTML(){}})}
+const reported=[];
+let reloaded=false;
+const timers=[];
+let phase='downloading';
+const ctx=vm.createContext({
+  document:{getElementById:node},esc:String,showModal(){},hideModal(){},confirm:()=>true,
+  window:{anyDesktop:{reportUpdateState:s=>reported.push(s)}},
+  location:{reload(){reloaded=true}},
+  setTimeout:(fn,ms)=>{timers.push([fn,ms]);return timers.length;},clearTimeout(){},
+  fetch:async(url)=>{
+    if(url==='/api/update/check'){
+      return {ok:true,json:async()=>({state:'available',current:'2.9.0',latest:'2.9.1',size:100,can_install:true,update_mode:'bundle',hot_restart:true})};
+    }
+    if(url==='/api/update/status'){
+      throw Error('ECONNREFUSED');
+    }
+    throw Error('unexpected '+url);
+  },
+  post:async()=>{phase='downloading';return [true,{state:phase,current:'2.9.0',latest:'2.9.1',size:100,can_install:true,update_mode:'bundle',hot_restart:true}];}
+});
+vm.runInContext(fs.readFileSync('static/update.js','utf8'),ctx);
+(async()=>{
+  node('updateApp').onclick();
+  await new Promise(r=>global.setTimeout(r,10));
+  await node('updateDownload').onclick();
+  const pollTimer=timers[timers.length-1];
+  await pollTimer[0]();
+  assert.ok(reported.includes('restarting'));
+  assert.equal(node('updateContent').textContent,'');
+  assert.equal(reloaded,false);
+})().catch(e=>{console.error(e);process.exitCode=1});
+'''
+        r = subprocess.run(['node', '-e', code], cwd=root, capture_output=True, text=True, timeout=15)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
 
 if __name__ == '__main__': unittest.main()

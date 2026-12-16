@@ -61,7 +61,7 @@ async function test() {
     const baseAssets = path.join(tmp, 'resources', 'ui');
     const dataDir = path.join(tmp, 'data');
     const appDir = path.join(dataDir, 'app');
-    writeVersionPy(baseVersion, '2.9.0', 3, 1);
+    writeVersionPy(baseVersion, '2.8.8', 3, 1);
     fs.mkdirSync(baseAssets, { recursive: true });
     fs.writeFileSync(path.join(baseAssets, 'index.html'), 'base', 'utf8');
 
@@ -103,7 +103,7 @@ async function test() {
     assert.equal(resolved.isBundle, false);
 
     // 5. Tampered index.html fails CHECKSUMS.json and falls back to valid previous
-    writeVersionPy(baseVersion, '2.9.0', 3, 1);
+    writeVersionPy(baseVersion, '2.8.8', 3, 1);
     fs.writeFileSync(path.join(genDir, 'index.html'), 'tampered!', 'utf8');
     resolved = coreMod.resolveBundleState(dataDir, baseVersion, baseAssets, { isPackaged: true });
     assert.equal(resolved.isBundle, true);
@@ -147,7 +147,7 @@ async function test() {
       ? path.join(tmp, 'Library', 'Application Support', 'AnY')
       : path.join(fakeRoot, 'data');
     const fakeAppDir = path.join(fakeData, 'app');
-    writeVersionPy(path.join(resDir, 'version.py'), '2.9.0', 3, 1);
+    writeVersionPy(path.join(resDir, 'version.py'), '2.8.8', 3, 1);
     fs.mkdirSync(path.dirname(coreExe), { recursive: true });
     fs.writeFileSync(coreExe, '', 'utf8');
     const pPrev = writeValidGen(fakeAppDir, 'release-2.8.9-bbbbbbbbbbbb', '2.8.9', 1, 'b'.repeat(64), 'prev');
@@ -209,10 +209,29 @@ async function test() {
       Object.defineProperty(process, 'execPath', { value: oldExecPath, configurable: true });
     }
 
-    // 8. main.cjs wires restarting state without app.quit
+    // 8. main.cjs wires restarting state, no-store cache headers and cache clearing
     const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'main.cjs'), 'utf8');
     assert.match(mainSrc, /restartCoreForUpdate/);
     assert.match(mainSrc, /activeAssetsDir/);
+    assert.match(mainSrc, /clearRendererCaches/);
+    assert.match(mainSrc, /'Cache-Control': 'no-store'/);
+
+    // 9. Newer base version ignores older hot bundle with the same runtime_abi
+    writeValidGen(appDir, 'release-2.8.9-bbbbbbbbbbbb', '2.8.9', 1, 'b'.repeat(64), 'prev');
+    writeValidGen(appDir, 'release-2.9.1-aaaaaaaaaaaa', '2.9.1', 1, 'a'.repeat(64), 'hot');
+    fs.writeFileSync(
+      path.join(appDir, 'state.json'),
+      JSON.stringify({
+        active: { dir: 'release-2.9.1-aaaaaaaaaaaa', version: '2.9.1', api_revision: 3, runtime_abi: 1, sha256: 'a'.repeat(64) },
+        previous: { dir: 'release-2.8.9-bbbbbbbbbbbb', version: '2.8.9', api_revision: 3, runtime_abi: 1, sha256: 'b'.repeat(64) },
+        pending: null,
+      }),
+      'utf8'
+    );
+    writeVersionPy(baseVersion, '2.9.2', 3, 1);
+    resolved = coreMod.resolveBundleState(dataDir, baseVersion, baseAssets, { isPackaged: true });
+    assert.equal(resolved.isBundle, false);
+    assert.equal(resolved.assetsDir, baseAssets);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

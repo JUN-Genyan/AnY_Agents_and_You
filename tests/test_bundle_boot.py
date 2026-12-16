@@ -287,6 +287,107 @@ class BundleBootTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     bridge_boot.verify_generation(gen, "a" * 64, 1)
 
+    def test_base_version_rejects_older_bundle_even_with_matching_runtime_abi(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            app_dir = data_dir / "app"
+            _write_generation(app_dir, "release-2.8.9-bbbbbbbbbbbb", version="2.8.9", runtime_abi=2, bundle_sha="b" * 64)
+            _write_generation(app_dir, "release-2.9.0-aaaaaaaaaaaa", version="2.9.0", runtime_abi=2, bundle_sha="a" * 64)
+            (app_dir / "state.json").write_text(
+                json.dumps(
+                    {
+                        "active": {
+                            "dir": "release-2.9.0-aaaaaaaaaaaa",
+                            "version": "2.9.0",
+                            "api_revision": 3,
+                            "runtime_abi": 2,
+                            "sha256": "a" * 64,
+                        },
+                        "previous": {
+                            "dir": "release-2.8.9-bbbbbbbbbbbb",
+                            "version": "2.8.9",
+                            "api_revision": 3,
+                            "runtime_abi": 2,
+                            "sha256": "b" * 64,
+                        },
+                        "pending": None,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env = {"ROUNDTABLE_LOG_DIR": str(data_dir)}
+            path_list: list[str] = []
+            self.assertIsNone(
+                bridge_boot.activate_bundle(
+                    True,
+                    str(Path(tmp) / "AnYCore.exe"),
+                    2,
+                    environ=env,
+                    sys_path=path_list,
+                    base_version="2.9.0",
+                )
+            )
+            self.assertEqual(path_list, [])
+            saved = json.loads((app_dir / "state.json").read_text(encoding="utf-8"))
+            self.assertIsNone(saved.get("active"))
+            self.assertIsNone(saved.get("previous"))
+
+    def test_roundtable_subcommands_activate_bundle_before_importing_bridge(self):
+        import roundtable
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            app_dir = data_dir / "app"
+            gen = _write_generation(
+                app_dir,
+                "release-9.9.9-aaaaaaaaaaaa",
+                version="9.9.9",
+                runtime_abi=2,
+                bundle_sha="a" * 64,
+                files={
+                    "bridge/detached_jobs.py": b"def main(args):\n    print('HOT_DETACHED:' + ','.join(args))\n    return 0\n"
+                },
+            )
+            (app_dir / "state.json").write_text(
+                json.dumps(
+                    {
+                        "active": {
+                            "dir": gen.name,
+                            "version": "9.9.9",
+                            "api_revision": 3,
+                            "runtime_abi": 2,
+                            "sha256": "a" * 64,
+                        },
+                        "previous": None,
+                        "pending": {"dir": gen.name, "attempts": 0},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            calls: list[tuple[bool, str | None]] = []
+            real_activate = bridge_boot.activate_bundle
+
+            def spy_activate(frozen, exe, abi, **kwargs):
+                calls.append((bool(kwargs.get("track_pending", True)), kwargs.get("base_version")))
+                return real_activate(frozen, exe, abi, **kwargs)
+
+            fake_mod = types.ModuleType("bridge.detached_jobs")
+            fake_mod.main = lambda _args: 0
+            with patch.object(roundtable, "ensure_stdio"), \
+                 patch.object(sys, "frozen", True, create=True), \
+                 patch.object(sys, "_MEIPASS", str(Path(tmp) / "meipass"), create=True), \
+                 patch.object(sys, "argv", ["AnYCore.exe", "detached-job", "job.json"]), \
+                 patch.object(bridge_boot, "read_base_runtime_info", return_value=(2, "2.8.82")), \
+                 patch.object(bridge_boot, "activate_bundle", side_effect=spy_activate), \
+                 patch.dict(os.environ, {"ROUNDTABLE_LOG_DIR": str(data_dir)}, clear=False), \
+                 patch.dict(sys.modules, {"bridge.detached_jobs": fake_mod}):
+                with self.assertRaises(SystemExit) as ctx:
+                    roundtable.main()
+                self.assertEqual(ctx.exception.code, 0)
+            self.assertEqual(calls, [(False, "2.8.82")])
+            saved = json.loads((app_dir / "state.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["pending"]["attempts"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

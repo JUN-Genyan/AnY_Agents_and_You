@@ -47,10 +47,36 @@ def ensure_stdio():
     sys.stdout = sys.stderr = stream
 
 
+_SUBCOMMANDS = frozenset(
+    ("member", "member-ui", "hook-codex", "detached-job", "mcp-stdio", "install", "join", "doctor", "agents")
+)
+
+
+def _activate_frozen_bundle(*, track_pending: bool) -> None:
+    """Activate verified hot-updated bundle before importing any bridge.* submodule."""
+    if not getattr(sys, "frozen", False):
+        return
+    import bridge_boot
+
+    base_abi, base_version = bridge_boot.read_base_runtime_info(
+        True,
+        meipass=getattr(sys, "_MEIPASS", None),
+        root_dir=Path(__file__).resolve().parent,
+    )
+    bridge_boot.activate_bundle(
+        True,
+        sys.executable,
+        base_abi,
+        base_version=base_version or None,
+        track_pending=track_pending,
+    )
+
+
 def main():
     ensure_stdio()
     args = sys.argv[1:]
     cmd = args[0].lower() if args else ""
+    _activate_frozen_bundle(track_pending=cmd not in _SUBCOMMANDS)
     if cmd == "member":
         from bridge.member import main as member_main
         raise SystemExit(member_main(args[1:]))
@@ -78,15 +104,6 @@ def main():
         for s in registry.all_specs():
             print("%-12s %-8s %s" % (s["id"], s["driver"], "启用" if s["enabled"] else "没启用"))
         raise SystemExit(0)
-    if getattr(sys, "frozen", False):
-        import bridge_boot
-
-        base_abi = bridge_boot.read_base_runtime_abi(
-            True,
-            meipass=getattr(sys, "_MEIPASS", None),
-            root_dir=Path(__file__).resolve().parent,
-        )
-        bridge_boot.activate_bundle(True, sys.executable, base_abi)
     trace_boot = os.environ.get("ROUNDTABLE_CORE_BOOT_LOG") == "1"
     if trace_boot:
         print("正在加载 AnY 核心。", flush=True)

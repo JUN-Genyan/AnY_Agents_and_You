@@ -108,7 +108,21 @@
       try{
         render(await get('/api/update/status'));
       }catch(e){
-        if(latest&&latest.state==='restarting'){timer=setTimeout(step,1000);return}
+        const fastBundleRestart=latest&&latest.state==='downloading'&&latest.update_mode==='bundle'&&latest.can_install;
+        if(latest&&(latest.state==='restarting'||fastBundleRestart)){
+          if(fastBundleRestart){
+            latest=Object.assign({},latest,{state:'restarting'});
+            syncEntry(latest);
+          }
+          if(!(typeof window!=='undefined'&&window.anyDesktop)){
+            try{
+              const info=await get('/api/server/info');
+              if(info&&info.app==='AI Bridge'){location.reload();return}
+            }catch{}
+          }
+          restartTries++;
+          if(restartTries<30){timer=setTimeout(step,1000);return}
+        }
         const box=document.getElementById('updateContent');
         if(box)box.textContent='无法获取下载状态，请检查后台是否运行。';
       }

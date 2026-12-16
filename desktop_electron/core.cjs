@@ -158,11 +158,39 @@ function isSafeRelPath(rel) {
   return parts;
 }
 
-function isValidGenerationDir(appDir, entry, expectedAbi) {
+function parseVersionParts(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const parts = text.split('.');
+  if (!parts.every(part => /^\d+$/.test(part))) return null;
+  return parts.map(Number);
+}
+
+function compareVersions(left, right) {
+  const a = parseVersionParts(left);
+  const b = parseVersionParts(right);
+  if (!a || !b) return null;
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const av = a[i] || 0;
+    const bv = b[i] || 0;
+    if (av !== bv) return av > bv ? 1 : -1;
+  }
+  return 0;
+}
+
+function isNewerBundleVersion(bundleVersion, baseVersion) {
+  if (!baseVersion) return true;
+  const cmp = compareVersions(bundleVersion, baseVersion);
+  return cmp !== null && cmp > 0;
+}
+
+function isValidGenerationDir(appDir, entry, expectedAbi, baseVersion = '') {
   if (!entry || typeof entry !== 'object') return null;
   const dirName = String(entry.dir || '');
   if (!/^release-[0-9A-Za-z._-]+$/.test(dirName)) return null;
   if (entry.runtime_abi !== expectedAbi) return null;
+  if (!isNewerBundleVersion(entry.version, baseVersion)) return null;
   const genDir = path.join(appDir, dirName);
   const completeFile = path.join(genDir, '.complete');
   const versionFile = path.join(genDir, 'bridge', 'version.py');
@@ -183,6 +211,7 @@ function isValidGenerationDir(appDir, entry, expectedAbi) {
   try {
     const meta = JSON.parse(fs.readFileSync(bundleJson, 'utf8'));
     if (meta?.app !== 'AnY' || meta?.runtime_abi !== expectedAbi) return null;
+    if (!isNewerBundleVersion(meta?.version, baseVersion)) return null;
     const checksums = JSON.parse(fs.readFileSync(checksumsFile, 'utf8'));
     if (!checksums || typeof checksums !== 'object' || Array.isArray(checksums)) return null;
     for (const required of ['BUNDLE.json', 'index.html', 'bridge/version.py']) {
@@ -237,11 +266,11 @@ function resolveBundleState(dataDir, baseVersionFile, baseAssetsDir, options = {
     state.active && pending && pending.dir === state.active.dir && Number(pending.attempts || 0) >= 2
   );
   if (state.active && !attemptsBlocked) {
-    const valid = isValidGenerationDir(appDir, state.active, baseMeta.runtimeAbi);
+    const valid = isValidGenerationDir(appDir, state.active, baseMeta.runtimeAbi, baseMeta.version);
     if (valid) return { isBundle: true, versionFile: valid.versionFile, assetsDir: valid.genDir };
   }
   if (state.previous) {
-    const prevValid = isValidGenerationDir(appDir, state.previous, baseMeta.runtimeAbi);
+    const prevValid = isValidGenerationDir(appDir, state.previous, baseMeta.runtimeAbi, baseMeta.version);
     if (prevValid) return { isBundle: true, versionFile: prevValid.versionFile, assetsDir: prevValid.genDir };
   }
   return fallback;
@@ -259,7 +288,7 @@ function rollbackPendingBundle(dataDir, baseVersionFile) {
   if (!state || !state.active || !state.pending || state.pending.dir !== state.active.dir) return false;
   const appDir = path.join(dataDir, 'app');
   const prev = state.previous;
-  const prevValid = isValidGenerationDir(appDir, prev, baseMeta.runtimeAbi);
+  const prevValid = isValidGenerationDir(appDir, prev, baseMeta.runtimeAbi, baseMeta.version);
   const nextState = {
     active: prevValid ? prev : null,
     previous: null,
@@ -437,20 +466,25 @@ function createCore(app) {
     if (child) {
       await waitChildExit(15000);
     } else {
-      const deadline = Date.now() + 6000;
+      const deadline = Date.now() + 15000;
+      let stopped = false;
       while (Date.now() < deadline) {
         try {
           const alive = await identity();
-          if (!alive) break;
-        } catch {
-          break;
+          if (!alive) { stopped = true; break; }
+        } catch (error) {
+          if (!error?.portOccupied) { stopped = true; break; }
         }
         await delay(200);
       }
-      try {
-        if (await identity()) throw Error('本机核心由外部启动，请关闭旧窗口或终端后重新打开。');
-      } catch (err) {
-        if (err.message.includes('外部启动')) throw err;
+      if (!stopped) {
+        try {
+          if (await identity()) throw Error('本机核心由外部启动，请关闭旧窗口或终端后重新打开。');
+        } catch (err) {
+          if (err.message.includes('外部启动') || err.portOccupied) {
+            throw Error('本机核心由外部启动，请关闭旧窗口或终端后重新打开。');
+          }
+        }
       }
     }
     child = null;
