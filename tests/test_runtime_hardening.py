@@ -115,6 +115,22 @@ class PlatformTests(unittest.TestCase):
 
 
 class NetworkTests(unittest.TestCase):
+    def test_shutdown_sentinels_fit_even_before_busy_workers_dequeue(self):
+        class Server(web.ExclusiveServer):
+            max_workers = 2
+
+        with Server(("127.0.0.1", 0), web.Handler) as server:
+            with patch("bridge.http_server.common.context_thread"):
+                for _ in range(server.max_workers):
+                    server.process_request(Mock(), ("127.0.0.1", 1))
+                server.server_close()
+                server.server_close()
+                self.assertEqual(server._requests.qsize(), 2 * server.max_workers)
+                for _ in range(server.max_workers):
+                    self.assertIsNotNone(server._requests.get_nowait())
+                for _ in range(server.max_workers):
+                    self.assertIsNone(server._requests.get_nowait())
+
     def test_long_polls_leave_capacity_and_release_on_failure(self):
         from bridge import mcp, members
 

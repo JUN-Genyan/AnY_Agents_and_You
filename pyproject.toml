@@ -70,6 +70,7 @@ warn_return_any = true
 no_implicit_optional = true
 
 [tool.ruff]
+extend-exclude = [".agents", ".testtmp", ".test-tmp*"]
 target-version = "py312"
 
 [tool.ruff.lint]

@@ -32,7 +32,7 @@ class BoundedServer(ThreadingHTTPServer):
 
     def __init__(self, *args, **kwargs):
         self.context = common.app_context()
-        self._requests: queue.Queue = queue.Queue(maxsize=self.max_workers)
+        self._requests: queue.Queue = queue.Queue()  # _inflight limits sockets, never shutdown sentinels
         self._pool_lock = threading.Lock()
         # Reserve a quarter of the pool for short requests, including shutdown.
         self._poll_slots = threading.BoundedSemaphore(max(1, self.max_workers * 3 // 4))
@@ -115,7 +115,7 @@ class BoundedServer(ThreadingHTTPServer):
                 return
             self._closing = True
         for _ in range(self._workers):
-            self._requests.put(None)
+            self._requests.put_nowait(None)
 
     def process_request_thread(self, request, client_address):
         conn = request
