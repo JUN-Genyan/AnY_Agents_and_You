@@ -44,6 +44,8 @@ jobs:
       cli_version: ${{ steps.assemble.outputs.cli_version }}
       cli_commit: ${{ steps.assemble.outputs.cli_commit }}
       cli_sha: ${{ steps.assemble.outputs.cli_sha }}
+      mcp_sha: ${{ steps.assemble.outputs.mcp_sha }}
+      python_sha: ${{ steps.assemble.outputs.python_sha }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -373,6 +375,8 @@ jobs:
           "cli_version=$cliVersion" >> $env:GITHUB_OUTPUT
           "cli_commit=$cliCommit" >> $env:GITHUB_OUTPUT
           "cli_sha=$cliHash" >> $env:GITHUB_OUTPUT
+          "mcp_sha=$mcpHash" >> $env:GITHUB_OUTPUT
+          "python_sha=$macHash" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-pages-artifact@v3
         if: steps.version.outputs.ready == 'true'
         with:
@@ -423,7 +427,7 @@ jobs:
           intel_pid=$!
           wait "$apple_pid"
           wait "$intel_pid"
-      - name: Verify the live Windows packages and CLI archive
+      - name: Verify live download links, Windows, CLI, MCP and Python packages
         env:
           PAGES_URL: ${{ steps.deployment.outputs.page_url }}
           WINDOWS_VERSION: ${{ needs.build.outputs.windows_version }}
@@ -435,6 +439,8 @@ jobs:
           CLI_VERSION: ${{ needs.build.outputs.cli_version }}
           CLI_COMMIT: ${{ needs.build.outputs.cli_commit }}
           CLI_SHA: ${{ needs.build.outputs.cli_sha }}
+          MCP_SHA: ${{ needs.build.outputs.mcp_sha }}
+          PYTHON_SHA: ${{ needs.build.outputs.python_sha }}
         run: |
           set -euo pipefail
           base=${PAGES_URL%/}
@@ -471,3 +477,18 @@ jobs:
           test "$(cd AnY-CLI && python3 -m bridge.cli --version)" = "AnY CLI $CLI_VERSION"
           wait "$setup_pid"
           wait "$portable_pid"
+          fetch index.html
+          fetch download.html
+          fetch macos-update.json
+          grep -Fq "downloads/$setup" index.html
+          for link in "$setup" "$portable" AnY-MCP.zip AnY-macOS-Python.zip; do
+            grep -Fq "downloads/$link" download.html
+          done
+          mcp_size=$(jq -er --arg sha "$MCP_SHA" '.mcp | select(.sha256 == $sha).size' manifest.json)
+          python_size=$(jq -er --arg sha "$PYTHON_SHA" '.macos.python | select(.sha256 == $sha).size' manifest.json)
+          jq -e --arg sha "$PYTHON_SHA" --argjson size "$python_size" '.sha256 == $sha and .size == $size' macos-update.json
+          verify downloads/AnY-MCP.zip "$MCP_SHA" "$mcp_size"
+          verify downloads/AnY-macOS-Python.zip "$PYTHON_SHA" "$python_size"
+          unzip -tq AnY-MCP.zip
+          unzip -tq AnY-macOS-Python.zip
+          sha256sum "$setup" "$portable" "$cli" "AnY-App-$BUNDLE_VERSION.zip" AnY-MCP.zip AnY-macOS-Python.zip

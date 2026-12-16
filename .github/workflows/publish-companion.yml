@@ -1,0 +1,83 @@
+name: Publish macOS Python and MCP companion packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft_id:
+        description: Empty prerelease draft targeting the verified bundle commit
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: companion-${{ inputs.draft_id }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DRAFT_ID: ${{ inputs.draft_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Match the empty draft to a published bundle on main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$DRAFT_ID" =~ ^[0-9]+$ ]]
+          draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID")
+          tag=$(jq -er 'select(.draft and .prerelease and (.assets|length)==0) | .tag_name' <<<"$draft")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          commit=$(git rev-parse "refs/tags/$tag-bundle^{commit}")
+          test "$commit" = "$(jq -r .target_commitish <<<"$draft")"
+          git merge-base --is-ancestor "$commit" HEAD
+          gh release view "$tag-bundle" --json isDraft,assets | jq -e --arg name "AnY-App-${tag#v}.zip" \
+            '.isDraft == false and any(.assets[]; .name == $name and .size > 0)'
+          git checkout --detach "$commit"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "SOURCE=$commit" >> "$GITHUB_ENV"
+      - name: Build both packages and check contents
+        run: |
+          set -euo pipefail
+          ver=${TAG#v}
+          test "$ver" = "$(python -c 'from bridge.version import VERSION; print(VERSION)')"
+          python packaging/check_versions.py
+          python packaging/build_macos_python.py --output-dir companion
+          python packaging/build_mcp.py --output-dir companion
+          cd companion
+          sha256sum -c "AnY-$ver-macOS-Python.zip.sha256"
+          unzip -tq "AnY-$ver-macOS-Python.zip"
+          unzip -p "AnY-MCP-$ver.zip" any-mcp.pyz > "$RUNNER_TEMP/any-mcp.pyz"
+          python "$RUNNER_TEMP/any-mcp.pyz" </dev/null
+          jq -e --arg sha "$SOURCE" '.source_commit == $sha' "build-report-$ver-macOS-Python.json"
+          sha256sum "AnY-$ver-macOS-Python.zip" "AnY-MCP-$ver.zip" "build-report-$ver-macOS-Python.json" > "SHA256SUMS-$ver.txt"
+      - name: Verify every remote byte count and digest before publication
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: companion
+        run: |
+          set -euo pipefail
+          ver=${TAG#v}
+          files=("AnY-$ver-macOS-Python.zip" "AnY-MCP-$ver.zip" "build-report-$ver-macOS-Python.json" "SHA256SUMS-$ver.txt")
+          gh release upload "$TAG" "${files[@]}"
+          draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID")
+          jq -e --arg tag "$TAG" --arg sha "$SOURCE" \
+            '.draft and .prerelease and .tag_name == $tag and .target_commitish == $sha and (.assets|length)==4' <<<"$draft"
+          for file in "${files[@]}"; do
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg file "$file" --arg digest "sha256:$hash" --argjson size "$(stat -c %s "$file")" \
+              'any(.assets[]; .name == $file and .digest == $digest and .size == $size)' <<<"$draft"
+          done
+          gh release edit "$TAG" --draft=false --latest=false
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE"
