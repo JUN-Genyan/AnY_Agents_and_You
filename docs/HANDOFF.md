@@ -1,5 +1,35 @@
 # AnY 交接摘要
 
+## AnY 2.8.83 / CLI 2.8.73 · 热更激活、缓存清理与底座 ABI 2 升级（2026-12-16）
+
+[最终产品源码 d18c420](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/d18c420a990923ee1dd549d2cac8141f991f8519) · [官网发布 09d18d8](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/09d18d8) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
+
+- 修复热更新与热启动未能完整覆盖更新内容的根因：`roundtable.py` 在子命令（`detached-job`、`mcp-stdio`、`hook-codex`、`member`、`member-ui`、`install`、`join`、`doctor`、`agents`）分派前即调用 `bridge_boot.activate_bundle(..., track_pending=False)`；`bridge_boot.py` 与 `desktop_electron/core.cjs` 增加热更包版本必须严格高于底座版本的校验，防止全量安装包升级后被旧 `state.json` 反向覆盖；`desktop_electron/main.cjs` 为 `any-desktop://app` 静态/HTML 响应强制设置 `Cache-Control: no-store`，并在热重启与 `activeAssets()` 切换前清理 `session` HTTP 缓存与 V8 Code Cache；`core.cjs` 修复外部核心热重启等待提前跳出问题；`bridge/updater.py` 与 `static/update.js` 修复便携 Electron 壳双拉起与快速关停状态误报问题。
+- 因改动涉及冻结启动器（`roundtable.py`、`bridge_boot.py`）和 Electron 壳（`main.cjs`、`core.cjs`），本轮将 `RUNTIME_ABI` 由 `1` 升至 `2`（`API_REVISION` 保持 `3`），确保老版本桌面端通过完整安装包升级。
+
+### 验收与发布
+
+- 本机同步至 `origin/main`（`e18d59e -> d18c420`）后通过：`check_versions.py`、`check_runtime_abi.py`、`node desktop_electron/tests/bundle-hot-restart.cjs`、`electron desktop_electron/tests/smoke.cjs`、`mypy bridge bridge_boot.py`（67 文件）、`ruff check`，以及分模块单进程 Python 单测 `test_bundle_boot`（11 项，1 skipped）、`test_updater`（31/31）、`test_update_ui`（9/9）、`test_app_bundle_build`（4/4）、`test_desktop_shell`（37/37）、`test_runtime_hardening`（16 项，1 skipped）、`test_cli_updater`（8/8）、`test_cli`（22/22）、`test_cli_installer_and_website`（8/8）。
+- [Windows 构建 49718285926](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49718285926) 与 [发布校验 49719481025](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49719481025) 均通过（含 `2.8.82 -> 2.8.83` 覆盖升级与数据保留检查），发布未签名通道 [v2.8.83-unsigned-windows](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.83-unsigned-windows)。
+- [业务包 49718285382](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49718285382)（[v2.8.83-bundle](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.83-bundle)）与 [配套包 49718960632](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49718960632)（[v2.8.83](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.83)）均通过，字节数及 SHA-256 逐一核对一致。
+- [CI 49718255388](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49718255388) 中 `ubuntu-latest` 与 `macos-15-intel` 通过；`windows-latest` 跑过 70 个测试模块中其余全部（831 项，3 skipped），仅 `test_cli.py` 在 Runner 上触发 120s 超时（已在本机单跑 `22/22` 通过，且 [CLI 发布校验 49718284439](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49718284439) 的 `windows-latest`、`ubuntu-latest`、`macos-15-intel` 均通过）。
+- macOS 阻塞说明：`build-macos.yml` 中 `macos-15-intel (x86_64)` 在 [49718291013](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49718291013) 与 [49719875419](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49719875419) 均通过，[arm64 交叉构建 49720475792](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49720475792)（pywebview 备用形态）也已通过；但 GitHub 托管 `macos-15` 与 `macos-26` Apple Silicon 原生运行器持续排队/被系统取消（影响 `build-macos.yml`、`release-cli.yml` 与 `CI` 的 `arm64` 作业），未执行原生 arm64 Electron 验证，故本次未发布 2.8.83 双架构 DMG，官网 macOS 桌面 DMG 仍保留未经公证的 `2.8.77`（macOS Python 源码包已同步发布 `2.8.83`）。待 Apple Silicon 容量恢复后需补跑同一 `d18c420` 源码的双架构 DMG 构建与验收。
+- [Pages 49721474287](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49721474287) 已部署成功，并由本机直接请求 `https://lugen4570-hash.github.io/AnY_Agents_and_You/` 核对 `update.json`、`cli/current.json`、`macos-update-*.json`、HTML 页面及下载包大小与 SHA-256。
+
+### 发行文件
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.83-win64.zip` | 15921635 | `98304a3a4103660775fe318d31e0ffe9e681b13ba94679f6bc92ff4da0da861f` |
+| `AnY-App-2.8.83.zip` | 1584116 | `435d077c1734ea61d592bd1613cba28588c05e5037f352f155f045919b6b4309` |
+| `AnY-Desktop-2.8.83-win64.zip` | 175920310 | `bba83d9817932a23775f4615160c57a6e27d29b2263d4ce5ac4bc6bd4c8ec75e` |
+| `AnY-Member-2.8.83.zip` | 432054 | `64c86979f24841c1addc2f4697467e8fc0d3464ad10f9d3e1c491dd47a877405` |
+| `AnY-Portable-2.8.83.exe` | 16172896 | `92b39f6c9613f48fd2c4b42a55a14cf4a9a7924ebc7c30208e596c2132d5d43f` |
+| `AnY-Setup-2.8.83.exe` | 157751428 | `bc58b03242be2417c04d806d5563036d3b33d5f3c413493a7c1ce124fd9b7b9e` |
+| `AnY-2.8.83-macOS-Python.zip` | 2788086 | `0dc2cf06307ffb34027daf28e49357f0f7ebf8ce6ca8869ce8329563a0feb0e5` |
+| `AnY-MCP-2.8.83.zip` | 29692 | `94926fe25de1dfb3c98b140ae6665f6b8ceeeb16ca620892d1b877db88d30433` |
+| `any-cli-d18c420a990923ee1dd549d2cac8141f991f8519.tar.gz` | 1119355 | `366f6dad67427f5346ad79e5b9a2790c08c83a5666751bbfa5cc14b2e0fb8bd3` |
+
 ## AnY 2.8.82 / CLI 2.8.72 · 架构加固与发布（2026-12-16）
 
 [最终产品源码 5c4955b](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/5c4955b6a97bcde57798930a63b9a99f44b6490b) · [第一阶段按文件记录](ARCHITECTURE_PHASE1_2026-12-15.md) · [第二、三阶段及发布前复核](ARCHITECTURE_PHASE2_3_2026-12-15.md) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
