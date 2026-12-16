@@ -1,5 +1,17 @@
 # AnY 交接摘要
 
+## AnY 2.8.84 / CLI 2.8.74 · 阶段三（2026-12-16）
+
+[产品源码 73916ed](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/73916ed) · [官网清单 f2521a0](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/f2521a0) · [逐里程碑文件、验证命令和附件校验表](ARCHITECTURE_PHASE3_2026-12-16.md) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
+
+- 依次完成 847c644 关服和引导下载修复、d351e6b 收敛 Electron、28b891f 后端拆分、879b1c0 单房 SQLite 和 73916ed SSE 与原生模块。API 3 不变，桌面壳和运行时 ABI 升至 3。旧底座需完整升级。更新沿用 HTTPS 与 SHA-256，FileGuard 默认 fail-open。
+- 先退出使用同一数据目录的所有客户端并备份整个目录。首次打开旧会话会迁移数据，原 meeting.json、log.jsonl 和 recalled.json 保留，旧版不会读到后续写入。需要回退请从新版本导出，解压到空目录复核。已实测旧版创建、三个解包版本依次打开及旧版读回。不要交替写同一目录。
+- 五轮本地完整门禁依次为 854、820、820、827、831 项，含 6、5、5、5、5 项跳过，最终每轮 0 失败模块、0 ResourceWarning。M3 修复了 test_rt 掩盖退出码的问题，用修正后的测试回测前三个版本各 15/15。[产品 CI 49741213273](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49741213273) 在 Ubuntu、Windows 与 Intel Mac 各 831 项，跳过 3，失败 0。[CLI 验证 49741214694](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49741214694) 同三平台均通过。
+- [Windows 构建 49741214571](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49741214571) 通过安装、卸载保留数据和 MSIX 运行测试，[Windows 发布 49742804248](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49742804248) 通过 2.8.83 到 2.8.84 覆盖升级，沿用未签名预发布渠道。MSIX 保存在 [Actions 构建附件](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49741214571/artifacts/16973221940)，未提交商店。[业务包 49741215240](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49741215240) 和 [macOS Python 与 MCP 49742132413](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49742132413) 发布成功。14 份 Release 附件均回下载并通过大小与 SHA-256 校验。
+- [macOS 桌面构建 49741218896](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49741218896) 的 Intel DMG 校验、挂载安装、原生窗口和退出通过。[Intel 构建附件](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49741218896/artifacts/16972838698)。GitHub 注明 ARM64 托管运行器容量不足。macos-26 的桌面构建和 macos-15 的产品 CI、CLI 验证均多次等待分配后取消，未执行任何步骤。这三条工作流整体为失败。未发布 2.8.84 双架构 DMG，官网保留 2.8.77，macOS Python 版已更新。运行器恢复后应以 v2.8.84-macos-electron 标签重跑 build-macos.yml，待双架构均通过再运行 publish-macos-electron.yml 并更新官网。
+- [Pages 49743328568](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49743328568) 已部署并实测线上更新清单、Windows 安装与便携、业务包、CLI、MCP、macOS Python 及保留的两种 DMG。八个下载文件均通过大小和 SHA-256 核验。CLI 对应 73916ed6ac4225961ad8380521690297e44e7d0e，线上 SHA-256 与云机 git archive 一致。
+- 云机直接读取 Actions 附件存储及官网域名受网络限制。构建结果依据 GitHub Actions 日志和 Release 下载实测。未使用实体手机、真实模型账号或 Apple Silicon 真机。
+
 ## AnY 2.8.83 / CLI 2.8.73 · 热更激活、缓存清理与底座 ABI 2 升级（2026-12-16）
 
 [最终产品源码 d18c420](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/d18c420a990923ee1dd549d2cac8141f991f8519) · [官网发布 09d18d8](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/09d18d8) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)

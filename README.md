@@ -149,7 +149,7 @@ python roundtable.py install antigravity
 运行产生的会话、配置与凭据默认保存在 `data/`（不进入 Git 追踪）：
 
 - `projects.json`：项目列表与工作文件夹映射
-- `meetings/<目录>/`：单场会话数据（`meeting.json` 元数据与状态、`log.md` 可读记录、`log.jsonl` 消息流、`files/` 附件）
+- `meetings/<目录>/`：每场会话独立使用 `room.sqlite3`，同时生成可读的 `log.md`，附件在 `files/`。首次打开会导入并保留旧版 JSON 和 JSONL 文件。升级前先退出所有客户端并备份整个数据目录。避免新旧版本交替写入。回退请参阅[迁移与导出说明](docs/ARCHITECTURE_PHASE3_2026-12-16.md)。
 - `trash/`：已删除待恢复或清空的会话目录
 - `agents.d/` 与 `agents.json`：自定义与修改后的 Agent 配置
 - `connections.json` / `connection_settings.json` / `contact_keys.json`：连接状态、心跳与超时参数、外部密钥哈希摘要
@@ -161,9 +161,12 @@ python roundtable.py install antigravity
 | 路径 | 职责 |
 |---|---|
 | `roundtable.py` | 主启动入口与命令行子命令分发（`install`、`join`、`doctor`、`agents`、`member`、`mcp-stdio` 等） |
-| `desktop_electron/` | Windows 和 macOS 共用 的桌面窗口外壳与原生目录/文件选择器 |
-| `bridge/web.py`、`bridge/server_runtime.py` | HTTP / 局域网多入口服务、API 路由、身份鉴权与生命周期管理 |
-| `bridge/room.py`、`bridge/projects.py` | `Room` / `Rooms` 会话调度、消息队列、看板、归档回收站与项目管理 |
+| `desktop_electron/` | Windows 和 macOS 共用的桌面窗口外壳与原生目录/文件选择器 |
+| `bridge/web.py`、`bridge/web_auth.py`、`bridge/routes/`、`bridge/server_runtime.py` | HTTP / 局域网多入口服务、API 路由、身份鉴权与生命周期管理 |
+| `bridge/sse_hub.py` | 按监听器托管单线程非阻塞 SSE 通知，消息内容由原鉴权接口返回 |
+| `bridge/room_store.py`、`bridge/room_sqlite.py` | 房间缓存、持久化、旧记录导入与可读导出 |
+| `bridge/terminal.py`、`bridge/terminal_*.py` | 终端应用、组件、弹窗和命令 |
+| `bridge/room.py`、`bridge/room_*.py`、`bridge/projects.py` | `Room` / `Rooms` 会话调度、消息队列、看板、归档回收站与项目管理 |
 | `bridge/agents.py`、`bridge/drivers.py`、`bridge/acp.py` | Claude / Codex 专有驱动、通用 CLI / HTTP 驱动与 ACP 常驻协议驱动 |
 | `bridge/execution.py`、`bridge/native_session.py`、`bridge/model_catalog.py` | 执行端交接、原生会话校验与模型/effort 索引刷新 |
 | `bridge/discovery.py`、`bridge/catalog/agents.json`、`bridge/presets/` | 本机 CLI / ACP / 桌面端自动发现目录与内置 Agent 预置 |
@@ -174,7 +177,7 @@ python roundtable.py install antigravity
 | `bridge/mcp.py`、`bridge/mcp_stdio.py` | 会议室内置 Streamable HTTP MCP 服务与 stdio 转发桥 |
 | `bridge/guard.py`、`bridge/hook_codex.py`、`bridge/workspace.py` | 跨会议文件护栏、Codex 钩子脚本与 Git 私有快照/按步撤回 |
 | `bridge/updater.py` | 应用内版本检查与安装包下载校验 |
-| `index.html`、`static/` | 前端页面、样式、脚本及品牌图标 |
+| `index.html`、`static/` | 前端页面与资源，工作台从 `static/app/main.js` 加载原生 ES 模块 |
 | `tests/` | 单元测试与浏览器回归套件 |
 | `packaging/`、`build_exe.ps1`、`build_electron.ps1` | Windows EXE / 安装包及 macOS 应用包构建脚本 |
 

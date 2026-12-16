@@ -29,7 +29,7 @@
 
 外部连接状态是最近认证请求的证据：90 秒内显示「已连接」，超过后显示「暂未收到新连接」。这并不证明客户端拥有持续的网络连接。管理员轮询状态不会让联系人变成已连接。状态写入 `data/connections.json`，不保存原始接入密钥；重置、撤销密钥或更改本机/回调配置后，旧的验证证据失效。
 
-旧会话不搬动目录、不删除记录；没有项目字段的会话根据规范化后的工作文件夹生成稳定项目 ID。新项目写入 `data/projects.json`，会话的 `project`、`participants`、`permissions` 保存在原有 `meeting.json` 中。退出会话后仍保留 Agent 自己的会话 ID，但重新加载时不会自动加入。
+旧会话不搬动目录、不删除记录。没有项目字段的会话根据规范化后的工作文件夹生成稳定项目 ID。新项目写入 `data/projects.json`，会话的 `project`、`participants`、`permissions` 随会话元数据写入 `room.sqlite3`。升级前的 `meeting.json` 保留原样。退出会话后仍保留 Agent 自己的会话 ID，但重新加载时不会自动加入。
 
 ## 权限
 
