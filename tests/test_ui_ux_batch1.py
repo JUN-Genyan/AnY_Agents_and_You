@@ -262,9 +262,10 @@ assert.match(toasts[1].textContent, /已添加 2 个附件/);
 class CliSyncBatch1Tests(unittest.TestCase):
     def test_p1_autostart_discovers_fallback_port_when_base_occupied(self):
         import socket
-        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from http.server import BaseHTTPRequestHandler
         import threading
         import json
+        from bridge.http_server import BoundedServer
         from bridge import cli_autostart
 
         class AnyHandler(BaseHTTPRequestHandler):
@@ -287,7 +288,7 @@ class CliSyncBatch1Tests(unittest.TestCase):
             base = s1.getsockname()[1]
             s1.listen(1)
             try:
-                srv = ThreadingHTTPServer(("127.0.0.1", base + 1), AnyHandler)
+                srv = BoundedServer(("127.0.0.1", base + 1), AnyHandler)
                 occupied = s1
                 any_server = srv
                 break

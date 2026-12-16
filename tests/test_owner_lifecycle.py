@@ -31,11 +31,16 @@ class OwnerLifecycleTest(unittest.TestCase):
         self.life.arm(.08)
         self.assertTrue(self.stopped.wait(1))
     def test_open_cancels_startup_lease(self):
-        self.life.arm(.08)
-        time.sleep(.02)
+        self.life.arm(30)
+        self.assertIsNotNone(self.life.deadline)
         self.life.update(self.a,'open','i'*32)
-        self.assertFalse(self.stopped.wait(.14))
+        with self.life.lock:
+            self.assertIsNone(self.life.deadline)
+            self.assertIn(self.a, self.life.tabs)
         self.life.update(self.a,'close','i'*32)
+        self.life.update(self.a,'ping','i'*32)
+        with self.life.lock:
+            self.assertNotIn(self.a, self.life.tabs)
         self.assertTrue(self.stopped.wait(1))
     def test_invalid_and_unknown_close_do_not_stop(self):
         with self.assertRaises(ValueError):self.life.update('bad','open')

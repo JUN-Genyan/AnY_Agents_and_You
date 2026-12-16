@@ -301,7 +301,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), _Handler)
+from bridge.http_server import BoundedServer
+srv = BoundedServer(('127.0.0.1', 0), _Handler)
 port = srv.server_address[1]
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 

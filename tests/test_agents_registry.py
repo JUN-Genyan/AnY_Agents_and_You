@@ -3,7 +3,7 @@
 import json, os, sys, tempfile, threading, time, unittest
 from pathlib import Path
 from unittest.mock import patch
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 DATA = tempfile.mkdtemp(prefix="rt_reg_")
 os.environ["ROUNDTABLE_LOG_DIR"] = DATA
@@ -11,6 +11,7 @@ os.environ["ROUNDTABLE_NO_PRESETS"] = "1"      # 别让这台机器上装了哪�
 AGD = os.path.join(DATA, "agents.d")
 os.makedirs(AGD, exist_ok=True)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from bridge.http_server import BoundedServer
 from bridge import common, drivers, registry, room as R
 
 FAKE = os.path.join(DATA, "fake_agent.py")
@@ -211,7 +212,7 @@ class HttpDriver(Base):
             def log_message(self, *a):
                 pass
 
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        srv = BoundedServer(("127.0.0.1", 0), H)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             write_cfg("h.json", {"id": "h", "driver": "http", "label": "H", "default": ["service-model", "high"],

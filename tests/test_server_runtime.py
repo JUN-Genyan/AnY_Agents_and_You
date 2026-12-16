@@ -9,10 +9,11 @@ import unittest
 import urllib.error
 import urllib.request
 from unittest.mock import patch
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ['ROUNDTABLE_LOG_DIR'] = tempfile.mkdtemp(prefix='bridge_runtime_')
+from bridge.http_server import BoundedServer
 from bridge import common, server_runtime, web
 from bridge.version import VERSION, API_REVISION
 
@@ -59,7 +60,7 @@ class Runtime(unittest.TestCase):
         OldServer.version = VERSION
         OldServer.busy = OldServer.old = OldServer.other = False
         OldServer.stops = 0
-        self.server = ThreadingHTTPServer(('127.0.0.1',0), OldServer)
+        self.server = BoundedServer(('127.0.0.1',0), OldServer)
         self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
         self.url = 'http://127.0.0.1:%d' % self.server.server_address[1]

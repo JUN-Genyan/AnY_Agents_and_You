@@ -12,11 +12,12 @@ import threading
 import time
 import types
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from bridge.http_server import BoundedServer
 from desktop_shell import backend
 from desktop_shell import main as shell_main
 
@@ -67,7 +68,7 @@ class FakeHandler(BaseHTTPRequestHandler):
         return self._send(200, {"ok": True})
 
 
-class QuietServer(ThreadingHTTPServer):
+class QuietServer(BoundedServer):
     def handle_error(self, request, client_address):
         pass
 
@@ -123,15 +124,27 @@ class ShellTest(unittest.TestCase):
 
     def test_heartbeat_open_ping_close_and_idempotent_stop(self):
         beat = backend.TabHeartbeat(self.base, "test-token", "b" * 32, interval=.02)
-        beat.start()
-        deadline = time.monotonic() + 1
-        while time.monotonic() < deadline:
-            actions = [call["body"]["action"] for call in State.calls]
-            if "ping" in actions:
-                break
-            time.sleep(.01)
-        beat.stop()
-        beat.stop()
+        # Finish a real ping before stopping. A concurrent HTTP ping can reach
+        # the server after close and is ignored by OwnerLifecycle.
+        pinged = threading.Event()
+        send = beat._send
+
+        def observe(action):
+            ok = send(action)
+            if action == "ping":
+                beat.interval = 30
+                pinged.set()
+            return ok
+
+        with patch.object(beat, "_send", side_effect=observe):
+            beat.start()
+            try:
+                self.assertTrue(pinged.wait(3))
+            finally:
+                beat.stop()
+                beat.stop()
+                beat._thread.join(3)
+            self.assertFalse(beat._thread.is_alive())
         actions = [call["body"]["action"] for call in State.calls]
         self.assertEqual(actions[0], "open")
         self.assertIn("ping", actions)
@@ -202,9 +215,16 @@ class ShellTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with patch.dict(os.environ, {"ROUNDTABLE_LOG_DIR": tmp}):
                 self.assertEqual(backend.log_path("C:/core"), os.path.join(tmp, "any.log"))
-            with patch.dict(os.environ, {}, clear=True):
-                self.assertEqual(backend.log_path("C:/core"),
-                                 os.path.join("C:/core", "data", "any.log"))
+            with patch.dict(os.environ, {}, clear=True), patch.object(Path, "home", return_value=Path(tmp)):
+                with patch.object(sys, "platform", "win32"):
+                    self.assertEqual(backend.log_path("C:/core"), os.path.join("C:/core", "data", "any.log"))
+                with patch.object(sys, "platform", "darwin"):
+                    support = Path(tmp, "Library", "Application Support")
+                    self.assertEqual(backend.log_path(tmp), str(support / "AnY" / "any.log"))
+                    (support / "Cojam").mkdir(parents=True)
+                    self.assertEqual(backend.log_path(tmp), str(support / "Cojam" / "any.log"))
+                    (support / "AnY").mkdir()
+                    self.assertEqual(backend.log_path(tmp), str(support / "AnY" / "any.log"))
 
 
 class FakeEvent:
@@ -308,7 +328,8 @@ class WindowAndFlow(unittest.TestCase):
                 patch.object(shell_main, "show_error") as error:
             self.assertEqual(shell_main.main(), 2)
         probe.assert_not_called()
-        self.assertIn("同一个文件夹", error.call_args.args[0])
+        expected = "AnY.app" if sys.platform == "darwin" else "同一个文件夹"
+        self.assertIn(expected, error.call_args.args[0])
 
     def test_foreign_or_timeout_port_is_rejected(self):
         for state in ("foreign", "timeout"):

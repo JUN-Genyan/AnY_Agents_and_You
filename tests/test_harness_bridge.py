@@ -24,7 +24,7 @@ os.environ["ROUNDTABLE_LOG_DIR"] = _BOOT_TMP
 from bridge import common, connections, discovery, registry  # noqa: E402
 from bridge import harness_bridge as hb  # noqa: E402
 
-from http.server import ThreadingHTTPServer
+from bridge.http_server import BoundedServer
 
 spec = importlib.util.spec_from_file_location("harness_bridge_stub", ROOT / "examples" / "harness_bridge_stub.py")
 stub = importlib.util.module_from_spec(spec)
@@ -130,7 +130,7 @@ class HarnessServerFixture:
             stub.STATE.sessions.clear()
         self.state_dir = tempfile.mkdtemp(prefix="rt_hb_engine_")
         stub.reset_engine(self.state_dir)
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), stub.Handler)
+        self.server = BoundedServer(("127.0.0.1", 0), stub.Handler)
         self.url = "http://127.0.0.1:%d" % self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()

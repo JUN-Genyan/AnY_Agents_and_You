@@ -7,9 +7,10 @@ import sys
 import threading
 import unittest
 from unittest.mock import patch
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 import test_contacts_access as support
+from bridge.http_server import BoundedServer
 from bridge import access, connections, registry, room as R
 
 call = support.call
@@ -37,8 +38,13 @@ class Callback(BaseHTTPRequestHandler):
         self.wfile.write(b'<html>OK</html>' if self.path == '/html' else b'{}' if self.path == '/empty' else b'x' * 70000 if self.path == '/large' else b'{"text":"connected"}')
 
 
-callback = ThreadingHTTPServer(('127.0.0.1', 0), Callback)
+callback = BoundedServer(('127.0.0.1', 0), Callback)
 threading.Thread(target=callback.serve_forever, daemon=True).start()
+
+
+def tearDownModule():
+    callback.shutdown()
+    callback.server_close()
 
 
 class Connections(unittest.TestCase):

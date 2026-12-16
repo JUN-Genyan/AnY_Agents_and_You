@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class ExtensionsBackendTests(unittest.TestCase):
     def _run_isolated(self, script: str):
         with tempfile.TemporaryDirectory() as tmp:
-            env = dict(os.environ, ROUNDTABLE_DATA=tmp, CODEX_HOME=os.path.join(tmp, 'codex_home'))
+            env = dict(os.environ, ROUNDTABLE_LOG_DIR=tmp, CODEX_HOME=os.path.join(tmp, 'codex_home'))
             result = subprocess.run(
                 [sys.executable, '-c', script],
                 cwd=ROOT,
@@ -113,11 +113,10 @@ with tempfile.TemporaryDirectory() as proj_dir, tempfile.TemporaryDirectory() as
     def test_http_endpoints_end_to_end(self):
         self._run_isolated(r'''
 import http.client, json, os, tempfile, threading
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from bridge import web, projects
 
-srv = ThreadingHTTPServer(('127.0.0.1', 0), web.Handler)
+srv = web.ExclusiveServer(('127.0.0.1', 0), web.Handler)
 port = srv.server_address[1]
 t = threading.Thread(target=srv.serve_forever, daemon=True)
 t.start()
