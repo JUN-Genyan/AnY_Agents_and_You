@@ -440,6 +440,9 @@ class Room:
         if store is None and self.store.metadata() is None:
             self.store.save(meta)
         self.id, self.dir, self.meta, self.messages = rid, d, meta, messages
+        from .sse_hub import events
+        self.events = events()
+        self._stream_acl = self._acl_signature()
         self.lock = threading.RLock()
         self.send_receipts = {m["send_key"]: (m["send_digest"], m["id"]) for m in messages
                               if m.get("send_key") and m.get("send_digest")}
@@ -567,10 +570,17 @@ class Room:
     def goal_text(self):
         return self.goal() or "（还没写目标）"
 
+    def _acl_signature(self):
+        fields = ("participants", "permissions", "execution", "dispatch_devices", "user_policies", "agent_policies")
+        return json.dumps([self.meta.get(k) for k in fields], sort_keys=True)
+
     def save_meta(self):
         with self.lock:
             if not self.closed:
                 self.store.save(self.meta)
+                signature = self._acl_signature()
+                self.events.change(self.id, revoke="room" if signature != self._stream_acl else "")
+                self._stream_acl = signature
 
     def close(self, release_guard=True):
         """会议移进回收站前：停后台、钥匙作废。"""
@@ -584,6 +594,7 @@ class Room:
             for k in self.keys.values():
                 common.app_context().keys.pop(k, None)
         if release_guard:
+            self.events.change(self.id, revoke="room")
             guard.release_room(self.id)
 
     def _update_turn_failure(self, message):
@@ -637,6 +648,7 @@ class Room:
             self._update_turn_failure(m)
             self.touched = time.time()
             if not self.closed:
+                self.events.change(self.id, "msg")
                 if receipt:
                     self.send_receipts[receipt[0]] = (receipt[1], m["id"])
         return m
@@ -663,6 +675,7 @@ class Room:
             newly_recalled = [mid] + [m["id"] for m in self.messages if m.get("source_message") == mid]
             order = self.recall_order + [i for i in newly_recalled if i not in self.recalled]
             self.store.recall(order)
+            self.events.change(self.id, "msg")
             self.recall_order = order
             self.recalled.update(newly_recalled)
             self._apply_recalls()

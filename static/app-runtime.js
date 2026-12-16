@@ -1,3 +1,4 @@
+import { subscribe } from './app/events.js';
 let polling=null, roomViewGeneration=0, recallCount=0, connFailCount=0, lastStateSyncAt=0;   // 渲染时也保持单次轮询，切换会话后丢弃旧批次
 function syncConnectionBanner(failed){
   const banner=document.getElementById('connBanner');
@@ -155,6 +156,7 @@ roomList.addEventListener('click',e=>{
   e.preventDefault();switchRoom(a.dataset.id);
 });
 function resetRoomView(){
+  if(typeof watchEvents==='function')watchEvents();
   hideMenu();selectionTools.hidden=true;setMeetingSide(false);
   if(typeof closeComposerSlashMenu==='function')closeComposerSlashMenu();
   since=0;recallCount=0;curMeeting=undefined;S=null;feed.innerHTML='';
@@ -232,9 +234,59 @@ if(typeof window!=='undefined'&&window.visualViewport){
   document.addEventListener('focusout',()=>setTimeout(updateViewport,0));
   updateViewport();
 }
-if(document.addEventListener)document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(RID){if(since)markSeen(RID,since);poll()}pollRooms()}});
-setInterval(()=>{if(!document.hidden&&RID)poll()},1500);
-setInterval(()=>{if(!document.hidden){if(initialRoomLoadFailed&&!RID)pickRoom();else pollRooms()}},3000);
+let stream = null, refreshTimer = 0;
+function watchEvents(){
+  stream?.close();
+  stream=null;
+  clearTimeout(refreshTimer);
+  refreshTimer=0;
+  if(document.hidden || typeof subscribe !== 'function')return;
+  const room=RID;
+  let roomsChanged=false, stateChanged=false, messagesChanged=false;
+  function invalidate(topic){
+    if(room!==RID || document.hidden)return;
+    if(topic==='rooms')roomsChanged=true;
+    else if(topic.endsWith(':state'))stateChanged=true;
+    else messagesChanged=true;
+    if(refreshTimer)return;
+    refreshTimer=setTimeout(async()=>{
+      refreshTimer=0;
+      if(document.hidden || room!==RID)return;
+      if(roomsChanged){roomsChanged=false;pollRooms()}
+      if(!room)return;
+      if(stateChanged){stateChanged=false;loadState()}
+      if(messagesChanged){
+        if(polling){invalidate('messages');return}
+        messagesChanged=false;
+        await poll();
+      }
+    },100);
+  }
+  let first=true;
+  stream=subscribe({room, notify(topic){
+    if(first){first=false;invalidate('messages');invalidate(':state')}
+    invalidate(topic);
+  },fallback(){first=true;invalidate('rooms');invalidate('messages')}});
+}
+if(document.addEventListener)document.addEventListener('visibilitychange',()=>{if(typeof watchEvents==='function')watchEvents();if(!document.hidden){if(RID){if(since)markSeen(RID,since);poll()}pollRooms()}});
+setInterval(()=>{if(!document.hidden&&RID&&!stream?.active)poll()},1500);
+setInterval(()=>{if(!document.hidden&&(!stream?.active||initialRoomLoadFailed)){if(initialRoomLoadFailed&&!RID)pickRoom();else pollRooms()}},3000);
+// Compatibility for workspace actions and shared state used by the other modules.
+if (typeof window !== 'undefined' && globalThis === window) {
+  Object.assign(window, {
+    poll, discardPendingStates, loadState, roomList, roomBadge, resetRoomView, switchRoom, pickRoom
+  });
+  Object.defineProperties(window, {
+    roomViewGeneration: { configurable: true, get: () => roomViewGeneration, set: value => { roomViewGeneration = value; } },
+    ROOMS: { configurable: true, get: () => ROOMS, set: value => { ROOMS = value; } },
+  });
+}
+
 pollContacts().catch(e=>console.error(e));
 setInterval(()=>{if(!document.hidden)pollContacts().catch(()=>{})},10000);
+// Reconcile transient in-memory status even when there was no message.
+setInterval(()=>{if(!document.hidden&&stream?.active){if(RID)poll();pollRooms()}},15000);
+addEventListener('pagehide',()=>stream?.close());
+addEventListener('pageshow',event=>{if(event.persisted)watchEvents()});
+watchEvents();
 if(RID)switchRoom(RID,true);else pickRoom();

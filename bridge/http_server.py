@@ -39,7 +39,18 @@ class BoundedServer(ThreadingHTTPServer):
         self._workers = 0
         self._inflight = 0
         self._closing = False
+        self.handoff = threading.local()
+        self._streams: Any = None
         super().__init__(*args, **kwargs)
+
+    def stream_hub(self):
+        from .sse_hub import Hub
+        with self._pool_lock:
+            if self._closing:
+                return None
+            if self._streams is None:
+                self._streams = Hub()
+            return self._streams
 
     def server_bind(self):
         pal.apply_exclusive_socket(self.socket)
@@ -114,6 +125,8 @@ class BoundedServer(ThreadingHTTPServer):
             if self._closing:
                 return
             self._closing = True
+        if self._streams:
+            self._streams.close()
         for _ in range(self._workers):
             self._requests.put_nowait(None)
 
@@ -141,12 +154,14 @@ class BoundedServer(ThreadingHTTPServer):
                 self.close_request(conn)
                 return
         try:
+            self.handoff.active = False
             conn.settimeout(self.request_timeout)
             self.finish_request(conn, client_address)
         except Exception:
             self.handle_error(conn, client_address)
         finally:
-            self.shutdown_request(conn)
+            if not self.handoff.active:
+                self.shutdown_request(conn)
 
 
 def page_headers(body: bytes) -> dict[str, str]:

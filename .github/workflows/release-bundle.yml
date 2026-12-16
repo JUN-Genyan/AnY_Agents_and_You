@@ -39,8 +39,9 @@ jobs:
       - name: Run static checks and core Python regression suites
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($js in @('static/workspace.js','static/agent-settings.js','static/app-core.js','static/connections.js','static/update.js','static/guide-center.js','desktop_electron/core.cjs','desktop_electron/main.cjs')) {
-            node --check $js
+          $scripts = @(Get-ChildItem -Recurse -File static -Filter '*.js') + @(Get-ChildItem -File desktop_electron/*.cjs, website/*.js)
+          foreach ($js in $scripts) {
+            node --check $js.FullName
             if ($LASTEXITCODE -ne 0) { throw "node --check failed: $js" }
           }
           node desktop_electron/tests/bundle-hot-restart.cjs

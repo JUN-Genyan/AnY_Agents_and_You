@@ -7,6 +7,8 @@ import subprocess
 import sys
 import unittest
 
+from frontend_sources import feature_source
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -27,14 +29,14 @@ class DesktopBatch3Tests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_d13_compact_header_member_status_pills(self):
-        harness = (ROOT / 'static' / 'harness-ui.js').read_text(encoding='utf-8')
+        harness = feature_source('harness-ui.js')
         self.assertIn('headerRosterPills', harness)
         self.assertIn('syncHeaderRosterPills', harness)
 
     def test_d14_at_mention_autocomplete_helper(self):
         self.run_node(r"""
 const assert = require('assert/strict');
-const h = require('./static/harness-ui.js');
+const h = require('./static/harness-ui.js').default;
 assert.equal(typeof h.parseMentionQuery, 'function', 'parseMentionQuery must be exported');
 assert.equal(typeof h.buildMentionItems, 'function', 'buildMentionItems must be exported');
 
@@ -84,7 +86,7 @@ assert.match(html, /class="tok-kw"/, 'code block must apply lightweight syntax h
         self.assertIn('scrollBottomPill', chat_js)
 
     def test_d17_non_git_work_banner_and_enhanced_diff_viewer(self):
-        harness = (ROOT / 'static' / 'harness-ui.js').read_text(encoding='utf-8')
+        harness = feature_source('harness-ui.js')
         self.assertIn('nonGitBanner', harness)
         self.assertIn('diff-stats', harness)
         self.assertIn('diff-ln', harness)

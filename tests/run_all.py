@@ -24,9 +24,12 @@ total = 0
 skipped = 0
 for file in sorted((ROOT / "tests").glob("test_*.py")):
     env["ROUNDTABLE_LOG_DIR"] = str(Path(fixtures.name) / file.stem)
+    # The 22 CLI scenarios spawn multiple Python processes and Textual pilots.
+    # Hosted Windows runners can exceed two minutes for this module alone.
+    deadline = 240 if os.name == "nt" and file.name == "test_cli.py" else 120
     try:
         result = subprocess.run([sys.executable, str(file)], cwd=ROOT, env=env, capture_output=True,
-                                text=True, encoding="utf-8", errors="replace", timeout=120)
+                                text=True, encoding="utf-8", errors="replace", timeout=deadline)
         output = result.stdout + result.stderr
         match = re.search(r"Ran (\d+) tests?", output)
         total += int(match[1]) if match else 0

@@ -393,7 +393,7 @@ ctx.S.debate=null;
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const indexHtml=fs.readFileSync('index.html','utf8');
 assert.match(indexHtml,/id="debateBar"/);
-const harnessCss=fs.readFileSync('static/harness-ui.css','utf8');
+const harnessCss=require('./tests/frontend_sources.cjs')('harness-ui.css');
 assert.match(harnessCss,/#mainCard\s*>\s*#topBanners/);
 const chatJs=fs.readFileSync('static/app-chat.js','utf8');
 const addPart=chatJs.slice(chatJs.indexOf('function add('),chatJs.indexOf('function roomShareRecipients('));

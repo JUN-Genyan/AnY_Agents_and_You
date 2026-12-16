@@ -62,7 +62,7 @@ STATIC = os.path.join(HERE, "static")
 INDEX = os.environ.get("ROUNDTABLE_INDEX") or os.path.join(HERE, "index.html")   # 页面；开发时可以指到别的文件
 ROOM_PATH = re.compile(r"^/api/r/([^/]+)/([a-z/]+)$")
 # Windows 上 mimetypes 读注册表，字体类型经常拿不准，给打包内用到的格式写死
-STATIC_MIME_OVERRIDES = {".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf"}
+STATIC_MIME_OVERRIDES = {".js": "text/javascript", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf"}
 
 
 from . import routes, web_auth, web_io
@@ -147,6 +147,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, blocked_html.encode("utf-8"), "text/html; charset=utf-8")
         if not path.startswith("/api/") and path != "/mcp":
             return route_system.page(self, path)
+        if path == "/api/events":
+            from .sse_hub import subscribe
+            return subscribe(self)
         if path == "/mcp":
             return self._json(405, {"error": "这个 MCP 服务只收 POST"}, {"Allow": "POST"})
         if path.startswith("/api/external/"):

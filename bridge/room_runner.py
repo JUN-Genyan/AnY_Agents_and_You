@@ -384,6 +384,7 @@ def push_live(self: "Room", ai, res):
                 item = res["answer_item"]
                 previous = entry.get("answer", "") if entry.get("answer_item") == item else ""
                 entry.update(answer_item=item, answer=(previous + res["answer_delta"])[-12000:])
+                self.events.change(self.id, "live")
         return
     with self.lock:
         t = res.pop("live", None)
@@ -391,6 +392,7 @@ def push_live(self: "Room", ai, res):
         entry = self.live.get(ai)
         if entry is None or self.turn_recalled(ai):
             return
+        self.events.change(self.id, "live")
         if tool and (title := tool.strip()[:300]) and title != entry.get("last_tool"):
             entry["last_tool"] = title
             details = entry.get("details", "")

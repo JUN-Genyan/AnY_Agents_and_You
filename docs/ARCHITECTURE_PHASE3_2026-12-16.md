@@ -56,3 +56,17 @@ Windows 的安装器、桌面 ZIP、MSIX 及 macOS 双架构 DMG 只用 Electron
 复核发现 test_rt 的 unittest.main(exit=False) 会掩盖失败。其模拟配置排除了默认 medium，却要求默认 medium。改为分别覆盖支持默认值及仅支持 low/high/max 的回退，并恢复失败退出码。早期 M0–M2 的数字是当时运行器的报告。用修正后测试文件分别回测 847c644、d351e6b、28b891f 的 git archive，三次均为 15/15。当前版本另执行 test_board、test_simplified_workflows、test_rt、test_detached_jobs、test_multiroom、test_workdir、test_room_sqlite。首次独立 SQLite 测试 6 项通过，一万条中末页 50 条读取 10 次平均 0.912 ms，查询计划使用索引。测试另覆盖非正常进程退出、重启幂等、坏行、磁盘满模拟、网络盘模拟、并发撤回、步骤去重、导出、私有目录隔离和保守清理。
 
 首轮发现成员连接端直接构造 Room 需先初始化库，及文件缺失分支缺少说明。修复后单跑成员 23/23、日志 8/8。最终完整门禁通过，mypy 88 文件，827 项，跳过 5，0 失败模块、0 ResourceWarning。
+
+## M4 事件通知与原生模块
+
+桌面 2.8.84，CLI 2.8.74。Electron 自定义协议要透传新的订阅请求头并指定 JavaScript MIME，因此 RUNTIME_ABI 由 2 升至 3。旧底座须完整升级，外部 API 仍为 3。现有轮询端点保留。
+
+- 同一 AppContext 共享事件序号，每个监听器按需启一个 selector 线程，最多接收 256 个连接。同步工作线程写完响应头即移交 socket，慢客户端积压超过 32 KiB 时断开。关服关闭长连接并回收 selector。每 20 秒发送心跳注释。
+- GET /api/events 不接受查询参数。凭证用 X-RT-Token、设备 Cookie 或访客 Bearer，房间号使用百分号编码的 X-RT-Room。仅发送 topic、version，访客仅限已授权房间，不推送 live。撤销凭证、成员或权限变化、删除房间都会使相关流失效。Last-Event-ID 用于重连续接，首次通知触发重新同步，服务端不保存消息重播缓存。
+- 使用 fetch、ReadableStream 和 AbortController。无流、断网或 45 秒无完整帧时，工作台继续按 1.5 秒拉消息、3 秒拉列表，以 1 到 30 秒指数退避重连。切房及页面隐藏时关闭原订阅，恢复后重新获取增量。流正常时仍每 15 秒对账，覆盖短暂内存状态。访客在拉取期间收到通知会合并补拉。
+- index.html 保留绘制前的主题初始化，其余 16 个脚本由 static/app/main.js 导入。工作台、连接向导和引导中心使用具名模块接口，旧动作、跨模块可变状态和桌面桥暂保留 window 兼容层。样式按原级联顺序导入 11 份文件。AnyDOM 对设备地址选项和设置错误使用文本节点。保留已转义模板与原 Markdown、KaTeX 渲染流程。CI 与 Windows 发布流程递归检查 JS。因上版 Windows CI 仅 test_cli.py 达到 120 秒上限，该模块在 Windows 单独给 240 秒，其余模块不变。
+- 单跑 python tests/test_sse.py 共 3 项。72 个长连接并发时常规请求成功，超额返回 503，服务关闭和线程退出在两秒内。另测设备撤销、访客隔离和 ACL 改动断流。node tests/event-stream.cjs 使用模拟时钟验证拆帧、EOF、代理缓冲、退避、恢复与中断。全量首轮发现 KaTeX 加载顺序断言还在检查旧 HTML，另一个 VM 夹具缺少 AnyDOM。改为检查真实模块入口并加载渲染工具，单跑分别 6/6、3/3。
+- Linux 云机 Chromium 通过 Playwright 驱动，Electron 45.5.0 在 Xvfb 下运行 desktop_electron/tests/smoke.cjs。共用 desktop_electron/tests/workspace-flow.cjs，渲染进程直接调用界面函数和鉴权 API，验证项目、房间、发言、真实 SSE、引用附件、撤回消息、看板、邀请、配对、撤销与设置。两端用临时 Claude/Codex 可执行程序模拟一轮论道并完成。浏览器额外在临时 Git 仓库执行撤回预览、按步还原文件，在独立访客页兑换邀请并通过流收到消息。Electron 另测端口占用、独立主机窗口、范围下载、隔离 iframe、核心退出重连、恢复历史、复制与撤回确认。修复了二维码库严格模式、预加载只读桥写入及带房间参数重启时的初始化顺序。未放宽 CSP，最终流程未观察到页面脚本 CSP 违规。离线云账号请求返回预期 503，跨域隔离探针被拒绝。
+- 本次没有使用真实付费模型或实体手机，也没有模拟 Apple Silicon 真机。上述渲染测试与业务包重启逻辑测试分开执行，未在已安装桌面上实际跨 ABI 热替换。
+
+最终完整门禁通过，三平台 mypy 均为 89 文件。逐文件运行 831 项，跳过 5，失败模块 0，ResourceWarning 0。

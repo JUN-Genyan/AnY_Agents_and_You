@@ -7,6 +7,8 @@ import subprocess
 import sys
 import unittest
 
+from frontend_sources import feature_source
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -76,7 +78,7 @@ assert.equal(tiny.height, 600);
     def test_d9_minimize_to_tray_option_and_ipc(self):
         main_cjs = (ROOT / 'desktop_electron' / 'main.cjs').read_text(encoding='utf-8')
         preload_cjs = (ROOT / 'desktop_electron' / 'preload.cjs').read_text(encoding='utf-8')
-        harness_js = (ROOT / 'static' / 'harness-ui.js').read_text(encoding='utf-8')
+        harness_js = feature_source('harness-ui.js')
 
         self.assertIn('Tray', main_cjs)
         self.assertIn('minimizeToTray', main_cjs)
@@ -91,7 +93,7 @@ assert.equal(tiny.height, 600);
         for role in ("'resetZoom'", "'zoomIn'", "'zoomOut'", "'togglefullscreen'"):
             self.assertIn(role, main_cjs)
 
-        harness_js = (ROOT / 'static' / 'harness-ui.js').read_text(encoding='utf-8')
+        harness_js = feature_source('harness-ui.js')
         self.assertIn('shortcuts-table', harness_js)
 
         self.run_node(r"""

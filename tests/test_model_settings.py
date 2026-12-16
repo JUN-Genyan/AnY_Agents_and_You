@@ -10,7 +10,7 @@ class ModelSettings(unittest.TestCase):
     def test_rescan_keeps_selected_agent_and_unsaved_form(self):
         script = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
-const source=fs.readFileSync('static/connections.js','utf8');
+const source=require('./tests/frontend_sources.cjs')('connections.js');
 const begin=source.indexOf("const rescan = document.getElementById('connRescan');");
 const end=source.indexOf("    mbox.querySelectorAll('[data-conn-program]')",begin);
 assert.ok(begin>=0 && end>begin);

@@ -43,10 +43,24 @@ async function run() {
     const fallbackPort = Number(process.env.ROUNDTABLE_PORT) + 1;
     const loaded = () => until(async () => {
       if (!window.webContents.getURL().startsWith('any-desktop://app/?')) return false;
-      return evaluate('fetch("/api/rooms").then(response => response.status === 200)').catch(() => false);
+      return evaluate('typeof openAppSettings === "function" && fetch("/api/rooms").then(response => response.status === 200)').catch(() => false);
     });
     await loaded();
     log('Workspace ready on fallback port');
+    const flow = require('./workspace-flow.cjs');
+    await evaluate(`(${flow})(${JSON.stringify(scratch)})`);
+    if (process.env.ANY_SMOKE_MOCK_AGENTS === '1') {
+      await evaluate(`(async () => {
+        const [ok,room] = await post('/api/rooms/new', {title:'Debate',participants:['codex','claude']});
+        if (!ok) throw Error(room.error);
+        switchRoom(room.id);
+        const [started,result] = await post(api('debate/start'), {topic:'test',max_rounds:1});
+        if (!started) throw Error(result.error);
+      })()`);
+      await until(() => evaluate("S?.debate?.status === 'completed'"));
+      log('Simulated debate passed');
+    }
+    log('Project, room, SSE, reply, attachment, recall, board, invite, device and settings passed');
     const base = 'http://127.0.0.1:' + fallbackPort;
     await evaluate('document.getElementById("hostSwitcher").click()');
     await until(() => evaluate('document.getElementById("hostFacts")?.textContent.includes("主机所有者")'));

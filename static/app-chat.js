@@ -883,3 +883,10 @@ function syncScrollBottomPill(addedCount=0){
   pill.hidden=false;
 }
 feed?.addEventListener?.('scroll',()=>syncScrollBottomPill(0));
+
+// Compatibility for workspace actions and shared state used by the other modules.
+if (typeof window !== 'undefined' && globalThis === window) {
+  Object.assign(window, {
+    render, add, applyMessageRecalls, stopAttachmentPreview, resumeDraftUploads, saveDraft, restoreDraft, upload, selectionTools, placeMessageTools, hideMenu, send, queueJump, openToc, closeToc, openRoomSearch, syncScrollBottomPill
+  });
+}

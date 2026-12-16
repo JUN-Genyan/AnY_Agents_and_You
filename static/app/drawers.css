@@ -1,0 +1,294 @@
+/* Floating layers get one consistent elevated treatment. */
+#accountMenu,
+#cmenu,
+.slash-menu,
+.composer-popover,
+#toc,
+.any-dialog-box,
+#mbox {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-lg);
+}
+#cmenu,
+.slash-menu,
+#accountMenu {
+  border-radius: 10px;
+  padding: 6px;
+}
+#cmenu button,
+.slash-item {
+  min-height: 30px;
+  border-radius: 6px;
+}
+#cmenu button:hover,
+.slash-item:hover,
+.slash-item.active {
+  background: var(--bg-hover);
+  color: var(--text-primary, var(--fg));
+}
+.slash-item-name {
+  color: var(--text-primary, var(--fg));
+}
+#modal,
+#anyDialog,
+#sideBg.on {
+  background: var(--scrim, rgba(0,0,0,.48));
+}
+#mbox,
+.any-dialog-box {
+  border-radius: 14px;
+}
+#mbox input:not([type=checkbox]),
+#mbox textarea,
+#mbox select,
+#mbox .mi {
+  border-color: var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-app);
+  color: var(--text-primary, var(--fg));
+}
+#mbox input:focus,
+#mbox textarea:focus,
+#mbox select:focus {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+#mbox button,
+.any-dialog-btn {
+  border-radius: 8px;
+}
+#mbox button.pri,
+.any-dialog-btn.pri {
+  border-color: var(--btn);
+}
+.connection-choice {
+  border-radius: 14px !important;
+  box-shadow: none !important;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.connection-choice:hover {
+  transform: none;
+  border-color: var(--border-strong) !important;
+  background: var(--bg-hover) !important;
+  box-shadow: none !important;
+}
+
+/* Right inspector and settings use the same neutral active fill. */
+.side-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  margin: 2px 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: transparent;
+}
+.side-tabs button {
+  height: 30px;
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary, var(--mut));
+  font-size: 12.5px;
+  font-weight: 450;
+}
+.side-tabs button:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary, var(--fg));
+}
+.side-tabs button[aria-selected="true"] {
+  background: var(--bg-active);
+  color: var(--text-primary, var(--fg));
+  font-weight: 500;
+  box-shadow: none;
+}
+#side .card {
+  box-shadow: none;
+}
+#mbox .settings-nav {
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-subtle);
+}
+#mbox .settings-nav button {
+  min-height: 30px;
+  border-radius: 6px;
+  color: var(--text-secondary, var(--mut));
+  font-weight: 450;
+}
+#mbox .settings-nav button:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary, var(--fg));
+}
+#mbox .settings-nav button[aria-selected="true"] {
+  background: var(--bg-active);
+  color: var(--text-primary, var(--fg));
+  font-weight: 500;
+  box-shadow: none;
+}
+.settings-segmented,
+.ext-subtabs {
+  border-color: var(--border-subtle);
+  border-radius: 8px;
+  background: transparent;
+}
+.settings-segmented button[aria-pressed="true"],
+.ext-subtabs button[aria-selected="true"] {
+  background: var(--bg-active) !important;
+  color: var(--text-primary, var(--fg)) !important;
+  box-shadow: none;
+}
+
+/* Quiet feedback and hover behavior. */
+.quick button,
+#rooms .nav-row,
+#rooms .nav-switch button,
+.rl li a,
+#contactList button,
+#accountBtn,
+#accountMenu button,
+#clip,
+#send,
+#composerBar .composer-chip,
+.side-tabs button,
+#mbox .settings-nav button {
+  transition-property: background, border-color, color, opacity;
+  transition-duration: 120ms;
+  transition-timing-function: ease;
+}
+#rooms {
+  --line: var(--border-subtle);
+  --faint: var(--text-muted);
+}
+
+/* Narrow desktop windows keep the empty composer and greeting together. */
+@media (min-width: 600px) and (max-width: 849px) {
+  body.chat-empty #greet {
+    position: static;
+    pointer-events: auto;
+    margin: 0 0 32px;
+    padding-inline: 0;
+  }
+  body.chat-empty footer {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 40dvh;
+    bottom: auto;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0;
+    background: transparent;
+    transform: translateY(-50%);
+  }
+  body.chat-empty footer > * {
+    width: min(700px, calc(100vw - 48px));
+    box-sizing: border-box;
+  }
+  body.chat-empty footer .composer-box {
+    min-height: 118px;
+  }
+  body.chat-empty footer .quick {
+    justify-content: center;
+    margin: 24px 0 0;
+  }
+}
+
+/* System status and running indicators: gold appears only as tiny activity dots. */
+.msg.sys {
+  border-color: var(--border-subtle);
+  color: var(--text-secondary, var(--mut));
+}
+#stText::before,
+.cap.think .cn::before {
+  background: var(--gold);
+}
+.cap.think .cs,
+.agent-progress.is-running .progress-label,
+.side-agent-activity.is-running {
+  color: var(--text-secondary, var(--mut));
+}
+.onboard-step.is-active .onboard-step-num {
+  background: var(--bg-active);
+  border-color: var(--border-strong);
+  color: var(--text-primary, var(--fg));
+}
+.onboard-actions button.pri {
+  background: var(--btn);
+  border-color: var(--btn);
+  color: var(--btn-fg);
+}
+
+@media (max-width: 849px) {
+  #navToggle,
+  #menu {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+    margin-top: 0 !important;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-secondary, var(--mut));
+    box-shadow: none;
+  }
+  #navToggle:hover,
+  #menu:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary, var(--fg));
+  }
+}
+
+/* Attribute-dependent overrides force Chromium to restyle existing nodes during live theme switches. */
+html[data-theme="light"] .composer-box {
+  background: #ffffff;
+  border-color: rgba(26,25,23,.14);
+  box-shadow: 0 1px 3px rgba(0,0,0,.05);
+}
+html[data-theme="dark"] .composer-box {
+  background: #292826;
+  border-color: rgba(236,234,227,.13);
+  box-shadow: 0 1px 3px rgba(0,0,0,.18);
+}
+html[data-theme="light"] .composer-box:focus-within {
+  border-color: rgba(26,25,23,.25);
+  box-shadow: 0 1px 3px rgba(0,0,0,.05);
+}
+html[data-theme="dark"] .composer-box:focus-within {
+  border-color: rgba(236,234,227,.28);
+  box-shadow: 0 1px 3px rgba(0,0,0,.18);
+}
+html[data-theme="light"] #rooms .nav-switch button[aria-pressed="true"],
+html[data-theme="light"] #rooms .rl li.cur a,
+html[data-theme="light"] #rooms .session.on,
+html[data-theme="light"] #rooms .contact-row.active,
+html[data-theme="light"] .side-tabs button[aria-selected="true"],
+html[data-theme="light"] #mbox .settings-nav button[aria-selected="true"] {
+  background: #e8e6e1;
+  color: #1d1c1a;
+}
+html[data-theme="dark"] #rooms .nav-switch button[aria-pressed="true"],
+html[data-theme="dark"] #rooms .rl li.cur a,
+html[data-theme="dark"] #rooms .session.on,
+html[data-theme="dark"] #rooms .contact-row.active,
+html[data-theme="dark"] .side-tabs button[aria-selected="true"],
+html[data-theme="dark"] #mbox .settings-nav button[aria-selected="true"] {
+  background: #2e2c28;
+  color: #eceae3;
+}
+html[data-theme="light"] #rooms .nav-switch button,
+html[data-theme="light"] #rooms .session,
+html[data-theme="light"] #rooms .contact-row {
+  color: #6f6a61;
+}
+html[data-theme="dark"] #rooms .nav-switch button,
+html[data-theme="dark"] #rooms .session,
+html[data-theme="dark"] #rooms .contact-row {
+  color: #ada89c;
+}

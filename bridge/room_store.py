@@ -26,6 +26,7 @@ from .common import (
 )
 from .guard import guard
 from .room_history import log_stats, scan, unique_name
+from .sse_hub import changed
 from .room_sqlite import SQLiteRepository, meta_path
 
 logger = get_logger(__name__)
@@ -254,6 +255,7 @@ class Rooms:
             store = repository(d)
             store.save(meta)
             r = api.Room(name, d, meta, [], store=store)
+            changed()
             self._pin(r)
             self.loaded[name] = r
             evicted = self._collect_evict(keep=name)
@@ -385,6 +387,7 @@ def set_archived(rid, on):
             m = read_json(meta_path(os.path.dirname(p))) or {}
             m["status"] = st
             _persist(p, m)
+            changed()
     return True, ""
 
 
@@ -412,6 +415,7 @@ def _move_meeting(src_base, dst_base, name):
         raise ValueError("路径不安全")
     _tag_ref_name(src, name)
     shutil.move(src, dst)
+    changed(name, revoke="room")
     return new
 
 
@@ -466,6 +470,7 @@ def remove_contact(pid):
             for path, old in reversed(written):
                 _persist(path, old)
             raise
+        changed(revoke="guest", identity=pid)
         for _path, _old, new, loaded in updates:
             if loaded is not None:
                 loaded.meta = new

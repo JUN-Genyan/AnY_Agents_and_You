@@ -4,6 +4,8 @@ import shutil
 import subprocess
 import unittest
 
+from frontend_sources import feature_source
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -19,8 +21,7 @@ class HarnessUiTests(unittest.TestCase):
         for marker in (
             'href="/static/harness-ui.css"',
             'href="/static/guide-center.css"',
-            'src="/static/guide-center.js"',
-            'src="/static/harness-ui.js"',
+            'type="module" src="/static/app/main.js"',
             'id="openSettingsBtn"',
             'id="sideToggleBtn"',
             'id="sideTabs"',
@@ -57,11 +58,11 @@ class HarnessUiTests(unittest.TestCase):
         composer_box = html[html.index('class="composer-box"'):html.index('class="composer-meta"')]
         for marker in ('id="ta"', 'id="send"', 'id="composerModelBtn"', 'id="clip"'):
             self.assertIn(marker, composer_box, f'{marker} must live inside the composer box')
-        self.assertNotIn('data-inline-tools', (ROOT / 'static' / 'harness-ui.js').read_text(encoding='utf-8'))
+        self.assertNotIn('data-inline-tools', feature_source('harness-ui.js'))
 
 
     def test_any_specific_settings_controls_are_present(self):
-        harness = (ROOT / 'static' / 'harness-ui.js').read_text(encoding='utf-8')
+        harness = feature_source('harness-ui.js')
         for marker in (
             'id="appGuardIdleMinutes"', 'id="appClaimDefaultMinutes"', 'id="appClaimMaxMinutes"',
             'id="appNonGitPolicy"', 'id="appInviteExpiryDays"', 'id="appInviteDefaultPost"',
@@ -70,14 +71,14 @@ class HarnessUiTests(unittest.TestCase):
             'trash_retention_days',
         ):
             self.assertIn(marker, harness)
-        connections = (ROOT / 'static' / 'connections.js').read_text(encoding='utf-8')
+        connections = feature_source('connections.js')
         self.assertIn('id="connGuestDays"', connections)
         self.assertIn('data.defaults', connections)
 
     def test_slash_commands_render_before_tools_and_escape_cancels_refresh(self):
         self.run_node(r'''
 const fs=require('fs'), vm=require('vm'), assert=require('assert/strict');
-const src=fs.readFileSync('static/harness-ui.js','utf8');
+const src=require('./tests/frontend_sources.cjs')('harness-ui.js');
 const events={};
 const input={value:'/',selectionStart:1,addEventListener(k,f){events[k]=f}};
 const menu={hidden:true,innerHTML:'',addEventListener(){}};
@@ -105,7 +106,7 @@ setImmediate(()=>assert.equal(menu.hidden,true));
         self.run_node(r'''
 const fs=require('fs'), vm=require('vm'), assert=require('assert/strict');
 const settings=fs.readFileSync('static/agent-settings.js','utf8');
-const harness=fs.readFileSync('static/harness-ui.js','utf8');
+const harness=require('./tests/frontend_sources.cjs')('harness-ui.js');
 const contacts=[
   {id:'codex',driver:'codex',enabled:true},
   {id:'uninstalled',driver:'cli',enabled:false},
@@ -130,7 +131,7 @@ assert.ok(!html.includes('@alice'));
     def test_codex_cli_plus_antigravity_desktop_model_chip_and_slash_skills(self):
         self.run_node(r'''
 const assert = require('assert/strict');
-const h = require('./static/harness-ui.js');
+const h = require('./static/harness-ui.js').default;
 
 const state = {
   meeting: 'm1',
@@ -274,7 +275,7 @@ assert.equal(multiModel.singleSkillOwnerLabel, '');
     def test_extensions_badges_tristate_and_import_validation(self):
         self.run_node(r'''
 const assert = require('assert/strict');
-const h = require('./static/harness-ui.js');
+const h = require('./static/harness-ui.js').default;
 
 // default_on omitted => unknown (no default on/off badge)
 const unknown = h.classifyExtensionBadges({ id: 'a', scope: 'user' });
@@ -306,7 +307,7 @@ assert.equal(okProj.payload.project_id, 'p1');
     def test_theme_and_language_resolution(self):
         self.run_node(r'''
 const assert = require('assert/strict');
-const h = require('./static/harness-ui.js');
+const h = require('./static/harness-ui.js').default;
 assert.equal(h.applyTheme('dark'), 'dark');
 assert.equal(h.applyTheme('light'), 'light');
 assert.equal(h.applyTheme('system'), 'system');
@@ -353,7 +354,7 @@ with tempfile.TemporaryDirectory() as wd:
     def test_settings_onboarding_and_verification_tracker(self):
         self.run_node(r'''
 const assert = require('assert/strict');
-const h = require('./static/harness-ui.js');
+const h = require('./static/harness-ui.js').default;
 
 // Without a session, the guide can show connection steps but cannot send a test.
 assert.deepEqual(h.buildOnboardingState(null, []).roomAiIds, []);
@@ -435,7 +436,7 @@ assert.equal(h.buildVerificationTrackerState({ ...twoAiState, meeting: 'm2' }, [
 // greeting card, logo, or create-session CTA is injected into the transcript or composer.
 const indexHtml = require('fs').readFileSync('index.html', 'utf8');
 assert.doesNotMatch(indexHtml, /<div id="greet"|id="greetGuide"|id="greetNew"/);
-const harnessSrc = require('fs').readFileSync('static/harness-ui.js', 'utf8');
+const harnessSrc = require('./tests/frontend_sources.cjs')('harness-ui.js');
 assert.ok(!/syncEmptyRoomOnboarding\s*\(\)/.test(harnessSrc), 'empty rooms must not auto-render onboarding');
 assert.doesNotMatch(harnessSrc, /function syncEmptyGreetGuide\(/);
 assert.doesNotMatch(harnessSrc, /data-greet-starter|data-greet-action="tutorial"|data-greet-action="send-test"/);
@@ -507,16 +508,16 @@ assert.equal(offlinePill.ctxPct, 42);
 // Header roster pill clicks must never open the config modal (openAi); they use #headerRosterPopover.
 assert.match(harnessSrc, /headerRosterPopover/);
 const headerBlockStart = harnessSrc.indexOf('function syncHeaderRosterPills()');
-const headerBlockEnd = harnessSrc.indexOf('function syncHarnessUi()', headerBlockStart);
+const headerBlockEnd = harnessSrc.indexOf('function closeComposerPopover(', headerBlockStart);
 assert.ok(headerBlockStart > 0 && headerBlockEnd > headerBlockStart);
 assert.doesNotMatch(harnessSrc.slice(headerBlockStart, headerBlockEnd), /openAi\(/);
 
 // 8. Sidebar project count right alignment, refined tutorial override, and device TTL dropdown
-const harnessCss = require('fs').readFileSync('static/harness-ui.css', 'utf8');
+const harnessCss = require('./tests/frontend_sources.cjs')('harness-ui.css');
 assert.match(harnessCss, /\.project-head \.project-count/);
 assert.match(harnessCss, /#mbox:has\(#appSettingsModal\[data-active-tab="tutorial"\]\)/);
 assert.match(harnessCss, /#mbox label\.contact-pick/);
-const connSrc = require('fs').readFileSync('static/connections.js', 'utf8');
+const connSrc = require('./tests/frontend_sources.cjs')('connections.js');
 assert.match(connSrc, /id="devCfgTtl"/);
 assert.match(connSrc, /ttl_seconds/);
 
@@ -631,7 +632,7 @@ assert.match(appCss, /#mbox input\[type="checkbox"\],#mbox input\[type="radio"\]
 assert.match(harnessCss, /\.network-mode-card input\{[^}]*width:16px[^}]*flex:none/);
 assert.match(harnessCss, /\.network-mode-card > span\{[^}]*flex:1/);
 assert.match(harnessCss, /\.network-private-panel\[hidden\]\{display:none\}/);
-const harnessJs = require('fs').readFileSync('static/harness-ui.js', 'utf8');
+const harnessJs = require('./tests/frontend_sources.cjs')('harness-ui.js');
 assert.match(harnessJs, /name="networkScope"/);
 assert.match(harnessJs, /name="networkPrivateKind"/);
 assert.match(harnessJs, /私有网络 \/ 自建部署（默认）/);

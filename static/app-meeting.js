@@ -960,3 +960,17 @@ async function loadTools(a,x){
   };
 }
 drawQuick();
+
+// Compatibility for workspace actions and shared state used by the other modules.
+if (typeof window !== 'undefined' && globalThis === window) {
+  Object.assign(window, {
+    liveCards, attachAgentProgress, drawStatus, showAnn, closeEdit, boardPost, setMeetingSide, fmtK, ctxTitle, agentMeta, isAgent, agentColor, agentLetter, drawQuick, AG_DRV, drawState, openRename, exportRoomMarkdown, setDebateBarOpen, canContinueDebate, drawDebate, openDebateContinue, syncUndo, undoStep, toggleMode, openList, openAi, stopAi, loadTools
+  });
+  Object.defineProperties(window, {
+    lastRun: { configurable: true, get: () => lastRun, set: value => { lastRun = value; } },
+    annVal: { configurable: true, get: () => annVal, set: value => { annVal = value; } },
+    boardSig: { configurable: true, get: () => boardSig, set: value => { boardSig = value; } },
+    agCat: { configurable: true, get: () => agCat, set: value => { agCat = value; } },
+    modeSwitching: { configurable: true, get: () => modeSwitching, set: value => { modeSwitching = value; } },
+  });
+}

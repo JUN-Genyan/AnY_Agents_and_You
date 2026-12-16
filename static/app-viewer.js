@@ -302,3 +302,13 @@ document.getElementById('vDone').onclick=async()=>{
     saveImageEdit(current);closeViewer();ta.focus();
   }finally{if(ed===current){current.busy=false;syncTools()}}
 };
+
+// Compatibility for workspace actions and shared state used by the other modules.
+if (typeof window !== 'undefined' && globalThis === window) {
+  Object.assign(window, {
+    vw, openViewer, saveImageEdit, endEdit, setSize
+  });
+  Object.defineProperties(window, {
+    ed: { configurable: true, get: () => ed, set: value => { ed = value; } },
+  });
+}

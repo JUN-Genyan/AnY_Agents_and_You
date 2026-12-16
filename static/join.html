@@ -264,13 +264,24 @@ el('moreInviteSubmit').onclick=()=>{
   handleGuestJoinInput(val);
 };
 
+let guestStream=null, pendingPoll=false;
+function invalidateGuest(){
+  if(busy){pendingPoll=true;return}
+  poll();
+}
 function clear(){
+  guestStream?.close();guestStream=null;pendingPoll=false;
   generation++;rid='';since=0;historyFrom=null;permission=false;canTrigger=false;
   el('feed').replaceChildren();el('text').value='';el('text').disabled=el('submit').disabled=true;
   el('title').textContent='选择一个会话';
   syncWorkRequestBar();
 }
-function openRoom(room){clear();rid=room.id;save(KEYS.room,rid);el('title').textContent=room.title;poll();refresh()}
+function openRoom(room){clear();rid=room.id;
+  const current=generation;
+  if(typeof ReadableStream!=='undefined')import('/static/app/events.js').then(({subscribe})=>{
+    if(current===generation&&rid&&token)guestStream=subscribe({room:rid,token,notify:invalidateGuest,fallback:()=>refresh()});
+  }).catch(()=>{});
+  save(KEYS.room,rid);el('title').textContent=room.title;poll();refresh()}
 async function refresh(){
   if(!token)return;
   const gen=generation;
@@ -444,7 +455,10 @@ async function poll(){
       if(e.status===401||e.status===403||e.status===404){clear();showError(e.message)}
       else{pollFailCount++;if(pollFailCount>=2)showError('网络波动，暂时无法刷新消息，正在自动重试…')}
     }
-  }finally{busy=false}
+  }finally{
+    busy=false;
+    if(pendingPoll){pendingPoll=false;invalidateGuest()}
+  }
 }
 async function redeemInvite(invite){
   clear();showError('');
@@ -524,7 +538,8 @@ el('send').onsubmit=async e=>{
     }
   }catch(e){showError(e.message)}finally{el('submit').disabled=!permission}
 };
-setInterval(poll,1500);setInterval(refresh,5000);
+setInterval(()=>{if(!guestStream?.active)poll()},1500);setInterval(refresh,5000);
+setInterval(()=>{if(guestStream?.active)poll()},15000);
 setInterval(()=>{if(token)request('/api/external/hello',{client:'AnY 游客'}).catch(e=>{if(e.status===401){clear();el('list').replaceChildren();el('identity').textContent='';showError('身份暂时无法验证或已被撤销，请检查连接或联系房主。')}})},20000);
 
   let restoreRetryTimer=0;

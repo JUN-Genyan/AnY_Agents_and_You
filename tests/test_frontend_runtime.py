@@ -8,9 +8,14 @@ from unittest import mock
 
 
 class ContactRoutes(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'), 'Node is needed for the streaming test')
+    def test_event_stream_fallback_and_resume(self):
+        subprocess.run(['node', 'tests/event-stream.cjs'], cwd=Path(__file__).resolve().parents[1],
+                       check=True, timeout=15)
+
     def test_workspace_templates_have_no_inline_event_handlers(self):
         root = Path(__file__).resolve().parents[1]
-        for path in [root / 'index.html', *(root / 'static').glob('*.js'), *(root / 'static').glob('*.html')]:
+        for path in [root / 'index.html', *(root / 'static').rglob('*.js'), *(root / 'static').glob('*.html')]:
             if path.name.endswith('.min.js'):
                 continue
             with self.subTest(template=path.name):
@@ -293,7 +298,7 @@ assert.match(boxes.quick.innerHTML,/data-ins="@friend-codex "[^>]*>@朋友的 Co
         root = Path(__file__).resolve().parents[1]
         script = r'''
 const fs=require('fs'), vm=require('vm'), assert=require('assert/strict');
-const runtime=fs.readFileSync('static/app-runtime.js','utf8');
+const runtime=require('./tests/frontend_sources.cjs')('app-runtime.js');
 const source=runtime.match(/async function poll\(\)\{[\s\S]*?\n\}/)[0];
 let rendered=[], yielded=0;
 const context=vm.createContext({RID:'first', roomViewGeneration:0, polling:null, S:{}, since:0, curMeeting:'first',
@@ -315,7 +320,7 @@ class WorkspaceFolderPicker(unittest.TestCase):
         script = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const workspace=fs.readFileSync('static/workspace.js','utf8');
-const connections=fs.readFileSync('static/connections.js','utf8');
+const connections=require('./tests/frontend_sources.cjs')('connections.js');
 assert.ok(workspace.includes("attachWorkspaceFolderPicker('pWd')"));
 assert.ok(connections.includes("attachWorkspaceFolderPicker('connWorkdir')"));
 const picker=workspace.match(/function attachWorkspaceFolderPicker\(inputId\)\{[\s\S]*?\n\}/)[0];
@@ -670,7 +675,7 @@ async function run(revoked, acceptsCookie, hash='', remembered=true) {
         root = Path(__file__).resolve().parents[1]
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
-const js = fs.readFileSync('static/connections.js', 'utf8');
+const js = require('./tests/frontend_sources.cjs')('connections.js');
 const context = vm.createContext({uiIcon: () => '', URL, Date});
 vm.runInContext(js, context);
 assert.equal(context.connectionGuestUrl('http://192.168.1.9:8766/', 'inv_abc.def'),
@@ -694,7 +699,7 @@ const context = vm.createContext({
   document: {getElementById: id => id === 'connJoinRoom' ? form : error},
   window: {open: (...args) => opened.push(args)},
 });
-vm.runInContext(fs.readFileSync('static/connections.js', 'utf8'), context);
+vm.runInContext(require('./tests/frontend_sources.cjs')('connections.js'), context);
 context.wizardFrame = (_wizard, html) => assert.match(html, /加入其他 AnY 会议室/);
 context.renderJoinRemoteRoom({});
 for (const value of ['http://192.168.1.9:8766', 'https://host.example/join#invite=inv_abc.def']) {
@@ -752,7 +757,7 @@ el('join').onclick().then(() => {
         root = Path(__file__).resolve().parents[1]
         script = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
-const js=fs.readFileSync('static/connections.js','utf8');
+const js=require('./tests/frontend_sources.cjs')('connections.js');
 const fn=js.match(/async function pollDeviceEnrollment\(w, id\) \{[\s\S]*?\n\}/)[0];
 let closed=0, refreshed=0, cleared=0, status={devices:[]}, message={textContent:''};
 const ctx=vm.createContext({wizardCurrent:()=>true, clearInterval:()=>cleared++,
@@ -774,12 +779,14 @@ vm.runInContext(fn,ctx);
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const elements = {};
 function node(id) { return elements[id] ||= {value:'', hidden:false, innerHTML:'', textContent:'',
-  classList:{toggle(){}}, querySelectorAll(){return []}}; }
+  replaceChildren(...children){this.children=children}, classList:{toggle(){}}, querySelectorAll(){return []}}; }
 const context = vm.createContext({URL, uiIcon:()=>'', esc:s=>s,
-  location:{origin:'any-desktop://app'}, document:{getElementById:id=>id==='connEvidence'?null:node(id),
+  location:{origin:'any-desktop://app'}, document:{createElement:()=>({}),getElementById:id=>id==='connEvidence'?null:node(id),
     querySelector:selector=>selector==='meta[name=any-browser-origin]' ? {content:'http://127.0.0.1:8765'} : null},
   fetch:async()=>({ok:true,json:async()=>({account:{},devices:[]})})});
-vm.runInContext(fs.readFileSync('static/connections.js','utf8'), context);
+const core=fs.readFileSync('static/app-core.js','utf8');
+vm.runInContext(core.slice(core.indexOf('const AnyDOM ='), core.indexOf('function esc(s)')),context);
+vm.runInContext(require('./tests/frontend_sources.cjs')('connections.js'), context);
 (async()=>{
   const w={type:'mydevice',base:'http://100.64.0.5:8767',info:{lan_url:'http://192.168.1.5:8766',tailscale_url:'http://100.64.0.5:8767'},form:{}};
   context.wizardFrame = (_wizard, html) => {
@@ -791,9 +798,10 @@ vm.runInContext(fs.readFileSync('static/connections.js','utf8'), context);
   context.renderConnectionSetup(w);
   assert.match(context.deviceStatusText({id:'phone',expires_at:null}), /永不过期/);
   const select=node('connDeviceBase'), custom=node('connDeviceCustomBase');
-  assert.match(select.innerHTML, /自定义 HTTPS 地址/);
-  assert.match(select.innerHTML, /http:\/\/127\.0\.0\.1:8765/);
-  assert.ok(select.innerHTML.indexOf('192.168.1.5:8766') < select.innerHTML.indexOf('100.64.0.5:8767'));
+  const rendered = select.children.map(x => x.textContent + x.value).join(' ');
+  assert.match(rendered, /自定义 HTTPS 地址/);
+  assert.match(rendered, /http:\/\/127\.0\.0\.1:8765/);
+  assert.ok(rendered.indexOf('192.168.1.5:8766') < rendered.indexOf('100.64.0.5:8767'));
   assert.match(node('connDeviceBaseHint').textContent, /只有这台电脑能打开/);
   select.value='__custom__'; select.onchange();
   assert.equal(custom.hidden,false);
@@ -836,7 +844,7 @@ const context = vm.createContext({
     querySelectorAll: sel => sel === '#devCfgRooms input[data-device-room]' ? roomChecks : [],
   },
 });
-vm.runInContext(fs.readFileSync('static/connections.js', 'utf8'), context);
+vm.runInContext(require('./tests/frontend_sources.cjs')('connections.js'), context);
 (async () => {
   const box = node('listBox');
   const dev = { id: 'dev_1', label: '老手机', default_dispatch: false, dispatch_rooms: ['r1'], online: true, current: false };
@@ -880,7 +888,7 @@ vm.runInContext(fs.readFileSync('static/connections.js', 'utf8'), context);
         root = Path(__file__).resolve().parents[1]
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
-const js = fs.readFileSync('static/connections.js', 'utf8');
+const js = require('./tests/frontend_sources.cjs')('connections.js');
 const context = vm.createContext({uiIcon: () => '', URL});
 vm.runInContext(js, context);
 const origin = 'http://127.0.0.1:8765', lan = 'http://192.168.1.5:8766';
@@ -917,6 +925,7 @@ assert.match(context.connectionBaseWarning('not a url'), /格式/);
         root = Path(__file__).resolve().parents[1]
         self.assertTrue(Path(root, 'static', 'qrcode.min.js').is_file())
         html = Path(root, 'index.html').read_text(encoding='utf-8')
+        html = Path(root, 'static', 'app', 'main.js').read_text(encoding='utf-8').replace('../', '/static/')
         self.assertIn('/static/qrcode.min.js', html)
         self.assertLess(html.index('/static/qrcode.min.js'), html.index('/static/connections.js'))
         self.assertNotIn('qrserver', html + Path(root, 'static', 'connections.js').read_text(encoding='utf-8'))
@@ -929,7 +938,7 @@ class DesktopOwnerTab(unittest.TestCase):
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const coreJs = fs.readFileSync('static/app-core.js', 'utf8');
-const runtimeJs = fs.readFileSync('static/app-runtime.js', 'utf8');
+const runtimeJs = require('./tests/frontend_sources.cjs')('app-runtime.js');
 const valid = 'A'.repeat(32);
 const idMatch = coreJs.match(/function ownerTabId\(search\)\{[\s\S]*?\n\}/);
 assert.ok(idMatch, 'ownerTabId missing');
@@ -1090,7 +1099,7 @@ class DeviceWizard(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
-const js = fs.readFileSync('static/connections.js', 'utf8');
+const js = require('./tests/frontend_sources.cjs')('connections.js');
 const context = vm.createContext({uiIcon: () => '', URL});
 vm.runInContext(js, context);
 assert.equal(context.connectionDeviceName('  '), '我的设备');
@@ -1109,7 +1118,7 @@ class BrowserErrors(unittest.TestCase):
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const coreJs = fs.readFileSync('static/app-core.js', 'utf8');
-const js = fs.readFileSync('static/connections.js', 'utf8');
+const js = require('./tests/frontend_sources.cjs')('connections.js');
 const context = vm.createContext({});
 vm.runInContext(coreJs.match(/^function apiError.*$/m)[0], context);
 vm.runInContext(coreJs.match(/^async function post.*$/m)[0], context);
@@ -1189,7 +1198,7 @@ class DiscoveryAndHeartbeatModals(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
-const js = fs.readFileSync('static/connections.js', 'utf8');
+const js = require('./tests/frontend_sources.cjs')('connections.js');
 let modalHtml = '', posted = [];
 const elements = {};
 function node(id) {
@@ -1267,13 +1276,13 @@ vm.runInContext(js, context);
         root = Path(__file__).resolve().parents[1]
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
-const source = fs.readFileSync('static/app-runtime.js', 'utf8');
+const source = require('./tests/frontend_sources.cjs')('app-runtime.js');
 const picker = source.slice(source.indexOf('let initialRoomLoadFailed'), source.indexOf("document.getElementById('rNew')"));
 const interval = source.split('\n').find(line => line.startsWith('setInterval') && line.includes('3000'));
 const feed = { innerHTML: '' }, retry = {};
 let next = null, timer, reloads = 0, opened = null;
 const ctx = vm.createContext({
-  RID: null, feed,
+  RID: null, feed, stream: null,
   document: { hidden: false, getElementById(id) { return feed.innerHTML.includes('id="' + id + '"') ? retry : null; } },
   location: { reload() { reloads++; } },
   pollRooms: async () => next,
@@ -1307,10 +1316,10 @@ vm.runInContext(picker + interval, ctx);
         root = Path(__file__).resolve().parents[1]
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
-const runtimeJs = fs.readFileSync('static/app-runtime.js', 'utf8');
+const runtimeJs = require('./tests/frontend_sources.cjs')('app-runtime.js');
 const visMatch = runtimeJs.match(/if\(document\.addEventListener\)document\.addEventListener\('visibilitychange',[^\n]+\);/);
 assert.ok(visMatch, 'guarded visibilitychange listener missing in static/app-runtime.js');
-const loopMatch = runtimeJs.match(/setInterval\(\(\)=>\{if\(!document\.hidden&&RID\)poll\(\)\},1500\);[\s\S]*?10000\);/);
+const loopMatch = runtimeJs.match(/setInterval\(\(\)=>\{if\(!document\.hidden&&RID&&!stream\?\.active\)poll\(\)\},1500\);[\s\S]*?10000\);/);
 assert.ok(loopMatch, 'polling interval block missing in static/app-runtime.js');
 const doc = {
   hidden: true,
@@ -1320,7 +1329,7 @@ const doc = {
 const intervals = [];
 const counts = { markSeen: 0, poll: 0, pollRooms: 0, refresh: 0 };
 const ctx = vm.createContext({
-  document: doc,
+  document: doc, stream: null,
   RID: 'r1',
   initialRoomLoadFailed: false,
   since: 5,
@@ -1370,6 +1379,7 @@ async function load(failCount) {
       createElement() { return { remove() {} }; },
       getElementById(id) { return id === 'feed' ? feed : button; },
       head: { append(script) {
+        assert.equal(script.type, "module");
         requests.push(script.src);
         if (script.src === files[1] && failCount-- > 0) script.onerror();
         else script.onload();
@@ -1391,11 +1401,6 @@ async function load(failCount) {
   assert.equal(reloads, 0);
   unavailable.button.onclick();
   assert.equal(reloads, 1);
-  files[1]='/static/vendor/katex/katex.min.js?v=1';
-  files[2]='/static/app-chat.js';
-  const optional = await load(5);
-  assert.equal(optional.requests.at(-1),files[2]);
-  assert.equal(optional.feed.innerHTML,'');
 })().catch(error => { console.error(error); process.exitCode = 1; });
 '''
         result = subprocess.run(['node', '-e', script], cwd=root, capture_output=True, text=True, timeout=15)
@@ -1446,7 +1451,10 @@ async function load(failCount) {
             self.assertNotIn('..', name.split('/'), src)
             self.assertTrue((root / 'static' / name).is_file(), src)
             found_srcs.append(src)
-        self.assertEqual(found_srcs, expected_scripts)
+        self.assertEqual(found_srcs, ['/static/theme-start.js', '/static/app/main.js'])
+        entry = (root / 'static/app/main.js').read_text(encoding='utf-8')
+        self.assertEqual(re.findall(r"import '\.\./([^']+)';", entry),
+                         [path.removeprefix('/static/') for path in expected_scripts[1:]])
 
     @unittest.skipUnless(shutil.which('node'), 'Node is needed to execute full app script boot')
     def test_extracted_app_scripts_load_sequentially_without_collisions(self):
@@ -1455,7 +1463,7 @@ async function load(failCount) {
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const html = fs.readFileSync('index.html', 'utf8');
 const srcs = [...html.matchAll(/<script[^>]+src="\/static\/([^"]+)"/g)].map(m => m[1]);
-assert.ok(srcs.includes('app-core.js'), 'app-core.js not linked in index.html');
+assert.ok(srcs.includes('app/main.js'));
 const elements = {};
 function makeEl(tag, id) {
   const classes = new Set(), attrs = {}, listeners = {};
@@ -1553,19 +1561,20 @@ const doc = {
   removeEventListener() {}
 };
 const fetches = [];
-const context = vm.createContext({
+(async () => {
+Object.defineProperty(globalThis,'navigator',{value:{}, configurable:true, writable:true});
+const context = Object.assign(globalThis, {
   URL, URLSearchParams, Headers,
   Event: function(t) { this.type = t; },
   AbortController: function() { this.signal = { aborted: false }; this.abort = () => { this.signal.aborted = true; }; },
   ResizeObserver: function() { this.observe = () => {}; },
   document: doc,
-  location: { origin: 'http://127.0.0.1:8765', protocol: 'http:', hostname: '127.0.0.1', search: '' },
+  location: { href:'http://127.0.0.1:8765/', origin: 'http://127.0.0.1:8765', protocol: 'http:', hostname: '127.0.0.1', search: '' },
   history: { replaceState() {}, pushState() {} },
   navigator: { platform: 'Win32', userAgent: 'Mozilla/5.0' },
   performance: { getEntriesByType: () => [{ type: 'navigate' }] },
   localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-  crypto: { randomUUID: () => '11111111-2222-3333-4444-555555555555', getRandomValues: a => a },
   matchMedia: () => ({ matches: false }),
   getSelection: () => null,
   innerWidth: 1280,
@@ -1588,9 +1597,7 @@ const context = vm.createContext({
 });
 context.window = context;
 context.self = context;
-for (const file of srcs) {
-  vm.runInContext(fs.readFileSync('static/' + file, 'utf8'), context, { filename: 'static/' + file });
-}
+for (const file of srcs) await import('./static/' + file);
 assert.ok(fetches.includes('/api/ui/session'), 'missing startup /api/ui/session ping');
 assert.ok(fetches.includes('/api/rooms'), 'missing startup /api/rooms fetch');
 assert.ok(fetches.includes('/api/agents?summary=1'), 'missing startup contact summary fetch');
@@ -1599,6 +1606,7 @@ assert.equal(typeof context.openViewer, 'function');
 assert.equal(typeof context.copyText, 'function');
 assert.equal(typeof context.openAi, 'function');
 assert.equal(typeof context.render, 'function');
+})().catch(error => {console.error(error);process.exitCode=1});
 '''
         result = subprocess.run(['node', '-e', script], cwd=root, capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -1610,7 +1618,7 @@ assert.equal(typeof context.render, 'function');
         if str(root) not in sys.path:
             sys.path.insert(0, str(root))
         from bridge import web
-        expected = ('app.css', 'app-core.js', 'app-chat.js', 'app-viewer.js', 'app-meeting.js', 'app-runtime.js')
+        expected = ('app/main.js', 'app/events.js', 'app/theme.css', 'app.css', 'app-core.js', 'app-chat.js', 'app-viewer.js', 'app-meeting.js', 'app-runtime.js')
         with mock.patch.object(web, 'INDEX', str(root / 'index.html')), \
              mock.patch.object(web, 'STATIC', str(root / 'static')):
             server = web.ExclusiveServer(('127.0.0.1', 0), web.Handler)

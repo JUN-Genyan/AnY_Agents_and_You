@@ -36,8 +36,19 @@ def _path(name):
 def _save(name, data):
     os.makedirs(globals().get("LOG_DIR", common.LOG_DIR), exist_ok=True)
     if name == "devices.json":
-        data = {**_state(), **data}
+        before = _state()
+        data = {**before, **data}
     write_json(_path(name), data)
+    if name == "devices.json":
+        from .sse_hub import changed
+        current = {row["id"]: row for row in data.get("devices", [])}
+        fields = ("secret_hash", "expires_at", "read_only", "personal", "revoked", "default_dispatch")
+        for old in before.get("devices", []):
+            new = current.get(old["id"], {})
+            if any(old.get(k) != new.get(k) for k in fields):
+                changed(revoke="device", identity=old["id"])
+        if any(data.get(k) != before.get(k) for k in ("dispatch_frozen", "remote_workspaces")):
+            changed(revoke="device")
 
 
 def _digest(value):

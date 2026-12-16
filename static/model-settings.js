@@ -240,3 +240,10 @@ function bindModelCatalogRefresh(ai, info, busy) {
     finally{if(!rebuilt && RID===rid && document.getElementById('modelSettings')===box)button.disabled=busy;}
   };
 }
+
+// Compatibility for workspace actions and shared state used by the other modules.
+if (typeof window !== 'undefined' && globalThis === window) {
+  Object.assign(window, {
+    EFFORT_LABELS, modelOptionLabel, modelEfforts, modelSettingsMarkup, bindModelSettings
+  });
+}

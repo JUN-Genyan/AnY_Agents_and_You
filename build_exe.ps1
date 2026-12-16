@@ -27,6 +27,8 @@ $commonArgs = @(
     "--add-data", "bridge\version.py;bridge",
     "--hidden-import", "bridge_boot",
     "--hidden-import", "bridge.web",
+    "--hidden-import", "bridge.sse_hub",
+    "--hidden-import", "bridge.room_sqlite",
     "--collect-submodules", "bridge.routes",
     "--hidden-import", "bridge.acp",
     "--hidden-import", "bridge.discovery",

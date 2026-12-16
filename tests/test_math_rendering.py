@@ -143,10 +143,12 @@ assert.ok(html.includes('<strong>加粗</strong>'), 'markdown still works');
     def test_index_loads_katex_before_chat_script(self):
         html = (ROOT / 'index.html').read_text(encoding='utf-8')
         css_pos = html.find('vendor/katex/katex.min.css')
-        js_pos = html.find('vendor/katex/katex.min.js')
-        chat_pos = html.find('static/app-chat.js')
+        self.assertIn('type="module" src="/static/app/main.js"', html)
+        entry = (ROOT / 'static/app/main.js').read_text(encoding='utf-8')
+        js_pos = entry.find('vendor/katex/katex.min.js')
+        chat_pos = entry.find('../app-chat.js')
         self.assertGreater(css_pos, 0, 'index.html must reference the katex stylesheet')
-        self.assertGreater(js_pos, 0, 'index.html must reference the katex script')
+        self.assertGreater(js_pos, 0, 'main.js must import the katex script')
         self.assertGreater(chat_pos, js_pos, 'katex must load before the chat renderer')
 
     def test_nested_static_assets_served_and_traversal_rejected(self):

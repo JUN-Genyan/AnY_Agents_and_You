@@ -726,3 +726,10 @@ async function openAgentMembership(id, roomId) {
   document.getElementById('amSave').onclick=async()=>{const permissions=Object.fromEntries([...mbox.querySelectorAll('[data-member-permission]')].map(i=>[i.dataset.memberPermission,i.checked]));const inviteRequest=typeof postWithDeviceApproval==='function'?postWithDeviceApproval:post;const [saved,result]=await inviteRequest('/api/r/'+encodeURIComponent(roomId)+'/invite',{contact:id,permissions});if(!saved){document.getElementById('amMsg').textContent=result.error || '保存失败';return;}await pollRooms();if(typeof RID !== 'undefined' && RID===roomId)await loadState();leave();};
   if(joined)document.getElementById('amRemove').onclick=async()=>{const [removed,result]=await post('/api/r/'+encodeURIComponent(roomId)+'/kick',{ai:id});if(!removed){document.getElementById('amMsg').textContent=result.error || '移出失败';return;}await pollRooms();if(typeof RID !== 'undefined' && RID===roomId)await loadState();leave();};
 }
+
+// Compatibility for workspace actions and shared state used by the other modules.
+if (typeof window !== 'undefined' && globalThis === window) {
+  Object.assign(window, {
+    agentListRow, agentListEditor, openAgentSettings, groupAgentSettings, openAgentManager
+  });
+}

@@ -280,6 +280,8 @@ def credential(pid: str, revoke: bool = False) -> str:
             keys[pid] = hashlib.sha256(token.encode()).hexdigest()
         os.makedirs(common.LOG_DIR, exist_ok=True)
         write_json(path, keys)
+        from .sse_hub import changed
+        changed(revoke="guest", identity=pid)
         if token:
             devices.release_worker_binding(pid)
         from . import connections

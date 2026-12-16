@@ -209,6 +209,7 @@ async function fileResponse(filename) {
     if (!response.ok) return response;
     const headers = new Headers(response.headers);
     headers.set('Cache-Control', 'no-store');
+    if (filename.endsWith('.js')) headers.set('Content-Type', 'text/javascript; charset=utf-8');
     return new Response(response.body, { status: response.status, headers });
   } catch {
     return new Response(null, { status: 404 });
@@ -264,7 +265,7 @@ async function serve(request) {
     return new Response(null, { status: 403 });
   }
   const headers = new Headers();
-  for (const name of ['content-type', 'range']) {
+  for (const name of ['content-type', 'range', 'x-rt-room', 'last-event-id', 'accept']) {
     if (request.headers.has(name)) headers.set(name, request.headers.get(name));
   }
   const body = request.body ? Buffer.from(await request.arrayBuffer()) : undefined;

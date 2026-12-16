@@ -63,3 +63,10 @@ function bindExecutionSettings(ai, owner, busy) {
   };
   schedulePoll();
 }
+
+// Compatibility for workspace actions and shared state used by the other modules.
+if (typeof window !== 'undefined' && globalThis === window) {
+  Object.assign(window, {
+    executionSettingsMarkup, bindExecutionSettings
+  });
+}

@@ -25,7 +25,7 @@ def _owner_page(self: "Handler", token, extra=None):
         with open(web.INDEX, "rb") as f:
             html = f.read()
     if token.startswith("dev_"):
-        html = html.replace(b'<script data-workspace-script src=',
+        html = html.replace(b'<script type="module" src=',
                             b'<script type="application/x-any-workspace" data-src=')
         html = html.replace(b"</head>", b'<script src="/static/workspace-bootstrap.js" defer></script>\n</head>', 1)
     html = html.replace(b"__RT_TOKEN__", token.encode("ascii"))

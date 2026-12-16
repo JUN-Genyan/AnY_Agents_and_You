@@ -67,17 +67,18 @@ vm.runInContext(code,ctx);
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const coreJs=fs.readFileSync('static/app-core.js','utf8');
 const agentJs=fs.readFileSync('static/agent-settings.js','utf8');
-const guideJs=fs.readFileSync('static/guide-center.js','utf8');
-const connJs=fs.readFileSync('static/connections.js','utf8');
+const guideJs=require('./tests/frontend_sources.cjs')('guide-center.js');
+const connJs=require('./tests/frontend_sources.cjs')('connections.js');
 const modelJs=fs.readFileSync('static/model-settings.js','utf8');
 const wsJs=fs.readFileSync('static/workspace.js','utf8');
 const meetJs=fs.readFileSync('static/app-meeting.js','utf8');
 const execJs=fs.readFileSync('static/execution-settings.js','utf8');
-const harnessJs=fs.readFileSync('static/harness-ui.js','utf8');
+const harnessJs=require('./tests/frontend_sources.cjs')('harness-ui.js');
 
 function makeNode(id){
   const classes=new Set(), attrs={}, listeners={};
   return {
+    replaceChildren(...children){this.children=children;},
     id, value:'', hidden:false, disabled:false, style:{}, dataset:{}, innerHTML:'', textContent:'',
     isConnected:true, checked:false, children:[],
     classList:{
@@ -136,6 +137,7 @@ mbox.querySelectorAll=sel=>{
 };
 
 const doc={
+  createElement:makeNode,
   documentElement:{dataset:{},lang:'zh-CN'},
   body:makeNode('body'),
   activeElement:null,
@@ -209,7 +211,7 @@ const ctx=vm.createContext({
   },
 });
 
-const modalCore=coreJs.slice(coreJs.indexOf('const modal=document.getElementById'),coreJs.indexOf('function apiError('));
+const modalCore=coreJs.slice(coreJs.indexOf('const AnyDOM ='),coreJs.indexOf('function apiError('));
 vm.runInContext('this.window = this; this.addEventListener = () => {};',ctx);
 vm.runInContext(modalCore,ctx);
 const origShow=ctx.showModal, origHide=ctx.hideModal;

@@ -1,0 +1,311 @@
+/* ===== Global Settings Modal ===== */
+#mbox:has(#appSettingsModal) {
+  width: 780px;
+  max-width: calc(100vw - 24px);
+  padding: 0;
+  overflow: hidden;
+  transition: width 0.16s ease;
+}
+#mbox:has(#appSettingsModal[data-active-tab="tutorial"]) {
+  width: min(1060px, calc(100vw - 32px));
+}
+#appSettingsModal[data-active-tab="tutorial"] {
+  min-height: min(640px, 84vh);
+  max-height: 86vh;
+}
+#appSettingsModal[data-active-tab="tutorial"] .settings-body {
+  padding: 16px 18px 20px;
+  display: flex;
+  flex-direction: column;
+}
+#appSettingsModal {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  min-height: 460px;
+  max-height: 82vh;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px 12px;
+  background: var(--side);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+.settings-nav-title {
+  font-size: 14px;
+  font-weight: 700;
+  padding: 4px 10px 12px;
+  color: var(--fg);
+}
+.settings-nav-group + .settings-nav-group {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+}
+.settings-nav-caption {
+  padding: 0 10px 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: var(--faint);
+}
+.settings-nav button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--mut);
+  font-size: 13px;
+  font-weight: 550;
+  text-align: left;
+}
+.settings-nav button:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.settings-nav button[aria-selected="true"] {
+  background: var(--btn);
+  color: var(--btn-fg);
+}
+.settings-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-height: 82vh;
+}
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.settings-head h3 {
+  margin: 0 !important;
+  font-size: 18px !important;
+  flex: 1;
+  min-width: 0;
+}
+.settings-close {
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--mut) !important;
+  font-size: 20px !important;
+  padding: 2px 8px !important;
+}
+.settings-body {
+  padding: 18px 22px 24px;
+  overflow-y: auto;
+  flex: 1;
+}
+.settings-group {
+  margin-bottom: 20px;
+}
+.settings-group h4 {
+  margin: 0 0 6px !important;
+  font-size: 13.5px !important;
+  color: var(--fg) !important;
+}
+.settings-segmented {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+  margin-top: 8px;
+}
+.settings-segmented button {
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  color: var(--mut) !important;
+  padding: 6px 14px !important;
+  font-size: 12.5px !important;
+  font-weight: 550;
+}
+.settings-segmented button[aria-pressed="true"] {
+  background: var(--bar) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--shadow);
+}
+
+/* Extensions inside Settings */
+.ext-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.ext-subtabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--soft);
+}
+.ext-subtabs button {
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  color: var(--mut) !important;
+  padding: 5px 11px !important;
+  font-size: 12px !important;
+}
+.ext-subtabs button[aria-selected="true"] {
+  background: var(--bar) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--shadow);
+}
+.ext-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ext-roots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.ext-root-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--soft);
+  font-size: 12px;
+}
+.ext-root-path {
+  min-width: 0;
+  flex: 1;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--mut);
+  overflow-wrap: anywhere;
+}
+.ext-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ext-item {
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bar);
+}
+.ext-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ext-item-top b {
+  font-size: 13px;
+}
+.ext-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--mut);
+}
+.ext-badge.warn {
+  color: var(--work);
+  border-color: color-mix(in srgb, var(--work) 40%, var(--line));
+}
+.ext-badge.ok {
+  color: var(--codex, #3d7a4f);
+  border-color: color-mix(in srgb, var(--codex, #3d7a4f) 40%, var(--line));
+}
+.ext-item-desc {
+  margin: 5px 0 0;
+  font-size: 12px;
+  color: var(--mut);
+  line-height: 1.5;
+}
+.ext-item-meta {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--faint);
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+.ext-import-box {
+  padding: 14px;
+  border: 1px solid var(--accent);
+  border-radius: 11px;
+  background: var(--soft);
+  margin-bottom: 14px;
+}
+.ext-import-box h4 {
+  margin: 0 0 8px !important;
+}
+.ext-import-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ext-import-grid label {
+  display: block;
+  font-size: 12px;
+  color: var(--mut);
+}
+.ext-import-grid label.full {
+  grid-column: 1 / -1;
+}
+.ext-import-path-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 4px;
+}
+.ext-import-path-row input {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0 !important;
+}
+.ext-error {
+  color: var(--danger);
+  font-size: 12px;
+  margin: 8px 0 0;
+}
+
+@media (max-width: 680px) {
+  #appSettingsModal {
+    grid-template-columns: 1fr;
+  }
+  .settings-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 10px;
+  }
+  .settings-nav-title {
+    display: none;
+  }
+  .settings-nav button {
+    white-space: nowrap;
+    width: auto;
+  }
+  .ext-import-grid {
+    grid-template-columns: 1fr;
+  }
+}

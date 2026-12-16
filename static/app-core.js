@@ -1,4 +1,4 @@
-(function(){const m=document.querySelector('meta[name=rt-token]'),t=m?m.content:'';if(!t)return;if(t.startsWith('dev_')){try{localStorage.setItem('any_owner_device_token',t)}catch(e){}try{if(typeof indexedDB!=='undefined'){const req=indexedDB.open('any_auth_store',1);req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('kv'))db.createObjectStore('kv')};req.onsuccess=()=>{try{const db=req.result,tx=db.transaction('kv','readwrite');tx.objectStore('kv').put(t,'any_owner_device_token')}catch(e){}}}}catch(e){}}const f=window.fetch;window.fetch=function(u,o){o=o||{};const h=new Headers(o.headers||{});h.set('X-RT-Token',t);o.headers=h;return f.call(this,u,o)}})();
+(function(){const m=document.querySelector('meta[name=rt-token]'),t=m?m.content:'';if(!t)return;if(t.startsWith('dev_')){try{localStorage.setItem('any_owner_device_token',t)}catch(e){}try{if(typeof indexedDB!=='undefined'){const req=indexedDB.open('any_auth_store',1);req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('kv'))db.createObjectStore('kv')};req.onsuccess=()=>{try{const db=req.result,tx=db.transaction('kv','readwrite');tx.objectStore('kv').put(t,'any_owner_device_token')}catch(e){}}}}catch(e){}}const f=window.fetch;window.fetch=function(u,o){o=o||{};if(new URL(u.url||u,location.href||location.origin).origin!==location.origin)return f.call(this,u,o);const h=new Headers(o.headers||{});h.set('X-RT-Token',t);o.headers=h;return f.call(this,u,o)}})();
 // Each owner tab registers separately. A short grace period permits reload and tab handoff.
 function ownerTabId(search){
   try{
@@ -58,7 +58,7 @@ let RID=new URLSearchParams(location.search).get('r')||null;
 const api=a=>'/api/r/'+encodeURIComponent(RID||'-')+'/'+a;
 if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations)navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{});
 if(window.caches&&caches.keys)caches.keys().then(ks=>ks.forEach(k=>{if(k.startsWith('ai-bridge-'))caches.delete(k)})).catch(()=>{});
-// Keep trusted templates separate from plain user text. Classic scripts load in order.
+// Keep trusted templates separate from plain user text.
 const AnyDOM = (() => {
   const entities = Object.freeze({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'});
   function escape(value) { return String(value).replace(/[&<>"']/g, c => entities[c]); }
@@ -71,7 +71,22 @@ const AnyDOM = (() => {
       parent.append(' ', suffix);
     }
   }
-  return Object.freeze({escape, text});
+  function error(parent, message) {
+    const alert = document.createElement('p');
+    alert.className = 'ext-error';
+    alert.setAttribute('role', 'alert');
+    text(alert, message);
+    parent.replaceChildren(alert);
+  }
+  function options(select, entries) {
+    select.replaceChildren(...entries.map(([value, label]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      text(option, label);
+      return option;
+    }));
+  }
+  return Object.freeze({escape, text, error, options});
 })();
 function esc(s){return AnyDOM.escape(s)}
 const modal=document.getElementById('modal'),mbox=document.getElementById('mbox');
@@ -232,3 +247,16 @@ async function copyText(t){
 }
 function seenMap(){try{return JSON.parse(localStorage.getItem('rt_seen')||'{}')}catch(e){return {}}}
 function markSeen(rid,n){try{const m=seenMap();if(m[rid]!==n){m[rid]=n;localStorage.setItem('rt_seen',JSON.stringify(m))}}catch(e){}}
+
+// Compatibility for workspace actions and shared state used by the other modules.
+if (typeof window !== 'undefined' && globalThis === window) {
+  Object.assign(window, {
+    feed, ta, st, touch, msgById, api, AnyDOM, esc, modal, mbox, setModalBeforeClose, pushModalBack, hasModalBack, popModalBack, showModal, hideModal, requestCloseModal, uiAlert, uiConfirm, uiPrompt, apiError, post, copyText, seenMap, markSeen
+  });
+  Object.defineProperties(window, {
+    since: { configurable: true, get: () => since, set: value => { since = value; } },
+    curMeeting: { configurable: true, get: () => curMeeting, set: value => { curMeeting = value; } },
+    S: { configurable: true, get: () => S, set: value => { S = value; } },
+    RID: { configurable: true, get: () => RID, set: value => { RID = value; } },
+  });
+}

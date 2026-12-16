@@ -33,7 +33,8 @@ jobs:
       - name: Check JavaScript syntax
         shell: bash
         run: |
-          for file in static/*.js desktop_electron/*.cjs website/*.js; do
+          find static -name "*.js" -print0 | xargs -0 -n1 node --check
+          for file in desktop_electron/*.cjs website/*.js; do
             node --check "$file"
           done
       - run: node desktop_electron/tests/bundle-hot-restart.cjs

@@ -1,0 +1,242 @@
+/* Conversation surface. */
+#feed {
+  background: var(--bg-app);
+}
+.msg {
+  margin-bottom: 24px;
+  line-height: 1.72;
+}
+.msg:is(.ai,.human)::before {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border-color: color-mix(in srgb, var(--c) 24%, transparent);
+  background: color-mix(in srgb, var(--c) 12%, var(--bg-elevated));
+  box-shadow: none;
+}
+.msg:is(.ai,.human) .body {
+  color: var(--text-primary, var(--fg));
+}
+.msg.me .body {
+  background: var(--me);
+  border: 0;
+  border-radius: 14px 14px 4px 14px;
+  box-shadow: none;
+  color: var(--text-primary, var(--fg));
+  padding: 10px 14px;
+}
+
+/* Composer card: white canvas, visible hairline, and a very light shadow. */
+.composer-box {
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-composer);
+  box-shadow: var(--shadow-composer);
+  padding: 14px 18px 10px;
+  transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+.composer-box:focus-within {
+  border-color: var(--composer-focus);
+  box-shadow: 0 0 0 2px var(--composer-halo), var(--shadow-composer);
+}
+.composer-box .row {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+.composer-box .row textarea {
+  min-height: 26px;
+  padding: 2px 2px 0;
+  color: var(--text-primary, var(--fg));
+  font-size: 15px;
+  line-height: 1.55;
+}
+.composer-box .row textarea::placeholder {
+  color: var(--text-muted, var(--faint));
+}
+.composer-bar {
+  min-height: 40px;
+  margin-top: 4px;
+  padding: 0;
+  align-items: center;
+}
+#clip {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary, var(--mut));
+}
+#clip:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary, var(--fg));
+}
+#clip svg {
+  width: 15px;
+  height: 15px;
+}
+#send {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50% !important;
+  background: var(--btn);
+  color: var(--btn-fg);
+  box-shadow: none;
+}
+#send:hover {
+  background: color-mix(in srgb, var(--btn) 88%, var(--bg-app));
+}
+#send:disabled,
+#send:disabled:hover {
+  background: var(--bg-hover);
+  color: var(--text-muted, var(--faint));
+}
+#send svg {
+  width: 15px;
+  height: 15px;
+}
+#composerBar .composer-chip {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary, var(--mut));
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 26px;
+  gap: 5px;
+}
+#composerBar .composer-chip:hover:not(:disabled) {
+  border: 0;
+  background: var(--bg-hover);
+  color: var(--text-primary, var(--fg));
+}
+#composerBar .composer-chip:disabled {
+  color: var(--text-muted, var(--faint));
+}
+#composerBar .mode-chip,
+#composerBar .mode-chip.work {
+  border: 0;
+  background: var(--bg-active);
+  color: var(--text-primary, var(--fg));
+  font-weight: 500;
+}
+.mode-chip::before,
+.mode-chip.work::before {
+  display: none;
+}
+#debateBtn.is-debating,
+#composerBar .composer-chip[aria-expanded="true"] {
+  border: 0;
+  background: var(--bg-active);
+  color: var(--text-primary, var(--fg));
+}
+.model-chip .chip-dot,
+.model-chip.pending .chip-dot {
+  background: var(--text-muted, var(--faint));
+}
+.model-chip.readonly {
+  border: 0;
+  color: var(--text-muted, var(--faint));
+}
+footer > .composer-meta {
+  color: var(--text-muted, var(--faint));
+}
+
+/* Empty state: small quiet logo, neutral type, roomy center group. */
+#greet {
+  align-items: center;
+  text-align: center;
+}
+.greet-mark {
+  width: 120px;
+  height: auto;
+  margin: 0 0 20px;
+  filter: none;
+}
+.greet-title {
+  margin-bottom: 8px;
+  color: var(--text-primary, var(--fg));
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.3;
+}
+.greet-sub {
+  margin-bottom: 0;
+  color: var(--text-secondary, var(--mut));
+  font-size: 14px;
+}
+#greetNew {
+  border: 1px solid var(--btn);
+  border-radius: 8px;
+  background: var(--btn);
+  color: var(--btn-fg);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 8px 14px;
+}
+#greetNew:hover {
+  background: color-mix(in srgb, var(--btn) 88%, var(--bg-app));
+}
+@media (min-width: 850px) {
+  body.chat-empty footer {
+    top: 40dvh;
+  }
+  body.chat-empty footer > * {
+    width: min(700px, 100% - 64px);
+  }
+  body.chat-empty footer #greet {
+    margin-bottom: 32px;
+  }
+  body.chat-empty footer .composer-box {
+    min-height: 118px;
+    border-radius: 14px;
+  }
+  body.chat-empty footer .quick {
+    justify-content: center;
+    margin: 24px 0 0;
+    gap: 8px;
+  }
+}
+body.chat-empty .quick::before,
+body.chat-empty .quick:has(button)::before {
+  content: none !important;
+}
+.quick:not(:has(button:nth-child(2))) {
+  display: none !important;
+}
+.quick button,
+body.chat-empty .quick button {
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary, var(--mut));
+  font-size: 13px;
+  line-height: 26px;
+}
+.quick button:hover,
+body.chat-empty .quick button:hover {
+  border-color: var(--border-subtle);
+  background: var(--bg-hover);
+  color: var(--text-primary, var(--fg));
+}
+.quick button[aria-pressed="true"] {
+  border-color: var(--border-subtle);
+  background: var(--bg-active);
+  color: var(--text-primary, var(--fg));
+}

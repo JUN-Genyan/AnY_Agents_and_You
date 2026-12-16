@@ -1,4 +1,4 @@
-// Load classic scripts in order so their dependencies are ready and a proxy sees one download at a time.
+// Boot the module graph for proxied devices after the document is ready.
 addEventListener('DOMContentLoaded', async () => {
   for (const dependency of document.querySelectorAll('script[type="application/x-any-workspace"][data-src]')) {
     let loaded = false;
@@ -6,6 +6,7 @@ addEventListener('DOMContentLoaded', async () => {
       if (attempt) await new Promise(resolve => setTimeout(resolve, 300 * attempt));
       loaded = await new Promise(resolve => {
         const script = document.createElement('script');
+        script.type = 'module';
         script.src = dependency.dataset.src;
         script.onload = () => resolve(true);
         script.onerror = () => {
@@ -15,7 +16,7 @@ addEventListener('DOMContentLoaded', async () => {
         document.head.append(script);
       });
     }
-    if (loaded || dependency.dataset.src.split('?')[0].endsWith('/vendor/katex/katex.min.js')) continue;
+    if (loaded) continue;
 
     document.getElementById('feed').innerHTML =
       '<div class="workspace-empty" role="status"><h2>AnY 页面加载不完整</h2>'

@@ -49,10 +49,11 @@ jobs:
 
       - name: Run static checks and core Python regression suites
         run: |
-          node --check static/workspace.js
-          node --check static/agent-settings.js
-          node --check static/app-core.js
-          node --check static/connections.js
+          $scripts = @(Get-ChildItem -Recurse -File static -Filter '*.js') + @(Get-ChildItem -File desktop_electron/*.cjs, website/*.js)
+          foreach ($js in $scripts) {
+            node --check $js.FullName
+            if ($LASTEXITCODE -ne 0) { throw "node --check failed: $js" }
+          }
           python -m mypy bridge bridge_boot.py
           python -m ruff check bridge bridge_boot.py tests/test_headless.py packaging/build_release.py packaging/build_app_bundle.py packaging/check_runtime_abi.py packaging/make_update_manifest.py
           python packaging/check_runtime_abi.py

@@ -55,8 +55,8 @@ function createAnYDesktop(win){
   };
 }
 if(typeof window!=='undefined'){
-  window.anyDesktop=window.anyDesktop||createAnYDesktop(window);
-  window.cojamDesktop=window.cojamDesktop||window.anyDesktop;
+  window.anyDesktop ||= createAnYDesktop(window);
+  window.cojamDesktop ||= window.anyDesktop;
 }
 
 // Contacts belong to the application. Membership and permissions belong to a conversation.
@@ -1155,3 +1155,14 @@ function initSidebarResize(){
   });
 }
 initSidebarResize();
+
+// Compatibility for workspace actions and shared state used by the other modules.
+if (typeof window !== 'undefined' && globalThis === window) {
+  Object.assign(window, {
+    postWithDeviceApproval, uiIcon, PERM_LABELS, PERM_GROUPS, HUMAN_ROOM_PERM_GROUPS, groupPermValue, expandGroupedPerms, refreshContacts, pollContacts, loadContactPanel, isLegacyDirectContact, contactStatusLabel, contactChannelLabel, drawRoomIdentity, applyRoomFilters, drawRooms, pollRooms, attachWorkspaceFolderPicker, openProject, openNew, openAgents, showContactsNav
+  });
+  Object.defineProperties(window, {
+    PROJECTS: { configurable: true, get: () => PROJECTS, set: value => { PROJECTS = value; } },
+    CONTACTS: { configurable: true, get: () => CONTACTS, set: value => { CONTACTS = value; } },
+  });
+}

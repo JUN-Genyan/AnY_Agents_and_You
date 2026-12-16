@@ -9,6 +9,8 @@ import sys
 import unittest
 from unittest.mock import patch
 
+from frontend_sources import feature_source
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -152,7 +154,7 @@ assert.equal(win.bodyClassList.contains('nav-collapsed'), false, 'Ctrl+B must ig
         meeting_js = (ROOT / 'static' / 'app-meeting.js').read_text(encoding='utf-8')
         self.assertIn("matchMedia('(min-width:1100px)')", meeting_js)
 
-        css = (ROOT / 'static' / 'harness-ui.css').read_text(encoding='utf-8')
+        css = feature_source('harness-ui.css')
         # #sidePin must become visible at min-width: 1100px (not 1200px)
         self.assertNotRegex(css, r'@media\s*\(\s*min-width:\s*1200px\s*\)\s*\{\s*#sidePin')
         self.assertRegex(css, r'@media\s*\(\s*min-width:\s*1100px\s*\)\s*\{[^}]*#sidePin\s*\{\s*display:\s*inline-block;')
@@ -174,7 +176,7 @@ assert.equal(win.bodyClassList.contains('nav-collapsed'), false, 'Ctrl+B must ig
         self.assertIn('syncTheme', startup_js)
 
     def test_d5_work_mode_header_visual_indicator_restored(self):
-        css = (ROOT / 'static' / 'harness-ui.css').read_text(encoding='utf-8')
+        css = feature_source('harness-ui.css')
         self.assertNotRegex(css, r'body\.work\s+header\s*,\s*body\.work\s+header\.chat-toolbar\s*\{\s*box-shadow:\s*none\s*!important;')
         self.assertRegex(css, r'body\.work\s+#mainCard\s*>\s*header\.chat-toolbar[^{]*\{[^}]*var\(--work\)')
 

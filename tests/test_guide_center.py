@@ -23,7 +23,7 @@ class GuideCenterTests(unittest.TestCase):
     def test_guide_modules_catalog_and_demo_scenes(self):
         self.run_node(r'''
 const assert = require('assert/strict');
-const g = require('./static/guide-center.js');
+const g = require('./static/guide-center.js').default;
 
 const expectedIds = [
   'quickstart',
@@ -63,7 +63,7 @@ assert.ok(g.filterGuideModules('handoff', 'en').some(m => m.id === 'models-skill
     def test_demo_controller_step_controls_and_reduced_motion(self):
         self.run_node(r'''
 const assert = require('assert/strict');
-const g = require('./static/guide-center.js');
+const g = require('./static/guide-center.js').default;
 
 const events = [];
 const reduced = g.createDemoController({
@@ -107,7 +107,7 @@ active.destroy();
     def test_spotlight_controller_skip_jump_exit_and_missing_target_fallback(self):
         self.run_node(r'''
 const assert = require('assert/strict');
-const g = require('./static/guide-center.js');
+const g = require('./static/guide-center.js').default;
 
 let rendered = null;
 let exited = null;
@@ -158,7 +158,7 @@ assert.ok(restored >= 1);
     def test_progress_storage_handles_corrupt_and_throwing_storage(self):
         self.run_node(r'''
 const assert = require('assert/strict');
-const g = require('./static/guide-center.js');
+const g = require('./static/guide-center.js').default;
 
 const mem = new Map();
 const store = {
@@ -208,7 +208,7 @@ assert.doesNotThrow(() => g.resetGuideProgress(brokenStore));
             self.assertIn(marker, css)
         self.run_node(r'''
 const assert = require('assert/strict');
-const g = require('./static/guide-center.js');
+const g = require('./static/guide-center.js').default;
 
 let cleared = 0;
 const origSetInterval = globalThis.setInterval;
@@ -241,7 +241,7 @@ try {
 const assert = require('assert/strict');
 const fs = require('fs');
 const vm = require('vm');
-const src = fs.readFileSync('static/guide-center.js', 'utf8');
+const src = require('./tests/frontend_sources.cjs')('guide-center.js');
 
 let sideOpen = true;
 let sideDocked = true;
