@@ -12,6 +12,7 @@ def build(root=None):
     with LOCK:
         sources = [(p, 'bridge/' + p.relative_to(root/'bridge').as_posix()) for p in sorted((root/'bridge').glob('*.py'))]
         sources += [(p, 'bridge/pal/' + p.name) for p in sorted((root/'bridge'/'pal').glob('*.py'))]
+        sources += [(p, 'bridge/routes/' + p.name) for p in sorted((root/'bridge'/'routes').glob('*.py'))]
         sources += [(p, 'bridge/presets/' + p.name) for p in sorted((root/'bridge'/'presets').glob('*.json'))]
         sources += [(p, 'bridge/catalog/' + p.name) for p in sorted((root/'bridge'/'catalog').glob('*.json'))]
         sources += [(root/'LICENSE','LICENSE'), (root/'packaging'/'member-readme.md','README.md'),

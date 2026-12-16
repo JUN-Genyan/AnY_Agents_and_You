@@ -32,3 +32,14 @@ Windows 的安装器、桌面 ZIP、MSIX 及 macOS 双架构 DMG 只用 Electron
 旧 Python 窗口的 37 个测试随实现退役，新增 3 个 Electron 预加载 IPC、渲染隔离和核心构建测试。调整了临时目录中的桌面 ZIP、便携 EXE、macOS 源码 ZIP 和图标测试。Windows 安装测试、Electron 实窗及原生 DMG 的验证单列。
 
 完整门禁通过，mypy 67 文件，820 项，跳过 5，0 失败模块、0 ResourceWarning。另单跑 test_desktop_shell、test_headless、test_logging_and_errors、test_macos_distribution 通过。
+
+## M2 领域模块与兼容入口
+
+按 Git 基线实际行数计，room.py 3433 → 712，web.py 2197 → 456，terminal.py 3048 → 604。原模块导出公开名字，原类显式绑定各模块中的方法。通过 TYPE_CHECKING 保留接收对象的类型约束，运行时按需导入原模块读取可替换的调用器。
+
+- room_store 定义 Repository 协议、文件实现、目录与 LRU 租约。room_files、room_board、room_members、room_prompts、room_runner、room_undo、room_view 分别处理文件、看板、成员、上下文、任务、回滚和响应。
+- web_auth 负责浏览器身份、凭证、信任扩展和管理权限。web_io 负责有限长度读取和响应。routes 下按 rooms、agents、devices、projects、external、system 分域，精确路径表区分 GET、自行处理凭证和请求体的 POST、通过鉴权与 JSON 校验后的 POST。外部协议和动态房间路径单独分派。对照基线 AST 的 116 个路径字符串完全一致。
+- terminal_widgets、terminal_modals、terminal_commands 分别负责 Rich 渲染、弹窗与动作。只有终端模块可引入 Rich 和 Textual。
+- setuptools 显式列入 bridge.routes，Windows 和 macOS PyInstaller 收集子模块，成员 ZIP 的两个生成入口同步，业务包和 Mac Python 源码包已有递归打包。MCP 独立客户端使用自己的最小依赖。
+
+首轮发现关闭日志分类和联系人删除故障注入入口发生变化，恢复 bridge.web 日志分类及原写入入口。最终完整门禁通过，mypy 87 文件，820 项，跳过 5，0 失败模块、0 ResourceWarning。另跑 test_app_bundle_build、test_context_and_rooms、test_logging_and_errors、test_simplified_workflows（使用与全套相同的空 CLI）通过。

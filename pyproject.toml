@@ -34,7 +34,7 @@ Documentation = "https://github.com/lugen4570-hash/AnY_Agents_and_You/tree/main/
 Repository = "https://github.com/lugen4570-hash/AnY_Agents_and_You"
 
 [tool.setuptools]
-packages = ["bridge", "bridge.pal"]
+packages = ["bridge", "bridge.pal", "bridge.routes"]
 py-modules = ["bridge_boot"]
 include-package-data = true
 

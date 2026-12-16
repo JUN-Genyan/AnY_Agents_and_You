@@ -48,6 +48,7 @@ def _build_member_zip_bytes(root: Path) -> bytes:
         for p in sorted((root / "bridge").glob("*.py"))
     ]
     sources += [(p, "bridge/pal/" + p.name) for p in sorted((root / "bridge" / "pal").glob("*.py"))]
+    sources += [(p, "bridge/routes/" + p.name) for p in sorted((root / "bridge" / "routes").glob("*.py"))]
     sources += [(p, "bridge/presets/" + p.name) for p in sorted((root / "bridge" / "presets").glob("*.json"))]
     sources += [(p, "bridge/catalog/" + p.name) for p in sorted((root / "bridge" / "catalog").glob("*.json"))]
     sources += [

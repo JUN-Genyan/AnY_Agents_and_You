@@ -31,12 +31,14 @@ class AppBundleBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "static").mkdir()
-            for src in ("bridge/z.py", "bridge/a.py", "bridge/pal/os.py", "bridge/catalog/c.json",
+            for src in ("bridge/z.py", "bridge/a.py", "bridge/pal/os.py", "bridge/routes/rooms.py", "bridge/catalog/c.json",
                         "bridge/presets/p.json", "LICENSE", "packaging/member-readme.md",
                         "packaging/start-member.bat", "packaging/start-member.command"):
                 (root / src).parent.mkdir(exist_ok=True, parents=True)
                 (root / src).write_bytes(src.encode())
             self.assertEqual(member_package.build(root).read_bytes(), app._build_member_zip_bytes(root))
+            with zipfile.ZipFile(member_package.build(root)) as archive:
+                self.assertIn("bridge/routes/rooms.py", archive.namelist())
             first = mcp.build(root / "first").read_bytes()
             for name in (*mcp.BRIDGE_SOURCES, "website/mcp-setup.md", "LICENSE", "pyproject.toml"):
                 (root / name).parent.mkdir(exist_ok=True, parents=True)

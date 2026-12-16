@@ -925,7 +925,7 @@ class CojamCliTest(unittest.TestCase):
         res = self.command("--help")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn(expected_url, res.stdout)
-        terminal_src = (ROOT / "bridge" / "terminal.py").read_text(encoding="utf-8")
+        terminal_src = (ROOT / "bridge" / "terminal_modals.py").read_text(encoding="utf-8")
         self.assertIn(expected_url, terminal_src)
 
 
