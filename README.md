@@ -30,7 +30,7 @@
 ### 环境要求
 
 - **操作系统**：Windows 10/11（提供独立桌面安装包与便携版）或 macOS（参见 [macOS 使用说明](docs/MACOS.md)）。
-- **运行环境**：Windows 桌面安装包与便携版内置运行环境，无需另装 Python；源码运行需 Python 3.11+（核心服务仅依赖标准库；源码运行桌面窗口需安装 `pywebview>=5.3`）。
+- **运行环境**：Windows 桌面安装包与便携版内置运行环境，无需另装 Python；源码运行需 Python 3.11+（核心服务仅依赖标准库）。
 - **AI 工具**：本机至少安装并登录一个受支持的 AI 程序（如 [Claude Code](https://docs.claude.com/en/docs/claude-code) 的 `claude` 或 [Codex CLI](https://github.com/openai/codex) 的 `codex`），或通过成员连接端 / HTTP 接口接入远端 AI。
 - **Git（推荐）**：工作文件夹为 Git 仓库时，干活模式可记录每步改动并支持按步撤回；非 Git 文件夹也可正常使用，仅不支持按步撤回。
 
@@ -49,7 +49,8 @@ python -m bridge
 桌面窗口模式（源码运行）：
 
 ```sh
-python desktop_launcher.py
+npm --prefix desktop_electron ci
+npm --prefix desktop_electron start
 ```
 
 终端模式在同一个后台里读写项目和会话。可在终端发言、查看回复和看板，也可以把支持续接的 Agent 会话交给另一窗口里的原生 CLI。安装和快捷键见 [终端客户端](docs/CLI.md)。
@@ -160,7 +161,7 @@ python roundtable.py install antigravity
 | 路径 | 职责 |
 |---|---|
 | `roundtable.py` | 主启动入口与命令行子命令分发（`install`、`join`、`doctor`、`agents`、`member`、`mcp-stdio` 等） |
-| `desktop_launcher.py`、`desktop_shell/` | 基于 `pywebview` 的桌面窗口外壳与原生目录/文件选择器 |
+| `desktop_electron/` | Windows 和 macOS 共用 的桌面窗口外壳与原生目录/文件选择器 |
 | `bridge/web.py`、`bridge/server_runtime.py` | HTTP / 局域网多入口服务、API 路由、身份鉴权与生命周期管理 |
 | `bridge/room.py`、`bridge/projects.py` | `Room` / `Rooms` 会话调度、消息队列、看板、归档回收站与项目管理 |
 | `bridge/agents.py`、`bridge/drivers.py`、`bridge/acp.py` | Claude / Codex 专有驱动、通用 CLI / HTTP 驱动与 ACP 常驻协议驱动 |
@@ -175,7 +176,7 @@ python roundtable.py install antigravity
 | `bridge/updater.py` | 应用内版本检查与安装包下载校验 |
 | `index.html`、`static/` | 前端页面、样式、脚本及品牌图标 |
 | `tests/` | 单元测试与浏览器回归套件 |
-| `packaging/`、`build_exe.ps1`、`build_desktop.ps1` | Windows EXE / 安装包及 macOS 应用包构建脚本 |
+| `packaging/`、`build_exe.ps1`、`build_electron.ps1` | Windows EXE / 安装包及 macOS 应用包构建脚本 |
 
 ### 运行测试与构建
 
@@ -184,11 +185,11 @@ python roundtable.py install antigravity
 python tests/run_all.py
 ```
 
-构建 Windows 独立可执行文件与桌面窗口组件（需安装 `pyinstaller` 与 `pywebview`）：
+构建 Windows 独立可执行文件与桌面窗口组件（需安装 `pyinstaller`、Node.js 与 Inno Setup 6）：
 
 ```powershell
 .\build_exe.ps1
-.\build_desktop.ps1
+.\build_electron.ps1
 ```
 
 ## 文档索引

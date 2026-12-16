@@ -11,5 +11,5 @@ AnY **桌面端更新** 与 **CLI 端更新** 完全分离：
 
 ## 发布新版本
 
-- **发布桌面端**：同时更新 `bridge/version.py`（`VERSION`）、`pyproject.toml`、`static/connections.js`、`desktop_tauri/src-tauri/` 与 `packaging/any-desktop.iss`。用 `build_exe.ps1`、`build_desktop.ps1` 构建核心和桌面入口并编译安装器；运行 `python packaging/make_update_manifest.py --notes "更新内容"`，连同安装包与 `website/update.json` 发布。
+- **发布桌面端**：同时更新 `bridge/version.py`（`VERSION`）、`pyproject.toml`、`desktop_electron/package.json`、`desktop_electron/package-lock.json` 与 `packaging/any-desktop.iss`。用 `build_exe.ps1`、`build_electron.ps1` 构建核心和桌面入口并编译安装器；运行 `python packaging/make_update_manifest.py --notes "更新内容"`，连同安装包与 `website/update.json` 发布。
 - **发布 CLI 端**：更新 `bridge/version.py` 的 `CLI_VERSION`，运行 `python packaging/make_cli_manifest.py --notes "CLI 更新内容"` 更新 `website/cli-release.json`（可按需打 `cli-v<CLI_VERSION>` 标签）；Pages 构建会独立生成 `_site/cli/current.json` 与源码归档包，无需触发桌面端重打包。

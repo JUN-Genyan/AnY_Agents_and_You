@@ -15,10 +15,8 @@
 从下载中心选择「高级：Python 源码包」。安装 Python 3.11 或更新版本，再解压整个 AnY 文件夹。
 
 - 双击「启动 AnY.command」打开浏览器版。终端窗口在使用期间保持打开，通过 AnY 界面的「退出」结束后台服务。
-- 双击「构建 AnY 桌面版.command」生成独立应用窗口。首次构建需要联网，脚本会在包内的 `.venv-macos-build` 安装 pywebview 和 PyInstaller。完成后打开 `dist/AnY.app`，也可拖到「应用程序」。
 - 在运行 AnY 的 Mac 上进入「新建项目 → 选择文件夹」，即可用系统目录选择器填写项目路径。联系人向导里的新建项目使用同一个入口。
 
-构建也会在 `dist/` 中生成包含应用的 ZIP 和可拖入「应用程序」的 DMG。为不同架构打包时，使用对应架构的 Python 构建。
 
 ## 桌面端能力与更新
 
@@ -38,7 +36,7 @@ Agent 扫描会识别放在「应用程序」中的 Claude、Codex、Cursor 和 
 bash packaging/build_electron_macos.sh
 ```
 
-DMG、ZIP 和 SHA-256 文件在 `desktop_electron/dist/`。备用 Python 源码包仍提供原有的 pywebview 构建脚本。
+DMG、ZIP 和 SHA-256 文件在 `desktop_electron/dist/`。Python 源码包仅供浏览器启动。
 
 在仓库中生成官网使用的源码 ZIP：
 

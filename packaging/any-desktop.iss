@@ -25,11 +25,7 @@ OutputDir=..\dist
 OutputBaseFilename={#OutputName}
 SetupIconFile=..\roundtable.ico
 UninstallDisplayIcon={app}\AnY.exe
-#ifdef ELECTRON_DESKTOP
 Compression=lzma2/fast
-#else
-Compression=lzma2
-#endif
 SolidCompression=yes
 WizardStyle=modern
 DisableProgramGroupPage=yes
@@ -92,30 +88,18 @@ CreateDesktopIcon=创建桌面快捷方式(&D)
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
-#ifdef ELECTRON_DESKTOP
 Type: filesandordirs; Name: "{app}\resources\core\_internal"
 Type: files; Name: "{app}\AnYCore.exe"
-#endif
 Type: files; Name: "{app}\Cojam.exe"
 Type: files; Name: "{app}\CojamCore.exe"
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
 [Files]
-#ifdef ELECTRON_DESKTOP
 Source: "..\desktop_electron\dist\win-unpacked\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-#else
-Source: "..\dist\AnYDesktop.exe"; DestDir: "{app}"; DestName: "AnY.exe"; Flags: ignoreversion
-Source: "..\dist\AnYCore\AnYCore.exe"; DestDir: "{app}"; DestName: "AnYCore.exe"; Flags: ignoreversion
-Source: "..\dist\AnYCore\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
-#endif
 Source: "connect-member.bat"; DestDir: "{app}"; DestName: "连接其他会议室.bat"; Flags: ignoreversion
-#ifdef ELECTRON_DESKTOP
 Source: "electron-readme.txt"; DestDir: "{app}"; DestName: "README.txt"; Flags: ignoreversion
-#else
-Source: "desktop-readme.txt"; DestDir: "{app}"; DestName: "README.txt"; Flags: ignoreversion
-#endif
 [Icons]
-#if defined(ELECTRON_DESKTOP) && !defined(TEST_BUILD)
+#ifndef TEST_BUILD
 Name: "{autoprograms}\{#ShortcutName}"; Filename: "{app}\AnY.exe"; WorkingDir: "{app}"; AppUserModelID: "com.any.desktop"
 Name: "{autodesktop}\{#ShortcutName}"; Filename: "{app}\AnY.exe"; WorkingDir: "{app}"; Tasks: desktopicon; AppUserModelID: "com.any.desktop"
 #else
@@ -158,13 +142,11 @@ begin
     Result := True;
     Exit;
   end;
-#ifdef ELECTRON_DESKTOP
   if IsFileLocked(ExpandConstant('{app}\resources\core\AnYCore.exe')) or IsFileLocked(ExpandConstant('{app}\electron.dll')) then
   begin
     Result := True;
     Exit;
   end;
-#endif
   InternalDir := ExpandConstant('{app}\_internal');
   if DirExists(InternalDir) and FindFirst(InternalDir + '\python3*.dll', FindRec) then
   begin
@@ -203,31 +185,3 @@ begin
   if AnyAppProcessLocked then
     Result := '检测到 AnY 或后台服务（AnYCore.exe）仍在运行。请先完全退出后再运行安装程序，会话数据将保留。';
 end;
-
-#ifndef ELECTRON_DESKTOP
-function HasWebView2Version(const RootKey: Integer; const SubKey: string): Boolean;
-var
-  Ver: string;
-begin
-  Result := RegQueryStringValue(RootKey, SubKey, 'pv', Ver) and (Trim(Ver) <> '') and (Ver <> '0.0.0.0');
-end;
-
-function HasWebView2Runtime: Boolean;
-begin
-  Result := HasWebView2Version(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}')
-         or HasWebView2Version(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}')
-         or HasWebView2Version(HKCU, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}');
-end;
-
-function InitializeSetup: Boolean;
-var
-  ErrCode: Integer;
-begin
-  Result := True;
-  if not WizardSilent and not HasWebView2Runtime then
-  begin
-    if MsgBox('未检测到 Microsoft Edge WebView2 运行时。桌面窗口需要 WebView2 才能正常显示；缺少时应用也会自动回退到系统浏览器打开。' + #13#10 + #13#10 + '是否现在打开微软官方 WebView2 下载页并继续安装？', mbConfirmation, MB_YESNO) = IDYES then
-      ShellExec('open', 'https://developer.microsoft.com/en-us/microsoft-edge/webview2/', '', '', SW_SHOWNORMAL, ewNoWait, ErrCode);
-  end;
-end;
-#endif

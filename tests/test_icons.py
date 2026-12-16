@@ -19,9 +19,7 @@ class CojamIcons(unittest.TestCase):
         with urllib.request.urlopen(support.BASE + '/static/logo.svg') as response:
             self.assertEqual(response.headers.get_content_type(), 'image/svg+xml')
             self.assertEqual(response.read(), (root / 'static/logo.svg').read_bytes())
-        for icns_path in (root / 'roundtable.icns', root / 'desktop_tauri/src-tauri/icons/icon.icns'):
-            self.assertTrue(icns_path.is_file(), icns_path)
-            self.assertEqual(icns_path.read_bytes()[:4], b'icns')
+        self.assertEqual((root / 'roundtable.icns').read_bytes()[:4], b'icns')
 
     def test_pwa_manifest_and_service_worker_are_removed(self):
         root = Path(__file__).resolve().parents[1]

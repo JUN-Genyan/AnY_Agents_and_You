@@ -36,9 +36,8 @@ def main():
                   'sha256': hashlib.sha256((dist / name).read_bytes()).hexdigest()} for name in names]
     signatures = {}
     if os.name == 'nt':
-        paths = (['desktop_electron/dist/win-unpacked/AnY.exe',
-                  'desktop_electron/dist/win-unpacked/resources/core/AnYCore.exe'] if args.electron
-                 else ['dist/AnYDesktop.exe', 'dist/AnYCore/AnYCore.exe'])
+        paths = ['desktop_electron/dist/win-unpacked/AnY.exe',
+                  'desktop_electron/dist/win-unpacked/resources/core/AnYCore.exe']
         paths.extend((f'dist/{installer}', f'dist/AnY-Portable-{version}.exe'))
         shell = shutil.which('pwsh') or 'powershell.exe'
         quoted_paths = ','.join(f"'{path}'" for path in paths)
@@ -56,16 +55,14 @@ def main():
                 row['status'] != 'Valid' or not row['timestamped'] for row in rows):
             raise RuntimeError('Required release signatures are missing or invalid')
     validation = json.loads(args.validation.read_text(encoding='utf-8')) if args.validation else {}
-    rustc = shutil.which('rustc') or str(Path.home() / '.cargo' / 'bin' / ('rustc.exe' if os.name == 'nt' else 'rustc'))
     report = {
         'version': version,
         'built_at_utc': datetime.now(timezone.utc).isoformat(),
         'source_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
         'source_dirty': bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT, text=True).strip()),
         'environment': {'python': sys.version.split()[0], 'os': platform.platform(),
-                        **({'electron': json.loads((ROOT / 'desktop_electron' / 'package.json').read_text(
-                            encoding='utf-8'))['devDependencies']['electron']} if args.electron else
-                           {'rust': subprocess.check_output([rustc, '--version'], text=True).strip()})},
+                        'electron': json.loads((ROOT / 'desktop_electron' / 'package.json').read_text(
+                            encoding='utf-8'))['devDependencies']['electron']},
         'signed': bool(signatures) and all(s['status'] == 'Valid' and s['timestamped'] for s in signatures.values()),
         'signatures': signatures,
         'validation': validation,

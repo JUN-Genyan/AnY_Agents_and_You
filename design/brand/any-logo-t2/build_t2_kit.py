@@ -367,7 +367,7 @@ Transparent/master centering uses the letterform front-face axis `(128, 125.3)`,
 wall-inclusive bounding box. Rebuild with `build_t2_kit.py` then `render_pngs.py`, and sync:
 `static/logo-collaboration.svg`, `static/logo-app.svg`, `static/logo.svg`, `static/logo-dark.svg`,
 `website/assets/logo.svg` (master); `static/logo-mark.svg`, `website/assets/t2-emblem.svg` (transparent);
-`static/icon-192.png`, `website/assets/icon-192.png` (png 192); `desktop_tauri/src-tauri/icons/` (ico/icns).
+`static/icon-192.png`, `website/assets/icon-192.png` (png 192); `roundtable.ico` and `roundtable.icns`.
 
 ## SVG Masters
 - `any-logo-master.svg` — Full T2 emblem on sapphire-crystal double-bevel silvered-glass plaque (`static/logo-collaboration.svg`, `static/logo-app.svg`).
@@ -377,8 +377,8 @@ wall-inclusive bounding box. Rebuild with `build_t2_kit.py` then `render_pngs.py
 
 ## Raster & Desktop App Icons
 - `png/any-logo-{16,24,32,48,64,128,192,256,512,1024}.png` — Crisp headless-rendered transparent RGBA PNGs from `any-logo-master.svg`.
-- `icon.ico` — Multi-resolution Windows icon (`16, 24, 32, 48, 64, 128, 256`) synced to `desktop_tauri/src-tauri/icons/icon.ico`.
-- `icon.icns` — macOS bundle icon (`1024` master) synced to `desktop_tauri/src-tauri/icons/icon.icns`.
+- `icon.ico` — Multi-resolution Windows icon (`16, 24, 32, 48, 64, 128, 256`) synced to `roundtable.ico`.
+- `icon.icns` — macOS bundle icon (`1024` master) synced to `roundtable.icns`.
 
 ## Core Palette
 - Liquid Black-Chrome `Y`: `#E6EEF6` (specular) -> `#647385` -> `#191F27` -> `#0B0E13`

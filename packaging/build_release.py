@@ -71,7 +71,6 @@ print(connector)
 if '--electron' in sys.argv[1:] or (ROOT / 'index.html').is_file():
     app_bundle = _load_bundle_builder().build_bundle(ROOT, DIST)
     print(app_bundle['path'])
-desktop_exe = DIST/'AnYDesktop.exe'
 if '--electron' in sys.argv[1:]:
     electron = ROOT/'desktop_electron'/'dist'/'win-unpacked'
     verify_signed(electron/'AnY.exe')
@@ -82,28 +81,6 @@ if '--electron' in sys.argv[1:]:
         archive.write(ROOT/'packaging'/'electron-readme.txt', 'README.txt')
         archive.write(ROOT/'LICENSE', 'LICENSE')
         archive.write(ROOT/'packaging'/'connect-member.bat', '连接其他会议室.bat')
-    with zipfile.ZipFile(desktop) as archive:
-        assert archive.testzip() is None
-    print(desktop)
-elif desktop_exe.is_file():
-    core_dir = DIST/'AnYCore'
-    core_exe = core_dir/'AnYCore.exe'
-    internal_dir = core_dir/'_internal'
-    if not core_exe.is_file() or not internal_dir.is_dir():
-        raise RuntimeError('桌面版需要先构建目录核心 dist/AnYCore/（含 AnYCore.exe 与 _internal）')
-    verify_signed(desktop_exe)
-    verify_signed(core_exe)
-    desktop = DIST/('AnY-Desktop-%s-win64.zip' % VERSION)
-    with zipfile.ZipFile(desktop, 'w', zipfile.ZIP_DEFLATED) as archive:
-        archive.write(desktop_exe, 'AnY.exe')
-        archive.write(core_exe, 'AnYCore.exe')
-        write_tree(archive, internal_dir, '_internal')
-        archive.write(ROOT/'packaging'/'desktop-readme.txt', 'README.txt')
-        archive.write(ROOT/'LICENSE', 'LICENSE')
-        archive.write(ROOT/'packaging'/'connect-member.bat', '连接其他会议室.bat')
-        for source, name in [('docs/CONTACTS.md','CONTACTS.md'), ('docs/MEMBERS.md','MEMBERS.md'),
-                             ('docs/PROVIDERS.md','PROVIDERS.md'), ('examples/contact_client.py','contact_client.py')]:
-            archive.write(ROOT/source, name)
     with zipfile.ZipFile(desktop) as archive:
         assert archive.testzip() is None
     print(desktop)

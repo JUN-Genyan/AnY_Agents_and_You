@@ -5,8 +5,6 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 WEBSITE_ASSETS = ROOT / "website" / "assets"
-TAURI_ICON = ROOT / "desktop_tauri" / "src-tauri" / "icons" / "icon.ico"
-TAURI_ICNS = ROOT / "desktop_tauri" / "src-tauri" / "icons" / "icon.icns"
 T2_KIT = ROOT / "design" / "brand" / "any-logo-t2"
 
 INK = "#141413"
@@ -57,7 +55,6 @@ def render_app_icon() -> Image.Image:
 def main() -> None:
     STATIC.mkdir(exist_ok=True)
     WEBSITE_ASSETS.mkdir(parents=True, exist_ok=True)
-    TAURI_ICON.parent.mkdir(parents=True, exist_ok=True)
 
     t2_master = T2_KIT / "any-logo-master.svg"
     t2_emblem = T2_KIT / "any-logo-transparent.svg"
@@ -78,10 +75,8 @@ def main() -> None:
             (WEBSITE_ASSETS / "t2-emblem.svg").write_text(emblem, encoding="utf-8", newline="\n")
         ico_bytes = t2_ico.read_bytes()
         (ROOT / "roundtable.ico").write_bytes(ico_bytes)
-        TAURI_ICON.write_bytes(ico_bytes)
         icns_bytes = t2_icns.read_bytes()
         (ROOT / "roundtable.icns").write_bytes(icns_bytes)
-        TAURI_ICNS.write_bytes(icns_bytes)
         (ROOT / "roundtable_preview.png").write_bytes(t2_512.read_bytes())
         png192_bytes = t2_192.read_bytes()
         (STATIC / "icon-192.png").write_bytes(png192_bytes)
@@ -101,10 +96,8 @@ def main() -> None:
     ico_sizes = [(n, n) for n in (16, 24, 32, 48, 64, 128, 256)]
     ico_source = im.resize((256, 256), Image.Resampling.LANCZOS)
     ico_source.save(ROOT / "roundtable.ico", sizes=ico_sizes)
-    TAURI_ICON.write_bytes((ROOT / "roundtable.ico").read_bytes())
 
     im.save(ROOT / "roundtable.icns", format="ICNS")
-    TAURI_ICNS.write_bytes((ROOT / "roundtable.icns").read_bytes())
 
     im.resize((512, 512), Image.Resampling.LANCZOS).save(ROOT / "roundtable_preview.png")
     icon_192 = im.resize((192, 192), Image.Resampling.LANCZOS)

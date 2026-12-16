@@ -12,8 +12,9 @@
 
 | 渠道 | 桌面壳 / 形态 | 硬件验证状态 | 备注 |
 | --- | --- | --- | --- |
-| Windows 桌面端 | Electron（安装包 / 便携版） | 已在 Windows 真机完成安装、启动、更新与主流程验证 | 主力发行渠道 |
-| macOS 桌面端 | 正在从 pywebview 迁移至 Electron（见 `packaging/build_electron_macos.sh`） | 历史 pywebview 产物标记 `mac_hardware_tested: false`，待真实 Mac 硬件验收 | 建议优先关注 Electron 迁移完成后的实机验收版 |
+| Windows 桌面端 | Electron（安装包、桌面 ZIP、MSIX），另有单文件浏览器版 | 已在 Windows 真机完成安装、启动、更新与主流程验证 | 主力发行渠道 |
+| macOS 桌面端 | Electron arm64 和 x86_64 DMG | 分架构验收，见交接记录 | 另提供标准库 Python 浏览器 ZIP |
+| Linux | Python 浏览器及 CLI | Linux 云环境回归 | 无原生桌面安装包 |
 | AnY CLI 终端版 | Python + Textual TUI（`any` 命令） | 已通过自动化终端测试套件验证 | 与桌面端共用后台 API 与权限语义，独立通过 `/update` / `any update` 更新 |
 | 成员连接端 | 跨平台 Python + Tk 轻量端 | 已通过跨端连接集成测试验证 | 被邀请方专用，不依赖 VPN 驱动 |
 

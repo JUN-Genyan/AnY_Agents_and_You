@@ -20,7 +20,6 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-desktop = ["pywebview>=5.3"]
 cli = ["textual>=8,<9", "rich>=14.2", "qrcode>=8,<9"]
 dev = ["mypy>=1.11", "ruff>=0.6"]
 

@@ -9,7 +9,3 @@ build/
 static/member-connector.zip
 website/downloads/
 /Microsoft/Windows/PowerShell/ModuleAnalysisCache
-
-experiments/tauri/src-tauri/target/
-desktop_tauri/src-tauri/target/
-desktop_tauri/src-tauri/gen/

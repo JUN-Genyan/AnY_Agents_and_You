@@ -10,8 +10,6 @@ on:
       - "packaging/**"
       - "bridge/**"
       - "static/**"
-      - "desktop_shell/**"
-      - "desktop_launcher.py"
       - "index.html"
       - "roundtable.py"
       - "bridge_boot.py"

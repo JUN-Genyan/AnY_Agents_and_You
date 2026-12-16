@@ -153,10 +153,10 @@ class PackagingCleanupTests(unittest.TestCase):
         self.assertFalse((root / "package.json").exists(), "unused package.json should be removed")
         self.assertFalse((root / "package-lock.json").exists(), "unused package-lock.json should be removed")
 
-        iss_text = (root / "packaging" / "any.iss").read_text(encoding="utf-8")
+        iss_text = (root / "packaging" / "any-desktop.iss").read_text(encoding="utf-8")
         self.assertIn(f'#define MyAppVersion "{VERSION}"', iss_text)
-        self.assertIn(f'#define OutputName "AnY-Setup-{VERSION}-test"', iss_text)
-        self.assertIn(f'#define OutputName "AnY-Setup-{VERSION}"', iss_text)
+        self.assertIn('#define OutputName "AnY-Setup-" + MyAppVersion + "-test"', iss_text)
+        self.assertIn('#define OutputName "AnY-Setup-" + MyAppVersion', iss_text)
 
 
 if __name__ == "__main__":

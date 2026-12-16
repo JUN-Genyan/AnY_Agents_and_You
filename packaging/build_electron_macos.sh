@@ -10,7 +10,7 @@ case "$arch" in
   arm64|x86_64) ;;
   *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
 esac
-ANY_MACOS_TARGET_ARCH="$arch" bash packaging/build_macos.sh --core-only
+ANY_MACOS_TARGET_ARCH="$arch" bash packaging/build_macos.sh
 lipo dist/AnYCore -verify_arch "$arch"
 # Standalone Python has no guarantee of a CA file on a Mac without Homebrew or Python.
 .venv-macos-build/bin/python -m pip install certifi

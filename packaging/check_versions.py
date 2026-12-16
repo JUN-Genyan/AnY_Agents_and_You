@@ -29,15 +29,9 @@ def check_versions(root=ROOT, *, published=False):
     lock = read_json("desktop_electron/package-lock.json")
     check("Electron lock", lock["version"])
     check("Electron root package", lock["packages"][""]["version"])
-    tauri = "desktop_tauri/src-tauri/"
-    check("Tauri", read_json(tauri + "tauri.conf.json")["version"])
-    crate = read_toml(tauri + "Cargo.toml")["package"]
-    check("Cargo.toml", crate["version"])
-    versions = [p["version"] for p in read_toml(tauri + "Cargo.lock")["package"] if p["name"] == crate["name"]]
-    check("Cargo.lock", versions, [desktop])
-    for path in ("packaging/any.iss", "packaging/any-desktop.iss"):
-        defines = re.findall(r'^#define MyAppVersion "([^"]+)"', (root / path).read_text(encoding="utf-8-sig"), re.M)
-        check(path, defines, [desktop])
+    path = "packaging/any-desktop.iss"
+    defines = re.findall(r'^#define MyAppVersion "([^"]+)"', (root / path).read_text(encoding="utf-8-sig"), re.M)
+    check(path, defines, [desktop])
 
     # Release metadata is committed after the binaries have been built.
     if published:

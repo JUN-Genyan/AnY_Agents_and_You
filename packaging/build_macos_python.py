@@ -1,4 +1,4 @@
-"""Package the macOS browser launcher and local desktop builder from committed sources."""
+"""Package the macOS browser launcher from committed sources."""
 import argparse
 import hashlib
 import importlib.util
@@ -14,7 +14,6 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 INPUTS = ['bridge_boot.py', 'bridge', 'static', 'index.html', 'roundtable.py', 'roundtable.icns', 'LICENSE', 'pyproject.toml',
-          'desktop_launcher.py', 'desktop_shell', 'packaging/build-any.command', 'packaging/build_macos.sh',
           'packaging/start-any.command', 'packaging/macos-python-readme.txt',
           'packaging/member-readme.md', 'packaging/start-member.command', 'packaging/start-member.bat']
 
@@ -49,19 +48,18 @@ def build(source_ref='HEAD', output_dir=None):
         spec.loader.exec_module(module)
         module.build(clean)
         files = {'启动 AnY.command': (clean / 'packaging/start-any.command').read_bytes(),
-                 '构建 AnY 桌面版.command': (clean / 'packaging/build-any.command').read_bytes(),
                  'README.txt': (clean / 'packaging/macos-python-readme.txt').read_bytes(),
                  **{name: (clean / name).read_bytes() for name in
-                    ('bridge_boot.py', 'index.html', 'roundtable.py', 'roundtable.icns', 'LICENSE', 'pyproject.toml', 'desktop_launcher.py',
-                     'packaging/build_macos.sh', 'packaging/member-readme.md',
+                    ('bridge_boot.py', 'index.html', 'roundtable.py', 'roundtable.icns', 'LICENSE', 'pyproject.toml',
+                     'packaging/member-readme.md',
                      'packaging/start-member.command', 'packaging/start-member.bat')}}
-        for folder in ('bridge', 'static', 'desktop_shell'):
+        for folder in ('bridge', 'static'):
             for path in sorted((clean / folder).rglob('*')):
                 if path.is_file() and '__pycache__' not in path.parts:
                     files[path.relative_to(clean).as_posix()] = path.read_bytes()
         provenance = {'version': version, 'source_commit': commit, 'python_required': '>=3.11',
                       'python_runtime_bundled': False, 'interface': 'browser',
-                      'desktop_builder': 'pywebview + PyInstaller on macOS', 'mac_hardware_tested': False}
+                      'mac_hardware_tested': False}
         files['SOURCE.json'] = (json.dumps(provenance, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
         hashes = {name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())}
         files['CHECKSUMS.json'] = (json.dumps(hashes, ensure_ascii=False, indent=2) + '\n').encode('utf-8')

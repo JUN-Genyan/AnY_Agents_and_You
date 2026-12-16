@@ -71,7 +71,7 @@ def main() -> None:
     </div>
     <div class="hdr-meta">
       <span class="pill">定稿：Round 7 T2</span>
-      <span class="pill">static/ &amp; src-tauri/icons/ 已同步</span>
+      <span class="pill">static/ &amp; roundtable.ico / roundtable.icns 已同步</span>
     </div>
   </header>
   <section class="row1">
@@ -122,7 +122,7 @@ def main() -> None:
         + """</div><span>Dark Sidebar 28px</span></div>
       </div>
       <div class="files">
-        <b>已更新生产文件：</b>static/logo-collaboration.svg · static/logo-app.svg · static/icon-192.png · desktop_tauri/src-tauri/icons/icon.ico (16–256) · desktop_tauri/src-tauri/icons/icon.icns (1024)
+        <b>已更新生产文件：</b>static/logo-collaboration.svg · static/logo-app.svg · static/icon-192.png · roundtable.ico (16–256) · roundtable.icns (1024)
       </div>
     </div>
   </section>

@@ -24,13 +24,12 @@ class MacDistribution(unittest.TestCase):
             fixture.mkdir()
             # Build a small clean repository fixture, never mutating the user's repo.
             paths = ['bridge_boot.py', 'bridge', 'static', 'index.html', 'roundtable.py', 'LICENSE', 'pyproject.toml',
-                     'desktop_launcher.py', 'desktop_shell',
                      'packaging/member-readme.md', 'packaging/start-member.command', 'packaging/start-member.bat']
             archive = subprocess.check_output(['git', 'archive', 'HEAD', '--', *paths], cwd=ROOT)
             with tarfile.open(fileobj=io.BytesIO(archive)) as source:
                 source.extractall(fixture, filter='data')
             (fixture / 'roundtable.icns').write_bytes((ROOT / 'roundtable.icns').read_bytes())
-            for name in ('start-any.command', 'macos-python-readme.txt', 'build_macos.sh', 'build-any.command'):
+            for name in ('start-any.command', 'macos-python-readme.txt'):
                 (fixture / 'packaging' / name).write_bytes((ROOT / 'packaging' / name).read_bytes())
             subprocess.run(['git', 'init', '-q'], cwd=fixture, check=True)
             subprocess.run(['git', 'add', '.'], cwd=fixture, check=True, capture_output=True)
@@ -57,14 +56,11 @@ class MacDistribution(unittest.TestCase):
                 self.assertEqual((launcher.external_attr >> 16) & 0o777, 0o755)
                 self.assertNotIn(b'\r', bundle.read(launcher))
                 self.assertIn(b'Library/Application Support/AnY', bundle.read(launcher))
-                packager = bundle.getinfo('AnY/构建 AnY 桌面版.command')
-                self.assertEqual((packager.external_attr >> 16) & 0o777, 0o755)
-                self.assertNotIn(b'\r', bundle.read(packager))
-                self.assertIn(b'packaging/build_macos.sh', bundle.read(packager))
-                self.assertNotIn(b'\r', bundle.read('AnY/packaging/build_macos.sh'))
+                self.assertFalse(any('desktop_shell' in n or 'desktop_launcher' in n or
+                                     '构建 AnY' in n or 'build_macos' in n for n in names))
                 self.assertIn('AnY/roundtable.icns', names)
                 self.assertEqual(bundle.read('AnY/roundtable.icns')[:4], b'icns')
-                for resource in ('bridge_boot.py', 'desktop_launcher.py', 'desktop_shell/main.py', 'desktop_shell/backend.py',
+                for resource in ('bridge_boot.py',
                                  'pyproject.toml', 'packaging/member-readme.md',
                                  'packaging/start-member.command', 'packaging/start-member.bat'):
                     self.assertIn('AnY/' + resource, names)
