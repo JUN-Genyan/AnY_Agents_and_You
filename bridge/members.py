@@ -361,7 +361,11 @@ class Broker:
             wait = max(0, min(55, int(data.get("timeout", conn_settings.get("long_poll", pid)))))
         except (TypeError, ValueError):
             raise MemberError("timeout 必须是整数", 400) from None
-        end = time.time() + wait
+        with common.poll_window(wait) as duration:
+            return self._receive(pid, key, data, duration)
+
+    def _receive(self, pid: str, key: str, data: dict[str, Any], wait: int) -> dict[str, Any]:
+        end = time.monotonic() + wait
         scope = str(data.get("room") or "")
         worker_id = str(data.get("worker") or "")
         while True:
@@ -404,7 +408,7 @@ class Broker:
                         self._state(task, "claimed")
                     return {"task": dict(task["payload"], lease=task["lease"]), "settings_rev": conn_settings.rev()}
             with self.condition:
-                remaining = end - time.time()
+                remaining = end - time.monotonic()
                 if remaining <= 0:
                     return {"task": None, "settings_rev": conn_settings.rev()}
                 self.condition.wait(min(.5, remaining))

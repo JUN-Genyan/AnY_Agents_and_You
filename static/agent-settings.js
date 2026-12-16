@@ -324,7 +324,7 @@ async function openAgentSettings(id, focusMode = '', openAdvanced = false) {
   const canBack=typeof hasModalBack==='function'&&hasModalBack();
   document.body.classList.remove('nav-open');
   stopConnectionWizard();
-  showModal('<div id="agentSettingsLoading"><h3>正在读取 Harness 配置…</h3><div class="btns">'+(canBack?'<button type="button" id="agentSettingsLoadingBack">返回</button>':'')+'<button onclick="hideModal()">关闭</button></div></div>');
+  showModal('<div id="agentSettingsLoading"><h3>正在读取 Harness 配置…</h3><div class="btns">'+(canBack?'<button type="button" id="agentSettingsLoadingBack">返回</button>':'')+'<button data-modal-close>关闭</button></div></div>');
   const loadingBack=canBack&&document.getElementById('agentSettingsLoadingBack');if(loadingBack)loadingBack.onclick=()=>popModalBack();
   const loading=document.getElementById('agentSettingsLoading');
   try{
@@ -336,7 +336,7 @@ async function openAgentSettings(id, focusMode = '', openAdvanced = false) {
     bindAgentSettings(config, { mode, canBack });
   }catch(error){
     if(seq===agentSettingsSequence && document.getElementById('agentSettingsLoading')===loading){
-      showModal('<h3>无法打开配置</h3><p role="alert">'+esc(error.message)+'</p><div class="btns">'+(canBack?'<button type="button" id="agentSettingsErrBack">返回</button>':'')+'<button onclick="hideModal()">关闭</button></div>');
+      showModal('<h3>无法打开配置</h3><p role="alert">'+esc(error.message)+'</p><div class="btns">'+(canBack?'<button type="button" id="agentSettingsErrBack">返回</button>':'')+'<button data-modal-close>关闭</button></div>');
       const eb=canBack&&document.getElementById('agentSettingsErrBack');if(eb)eb.onclick=()=>popModalBack();
     }
   }
@@ -716,7 +716,7 @@ async function openAgentManager() {
 async function openAgentMembership(id, roomId) {
   const canBack=typeof hasModalBack==='function'&&hasModalBack();
   const [ok,state]=await connectionGet('/api/r/'+encodeURIComponent(roomId)+'/state');
-  if(!ok){showModal('<h3>无法读取会话</h3><p role="alert">'+esc(state.error || '读取失败')+'</p><div class="btns">'+(canBack?'<button type="button" id="amErrBack">返回</button>':'')+'<button onclick="hideModal()">关闭</button></div>');const eb=canBack&&document.getElementById('amErrBack');if(eb)eb.onclick=()=>popModalBack();return;}
+  if(!ok){showModal('<h3>无法读取会话</h3><p role="alert">'+esc(state.error || '读取失败')+'</p><div class="btns">'+(canBack?'<button type="button" id="amErrBack">返回</button>':'')+'<button data-modal-close>关闭</button></div>');const eb=canBack&&document.getElementById('amErrBack');if(eb)eb.onclick=()=>popModalBack();return;}
   const contact=CONTACTS.find(a=>a.id===id) || {label:id},joined=(state.participants || []).includes(id);
   const perms=(state.permissions || {})[id] || contact.default_permissions || {};
   showModal('<div id="agentMembership"><div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="amBack">← 返回</button>':'')+'<span class="eyebrow">会话成员与权限</span><button id="amClose" aria-label="关闭">×</button></div><h3>'+esc(contact.label)+' · '+esc(state.title)+'</h3><p class="hint">权限只作用于这个会话；干活还需要会话切换到干活模式。</p>'+agentPermissionFields(perms,'data-member-permission')+'<p id="amMsg" class="hint" role="alert"></p><div class="btns">'+(joined?'<button type="button" id="amRemove">移出此会话</button>':'')+'<button type="button" id="amSave" class="pri">'+(joined?'保存权限':'加入此会话')+'</button></div></div>');

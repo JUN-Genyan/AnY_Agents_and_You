@@ -115,6 +115,45 @@ class PlatformTests(unittest.TestCase):
 
 
 class NetworkTests(unittest.TestCase):
+    def test_long_polls_leave_capacity_and_release_on_failure(self):
+        from bridge import mcp, members
+
+        class Server(web.ExclusiveServer):
+            max_workers = 2
+
+        observed = []
+        class Handler(web.Handler):
+            def do_GET(self):
+                with common.poll_window(55) as seconds:
+                    observed.append(seconds)
+                    self._json(200, seconds)
+
+        with Server(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, args=(.02,), daemon=True)
+            thread.start()
+            try:
+                with patch.object(common.poll_worker, "slots", server._poll_slots, create=True):
+                    with self.assertRaisesRegex(RuntimeError, "disconnect"), common.poll_window(30) as duration:
+                        self.assertEqual(duration, 30)
+                        with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/", timeout=3) as response:
+                            self.assertEqual(json.load(response), 0)
+                        with patch.object(members.Broker, "_receive", return_value={}) as receive:
+                            members.broker.receive("ai", "key", {"timeout": 55})
+                            self.assertEqual(receive.call_args.args[-1], 0)
+                        with patch.object(mcp, "_room_for") as get, patch.object(mcp.access, "external_allowed", return_value=True):
+                            get.return_value.messages_since.return_value = {"messages": []}
+                            result = mcp.call_ext_tool("wait_for_message", {"room": "r", "timeout": 5}, "ai")
+                            self.assertIn("0 秒内", result)
+                            get.return_value.messages_since.assert_called_once()
+                        raise RuntimeError("disconnect")
+                    with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/", timeout=3) as response:
+                        self.assertEqual(json.load(response), 55)
+                    self.assertEqual(observed, [0, 55])
+            finally:
+                server.shutdown()
+                thread.join(2)
+
+
     def test_bounded_pool_rejects_overflow_then_reuses_worker_after_timeout(self):
         ready = threading.Event()
         workers = []

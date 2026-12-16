@@ -34,6 +34,8 @@ class BoundedServer(ThreadingHTTPServer):
         self.context = common.app_context()
         self._requests: queue.Queue = queue.Queue(maxsize=self.max_workers)
         self._pool_lock = threading.Lock()
+        # Reserve a quarter of the pool for short requests, including shutdown.
+        self._poll_slots = threading.BoundedSemaphore(max(1, self.max_workers * 3 // 4))
         self._workers = 0
         self._inflight = 0
         self._closing = False
@@ -88,6 +90,7 @@ class BoundedServer(ThreadingHTTPServer):
             self._requests.put_nowait((request, client_address))
 
     def _worker(self):
+        common.poll_worker.slots = self._poll_slots
         while True:
             item = self._requests.get()
             if item is None:

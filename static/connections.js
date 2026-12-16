@@ -839,7 +839,7 @@ async function startConnectionWizard(id, type) {
   connectionWizard = w;
   w.controller = new AbortController();
   const canBack = typeof hasModalBack === 'function' && hasModalBack();
-  showModal('<div id="connectionWizard" data-flow="' + w.seq + '"><h3>正在准备接入…</h3><p class="hint" role="status">正在读取联系人和连接信息。</p><div class="btns">' + (canBack ? '<button type="button" id="connLoadingBack">返回</button>' : '') + '<button onclick="hideModal()">取消</button></div></div>');
+  showModal('<div id="connectionWizard" data-flow="' + w.seq + '"><h3>正在准备接入…</h3><p class="hint" role="status">正在读取联系人和连接信息。</p><div class="btns">' + (canBack ? '<button type="button" id="connLoadingBack">返回</button>' : '') + '<button data-modal-close>取消</button></div></div>');
   const loadingBack = canBack && document.getElementById('connLoadingBack');
   if (loadingBack) loadingBack.onclick = () => { stopConnectionWizard(); popModalBack(); };
   const timeout = setTimeout(() => w.controller.abort(), 15000);
@@ -870,7 +870,7 @@ async function startConnectionWizard(id, type) {
   } catch (e) {
     if (connectionWizard !== w) return;
     const message = w.controller.signal.aborted ? '读取接入信息超时，请检查后台是否仍在运行后重试。' : (e.message || '无法读取联系人');
-    stopConnectionWizard(); showModal('<h3>接入暂不可用</h3><p role="alert">' + esc(message) + '</p><div class="btns">' + (canBack ? '<button type="button" id="connErrBack">返回</button>' : '') + '<button id="connErrRetry">重试</button><button onclick="hideModal()">关闭</button></div>');
+    stopConnectionWizard(); showModal('<h3>接入暂不可用</h3><p role="alert">' + esc(message) + '</p><div class="btns">' + (canBack ? '<button type="button" id="connErrBack">返回</button>' : '') + '<button id="connErrRetry">重试</button><button data-modal-close>关闭</button></div>');
     const errBack = canBack && document.getElementById('connErrBack');
     if (errBack) errBack.onclick = () => popModalBack();
     const errRetry = document.getElementById('connErrRetry');
@@ -1759,12 +1759,12 @@ async function openDiscoveryModal(forceRescan = false) {
   stopConnectionWizard();
   document.body.classList.remove('nav-open');
   const canBack = typeof hasModalBack === 'function' && hasModalBack();
-  showModal('<div id="discoveryModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="discLoadingBack">← 返回</button>' : '') + '<h3>正在扫描本机 Harness…</h3><button onclick="hideModal()" aria-label="关闭">×</button></div><p class="hint" role="status">正在检索本机桌面软件、MCP 配置、命令行与 ACP 程序。</p><div class="btns"><button onclick="hideModal()">关闭</button></div></div>');
+  showModal('<div id="discoveryModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="discLoadingBack">← 返回</button>' : '') + '<h3>正在扫描本机 Harness…</h3><button data-modal-close aria-label="关闭">×</button></div><p class="hint" role="status">正在检索本机桌面软件、MCP 配置、命令行与 ACP 程序。</p><div class="btns"><button data-modal-close>关闭</button></div></div>');
   const loadingBack = canBack && document.getElementById('discLoadingBack');
   if (loadingBack) loadingBack.onclick = () => popModalBack();
   const [ok, disc] = forceRescan ? await post('/api/discovery/scan', {}) : await connectionGet('/api/discovery');
   if (!ok || !disc) {
-    showModal('<div id="discoveryModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="discErrBack">← 返回</button>' : '') + '<h3>扫描失败</h3><button onclick="hideModal()" aria-label="关闭">×</button></div><p role="alert">' + esc((disc && disc.error) || '无法读取本机扫描结果') + '</p><div class="btns"><button id="discErrRetry" class="pri">重试扫描</button><button onclick="hideModal()">关闭</button></div></div>');
+    showModal('<div id="discoveryModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="discErrBack">← 返回</button>' : '') + '<h3>扫描失败</h3><button data-modal-close aria-label="关闭">×</button></div><p role="alert">' + esc((disc && disc.error) || '无法读取本机扫描结果') + '</p><div class="btns"><button id="discErrRetry" class="pri">重试扫描</button><button data-modal-close>关闭</button></div></div>');
     const errBack = canBack && document.getElementById('discErrBack');
     if (errBack) errBack.onclick = () => popModalBack();
     const errRetry = document.getElementById('discErrRetry');
@@ -1959,7 +1959,7 @@ async function openConnectionSettingsModal(contactId = '') {
   const finish = () => { if (canBack) popModalBack(); else hideModal(); };
   const [ok, snap] = await connectionGet('/api/settings/connection');
   if (!ok || !snap) {
-    showModal('<h3>无法读取连接与心跳设置</h3><div class="btns">' + (canBack ? '<button type="button" id="hbErrBack">返回</button>' : '') + '<button onclick="hideModal()">关闭</button></div>');
+    showModal('<h3>无法读取连接与心跳设置</h3><div class="btns">' + (canBack ? '<button type="button" id="hbErrBack">返回</button>' : '') + '<button data-modal-close>关闭</button></div>');
     const errBack = canBack && document.getElementById('hbErrBack');
     if (errBack) errBack.onclick = () => popModalBack();
     return;

@@ -83,6 +83,25 @@ def use_context(context: AppContext) -> Iterator[AppContext]:
         _context.reset(token)
 
 
+# Only HTTP pool threads have a wait budget. Detached jobs must not inherit it.
+poll_worker = threading.local()
+
+
+@contextmanager
+def poll_window(seconds: int) -> Iterator[int]:
+    """When all long-poll slots are busy, still check for ready results once."""
+    slots = getattr(poll_worker, "slots", None)
+    if slots is None or not seconds:
+        yield seconds
+    elif not slots.acquire(blocking=False):
+        yield 0
+    else:
+        try:
+            yield seconds
+        finally:
+            slots.release()
+
+
 class ContextService:
     """Resolve shared services at call time, including legacy from-imports."""
 

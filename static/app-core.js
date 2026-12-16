@@ -45,7 +45,8 @@ function ownerInstance(){
     const [ok,j]=await post('/api/server/exit',{});
     if(!ok){await uiAlert(j.error||'退出失败',{title:'退出失败'});return}
     exiting=true;if(timer)clearInterval(timer);
-    document.body.innerHTML='<main class="closed-screen"><img src="/static/logo-collaboration.svg" width="60" height="60" alt=""><h1>AnY 已退出</h1><p>本机服务已停止。需要时重新打开 AnY 即可。</p><button onclick="window.close()">关闭页面</button></main>';
+    document.body.innerHTML='<main class="closed-screen"><img src="/static/logo-collaboration.svg" width="60" height="60" alt=""><h1>AnY 已退出</h1><p>本机服务已停止。需要时重新打开 AnY 即可。</p><button id="closeExitedPage">关闭页面</button></main>';
+    document.getElementById('closeExitedPage').onclick=()=>window.close();
   };
 })();
 const feed=document.getElementById('feed'),ta=document.getElementById('ta'),st=document.getElementById('status');
@@ -101,7 +102,12 @@ modal.addEventListener('pointerdown',e=>{modalBackdropClick=false;modalBackdropP
 modal.addEventListener('pointermove',e=>{if(modalBackdropPress&&e.pointerId===modalBackdropPress.id&&Math.hypot(e.clientX-modalBackdropPress.x,e.clientY-modalBackdropPress.y)>5)modalBackdropPress.moved=true});
 modal.addEventListener('pointerup',e=>{const p=modalBackdropPress;modalBackdropClick=!!p&&e.pointerId===p.id&&e.target===modal&&!p.moved&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<=5;modalBackdropPress=null});
 modal.addEventListener('pointercancel',()=>{modalBackdropPress=null;modalBackdropClick=false});
-modal.onclick=e=>{const close=modalBackdropClick&&e.target===modal;modalBackdropClick=false;if(close)(typeof requestCloseModal==='function'?requestCloseModal:hideModal)()};
+modal.onclick=e=>{
+  const backdrop=modalBackdropClick&&e.target===modal;
+  modalBackdropClick=false;
+  if(e.target.closest?.('button[data-modal-close]'))hideModal();
+  else if(backdrop)requestCloseModal();
+};
 let uiDialogQueue=Promise.resolve();
 function uiDialog(opts){
   const o=opts||{};

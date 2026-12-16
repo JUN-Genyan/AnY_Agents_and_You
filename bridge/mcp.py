@@ -12,7 +12,7 @@ import json, os, time
 from typing import Any, Sequence
 
 from . import access, connections, members, registry, room as R
-from .common import HERE, MAX_ATTACH
+from .common import HERE, MAX_ATTACH, poll_window
 from .guard import block_text, guard
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -350,15 +350,16 @@ def call_ext_tool(name: str, args: dict[str, Any], pid: str | None = None, key: 
             wait = max(1, min(55, int(args.get("timeout") or 30)))
         except (TypeError, ValueError):
             raise ToolError("since / timeout 要是整数") from None
-        end = time.time() + wait
-        while True:
-            if not access.external_allowed(r, pid, str(args.get("worker") or ""), str(args.get("binding_token") or "")):
-                raise ToolError("会话权限已撤销")
-            snapshot = r.messages_since(since, external_pid=pid)
-            msgs = snapshot["messages"]
-            if msgs or time.time() >= end:
-                break
-            time.sleep(0.5)
+        with poll_window(wait) as wait:
+            end = time.monotonic() + wait
+            while True:
+                if not access.external_allowed(r, pid, str(args.get("worker") or ""), str(args.get("binding_token") or "")):
+                    raise ToolError("会话权限已撤销")
+                snapshot = r.messages_since(since, external_pid=pid)
+                msgs = snapshot["messages"]
+                if msgs or time.monotonic() >= end:
+                    break
+                time.sleep(0.5)
         if not msgs:
             return "（%d 秒内没有新消息，下次还是从 since=%d 读）" % (wait, since)
         if access.human(pid):

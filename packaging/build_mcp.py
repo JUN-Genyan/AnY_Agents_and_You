@@ -19,19 +19,27 @@ BRIDGE_SOURCES = (
 )
 
 
+def _write(archive: zipfile.ZipFile, name: str, data: bytes) -> None:
+    # ZipInfo defaults to a fixed epoch. Ignore checkout timestamps and host permissions.
+    info = zipfile.ZipInfo(name)
+    info.create_system = 3
+    info.external_attr = 0o100644 << 16
+    archive.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+
+
 def build(output_dir: Path) -> Path:
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     executable = io.BytesIO()
     with zipfile.ZipFile(executable, "w", zipfile.ZIP_DEFLATED) as app:
-        app.writestr("__main__.py", "from bridge.mcp_stdio import main\nraise SystemExit(main())\n")
+        _write(app, "__main__.py", b"from bridge.mcp_stdio import main\nraise SystemExit(main())\n")
         for source in BRIDGE_SOURCES:
-            app.write(ROOT / source, source)
+            _write(app, source, (ROOT / source).read_bytes())
     output_dir.mkdir(parents=True, exist_ok=True)
     target = output_dir / f"AnY-MCP-{version}.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as bundle:
-        bundle.writestr("any-mcp.pyz", executable.getvalue())
-        bundle.write(ROOT / "website" / "mcp-setup.md", "README.md")
-        bundle.write(ROOT / "LICENSE", "LICENSE")
+        _write(bundle, "any-mcp.pyz", executable.getvalue())
+        _write(bundle, "README.md", (ROOT / "website" / "mcp-setup.md").read_bytes())
+        _write(bundle, "LICENSE", (ROOT / "LICENSE").read_bytes())
     return target
 
 

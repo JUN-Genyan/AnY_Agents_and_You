@@ -8,6 +8,15 @@ from unittest import mock
 
 
 class ContactRoutes(unittest.TestCase):
+    def test_workspace_templates_have_no_inline_event_handlers(self):
+        root = Path(__file__).resolve().parents[1]
+        for path in [root / 'index.html', *(root / 'static').glob('*.js'), *(root / 'static').glob('*.html')]:
+            if path.name.endswith('.min.js'):
+                continue
+            with self.subTest(template=path.name):
+                self.assertNotRegex(path.read_text(encoding='utf-8'), r"(?i)\son[a-z]+\s*=\s*['\"]")
+
+
     @unittest.skipUnless(shutil.which('node'), 'Node is needed to test saved drafts')
     def test_drafts_survive_new_windows_and_stay_in_their_room(self):
         root = Path(__file__).resolve().parents[1]
@@ -1657,7 +1666,7 @@ const source=fs.readFileSync('static/app-core.js','utf8');
 const part=source.slice(source.indexOf('let modalBackdropPress'),source.indexOf('function apiError'));
 const handlers={};let closed=0;
 const modal={addEventListener:(name,fn)=>handlers[name]=fn};
-const ctx=vm.createContext({modal,hideModal:()=>closed++});vm.runInContext(part,ctx);
+const ctx=vm.createContext({modal,hideModal:()=>closed++,requestCloseModal:()=>closed++});vm.runInContext(part,ctx);
 const inside={};
 function event(target,x=10,y=10){return {target,clientX:x,clientY:y,pointerId:1,button:0,isPrimary:true}}
 function gesture(start,end,move){handlers.pointerdown(start);if(move)handlers.pointermove(move);handlers.pointerup(end);modal.onclick(end)}
@@ -1668,6 +1677,8 @@ handlers.pointerdown(event(modal));handlers.pointercancel();handlers.pointerup(e
 gesture({...event(modal),button:2},event(modal));assert.equal(closed,0);
 gesture(event(modal),event(modal));assert.equal(closed,1,'ordinary backdrop click should dismiss');
 modal.onclick(event(modal));assert.equal(closed,1,'stale click must not dismiss another dialog');
+modal.onclick(event({closest:selector=>selector==='button[data-modal-close]'}));
+assert.equal(closed,2,'the modal close button must work without an inline handler');
 '''
         result = subprocess.run(['node', '-e', script], cwd=root, capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

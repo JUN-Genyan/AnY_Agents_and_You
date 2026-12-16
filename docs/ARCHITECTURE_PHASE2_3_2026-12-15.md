@@ -61,3 +61,21 @@ python packaging/build_mcp.py --output-dir /tmp/any281/out
 ```
 
 Linux 70 个文件共 846 项、4 项跳过、0 个失败模块。Docker 来宾隔离测试另行启用通过。Windows CI 846 项、3 项跳过、0 个失败模块。两个测试总数各自包含跳过项。临时端口下 stop、exit、SIGINT 均正常退出。Linux x86_64 全新托管 Python 安装 CLI 后 any --help 通过。热更包与 macOS Python 包分别有 141 和 157 个条目，内嵌成员包均有 83 个条目，逐文件内容相同，ZIP 元数据和压缩结果有别。解压版启动核心配合 MCP zipapp 完成 initialize、ping、tools/list，成员连接端 --help 通过。
+
+## 发布前复核与补充（2026-12-16）
+
+2.8.81 和 CLI 2.8.71 是中间版本。首次校验已生成公开附件，保留原始标签和文件。官网从 2.8.80 / 2.8.70 升至 2.8.82 / 2.8.72。最终发布范围以 [交接摘要](HANDOFF.md) 为准。
+
+| 位置 | 复核结果与修正 | 验证 |
+| --- | --- | --- |
+| static/app-core.js、app-chat.js、agent-settings.js、workspace.js、connections.js | 复核发现 13 处内联事件属性仍会被 CSP 拦截。对弹窗使用 data-modal-close 和统一事件委托，退出页用 JS 注册关闭事件，保留拖动和遮罩取消语义 | tests/test_frontend_runtime.py 检查页面和动态模板、关闭和拖动。Chromium 和 Linux Electron 隔离配置复测附件名带 HTML 字符、关闭附件预览、关闭模拟扫描失败弹窗、访客回帖和设备配对。无 CSP 报错 |
+| bridge/common.py、http_server.py、members.py、mcp.py | 每个监听器给成员接收、待命和 MCP 等消息共用最多 48 个等待名额。饱和时照常鉴权并检查一次任务和消息，返回原协议的即时结果。单调时钟计算余量，异常时释放名额 | tests/test_runtime_hardening.py 覆盖接收、MCP、线程复用和异常释放。另以真实 HTTP 监听器和临时测试路由发起 64 个请求，48 个保持等待、16 个立即返回，第 65 个普通请求成功，释放后可重新等待。该限制只针对长轮询，未启用 SSE |
+| bridge/member_package.py、packaging/build_mcp.py | 成员压缩包按与业务包相同的顺序、固定时间及压缩级别写入，MCP 内外两层均固定时间和权限。原包的文件内容一致，但顺序与时间戳影响外层哈希 | tests/test_app_bundle_build.py 对比不同源目录、嵌套成员包及 ZIP 时间戳。发布时另以实际下载的字节为准 |
+
+复核执行了前述静态检查、按文件隔离的全套测试、单独启用 Docker 的客体测试、三个退出入口和两种界面冒烟。单项可用以下命令重跑。
+
+```sh
+python tests/test_frontend_runtime.py
+python tests/test_runtime_hardening.py
+python tests/test_app_bundle_build.py
+```

@@ -329,7 +329,7 @@ function attachmentPreviewType(name){
 async function openAttachment(url,name){
   const file=new URL(url,location.origin);
   if(file.origin!==location.origin||!file.pathname.startsWith('/files/')){if(typeof uiAlert==='function')await uiAlert('附件地址无效，请刷新会话后重试。',{title:'附件无效'});else alert('附件地址无效，请刷新会话后重试。');return}
-  showModal('<div class="attachment-heading"><h3>'+esc(name)+'</h3><div><a class="attachment-download" href="'+esc(file.href)+'" download="'+esc(name)+'">下载</a><button type="button" onclick="hideModal()">关闭</button></div></div><p id="attachmentStatus" class="hint" role="status">正在打开文件…</p><div id="attachmentContent"></div>');
+  showModal('<div class="attachment-heading"><h3>'+esc(name)+'</h3><div><a class="attachment-download" href="'+esc(file.href)+'" download="'+esc(name)+'">下载</a><button type="button" data-modal-close>关闭</button></div></div><p id="attachmentStatus" class="hint" role="status">正在打开文件…</p><div id="attachmentContent"></div>');
   mbox.classList.add('file-preview');
   const content=document.getElementById('attachmentContent'),status=document.getElementById('attachmentStatus');
   const type=attachmentPreviewType(name),controller=new AbortController();attachmentPreviewController=controller;
