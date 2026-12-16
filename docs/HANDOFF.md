@@ -1,5 +1,38 @@
 # AnY 交接摘要
 
+## AnY 2.8.82 / CLI 2.8.72 · 架构加固与发布（2026-12-16）
+
+[最终产品源码 5c4955b](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/5c4955b6a97bcde57798930a63b9a99f44b6490b) · [第一阶段按文件记录](ARCHITECTURE_PHASE1_2026-12-15.md) · [第二、三阶段及发布前复核](ARCHITECTURE_PHASE2_3_2026-12-15.md) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
+
+- 上一正式版为 2.8.80 / 2.8.70。中间版本 2.8.81 / 2.8.71 的公开附件未覆盖。最终 Windows、CLI、业务包、MCP、成员端、macOS Python 及 Mac 桌面构建标签都指向 5c4955b。安装器与冻结启动器的改动需完整安装，已有桌面壳仅更新业务包时不会获得全部加固。
+- 后台任务写入和回收、房间锁与请求引用、按仓库快照锁、AppContext 隔离、进程树和原子保存已调整。后台回复及步骤按任务 ID 去重，附件、白板等副作用仍无跨文件事务。长轮询达到 48 个等待名额后检查一次并返回，常规请求保留容量。页面 CSP 与动态弹窗已复测。
+- API 3、ABI 1、HTTPS + SHA-256 与文件护栏默认 fail-open 保持。未迁移原有 `data/`。SQLite WAL 和 SSE 仅在临时数据上评估，保留文件与轮询。正式桌面发行用 Electron，保留仍有构建依赖的历史入口。拆分历史索引、HTTP 传输、终端过滤器和部分 DOM 渲染，保留其余经典脚本加载顺序。
+
+### 验收与发布
+
+- Linux x86_64 两轮 `python tests/run_all.py` 按 70 个文件独立运行，每轮共 849 项，4 项跳过，无失败或 ResourceWarning。另行启用 Docker 客体测试通过，剩余 3 项限 Windows。Ruff、mypy（Linux / win32 / darwin）、JS 语法、热启动、ABI、版本和发布清单检查通过。Chromium 和 Linux Electron 45.5.0 在临时配置下实测消息、邀请、配对、附件预览和错误弹窗。未连接实体手机和付费模型，未实测 Linux arm64 或 musl。
+- [产品 CI](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49703336213) 中 Windows 共 849 项、3 项跳过，Ubuntu 849 项、4 项跳过，均无失败。Intel Mac 首轮发现测试问题，后续只改测试的 [bd16c6d](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/bd16c6d98afc8b104b409e397358d5df580ca1b1) 分平台验证日志目录和错误提示，实测心跳与过期逻辑，改用无需反向 DNS 的本地监听器。[复跑 CI](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49704852815) 以及[官网提交的 CI](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49705165215) 中 Windows、Ubuntu、Intel macOS 均通过。Intel Mac 共 849 项，845 项通过、4 项跳过，未再出现上述失败。
+- [Windows 构建](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49703335508) 与 [发布校验](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49704812853) 均通过。核心、Electron 启动与恢复、2.8.80 原目录升级、安装卸载保护、数据保留和便携版均核对。MSIX 通过构建校验，未提交商店。沿用[未签名 Windows 渠道](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.82-unsigned-windows)，未验证签名版升级。
+- [业务包](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.82-bundle) 和 [MCP 与 macOS Python 配套包](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.82) 重新下载后与本地构建逐字节一致。Windows 8 个附件和配套 4 个附件均按 GitHub 元数据核对字节数与 SHA-256。Windows、业务包和 Python 包中的成员端 ZIP 逐字节一致，内含 83 项。解包后验证 MCP initialize、ping、tools/list 及成员端帮助。Linux 托管 Python 全新安装通过，用标签导出的 CLI 与解压后的 Python 核心实测状态、设置双向读写、恢复原值和退出。
+- [CLI 发布验证](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49703349240) 的 Windows、Ubuntu、Intel macOS 通过。[macOS 26](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49703341873) 与 [macOS 15](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49704107502) 两轮中的 Intel 作业均通过 DMG 校验、挂载安装与 Electron 窗口验证。[交叉构建](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49704103914) 在 Intel 上验证了备用 arm64 包架构、签名结构、挂载与校验和。备用包使用 pywebview，不能代替原生 Electron 启动验证。macOS 26 和 15 的 Apple 芯片原生构建、产品提交的 arm64 CI 与 CLI 作业都未获 GitHub 托管运行器，由 GitHub 自动取消，未执行原生验收。未发布 2.8.82 双架构 Electron 安装包。两款 DMG 仍为未经 Apple 公证的 2.8.77，业务包可更新至 2.8.82。后续需在容量恢复后重跑同一源码标签的双架构构建和 CLI、CI 验证，均通过后再更新官网 Mac 安装包。
+- [官网 2d12c40](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/2d12c404da2da2f152f0334c548cf9c185d20a47) 已由 [Pages 49705165056](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49705165056/job/153112311030) 发布。部署作业实际请求了官网、下载页、更新清单和 8 个官网下载文件。Windows 安装包、便携版、CLI、业务包、MCP、macOS Python 和两份旧版 DMG 的字节数与 SHA-256 通过。CLI 归档与本地按标签导出的 SHA-256 相同。云工作区不能直接访问 Pages 域名，线上回读使用 GitHub 托管运行器。Latest 已指向 `v2.8.82-unsigned-windows`。
+
+### 发行文件
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.82-win64.zip` | 15919932 | `61f0499fcd631a253bb7b05eec674fa0d02b96fbd75f57b09bf00919f6121834` |
+| `AnY-App-2.8.82.zip` | 1583850 | `033c6f9fe80f8eb419aee4ced42bc47ea961231a5ae8a4cf98d8d836ee32e291` |
+| `AnY-Desktop-2.8.82-win64.zip` | 175918574 | `dc1090971075f665c0fc365b8d6a46cecaa6f3059e09b2d9723cd9c813911947` |
+| `AnY-Member-2.8.82.zip` | 431976 | `8c144b55c2afd8c0df902d76111a1d6704f012c7a841be78eeb33a601c4da6fc` |
+| `AnY-Portable-2.8.82.exe` | 16170627 | `591578bc8dd75a221e1b86a4076378f00a16dece1fb57fe712c87aa34dce793c` |
+| `AnY-Setup-2.8.82.exe` | 157748743 | `6b2f8349a68dbe7707fca4c4570d0298896eda86f07a4f16046dc18b07eefaa3` |
+| `AnY-2.8.82-macOS-Python.zip` | 2787158 | `ebb80f20da5f84502cd2f4bb311d051fd7f8f0272f40b0e0ae103a392422292c` |
+| `AnY-MCP-2.8.82.zip` | 29692 | `94926fe25de1dfb3c98b140ae6665f6b8ceeeb16ca620892d1b877db88d30433` |
+| `any-cli-5c4955b6a97bcde57798930a63b9a99f44b6490b.tar.gz` | 1118194 | `2ef3ad0f4222511a6f343baba846badfa0aedbecde7ece269695661e523662bd` |
+| `AnY-2.8.77-macOS-arm64.dmg` | 138042956 | `f25ef0f1f35b24f066c19afb333cc22c46d896f7b139021fac7338e7bfb75c8f` |
+| `AnY-2.8.77-macOS-x86_64.dmg` | 144820650 | `208f374d315b4c38c1de96cd29f8963b2db2df3e836e545b2fa6195ebc2dcab3` |
+
 ## 团队协作与桌面自动回复调研（2026-12-15）
 
 - [团队协作与研究组设计](AnY-团队协作与研究组设计-2026-12-15.md) 保留云端讨论原稿。文中的成熟度为主观估计，最后一段描述原稿写作时的状态。
