@@ -2,10 +2,11 @@
 import json
 import os
 import stat
+import sqlite3
 import threading
 from typing import Any
 
-from . import common
+from . import common, room_sqlite
 from .common import norm, is_archived, read_json
 
 
@@ -20,7 +21,10 @@ def scan(base):
     base_key = norm(base)
     seen = set()
     for name in os.listdir(base):
-        p = os.path.join(base, name, "meeting.json")
+        folder = os.path.join(base, name)
+        if os.path.islink(folder) or not common.in_dir(folder, base):
+            continue
+        p = room_sqlite.meta_path(folder)
         try:
             st_res = os.stat(p)
         except OSError:
@@ -64,6 +68,11 @@ _log_cache: dict[str, tuple[tuple[int, float], int, int, str]] = {}   # 会议�
 
 
 def log_stats(d):
+    if os.path.isfile(os.path.join(d, room_sqlite.DB_NAME)):
+        try:
+            return room_sqlite.stats(d)
+        except sqlite3.Error as error:
+            common.get_logger(__name__).warning("Cannot read room index %s: %s", d, error)
     p = os.path.join(d, "log.jsonl")
     try:
         st = os.stat(p)

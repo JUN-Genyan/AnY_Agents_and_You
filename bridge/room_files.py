@@ -48,6 +48,9 @@ def save_upload(self: "Room", name, reader, size):
         except OSError as cleanup_err:
             api.logger.debug("Cleanup partial attachment %s failed: %s", full, cleanup_err)
         raise
+    with self.lock:
+        if not self.closed:
+            self.store.upload(full)
     return full
 
 

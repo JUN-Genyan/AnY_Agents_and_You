@@ -234,6 +234,9 @@ def snapshot_tree(cwd):
             raise ValueError("工作仓库与 AnY 数据目录重叠，请为 AnY 设置单独的数据目录")
         idx = snapshot_index(top)
         os.makedirs(_data_root(), exist_ok=True)
+        if not os.path.lexists(idx + ".repo"):
+            with common.atomic_writer(idx + ".repo") as marker:
+                marker.write(os.path.realpath(top))
         env = {"GIT_INDEX_FILE": idx}
         spec = [":/"]
         # 会议室目录不在这个仓库里（工作文件夹换到别的盘时 relpath 会直接抛 ValueError）：不用排除，也不用算相对路径
@@ -493,3 +496,30 @@ def remove_empty_dirs(full, top):
 
 
 __getattr__ = common.legacy_path  # legacy path imports
+
+
+def collect_snapshot_indexes(grace=7 * 86400):
+    """Only remove a tracked private index when its original repository is gone."""
+    from pathlib import Path
+    for marker in Path(_data_root()).glob("snapshot-*.index.repo"):
+        try:
+            if marker.is_symlink():
+                continue
+            top = marker.read_text(encoding="utf-8")
+            index = marker.with_suffix("")
+            if not os.path.isabs(top) or index != Path(snapshot_index(top)) or index.is_symlink():
+                continue
+            with snapshot_lock(top):
+                if time.time() - marker.stat().st_mtime < grace or Path(str(index) + ".lock").exists():
+                    continue
+                try:
+                    os.stat(os.path.join(top, ".git"))
+                except FileNotFoundError:
+                    if not Path(top).parent.is_dir():
+                        continue
+                    if index.exists() and time.time() - index.stat().st_mtime < grace:
+                        continue
+                    index.unlink(missing_ok=True)
+                    marker.unlink(missing_ok=True)
+        except (OSError, ValueError) as error:
+            logger.debug("Snapshot maintenance skipped %s: %s", marker, error)

@@ -67,8 +67,14 @@ def _record_step(self: "Room", ai, pre_tree, edits, t0, t1, *, raw_snapshot, job
             if job_id:
                 step["job_id"] = job_id
             self.meta["steps"] = {**self.meta["steps"], str(seq): step}
-            self.save_meta()
-    self.add_message("系统", ws.files_text(ai, files, outside, clash, ncmd), step=seq, not_for=ai)
+            try:
+                self.add_message("系统", ws.files_text(ai, files, outside, clash, ncmd), step=seq, not_for=ai)
+            except Exception:
+                self.meta["steps"].pop(str(seq), None)
+                self.meta["step_seq"] -= 1
+                raise
+    else:
+        self.add_message("系统", ws.files_text(ai, files, outside, clash, ncmd), not_for=ai)
     return seq
 
 

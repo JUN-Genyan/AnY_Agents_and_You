@@ -284,14 +284,18 @@ class LocalExecutor:
 
     def _room(self, task):
         from . import room as R
-        from .common import read_json
+        from .room_store import repository
         rid = "member-" + hashlib.sha256((self.client.server + task["member"] + task["room"] + self.agent + self.workdir).encode()).hexdigest()[:24]
         r = self.rooms.get(rid)
         if r is None:
             directory = self.root / "runtime" / "meetings" / rid
             (directory / "files").mkdir(parents=True, exist_ok=True)
-            meta = read_json(str(directory / "meeting.json")) or R.default_meta(task.get("title", "成员会话"), task.get("goal", ""), self.workdir)
-            r = self.RoomClass(rid, str(directory), R.fix_meta(meta), [], client=self.client)
+            store = repository(str(directory))
+            meta = store.metadata()
+            if meta is None:
+                meta = R.default_meta(task.get("title", "成员会话"), task.get("goal", ""), self.workdir)
+                store.save(meta)
+            r = self.RoomClass(rid, str(directory), R.fix_meta(meta), [], client=self.client, store=store)
             R.rooms.loaded[rid] = r
             self.rooms[rid] = r
         r.upstream_task = task

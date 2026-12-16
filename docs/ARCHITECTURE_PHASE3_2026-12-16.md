@@ -43,3 +43,16 @@ Windows 的安装器、桌面 ZIP、MSIX 及 macOS 双架构 DMG 只用 Electron
 - setuptools 显式列入 bridge.routes，Windows 和 macOS PyInstaller 收集子模块，成员 ZIP 的两个生成入口同步，业务包和 Mac Python 源码包已有递归打包。MCP 独立客户端使用自己的最小依赖。
 
 首轮发现关闭日志分类和联系人删除故障注入入口发生变化，恢复 bridge.web 日志分类及原写入入口。最终完整门禁通过，mypy 87 文件，820 项，跳过 5，0 失败模块、0 ResourceWarning。另跑 test_app_bundle_build、test_context_and_rooms、test_logging_and_errors、test_simplified_workflows（使用与全套相同的空 CLI）通过。
+
+## M3 每房间 SQLite 与迁移
+
+选择每房间 room.sqlite3。单一全局库需要协调目录搬移、回收站 ID 冲突、跨房间写锁与清理。单房库随目录移动，库内主键沿用创建时 ID，对外仍使用目录名。操作使用短连接，关闭时不保留影响 Windows 移动目录的句柄。跨房间联系人变更维持原有补偿回滚，不能把多个库、Git 引用和后台进程纳入一个事务。
+
+1. 首次打开旧房间时用 BEGIN IMMEDIATE 建表，读取 meeting.json、log.jsonl、recalled.json 与旧任务索引。JSONL 按此前有效行顺序分配 ID，坏行在原处保留并记录行号。校验行数和外键后在同一事务设置 user_version 与迁移标记。未来版本拒绝降级写入。旧房间使用隐藏的 .meeting.current.json 供目录扫描，三份旧文件原样保留，原 log.md 字节存入 originals。新房间保留可读的 meeting.json。
+2. 每个连接启用外键、FULL 同步与 5 秒忙等待。本地优先 WAL，按 UNC、Windows 盘类型、Linux 挂载信息和 macOS 挂载标记识别远程目录，检测失败或不支持 WAL 时用 DELETE。消息和回执同事务，步骤与文件哈希、步骤说明同事务。任务凭证仍留在私有 jobs 目录，库内只留 ID、Agent、状态。任务被中断时按原有回执和唯一 job_id 补收或补记步骤。看板和论道状态随元数据提交。
+3. 事务提交后从一致快照原子生成 log.md，隐藏已撤回正文及其引用。导出序号落后时在下一次打开补生成。界面数据导出从 SQLite 快照重建旧格式三文件，排除数据库、WAL、任务凭证。需要降级时先停止写入，备份整个数据根，再将导出包解到新目录验证。旧客户端直接读旧文件看不到迁移后的消息，请勿交替写同一数据目录。
+4. 仅回收本版本登记、超过七天、无引用且时间戳和大小未变的上传。私有 Git 索引需有来源标记、已过宽限期、无锁、原仓库消失且父目录仍可访问。缺少来源的旧文件保留。现有模型上下文仍需要房间内存历史，首次载入会读全量，分页基准只测仓储。
+
+复核发现 test_rt 的 unittest.main(exit=False) 会掩盖失败。其模拟配置排除了默认 medium，却要求默认 medium。改为分别覆盖支持默认值及仅支持 low/high/max 的回退，并恢复失败退出码。早期 M0–M2 的数字是当时运行器的报告。用修正后测试文件分别回测 847c644、d351e6b、28b891f 的 git archive，三次均为 15/15。当前版本另执行 test_board、test_simplified_workflows、test_rt、test_detached_jobs、test_multiroom、test_workdir、test_room_sqlite。首次独立 SQLite 测试 6 项通过，一万条中末页 50 条读取 10 次平均 0.912 ms，查询计划使用索引。测试另覆盖非正常进程退出、重启幂等、坏行、磁盘满模拟、网络盘模拟、并发撤回、步骤去重、导出、私有目录隔离和保守清理。
+
+首轮发现成员连接端直接构造 Room 需先初始化库，及文件缺失分支缺少说明。修复后单跑成员 23/23、日志 8/8。最终完整门禁通过，mypy 88 文件，827 项，跳过 5，0 失败模块、0 ResourceWarning。

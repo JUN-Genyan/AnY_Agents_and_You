@@ -104,8 +104,14 @@ class T(unittest.TestCase):
         common.write_json(cs, {"model": "opus", "modelSettings": {"claude-sonnet-5": {"effortLevel": "low"},
                                                       "claude-opus-4-8": {"effortLevel": "high"}}})
         with open(cc, "w", encoding="utf-8") as stream:
-            stream.write('model = "gpt-x"\nmodel_reasoning_effort = "medium"\n[desktop]\nenabled-reasoning-efforts = ["low","high","max"]\n')
+            stream.write('model = "gpt-x"\nmodel_reasoning_effort = "medium"\n[desktop]\nenabled-reasoning-efforts = ["low","medium","high","max"]\n')
         agents.CLAUDE_SETTINGS, agents.CODEX_CONFIG = cs, cc
+
+    def test_model_falls_back_when_config_excludes_default_effort(self):
+        self._fake_global()
+        with open(agents.CODEX_CONFIG, "w", encoding="utf-8") as stream:
+            stream.write('[desktop]\nenabled-reasoning-efforts = ["low","high","max"]\n')
+        self.assertEqual(new("甲").model_label("codex"), "gpt-6.1-sol · low")
 
     def test_models(self):
         self._fake_global()
@@ -345,6 +351,6 @@ class T(unittest.TestCase):
 
 if __name__ == "__main__":
     try:
-        unittest.main(exit=False, verbosity=2)
+        unittest.main(verbosity=2)
     finally:
         shutil.rmtree(TMP, ignore_errors=True)

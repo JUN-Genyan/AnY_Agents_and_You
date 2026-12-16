@@ -407,6 +407,7 @@ def _serve_core(srv, url, *, headless):
     srv.remote_listeners.refresh()
     lan_url, tailscale_url, tailscale_serve_url = srv.lan_url, srv.tailscale_url, srv.tailscale_serve_url
     agents.start_reaper()
+    common.context_thread(target=R.ws.collect_snapshot_indexes, daemon=True, name="snapshot-retention").start()
     common.context_thread(target=R.cleanup_expired_trash, daemon=True, name="trash-retention").start()
     discovery.ensure_scanned(async_scan=True)
     detached_jobs.reset_shutdown()

@@ -2,24 +2,33 @@
 from __future__ import annotations
 
 import copy
-import json
 import os
 import re
 import shutil
+import sqlite3
 import threading
 import time
 from contextlib import ExitStack, contextmanager
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Protocol
 
 from . import access, agents, app_settings, common, detached_jobs, devices, registry
 from . import workspace as ws
-from .common import MODES, ROOM_RE, atomic_writer, get_logger, norm, read_json, ref_safe, safe_title, write_json
+from .common import (
+    MODES,
+    ROOM_RE,
+    atomic_writer,
+    get_logger,
+    norm,
+    read_json,
+    ref_safe,
+    safe_title,
+)
 from .guard import guard
 from .room_history import log_stats, scan, unique_name
+from .room_sqlite import SQLiteRepository, meta_path
 
 logger = get_logger(__name__)
-from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     from . import room as api
@@ -27,68 +36,30 @@ if TYPE_CHECKING:
 
 class Repository(Protocol):
     def metadata(self) -> dict | None: ...
-    def messages(self) -> list[dict]: ...
+    def messages(self, since: int = 0, limit: int = -1) -> list[dict]: ...
     def recalls(self) -> list[int]: ...
-    def save(self, meta: dict) -> None: ...
+    def save(self, meta: dict, *, strict_export: bool = False) -> None: ...
     def recall(self, order: list[int]) -> None: ...
-    def append(self, m: dict) -> None: ...
-
-
-class FileRepository:
-    def __init__(self, directory: str):
-        self.dir = directory
-
-    def metadata(self):
-        return read_json(os.path.join(self.dir, "meeting.json"))
-
-    def save(self, meta):
-        write_json(os.path.join(self.dir, "meeting.json"), meta)
-
-    def recall(self, order):
-        write_json(os.path.join(self.dir, "recalled.json"), order)
-
-    def recalls(self):
-        return read_json(os.path.join(self.dir, "recalled.json")) or []
-
-    def messages(self):
-        msgs: list[dict[str, Any]] = []
-        jl = os.path.join(self.dir, "log.jsonl")
-        if os.path.exists(jl):
-            with open(jl, encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if line:
-                        try:
-                            x = json.loads(line)
-                            x["id"] = len(msgs)
-                            msgs.append(x)
-                        except Exception as error:
-                            logger.warning("Skipping corrupt message line in %s: %s", jl, error)
-        return msgs
-
-    def append(self, m):
-        speaker, text = m["speaker"], m["text"]
-        to_user, reply_to = m.get("to_user"), m.get("reply_to")
-        attachments, receipt = m.get("attachments"), m.get("send_key")
-        with open(os.path.join(self.dir, "log.md"), "a", encoding="utf-8") as f:
-            f.write("### %s · %s%s\n%s\n" % (speaker, m["time"], "（→ 用户）" if to_user else "", text))
-            for at in attachments or []:
-                f.write("附件：%s\n" % at["path"])
-            if reply_to:
-                f.write("（回复 %s 的：%s）\n" % (reply_to["speaker"], reply_to["text"]))
-            f.write("\n")
-        with open(os.path.join(self.dir, "log.jsonl"), "a", encoding="utf-8") as f:
-            f.write(json.dumps(m, ensure_ascii=False) + "\n")
-            if receipt:
-                f.flush()
-                os.fsync(f.fileno())
+    def append(self, m: dict, meta: dict | None = None) -> None: ...
+    def receipts(self) -> dict: ...
+    def receipt(self, key: str, digest: str) -> None: ...
+    def upload(self, path: str) -> None: ...
+    def collect_uploads(self) -> None: ...
+    def job(self, jid: str, status: str, agent: str) -> None: ...
 
 
 def repository(directory: str) -> Repository:
-    return FileRepository(directory)
+    return SQLiteRepository(directory)
 
 
-# ===================== 会议目录的增删 =====================
+def _persist(path, value):
+    if os.path.basename(path) == "meeting.json":
+        repository(os.path.dirname(path)).save(value, strict_export=True)
+    else:
+        from . import room
+        room.write_json(path, value)
+
+
 def meeting_sessions(m):
     """一场会议用过的全部会话 id：{ai: [id, ...]}（当前的 + 压缩续接换下来的旧的）。"""
     out: dict[str, list[str]] = {}
@@ -181,11 +152,18 @@ class Rooms:
                 self._pin(r)
                 return r
             d = os.path.join(common.MEET_DIR, rid)
-            m = repository(d).metadata()
+            store = repository(d)
+            if os.path.islink(d) or not api.in_dir(d, common.MEET_DIR):
+                return None
+            try:
+                m = store.metadata()
+            except (ValueError, OSError, sqlite3.Error):
+                logger.exception("Failed loading room %s, original files retained", rid)
+                return None
             if not isinstance(m, dict):
                 return None
-            msgs = repository(d).messages()
-            r = api.Room(rid, d, api.fix_meta(m), msgs)
+            msgs = store.messages()
+            r = api.Room(rid, d, api.fix_meta(m), msgs, store=store)
             r._recovering = True
             self._pin(r)
             self.loaded[rid] = r
@@ -194,6 +172,12 @@ class Rooms:
             cand.close(release_guard=False)
         try:
             detached_jobs.collect_for_room(r)
+            try:
+                with r.lock:
+                    if not r.closed:
+                        store.collect_uploads()
+            except OSError as exc:
+                logger.warning("Upload maintenance failed for %s: %s", rid, exc)
         finally:
             with r.lock:
                 r._recovering = False
@@ -215,7 +199,7 @@ class Rooms:
                 with room.lock:
                     devs = list(room.meta.get("dispatch_devices", []))
             else:
-                meta = read_json(os.path.join(common.MEET_DIR, rid, "meeting.json"))
+                meta = read_json(meta_path(os.path.join(common.MEET_DIR, rid)))
                 raw = meta.get("dispatch_devices", []) if isinstance(meta, dict) else []
                 devs = [str(d) for d in raw if isinstance(d, str)]
             for dev in devs:
@@ -267,11 +251,9 @@ class Rooms:
             name = unique_name(common.MEET_DIR, "%s_%s" % (now.strftime("%Y-%m-%d_%H%M"), safe_title(title)))
             d = os.path.join(common.MEET_DIR, name)
             os.makedirs(os.path.join(d, "files"))
-            repository(d).save(meta)
-            with open(os.path.join(d, "log.md"), "w", encoding="utf-8") as f:
-                f.write("# %s\n\n创建于 %s\n\n" % (title, meta["created"]))
-            open(os.path.join(d, "log.jsonl"), "a").close()
-            r = api.Room(name, d, meta, [])
+            store = repository(d)
+            store.save(meta)
+            r = api.Room(name, d, meta, [], store=store)
             self._pin(r)
             self.loaded[name] = r
             evicted = self._collect_evict(keep=name)
@@ -313,20 +295,20 @@ class Rooms:
             r = self.loaded.get(rid)
             if r is None:
                 path = os.path.join(common.MEET_DIR, rid, "meeting.json")
-                meta = read_json(path)
+                meta = read_json(meta_path(os.path.dirname(path)))
                 if not isinstance(meta, dict):
                     return False, "无法读取会话设置"
                 updated = {**meta, "project": project_id}
                 if project_id:
                     updated.pop("standalone", None)
-                write_json(path, updated)
+                _persist(path, updated)
             else:
                 with r.lock:
                     updated = {**r.meta, "project": project_id}
                     if project_id:
                         updated.pop("standalone", None)
                         r.meta.pop("standalone", None)
-                    write_json(os.path.join(r.dir, "meeting.json"), updated)
+                    r.store.save(updated)
                     r.meta["project"] = project_id
             return True, ""
 
@@ -346,7 +328,7 @@ def room_title_of(rid):
     r = _rooms().loaded.get(rid)
     if r is not None:
         return r.title()
-    m = read_json(os.path.join(common.MEET_DIR, rid, "meeting.json")) or {}
+    m = read_json(meta_path(os.path.join(common.MEET_DIR, rid))) or {}
     return m.get("title") or rid
 
 
@@ -363,7 +345,7 @@ def steps_in_repo(top):
     for x in scan(common.MEET_DIR):
         if x["id"] in seen or not api.in_dir(x["workdir"], top):
             continue
-        m = read_json(os.path.join(common.MEET_DIR, x["id"], "meeting.json")) or {}
+        m = read_json(meta_path(os.path.join(common.MEET_DIR, x["id"]))) or {}
         out += [(x["id"], s) for s in (m.get("steps") or {}).values() if isinstance(s, dict)]
     return out
 
@@ -400,19 +382,19 @@ def set_archived(rid, on):
                 r.save_meta()
         else:
             p = os.path.join(common.MEET_DIR, rid, "meeting.json")
-            m = read_json(p) or {}
+            m = read_json(meta_path(os.path.dirname(p))) or {}
             m["status"] = st
-            write_json(p, m)
+            _persist(p, m)
     return True, ""
 
 
 def _tag_ref_name(d, orig):
     """目录改名前，把存档点引用用的名字记在 meeting.json 里，彻底删除时才找得到。"""
     p = os.path.join(d, "meeting.json")
-    m = read_json(p) or {}
+    m = read_json(meta_path(os.path.dirname(p))) or {}
     if not m.get("ref_name"):
         m["ref_name"] = ref_safe(orig)
-        write_json(p, m)
+        _persist(p, m)
 
 
 def _move_meeting(src_base, dst_base, name):
@@ -454,7 +436,7 @@ def remove_contact(pid):
             for row in scan(base):
                 path = os.path.join(base, row["id"], "meeting.json")
                 loaded = _rooms().loaded.get(row["id"]) if base == common.MEET_DIR else None
-                old = copy.deepcopy(loaded.meta if loaded is not None else read_json(path) or {})
+                old = copy.deepcopy(loaded.meta if loaded is not None else read_json(meta_path(os.path.dirname(path))) or {})
                 if pid not in old.get("participants", []):
                     continue
                 new = copy.deepcopy(old)
@@ -472,17 +454,17 @@ def remove_contact(pid):
         written = []
         try:
             for path, old, new, _loaded in updates:
-                api.write_json(path, new)
                 written.append((path, old))
+                _persist(path, new)
             devices.forget_agent_binding(pid)
             ok, message = registry.remove_agent(pid)
             if not ok:
                 for path, old in reversed(written):
-                    api.write_json(path, old)
+                    _persist(path, old)
                 return False, message
-        except OSError:
+        except (OSError, sqlite3.Error):
             for path, old in reversed(written):
-                api.write_json(path, old)
+                _persist(path, old)
             raise
         for _path, _old, new, loaded in updates:
             if loaded is not None:
@@ -520,7 +502,7 @@ def _unused_sessions(meta, exclude_dir=None):
             room_dir = os.path.join(base, x["id"])
             if excluded and norm(room_dir) == excluded:
                 continue
-            mm = read_json(os.path.join(room_dir, "meeting.json")) or {}
+            mm = read_json(meta_path(room_dir)) or {}
             for a, ss in meeting_sessions(mm).items():
                 used.update((a, v) for v in ss)
     shared = [(a, v) for a, ss in sids.items() for v in ss if (a, v) in used]
@@ -549,7 +531,7 @@ def trash_meeting(rid, cleanup=None):
         m = repository(d).metadata() or {}
         m["trashed_at"] = time.time()
         try:
-            write_json(os.path.join(d, "meeting.json"), m)
+            repository(d).save(m)
         except OSError as error:
             api.logger.debug("failed stamping trash time for %s: %s", new, error)
         title = m.get("title") or new
@@ -586,8 +568,7 @@ def cleanup_expired_trash(cleanup=None):
     for row in scan(common.TRASH_DIR):
         name = row.get("id") or ""
         d = os.path.join(common.TRASH_DIR, name)
-        meta_path = os.path.join(d, "meeting.json")
-        m = read_json(meta_path) or {}
+        m = read_json(meta_path(d)) or {}
         try:
             trashed_at = float(m.get("trashed_at") or 0)
         except (TypeError, ValueError):
@@ -595,7 +576,7 @@ def cleanup_expired_trash(cleanup=None):
         if not trashed_at:
             m["trashed_at"] = time.time()
             try:
-                write_json(meta_path, m)
+                repository(d).save(m)
             except OSError as error:
                 api.logger.debug("failed backfilling trash time for %s: %s", name, error)
             continue

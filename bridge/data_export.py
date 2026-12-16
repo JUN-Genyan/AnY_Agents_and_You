@@ -6,7 +6,7 @@ import os
 import time
 import zipfile
 
-from . import common
+from . import common, room_sqlite
 from .version import VERSION
 
 CONFIG_FILES = (
@@ -75,7 +75,17 @@ def _add_tree(zf: zipfile.ZipFile, root: str, arc_root: str, counters: dict) -> 
                          and not (room_root and d.casefold() == "jobs")
                          and not os.path.islink(os.path.join(base, d))
                          and not (hasattr(os.path, "isjunction") and os.path.isjunction(os.path.join(base, d))))
+        if room_root and room_sqlite.DB_NAME in files and not os.path.islink(os.path.join(base, room_sqlite.DB_NAME)):
+            snapshot = room_sqlite.legacy_snapshot(base)
+            for name, content in snapshot.items():
+                payload = content.encode("utf-8")
+                zf.writestr(f"{arc_root}/{os.path.basename(base)}/{name}", payload)
+                counters["files"] += 1
+                counters["bytes"] += len(payload)
+            files = [name for name in files if name not in snapshot]
         for name in sorted(files):
+            if room_root and name.startswith(room_sqlite.DB_NAME):
+                continue
             if name.startswith(".") or name.endswith((".tmp", ".lock")):
                 continue
             full = os.path.join(base, name)

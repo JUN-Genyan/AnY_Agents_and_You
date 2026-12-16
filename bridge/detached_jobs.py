@@ -215,6 +215,8 @@ def spawn_job(
             return ""
         write_json(job_path, payload)
         try:
+            if getattr(room, "store", None):
+                room.store.job(job_id, "starting", ai)
             proc = subprocess.Popen(_worker_cmd(job_path), env=worker_env, **_detach_popen_kwargs())
         except OSError:
             _remove_job(job_path)
@@ -381,6 +383,8 @@ def apply_job_result(room: Any, job_path: str, data: dict[str, Any], *, was_stop
     try:
         applied = _apply_result(room, fresh, was_stopped)
         if applied:
+            if getattr(room, "store", None) and fresh.get("id") and not room.closed:
+                room.store.job(fresh["id"], "collected", fresh.get("ai", ""))
             _remove_job(job_path)
         return applied
     finally:
@@ -480,6 +484,11 @@ def _apply_result(room: Any, data: dict[str, Any], was_stopped: bool) -> bool:
             room.add_turn_failure(ai, out or ("%s 后台任务失败" % ai), mode, source, step, receipt=receipt)
         return True
 
+    if receipt:
+        with room.lock:
+            if receipt[0] not in room.send_receipts and not room.closed:
+                room.store.receipt(*receipt)
+                room.send_receipts[receipt[0]] = (receipt[1], None)
     save_step()
     return True
 

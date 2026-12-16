@@ -263,6 +263,8 @@ def send_once(self: "Room", data, device):
             return 409, {"error": "会话已关闭"}
         if receipt:
             # Slash commands may not create a message.
+            if receipt[0] not in self.send_receipts:
+                self.store.receipt(*receipt)
             _, mid = self.send_receipts.setdefault(receipt[0], (receipt[1], None))
             return 200, {"ok": True, "id": mid}
         return 200, {"ok": True}

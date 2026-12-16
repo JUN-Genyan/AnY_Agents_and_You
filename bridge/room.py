@@ -435,12 +435,15 @@ class Room:
     messages_since = room_view.messages_since
 
 
-    def __init__(self, rid, d, meta, messages):
-        self.store = repository(d)
+    def __init__(self, rid, d, meta, messages, *, store=None):
+        self.store = store or repository(d)
+        if store is None and self.store.metadata() is None:
+            self.store.save(meta)
         self.id, self.dir, self.meta, self.messages = rid, d, meta, messages
         self.lock = threading.RLock()
         self.send_receipts = {m["send_key"]: (m["send_digest"], m["id"]) for m in messages
                               if m.get("send_key") and m.get("send_digest")}
+        self.send_receipts.update(self.store.receipts())
         self.recall_order = list(dict.fromkeys(self.store.recalls() or []))
         self.recalled = set(self.recall_order)
         if self.recalled:
@@ -628,11 +631,12 @@ class Room:
                 if reply_to["id"] in self.recalled:
                     reply_to = {"id": reply_to["id"], "speaker": reply_to["speaker"], "text": "消息已撤回"}
                 m["reply_to"] = reply_to
+            if not self.closed:
+                self.store.append(m, self.meta if step is not None else None)
             self.messages.append(m)
             self._update_turn_failure(m)
             self.touched = time.time()
             if not self.closed:
-                self.store.append(m)
                 if receipt:
                     self.send_receipts[receipt[0]] = (receipt[1], m["id"])
         return m
