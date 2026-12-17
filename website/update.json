@@ -1,28 +1,28 @@
 {
   "app": "AnY",
-  "version": "2.8.84",
-  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.84.exe",
-  "sha256": "8dfbeb074566f1ef8ea5489c73b37f09e4950d9bea53e1c06139b5c02c98db09",
-  "size": 157900377,
-  "notes": "会话存储升级至 SQLite，工作台支持实时通知。升级前请退出各端并备份数据目录。旧版 Windows 请使用完整安装包或便携版升级到 ABI 3。CLI 已更新至 2.8.74。macOS 桌面版仍为 2.8.77，新版功能请使用 2.8.84 Python 浏览器版。",
-  "windows_release": "v2.8.84-unsigned-windows",
-  "companion_version": "2.8.84",
-  "macos_version": "2.8.77",
-  "macos_release": "v2.8.77-macos-electron",
+  "version": "2.8.86",
+  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.86.exe",
+  "sha256": "b926a3a65c7a7ca4fbdc047707c1061e363a5c2fae83cef5a17bf072a9547cbb",
+  "size": 157906424,
+  "notes": "CLI 2.8.76 支持首页搜索、全键盘看板和分组设备管理。运行 any update 升级 CLI。旧版升级前请备份数据目录，避免新旧版本交替写入。Windows 和 macOS 双架构桌面安装包已同步更新。",
+  "windows_release": "v2.8.86-unsigned-windows",
+  "companion_version": "2.8.86",
+  "macos_version": "2.8.86",
+  "macos_release": "v2.8.86-macos-electron",
   "runtime_abi": 3,
   "portable": {
-    "version": "2.8.84",
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.84.exe",
-    "sha256": "325e8117877faae7a6200a53886bf1f171d193c62bf13b7207b8f7a5ad25123e",
-    "size": 16289343
+    "version": "2.8.86",
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.86.exe",
+    "sha256": "2edfa1037c04fcf4f1d44d8bdf75fd9ea8ac525fd931dd958f6dd5433b5c2580",
+    "size": 16290786
   },
   "bundle": {
-    "version": "2.8.84",
+    "version": "2.8.86",
     "api_revision": 3,
     "runtime_abi": 3,
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.84.zip",
-    "sha256": "1f696505895d15667a45b9b3c6f1ef8ab2db81b66384d3bab0fd1a98ad04c7cc",
-    "size": 1673766,
-    "notes": "每个会话独立使用 SQLite，工作台支持实时通知与断线轮询。仅适用于 ABI 3 底座。"
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.86.zip",
+    "sha256": "2bea018a1f12c5b3c1905e6a88ea5143308258e093b26aa7177c95b4ec24da01",
+    "size": 1680164,
+    "notes": "共用核心与 CLI 2.8.76 同步更新，适用于 ABI 3 底座。全屏终端请运行 any update 单独升级。"
   }
 }

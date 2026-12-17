@@ -7,8 +7,8 @@
   <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、58 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
   <title>CLI 终端使用文档 · AnY</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
-  <link rel="stylesheet" href="style.css?v=2.8.84">
-  <script src="site.js?v=2.8.84" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.8.86">
+  <script src="site.js?v=2.8.86" defer></script>
 </head>
 <body class="page-support page-cli-docs">
   <header class="topbar">
@@ -27,7 +27,7 @@
   <main id="top">
     <section class="sub-hero">
       <div class="wrap sub-hero-inner">
-        <div class="cli-hero-kicker">CLI 2.8.74 · 全屏 TUI &amp; 命令行参考</div>
+        <div class="cli-hero-kicker">CLI 2.8.76 · 全屏 TUI &amp; 命令行参考</div>
         <h1>AnY CLI 终端使用文档</h1>
         <p class="lead">在终端里调度多个 Harness、发起论道、管理远程设备与编写 JSON 自动化脚本。与桌面端共享同一本地后台与项目数据。</p>
         <div class="cli-hero-links">
@@ -127,19 +127,25 @@ any --help</code></pre>
 
           <article class="doc-card" data-doc-block data-keywords="tui 布局 首页 看板 输入框 补全">
             <h3>界面布局一览</h3>
-            <p class="doc-note">运行 <code>any</code> 直接进入项目首页，输入项目名、会话标题或 @成员筛选，输入 / 选择常用命令，Esc 清空搜索；选择会话按 <kbd class="cli-kbd">Enter</kbd> 进入协作区。宽窗口右侧展开详情看板，窄窗口按 <kbd class="cli-kbd">F3</kbd> 或 <kbd class="cli-kbd">Tab</kbd> 切换完整详情页。</p>
-            <pre class="cli-tui-preview" aria-label="AnY TUI 界面结构示意">┌─ AnY · 项目: web-app / 接口设计 ───────────── [模式: 讨论] ─┬─ 会议详情与看板 (F3 / Tab) ──┐
-│ ● Claude (空闲 · 18%)   ● Codex (回复中…)   ○ Kimi (空闲)   │ 目标：统一鉴权中间件与回滚   │
-├─────────────────────────────────────────────────────────────┤ 成员权限：                     │
-│ 你: @codex 核查 token 为空时的边界行为                      │   Claude [讨论]  Codex [干活] │
-│ Codex: 发现 2 处空值未拦截，已整理测试清单…                 │ 待办看板：                     │
-│                                                             │   [x] #1 梳理接口清单          │
-├─────────────────────────────────────────────────────────────┤   [ ] #2 补齐边界单测          │
-│ ▸ /debate [议题]   开启论道，设置议题和参辩成员             │ 文件锁：                       │
-│   /mode [work]     切换讨论或干活模式                       │   bridge/auth.py (Codex)       │
-├─────────────────────────────────────────────────────────────┴────────────────────────────────┤
-│ > @codex /                                  [F1 帮助 · F2 首页 · F4 云账号 · Ctrl+Q 退出]   │
-└──────────────────────────────────────────────────────────────────────────────────────────────┘</pre>
+            <p class="doc-note">运行 <code>any</code> 直接进入项目首页，输入项目名、会话标题或 @成员筛选，输入 / 选择常用命令，Esc 清空搜索。选择会话按 <kbd class="cli-kbd">Enter</kbd> 进入协作区。按 <kbd class="cli-kbd">Tab</kbd> 或 <kbd class="cli-kbd">F3</kbd> 开关看板。窗口达到 110 列时，看板与消息并排显示。窄窗口里，看板占满一屏，按 Esc 返回输入框。</p>
+            <pre class="cli-tui-preview" aria-label="AnY TUI 界面结构示意">‹ F2   AnY / 键盘操作                                  讨论     │  看板 · 1 待办              关闭 Tab
+◆ 你  ·  ● Codex  ·  ● Antigravity                  看板 Tab    │
+                                                                │  待办  1
+▌ ◆ 你  11:21                                                   │    [ ] #1 检查窄屏布局
+▌                                                               │
+▌ 看看还有哪些操作需要鼠标。                                    │  环境与 Git
+                                                                │    main · 2 处改动
+● Codex · AI  11:22                                             │
+                                                                │  成员  3
+  按 Tab 打开看板，按 Esc 回到输入框。                          │    ◆ 你 · 主持人
+                                                                │
+                                                                │    ● Codex  空闲
+  /board       开关会话看板                                     │
+  /board-del   删除看板条目                                     │    ● Antigravity  空闲
+                                                                │
+▌ /bo                                                           │
+                                                                │
+  ↑↓ 选择    Tab 补全    Enter 确认    Esc 收起                 │  F5 设置    PgUp/PgDn 翻页</pre>
           </article>
 
           <article class="doc-card" data-doc-block data-keywords="快捷键 键盘 shortcut keybinding">

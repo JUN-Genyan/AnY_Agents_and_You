@@ -7,8 +7,8 @@
   <meta name="description" content="下载 AnY：选择 Windows、macOS、终端 CLI 或 MCP。">
   <title>下载 AnY</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
-  <link rel="stylesheet" href="style.css?v=2.8.84">
-  <script src="site.js?v=2.8.84" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.8.86">
+  <script src="site.js?v=2.8.86" defer></script>
 </head>
 <body class="page-download">
   <header class="topbar">
@@ -80,13 +80,13 @@
         <div class="platform-panel" id="windows" role="tabpanel" aria-labelledby="tab-windows" data-platform-panel="windows">
           <h2>Windows</h2>
           <p class="platform-requirements">Windows 10 / 11 · 64 位 · 内置运行环境</p>
-          <a class="dl-primary-btn" href="downloads/AnY-Setup-2.8.84.exe" download data-dl-target="win-setup" data-guide-trigger="windows">
+          <a class="dl-primary-btn" href="downloads/AnY-Setup-2.8.86.exe" download data-dl-target="win-setup" data-guide-trigger="windows">
             <span>下载安装版</span>
             <i aria-hidden="true">↓</i>
           </a>
-          <p class="dl-subnote">2.8.84 · 未签名，安装版与便携版均无需另装 Python。</p>
+          <p class="dl-subnote">2.8.86 · 未签名，安装版与便携版均无需另装 Python。</p>
           <div class="platform-links">
-            <a href="downloads/AnY-Portable-2.8.84.exe" download data-dl-target="win-portable" data-guide-trigger="windows">下载便携版 ↓</a>
+            <a href="downloads/AnY-Portable-2.8.86.exe" download data-dl-target="win-portable" data-guide-trigger="windows">下载便携版 ↓</a>
             <a href="support.html#install-win">安装说明 ↗</a>
           </div>
         </div>
@@ -104,10 +104,10 @@
               <i aria-hidden="true">↓</i>
             </a>
           </div>
-          <p class="dl-subnote">Electron 桌面版 2.8.77（ABI 1）尚未经过 Apple 公证。使用 2.8.84（ABI 3）新功能请下载下方 Python 浏览器版。</p>
+          <p class="dl-subnote">Electron 桌面版 2.8.86（ABI 3）已验证 Apple 芯片和 Intel 版本，尚未经过 Apple 公证。</p>
           <div class="platform-links">
             <a href="support.html#install-mac">macOS 安装说明 ↗</a>
-            <a href="downloads/AnY-macOS-Python.zip" download data-dl-target="mac-python">Python 源码包 2.8.84 ↓</a>
+            <a href="downloads/AnY-macOS-Python.zip" download data-dl-target="mac-python">Python 源码包 2.8.86 ↓</a>
             <span class="dl-link-note">源码包为进阶备用形态，未经 Mac 实机验收；日常使用请选上方 DMG。</span>
           </div>
         </div>
@@ -128,7 +128,7 @@
             <noscript><p class="noscript-tip">Windows 请在 PowerShell 执行 <code>irm https://lugen4570-hash.github.io/AnY_Agents_and_You/install-cli.ps1 | iex</code>，或在 CMD 执行 <code>powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://lugen4570-hash.github.io/AnY_Agents_and_You/install-cli.ps1 | iex"</code>。</p></noscript>
           </div>
           <p class="copy-status" data-copy-status role="status" aria-live="polite"></p>
-          <p class="dl-subnote">当前 CLI 版本 2.8.74（独立于桌面端版本更新）。</p>
+          <p class="dl-subnote">当前 CLI 版本 2.8.76（独立于桌面端版本更新）。</p>
           <div class="platform-links"><a href="cli.html">CLI 完整使用文档 ↗</a></div>
         </div>
 
@@ -139,14 +139,14 @@
             <span>下载 MCP ZIP</span>
             <i aria-hidden="true">↓</i>
           </a>
-          <p class="dl-subnote">当前为 2.8.84。</p>
+          <p class="dl-subnote">当前为 2.8.86。</p>
           <div class="platform-links">
             <a href="mcp.html">配置说明与提示词 ↗</a>
             <a href="downloads/AnY-MCP.zip.sha256">SHA-256 校验值 ↓</a>
           </div>
         </div>
       </div>
-      <p class="dl-compat-note">Windows 2.8.84 与 macOS Python 2.8.84 共用新版核心。macOS 桌面安装包当前为 2.8.77。CLI 2.8.74、成员连接端和 MCP 按接口版本协商兼容。升级前请备份数据目录，避免新旧版本交替写入。</p>
+      <p class="dl-compat-note">Windows、macOS 双架构桌面版与 macOS Python 源码包均为 2.8.86。CLI 2.8.76、成员连接端和 MCP 按接口版本协商兼容。升级前请备份数据目录，避免新旧版本交替写入。</p>
     </section>
 
     <dialog class="install-guide-dialog" data-install-guide aria-labelledby="installGuideTitle">
@@ -155,7 +155,7 @@
         <button type="button" class="guide-close-btn" data-guide-close aria-label="关闭引导">✕</button>
       </div>
       <div class="install-guide-body" data-guide-body="windows" hidden>
-        <p class="guide-lead">当前 2.8.84 安装包未签名。若 Windows 弹出 SmartScreen 提示，点「更多信息 → 仍要运行」；如出现红色恶意软件告警，请停止运行并前往 <a href="support.html#install-win">安装说明</a> 核对校验值。升级前先退出旧版并安装到原目录，历史会话会保留。</p>
+        <p class="guide-lead">当前 2.8.86 安装包未签名。若 Windows 弹出 SmartScreen 提示，点「更多信息 → 仍要运行」；如出现红色恶意软件告警，请停止运行并前往 <a href="support.html#install-win">安装说明</a> 核对校验值。升级前先退出旧版并安装到原目录，历史会话会保留。</p>
       </div>
       <div class="install-guide-body" data-guide-body="macos" hidden>
         <p class="guide-lead">退出旧版 AnY，打开 .dmg，将 AnY 拖入「应用程序」并选择替换。新版会读取已有项目和会话。当前版本未经过 Apple 公证，若首次打开时被拦截，在「系统设置 → 隐私与安全性」选择「仍要打开」。</p>
