@@ -1,5 +1,66 @@
 # AnY 交接摘要
 
+## AnY 2.8.87 / CLI 2.8.77 · 终端首页、论道总结和浅色主题（2026-12-17）
+
+[产品源码 69e2d50](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/69e2d50d3a10767912d2ebdc93c01b99d7d3b6b7) · [官网清单 4071e3f](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/4071e3fa585803c21f537a3c933d139d1a4b6885) · [CLI 使用说明](CLI.md) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
+
+- 默认恢复 AnY 启动动画，按键跳过，输入 `/` 可直接进入命令列表。默认选中会话，输入时才展开搜索。首页负责设备、网络、设置、更新和联系人等操作，输出进入可滚动面板。聊天区移除主机地址和账号底栏。首页的 `/contact-add` 先选类型、再填显示名，保留完整命令。保存后进入会话，用 `/invite` 加空格选择联系人。
+- 对带 `origin=debate-summary` 的总结显示贯穿正文的边线和结束标记，已撤回消息除外。浅色主题在渲染时处理历史记录、成员自定义色、看板、系统消息和背景。只改 CLI 交互，不改桌面与便携版的图形操作、服务端权限、API 3 或 ABI 3。Linux 沿用 CLI 与源码渠道。
+- 本地逐文件验证 CLI 22 项、键盘 4 项、账号 5 项、主机切换 2 项、更新器 8 项、安装器及官网 8 项、成员端 23 项、macOS 分发 1 项及三组 UI 用例。备用端口发现测试在复用旧用户目录时一次超时，全新隔离目录及预加载后该文件各 12 项通过。未调整端口逻辑。未操作真实云账号和设备，未在每种终端和输入法实机验证。
+- 逐个比对业务包、macOS Python、候选 CLI 的 9 个终端模块与源码。解包后用 Textual 验证 60×18、80×24、109×25、110×26、145×34 五档布局和联系人、看板、账号及草稿流程。另检查浅色主题实际输出、聊天记录与论道总结首尾。
+- [产品 CI](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50013314237) 的 Windows、Ubuntu 和 Intel Mac 各 835 项，跳过 3 项，失败模块 0。[CLI 验证](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50013314032) 上述三平台通过。旧版 2.8.76 的更新器在 Windows 独立临时目录读取线上清单、下载、校验、安装并切换到 2.8.77，原安装目录保留，`any --help` 和新版本再次检查均通过。
+- [Windows 构建](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50013316393) 和 [Windows 发布](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50014617867) 通过，包含核心程序、Electron 壳、便携版、成员连接端、安装卸载、从 2.8.86 覆盖升级及数据保留。沿用未签名下载渠道。MSIX 只构建测试，未提交应用商店。
+- **发布缺口**　[macOS 构建](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50013324723) 的 Intel 版通过，Apple 芯片托管机器容量不足，未能分配到运行器。重试 macOS 15，并通过 [macOS 26 构建](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50014625686) 及 [macOS 26 CLI 验证](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50014633476) 验证备用运行环境，Apple 芯片任务同样因容量限制取消。CLI 的 Apple 芯片安装、交互、完整回归和 macOS arm64 的 DMG 安装、运行尚未完成。未单独发布 Intel 桌面包。下载页与两份更新清单保留 2.8.86 版 DMG。两个架构的 CLI 共用 2.8.77 归档，macOS Python 配套包为 2.8.87。
+- 恢复后在同一产品提交上补齐 CLI、CI 和 Apple 芯片构建。使用两种架构都通过的构建编号和 `v2.8.87-macos-electron` 标签运行 `publish-macos-electron.yml`。核对七份附件，更新 `website/update.json`、下载及支持页，确认 Pages 重新部署，再核对双架构更新清单和下载哈希。
+- [业务包](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50013373780) 与 [macOS Python 及 MCP](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50014410056) 已发布。三个 GitHub Release 的 14 份附件逐个回读核对大小和 SHA-256。[Pages 部署及验收](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50016858973) 成功。另从官网回读首页、下载页、CLI 文档、支持页、更新清单和下列 8 份文件，核对 CLI 归档与本地按标签生成的文件一致，其余各包与 Release 哈希一致。
+
+### 官网下载核验（两份 DMG 为 2.8.86）
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-Setup-2.8.87.exe` | 157909385 | `7ea65d96360692729b88bec2b589272f9c3741e0bd0fbee8b60d4affbb42a19f` |
+| `AnY-Portable-2.8.87.exe` | 16296401 | `6c6c310158840d77f4d2442051d0e4a1e3f583cf2d46732c0a0eb6435a7bc9f8` |
+| `AnY-App-2.8.87.zip` | 1685868 | `6e731d4c58efc9550c9eb0acace99b767e882754568ff0e1a210eb6b1e0f171a` |
+| `any-cli-69e2d50d3a10767912d2ebdc93c01b99d7d3b6b7.tar.gz` | 1155578 | `c8324586e12940de184fc44acfcc569e4437f6be9fdbdc54a6830d5599d91fb3` |
+| `AnY-macOS-arm64.dmg` | 138322596 | `333061061524417cbd4de868246d93db742ebc685a25e03e571e2944f67396ce` |
+| `AnY-macOS-x86_64.dmg` | 145060864 | `1ce33bddea3111c44d2026586b1958ebd61a8283641aaaeb5de83fd8d995b547` |
+| `AnY-2.8.87-macOS-Python.zip` | 2880175 | `1682bc7d3f09dd5fa22f6748ceac219738841896ae315153951d90fb97257339` |
+| `AnY-MCP.zip` | 29692 | `94926fe25de1dfb3c98b140ae6665f6b8ceeeb16ca620892d1b877db88d30433` |
+
+<details>
+<summary>GitHub Release 附件核验</summary>
+
+[v2.8.87-unsigned-windows](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.87-unsigned-windows)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.87-win64.zip` | 16043601 | `d4c45507d9307b887c34c893951d8edb0eca5f28b093e7f0f3f6134d84a66826` |
+| `AnY-App-2.8.87.zip` | 1685868 | `6e731d4c58efc9550c9eb0acace99b767e882754568ff0e1a210eb6b1e0f171a` |
+| `AnY-Desktop-2.8.87-win64.zip` | 176105225 | `0239e615ab6b5781eee8c6bfbd6e5acc552eca24353ac0113e4dd967cf09439c` |
+| `AnY-Member-2.8.87.zip` | 471206 | `765abe156ca52ed98b6174077f71e47ed9c5837cbefa8b54018aba9b8b06fef6` |
+| `AnY-Portable-2.8.87.exe` | 16296401 | `6c6c310158840d77f4d2442051d0e4a1e3f583cf2d46732c0a0eb6435a7bc9f8` |
+| `AnY-Setup-2.8.87.exe` | 157909385 | `7ea65d96360692729b88bec2b589272f9c3741e0bd0fbee8b60d4affbb42a19f` |
+| `build-report-2.8.87.json` | 2371 | `e868ca36620e4860d99d36d1f388d96dda16ed18d4109b10de49aec5ebb67281` |
+| `SHA256SUMS-2.8.87.txt` | 538 | `64a789b7a35adf03b601c400bce54e04821450f43d7fb98040776af70b500105` |
+
+[v2.8.87-bundle](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.87-bundle)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-App-2.8.87.zip` | 1685868 | `6e731d4c58efc9550c9eb0acace99b767e882754568ff0e1a210eb6b1e0f171a` |
+| `AnY-App-2.8.87.zip.sha256` | 86 | `e390e756b1fe3d1950f12b4e56ac9b8f965ef2e4b5893755371aba52d27d5a7e` |
+
+[v2.8.87](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.87)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.87-macOS-Python.zip` | 2880175 | `1682bc7d3f09dd5fa22f6748ceac219738841896ae315153951d90fb97257339` |
+| `AnY-MCP-2.8.87.zip` | 29692 | `94926fe25de1dfb3c98b140ae6665f6b8ceeeb16ca620892d1b877db88d30433` |
+| `build-report-2.8.87-macOS-Python.json` | 435 | `954a639d11ca5684d7a905c0b95958aa8531873ac3576c4c36c13c85b6e2c1c7` |
+| `SHA256SUMS-2.8.87.txt` | 283 | `4f6b4263bfead61d200c814de27a7ac8c900c2e79a40f892f780f076d93fd6b3` |
+
+</details>
+
 ## AnY 2.8.86 / CLI 2.8.76 · 终端键盘交互重设计（2026-12-17）
 
 [产品源码 dd41bef](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/dd41bef94c8b076dc75f8049872ce82c8d7b2c05) · [官网清单 617095f](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/617095fb0efa8ad88862ccf0fd077b1e79aea63d) · [CLI 使用说明](CLI.md) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
