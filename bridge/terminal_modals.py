@@ -1,5 +1,6 @@
 """Session, account and collaboration dialogs."""
 import json
+import logging
 import os
 import secrets
 from typing import Any
@@ -70,8 +71,12 @@ def read_board_sections():
             selected = {key for key in BOARD_SECTIONS if key in data}
             if selected:
                 return selected
-    except (OSError, ValueError):
-        pass
+    except FileNotFoundError:
+        return set(BOARD_SECTIONS)
+    except (OSError, ValueError) as error:
+        logging.getLogger(__name__).warning("无法读取看板设置，使用默认栏目 · %s", error)
+        return set(BOARD_SECTIONS)
+    logging.getLogger(__name__).warning("看板设置没有有效栏目，使用默认栏目")
     return set(BOARD_SECTIONS)
 
 

@@ -1,6 +1,6 @@
 # AnY 终端客户端（CLI）
 
-> 完整网页版交互式 CLI 文档（含搜索、一键复制、全部 58 条斜杠命令与示例）
+> 完整网页版交互式 CLI 文档（含搜索、一键复制、全部 59 条斜杠命令与示例）
 > **https://lugen4570-hash.github.io/AnY_Agents_and_You/cli.html**
 
 ## 安装与启动
@@ -82,15 +82,25 @@ python -m pip install -e ".[cli]"
 
 ## 全屏终端（TUI）快捷键与斜杠命令
 
-运行 `any` 进入项目首页（`ANY_NO_SPLASH=1`、`TEXTUAL_ANIMATIONS=none`、`NO_COLOR=1` 可关闭启动扫光/动画/配色），或 `any open "会话ID"` 直接进入指定会话。
+运行 `any` 直接进入首页。也可以用 `any open "会话ID"` 进入指定会话。启动动画默认关闭，设置 `ANY_SPLASH=1` 可以打开。
 
-- **核心快捷键**：`F1` 帮助速查、`F2` 项目首页、`F3` / `Tab` 右侧成员与看板、`F4` 云账号、`Ctrl+R` 搜索切换会话、`Ctrl+N` 新建会话、`Ctrl+F` 会话内搜索、`Ctrl+L` 聚焦输入框、`F7` / `F8` 批准或拒绝待审工具操作、双按 `Esc` 停止生成、`Ctrl+Q` 退出。
+| 场景 | 键盘操作 |
+| --- | --- |
+| 首页 | 输入项目名、会话名或 `@成员` 筛选，按 ↑↓ 选择、Enter 打开。输入 `/` 选择命令，Esc 清空搜索。Alt+A 归档，Alt+X 移入回收站。 |
+| 会话导航 | Ctrl+N 新建会话，Ctrl+R 切换，F2 返回首页，F6 选择主机。 |
+| 输入消息 | `/` 找命令，`@` 点名。出现候选项时 Tab 补全，Esc 收起。Enter 发送，Shift+Enter 或 Alt+Enter 换行。Ctrl+L 回到输入框。 |
+| 看板 | Tab、F3 或 `/board` 开关看板。窗口小于 110 列时看板占满一屏。PgUp/PgDn 翻看当前看板或历史消息。 |
+| 看板设置 | F5 或 `/board settings` 打开。空格勾选栏目，Enter 将选择保存在本机 CLI 目录的 `board.json`，Esc 取消。审批信息始终显示。 |
+| 账号与设备 | F4 打开账号。用左右键区分主机授权和云登录，上下键选择设备，Enter 查看设备详情和操作范围。 |
+| 协作 | F7 批准、F8 拒绝待审工具操作。论道时 F9 展开议题。先收起候选项和看板，再双按 Esc 停止生成。 |
+| 其他 | Ctrl+F 搜索消息，F1 查看帮助，Ctrl+Q 退出。 |
+
 - **常用斜杠命令（输入 `/` 实时筛选，支持中文别名；`//` 发送普通斜杠开头消息）**：
   - 会话与项目：`/new` `/resume` `/project` `/rename` `/archive` `/delete` `/trash` `/status` `/find` `/quit`
   - 成员与权限：`/scan` `/connect` `/agents` `/contact-add` `/invite` `/share` `/kick` `/perm` `/endpoint` `/skills`
   - 协作与论道：`/model` `/debate` `/debate-continue` `/debate-finish` `/stop` `/retry` `/recall` `/reply` `/copy` `/attach` `/compact` `/session-reset`
   - 安全与交接：`/mode` `/approve` `/reject` `/claim` `/unclaim` `/diff` `/undo` `/wrapup` `/handoff` `/return`
-  - 看板与系统：`/announce` `/note` `/todo` `/done` `/undone` `/board-del` `/account` `/login` `/logout` `/device` `/network` `/theme` `/update` `/help`
+  - 看板与系统：`/board` `/announce` `/note` `/todo` `/done` `/undone` `/board-del` `/account` `/login` `/logout` `/device` `/network` `/theme` `/update` `/help`
 
 ## 脚本入口（JSON 输出）
 

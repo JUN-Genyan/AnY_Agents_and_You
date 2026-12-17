@@ -28,6 +28,18 @@ class Backend:
 
 @unittest.skipUnless(importlib.util.find_spec("textual"), "requires CLI")
 class TerminalKeyboardTests(unittest.TestCase):
+    def test_absent_and_invalid_settings_preserve_defaults_and_original_file(self):
+        from bridge.terminal_modals import BOARD_SECTIONS, read_board_sections
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, ANY_CLI_HOME=home):
+            config = Path(home) / "board.json"
+            self.assertEqual(read_board_sections(), set(BOARD_SECTIONS))
+            self.assertFalse(config.exists())
+            for contents in ("{", '["unknown"]'):
+                config.write_text(contents, encoding="utf8")
+                with self.assertLogs("bridge.terminal_modals", level="WARNING"):
+                    self.assertEqual(read_board_sections(), set(BOARD_SECTIONS))
+                self.assertEqual(config.read_text(encoding="utf8"), contents)
+
     def test_home_commands_non_input_focus_and_board_preferences(self):
         from bridge.terminal import AnYTerminal
         from bridge.terminal_modals import BoardSettings, CreateForm, read_board_sections
