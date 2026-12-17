@@ -127,7 +127,7 @@ any --help</code></pre>
 
           <article class="doc-card" data-doc-block data-keywords="tui 布局 首页 看板 输入框 补全">
             <h3>界面布局一览</h3>
-            <p class="doc-note">运行 <code>any</code> 进入项目首页（按任意键跳过约 1 秒启动扫光）；选择会话按 <kbd class="cli-kbd">Enter</kbd> 进入协作区。宽窗口右侧展开详情看板，窄窗口按 <kbd class="cli-kbd">F3</kbd> 或 <kbd class="cli-kbd">Tab</kbd> 切换完整详情页。</p>
+            <p class="doc-note">运行 <code>any</code> 直接进入项目首页，输入项目名、会话标题或 @成员筛选，输入 / 选择常用命令，Esc 清空搜索；选择会话按 <kbd class="cli-kbd">Enter</kbd> 进入协作区。宽窗口右侧展开详情看板，窄窗口按 <kbd class="cli-kbd">F3</kbd> 或 <kbd class="cli-kbd">Tab</kbd> 切换完整详情页。</p>
             <pre class="cli-tui-preview" aria-label="AnY TUI 界面结构示意">┌─ AnY · 项目: web-app / 接口设计 ───────────── [模式: 讨论] ─┬─ 会议详情与看板 (F3 / Tab) ──┐
 │ ● Claude (空闲 · 18%)   ● Codex (回复中…)   ○ Kimi (空闲)   │ 目标：统一鉴权中间件与回滚   │
 ├─────────────────────────────────────────────────────────────┤ 成员权限：                     │
@@ -153,7 +153,9 @@ any --help</code></pre>
                   <tr data-doc-row><td><kbd class="cli-kbd">F1</kbd></td><td>全局</td><td>打开快捷键与命令速查弹窗（含官网文档链接）</td></tr>
                   <tr data-doc-row><td><kbd class="cli-kbd">F2</kbd></td><td>会话内</td><td>返回项目与会话首页（自动保留当前会话草稿）</td></tr>
                   <tr data-doc-row><td><kbd class="cli-kbd">F3</kbd> / <kbd class="cli-kbd">Tab</kbd></td><td>会话内</td><td>展开/收起右侧成员、目标与看板（有补全候选时 <code>Tab</code> 用于补全）</td></tr>
-                  <tr data-doc-row><td><kbd class="cli-kbd">F4</kbd></td><td>全局</td><td>管理云账号与设备，分别确认撤销主机访问或下线云端设备</td></tr>
+                  <tr data-doc-row><td><kbd class="cli-kbd">F4</kbd></td><td>全局</td><td>左右键切换账号、主机授权与云登录。上下键选设备，Enter 查看详情，再确认操作</td></tr>
+                  <tr data-doc-row><td><kbd class="cli-kbd">F5</kbd></td><td>会话内</td><td>选择看板内容。空格勾选，Enter 保存到本机，Esc 取消。审批始终显示。</td></tr>
+                  <tr data-doc-row><td><kbd class="cli-kbd">F9</kbd></td><td>论道中</td><td>展开或收起完整议题</td></tr>
                   <tr data-doc-row><td><kbd class="cli-kbd">F6</kbd></td><td>全局</td><td>选择本机或已保存的远程主机并立即切换</td></tr>
                   <tr data-doc-row><td><kbd class="cli-kbd">Ctrl+R</kbd></td><td>全局</td><td>按标题、项目或目录快速搜索并切换已有会话（同 <code>/resume</code>）</td></tr>
                   <tr data-doc-row><td><kbd class="cli-kbd">Ctrl+N</kbd></td><td>全局</td><td>新建会话（同 <code>/new</code>）</td></tr>
@@ -163,8 +165,8 @@ any --help</code></pre>
                   <tr data-doc-row><td><kbd class="cli-kbd">↑</kbd></td><td>输入框首行</td><td>补全收起时，按上箭头重用当前会话历史发言</td></tr>
                   <tr data-doc-row><td><kbd class="cli-kbd">F7</kbd> / <kbd class="cli-kbd">F8</kbd></td><td>干活审批时</td><td>一键批准 / 拒绝等待确认的工具操作</td></tr>
                   <tr data-doc-row><td>双按 <kbd class="cli-kbd">Esc</kbd></td><td>生成中</td><td>立即中断当前正在生成的 AI 回复（同 <code>/stop</code>）</td></tr>
-                  <tr data-doc-row><td><kbd class="cli-kbd">PageUp</kbd> / <kbd class="cli-kbd">PageDown</kbd></td><td>会话内</td><td>向上/向下翻看历史消息</td></tr>
-                  <tr data-doc-row><td><kbd class="cli-kbd">Enter</kbd> / <kbd class="cli-kbd">→</kbd> / <kbd class="cli-kbd">a</kbd> / <kbd class="cli-kbd">x</kbd></td><td>项目首页</td><td>打开选中会话 / 归档会话 / 删除会话进入回收站</td></tr>
+                  <tr data-doc-row><td><kbd class="cli-kbd">PageUp</kbd> / <kbd class="cli-kbd">PageDown</kbd></td><td>会话内</td><td>翻看历史消息。打开看板时翻看看板</td></tr>
+                  <tr data-doc-row><td><kbd class="cli-kbd">Enter</kbd> / <kbd class="cli-kbd">→</kbd> / <kbd class="cli-kbd">Alt+A</kbd> / <kbd class="cli-kbd">Alt+X</kbd></td><td>项目首页</td><td>打开选中会话 / 归档会话 / 删除会话进入回收站</td></tr>
                   <tr data-doc-row><td><kbd class="cli-kbd">Ctrl+Q</kbd></td><td>全局</td><td>安全退出终端客户端（同 <code>/quit</code>）</td></tr>
                 </tbody>
               </table>
@@ -270,6 +272,7 @@ any --help</code></pre>
                 <thead><tr><th>命令与参数</th><th>中文别名</th><th>说明</th></tr></thead>
                 <tbody>
                   <tr data-doc-row><td><code>/announce [目标]</code></td><td><code>/目标</code>, <code>/公告</code></td><td>更新或清空会议目标（AI 每次被叫均可见）</td></tr>
+                  <tr data-doc-row><td><code>/board [settings]</code></td><td><code>/看板</code></td><td>开关会话看板，或用 /board settings 选择显示的栏目</td></tr>
                   <tr data-doc-row><td><code>/note 内容</code></td><td><code>/看板公告</code></td><td>在右侧看板添加一条公告</td></tr>
                   <tr data-doc-row><td><code>/todo 内容</code></td><td><code>/待办</code></td><td>在右侧看板添加一条待办</td></tr>
                   <tr data-doc-row><td><code>/done 编号</code></td><td><code>/完成</code></td><td>标记看板待办为已完成</td></tr>
@@ -481,7 +484,7 @@ any messages "ROOM_ID" --since 0</code></pre>
                 <thead><tr><th>变量名</th><th>说明</th></tr></thead>
                 <tbody>
                   <tr data-doc-row><td><code>ROUNDTABLE_PORT</code></td><td>指定默认连接的本机后台端口（默认 <code>8765</code>，也可通过 <code>any --port</code> 临时覆盖）</td></tr>
-                  <tr data-doc-row><td><code>ANY_NO_SPLASH=1</code></td><td>启动全屏 TUI 时跳过约 1 秒的 AnY 标志扫光动画</td></tr>
+                  <tr data-doc-row><td><code>ANY_NO_SPLASH=1</code></td><td>默认跳过启动动画。设置 <code>ANY_SPLASH=1</code> 可开启，ANY_NO_SPLASH 优先</td></tr>
                   <tr data-doc-row><td><code>TEXTUAL_ANIMATIONS=none</code></td><td>关闭 Textual 终端动画，适合低带宽 SSH 或老旧终端</td></tr>
                   <tr data-doc-row><td><code>NO_COLOR=1</code></td><td>禁用彩色转义输出，遵循通用无色终端规范</td></tr>
                 </tbody>

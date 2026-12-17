@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from rich.text import Text
 from textual import on, work
-from textual.widgets import Button, OptionList, RichLog, Static
+from textual.widgets import Button, OptionList, Static
 
 from . import cli_updater
 from .cli import (
@@ -97,7 +97,11 @@ def action_toggle_details(self: "AnYTerminal"):
 
 
 def action_board_tab(self: "AnYTerminal"):
-    self.action_toggle_details()
+    if self.composer.menu.display and not (self.show_details and self.query_one("#layout").has_class("narrow")):
+        self.composer.prompt.focus()
+        self.composer.accept_completion(execute=False)
+    else:
+        self.action_toggle_details()
 
 
 def set_details(self: "AnYTerminal", visible):
@@ -119,10 +123,10 @@ def _details_wrap_width(self: "AnYTerminal") -> int:
             width = region_w
     if width <= 0:
         total = max(40, getattr(self.size, "width", 100) or 100)
-        if self.show_details and total < 100:
+        if self.show_details and total < 110:
             width = total - 4
         else:
-            width = min(42, int(total * 0.44)) - 5
+            width = min(54, int(total * 0.38)) - 5
     return max(20, width - 1)
 
 
@@ -134,15 +138,15 @@ def _refresh_details_layout(self: "AnYTerminal"):
 
 def focus_main(self: "AnYTerminal"):
     if self.room is None:
-        self.query_one("#rooms").focus()
-    elif self.show_details and self.size.width < 100:
-        self.query_one("#hide-members").focus()
+        self.query_one("#home-search").focus()
+    elif self.show_details and self.query_one("#layout").has_class("narrow"):
+        self.query_one("#board-scroll").focus()
     else:
         self.query_one("#message").focus()
 
 
 def action_compose_message(self: "AnYTerminal"):
-    if self.room is not None and self.show_details and self.size.width < 100:
+    if self.room is not None and self.show_details and self.query_one("#layout").has_class("narrow"):
         self.set_details(False)
     else:
         self.focus_main()
@@ -156,18 +160,19 @@ def action_find_in_room(self: "AnYTerminal"):
     if self.room is None:
         self.action_resume()
         return
+    self.action_compose_message()
     self.composer.set_text("/find ")
     self.composer.prompt.focus()
 
 
 def action_scroll_transcript_up(self: "AnYTerminal"):
     if self.room is not None and self.screen is self.default_screen:
-        self.query_one("#transcript", RichLog).scroll_page_up(animate=False)
+        self.query_one("#board-scroll" if self.show_details else "#transcript").scroll_page_up(animate=False)
 
 
 def action_scroll_transcript_down(self: "AnYTerminal"):
     if self.room is not None and self.screen is self.default_screen:
-        self.query_one("#transcript", RichLog).scroll_page_down(animate=False)
+        self.query_one("#board-scroll" if self.show_details else "#transcript").scroll_page_down(animate=False)
 
 
 def action_home_archive(self: "AnYTerminal"):
@@ -270,6 +275,9 @@ def resume_room(self: "AnYTerminal", room):
 
 
 def action_interrupt(self: "AnYTerminal"):
+    if self.show_details:
+        self.set_details(False)
+        return
     now = time.monotonic()
     if now > self._esc_stop_until:
         self._esc_stop_until = now + 2.5
@@ -337,6 +345,8 @@ def argument_values(self: "AnYTerminal", command, args, index, participants):
     if command == "connect" and index == 1:
         return {"cli": "原生命令行", "acp": "Agent Client Protocol"}, ""
     if index == 0:
+        if command == "board":
+            return {"settings": "设置看板显示内容"}, ""
         if command == "mode":
             return {"discuss": "讨论模式", "work": "干活模式"}, ""
         if command == "device":
@@ -446,6 +456,16 @@ def send_message(self: "AnYTerminal", event):
         return
     if not self.room:
         self.notify("请先选择或创建会话。", severity="warning")
+        return
+    if command == "board":
+        if argument not in ("", "settings"):
+            self.notify("用法 /board 或 /board settings", severity="warning")
+            return
+        self.composer.set_text("")
+        if argument:
+            self.action_board_settings()
+        else:
+            self.action_toggle_details()
         return
     if command == "share":
         self.submit("/api/invites", {"room": self.room, "base": argument}, draft=event.text)

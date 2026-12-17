@@ -12,6 +12,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, OptionList, Select, Static
 from textual.widgets.option_list import Option
 
+from .terminal_input import plain
 from .cli import CliError, target_label
 from .cli_account import ERRORS, account_display_label, available_providers, cloud
 
@@ -54,14 +55,23 @@ def account_label(state: str, caps=None) -> str:
 
 
 class AccountScreen(ModalScreen):
-    BINDINGS = [("escape", "close", "关闭")]
+    BINDINGS = [("escape", "close", "返回"), ("left", "previous_group"), ("right", "next_group")]
     DEFAULT_CSS = """
     AccountScreen { align: center middle; }
-    #account-dialog { width: 76; max-width: 96%; height: auto; max-height: 96%;
-                      border: round #9f7523; background: $surface; padding: 0 1; }
-    #account-actions { height: auto; }
-    #account-feedback { height: auto; }
-    #account-revoke-list { height: auto; max-height: 7; }
+    #account-dialog { width: 70; max-width: 96%; height: auto; max-height: 96%;
+                      border: solid $panel; background: $surface; padding: 1 2; }
+    #account-heading { text-style: bold; color: $text; }
+    #account-host, #account-help, #account-device-list { color: $text-muted; height: auto; }
+    #account-tabs, #account-actions { height: auto; margin-top: 1; }
+    #account-dialog Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1; }
+    #account-tabs Button { background: $surface; color: $text-muted; }
+    #account-tabs Button.active, #account-tabs Button:focus { background: $primary 22%; color: $text; }
+    #account-feedback { height: auto; color: $warning; }
+    #account-device-list { margin: 1 0; }
+    #account-revoke-list, #account-revoke-list:focus { border: none; background: $surface;
+                      height: auto; max-height: 10; padding: 0; scrollbar-size-vertical: 1; }
+    #account-revoke-list > .option-list--option-highlighted { color: $text; background: $primary 18%; }
+    #account-help { margin-top: 1; }
     """
 
     def __init__(self, client, on_account_changed, *, logout=False):
@@ -74,6 +84,8 @@ class AccountScreen(ModalScreen):
         self.busy = False
         self.cancelled = False
         self.pending_email = ""
+        self.group = "overview"
+        self.targets: list[tuple[str, str, str, bool]] = []
 
     def compose(self):
         base = f"http://127.0.0.1:{self.client.port}/static"
@@ -81,27 +93,59 @@ class AccountScreen(ModalScreen):
         terms.append(" · ")
         terms.append("隐私政策", style=f"underline link {base}/cloud-privacy.html")
         with VerticalScroll(id="account-dialog"):
-            yield Static(target_label(self.client), markup=False)
             yield Static(ACCOUNT_LABELS["loading"], id="account-heading", markup=False)
+            yield Static(target_label(self.client), id="account-host", markup=False)
+            with Horizontal(id="account-tabs"):
+                yield Button("账号", id="account-overview", compact=True)
+                yield Button("主机授权", id="account-devices", compact=True)
+                yield Button("云登录", id="account-cloud", compact=True)
             yield Select([], prompt="选择登录方式", id="account-provider")
             yield Static(terms, id="account-terms")
             yield Checkbox("我已阅读并同意用户协议和隐私政策", id="account-consent")
             yield Input(placeholder="邮箱", id="account-email")
             yield Input(placeholder="邮箱验证码（明文输入）", password=False, id="account-code")
             yield Static("", id="account-feedback", markup=False)
-            with Horizontal(id="account-actions"):
-                yield Button("登录", id="account-login", variant="primary")
-                yield Button("退出账号", id="account-logout")
-                yield Button("设备列表", id="account-devices")
-                yield Button("关闭", id="account-close")
             yield Static("", id="account-device-list", markup=False)
-            yield OptionList(id="account-revoke-list")
+            yield OptionList(id="account-revoke-list", compact=True)
+            with Horizontal(id="account-actions"):
+                yield Button("登录", id="account-login", variant="primary", compact=True)
+                yield Button("退出账号", id="account-logout", compact=True)
+                yield Button("关闭", id="account-close", compact=True)
+            yield Static("", id="account-help", markup=False)
 
     def on_mount(self):
-        self.targets = []
         self.query_one("#account-revoke-list").display = False
         self.update_controls()
         self.load_account()
+
+    def action_previous_group(self):
+        self.change_group(-1)
+
+    def action_next_group(self):
+        self.change_group(1)
+
+    def change_group(self, direction):
+        if isinstance(self.focused, (Input, Select)) or self.pending_email:
+            return
+        groups = ["overview", "host"] + (["cloud"] if self.account_status == "signed_in" else [])
+        self.select_group(groups[(groups.index(self.group) + direction) % len(groups)])
+
+    @on(Button.Pressed, "#account-overview, #account-devices, #account-cloud")
+    def choose_group(self, event):
+        self.select_group({"account-overview": "overview", "account-devices": "host",
+                           "account-cloud": "cloud"}[event.button.id])
+
+    def select_group(self, group):
+        if self.busy or self.pending_email or self.account_status == "loading":
+            return
+        self.group = group
+        self.feedback("")
+        self.query_one("#account-revoke-list").display = False
+        self.query_one("#account-device-list", Static).update("正在读取设备…" if group != "overview" else "")
+        self.update_controls()
+        self.query_one("#account-tabs .active").focus()
+        if group != "overview":
+            self.show_devices()
 
     def feedback(self, message):
         self.query_one("#account-feedback", Static).update(message)
@@ -109,7 +153,18 @@ class AccountScreen(ModalScreen):
     def update_controls(self):
         provider = self.query_one(Select)
         email = provider.value == "email"
-        show_login = self.account_status == "signed_out" and bool(available_providers(self.caps))
+        overview = self.group == "overview"
+        for tab, key in (("overview", "overview"), ("devices", "host"), ("cloud", "cloud")):
+            button = self.query_one("#account-" + tab, Button)
+            button.display = key != "cloud" or self.account_status == "signed_in"
+            button.disabled = self.busy or bool(self.pending_email) or self.account_status == "loading"
+            button.set_class(self.group == key, "active")
+        self.query_one("#account-device-list").display = not overview
+        self.query_one("#account-help", Static).update(
+            "Tab 切换控件    Enter 确认    Esc 关闭" if overview and self.account_status != "signed_in"
+            else "← → 切换    Tab 选择操作    Esc 关闭" if overview
+            else "← → 切换    ↑↓ 选设备    Enter 详情    Esc 关闭")
+        show_login = overview and self.account_status == "signed_out" and bool(available_providers(self.caps))
         self.query_one("#account-heading", Static).update(account_label(self.account_status, self.caps))
         for widget in self.query("#account-provider, #account-terms, #account-consent, #account-login"):
             widget.display = show_login
@@ -122,78 +177,81 @@ class AccountScreen(ModalScreen):
         login.disabled = self.busy or provider.value is Select.BLANK
         login.label = "验证并登录" if self.pending_email else "发送验证码" if email else "登录"
         logout = self.query_one("#account-logout", Button)
-        logout.display = self.account_status == "signed_in"
+        logout.display = overview and self.account_status == "signed_in"
         logout.disabled = self.busy
-        self.query_one("#account-devices").disabled = self.busy
+        if overview and self.account_status == "signed_in" and not self.logout_requested:
+            self.query_one("#account-device-list").display = True
+            self.query_one("#account-device-list", Static).update(
+                "主机授权    哪些设备可以访问这台主机\n\n云登录      哪些设备登录了你的 AnY 账号")
 
-    @on(Button.Pressed, "#account-devices")
     @work(exclusive=True, group="account-devices")
     async def show_devices(self):
-        panel = self.query_one("#account-device-list", Static)
-        if self.busy:
-            return
+        group = self.group
         choices = self.query_one("#account-revoke-list", OptionList)
         choices.display = False
         choices.clear_options()
         self.targets = []
-        lines = []
-        targets = []
+        panel = self.query_one("#account-device-list", Static)
         try:
-            result = await asyncio.to_thread(self.client.call, "/api/devices")
-            lines.append(f"主机授权 · 待审批 {len(result.get('pending_requests', []))}（/device pending）")
-            for row in result.get("devices", []):
-                state = "已过期" if row.get("expired") else "在线" if row.get("online") else "离线"
-                expiry = row.get("expires_at")
-                try:
-                    until = datetime.fromtimestamp(expiry).strftime("%Y-%m-%d %H:%M") if expiry else "永久"
-                except (ValueError, TypeError, OSError, OverflowError):
-                    until = "期限未知"
-                name = f"{row['label']} · {row['id']}"
-                lines.append(f"{name} · {state} · {until}" + ("（当前设备）" if row.get("current") else ""))
-                if result.get("can_manage") and not row.get("current"):
-                    targets.append(("host", row["id"], name))
-            if not result.get("devices"):
-                lines.append("暂无接入设备")
+            host = group == "host"
+            result = (await asyncio.to_thread(self.client.call, "/api/devices") if host
+                      else await account_request(self.client, "devices"))
+            if group != self.group or self.cancelled:
+                return
+            if result.get("error"):
+                raise CliError(ERRORS["signed_out"])
+            rows = result.get("devices", [])
+            pending = len(result.get("pending_requests", []))
+            summary = (f"访问此主机 · {len(rows)} 台设备" if host else
+                       f"已登录 · {len(rows)} 台设备    下线不会撤销主机授权")
+            if host and pending:
+                summary += f"\n待审批 {pending} 项 · 会话内输入 /device pending"
+            panel.update(summary if rows else summary + "\n\n暂无设备")
+            for row in rows:
+                current = bool(row.get("current"))
+                name = plain(row.get("label" if host else "name") or "未命名设备")
+                device_id = row["id"]
+                state = "当前设备" if current else "已登录"
+                detail = name + "\n" + plain(device_id)
+                if host:
+                    state = "已过期" if row.get("expired") else "在线" if row.get("online") else "离线"
+                    if current:
+                        state += " · 当前设备"
+                    expiry = row.get("expires_at")
+                    try:
+                        until = datetime.fromtimestamp(expiry).strftime("%Y-%m-%d %H:%M") if expiry else "永久"
+                    except (ValueError, TypeError, OSError, OverflowError):
+                        until = "期限未知"
+                    detail += f"\n有效期 · {until}"
+                    state += " · " + until.split()[0]
+                allowed = not current and (not host or bool(result.get("can_manage")))
+                self.targets.append((group, device_id, detail, allowed))
+                choices.add_option(Option(Text.assemble(("  " + name, "bold"), "    " + state)))
+            choices.display = bool(rows)
+            if rows:
+                choices.highlighted = 0
+                choices.focus()
         except CliError as error:
-            lines.append(str(error))
-        if self.account_status == "signed_in":
-            try:
-                cloud_devices = await account_request(self.client, "devices")
-                lines.append("云账号登录 · 下线不撤销主机授权")
-                if cloud_devices.get("error"):
-                    lines.append(ERRORS["signed_out"])
-                for row in cloud_devices.get("devices", []):
-                    name = f"{row['name']} · {row['id']}"
-                    lines.append(name + ("（本机）" if row.get("current") else ""))
-                    if not row.get("current"):
-                        targets.append(("cloud", row["id"], name))
-            except CliError as error:
-                lines.append(str(error))
-        if targets:
-            lines.append("选择操作后按 Enter 确认范围")
-        panel.update("\n".join(lines))
-        self.targets = targets
-        for kind, _, name in targets:
-            choices.add_option(Option(Text(("撤销主机访问 · " if kind == "host" else "下线云账号 · ") + name)))
-        choices.display = bool(targets)
-        if targets:
-            choices.highlighted = 0
-            choices.focus()
+            if group == self.group:
+                panel.update(str(error))
 
     @on(OptionList.OptionSelected, "#account-revoke-list")
     def confirm_revoke(self, event):
         from .terminal import ConfirmModal
         if self.busy or event.option_index >= len(self.targets):
             return
-        kind, device_id, name = self.targets[event.option_index]
+        kind, device_id, name, allowed = self.targets[event.option_index]
+        if not allowed:
+            self.app.push_screen(ConfirmModal("设备详情", name + "\n\n此设备仅可查看。", confirm_label="知道了"))
+            return
         title, effect = (("撤销主机访问", "该设备将断开与本主机的连接，云登录仍有效。")
                          if kind == "host" else ("下线云账号", "该设备需要重新登录云账号，已有主机授权仍有效。"))
         def confirmed(ok):
             if ok:
                 self.revoke(kind, device_id)
-        self.app.push_screen(ConfirmModal(title, f"{target_label(self.client)}\n{name}\n{effect}",
-                                          confirm_label=title, danger=True),
-                             confirmed)
+        dialog = ConfirmModal(title, f"{target_label(self.client)}\n\n{name}\n\n{effect}",
+                              confirm_label=title, danger=True, default_cancel=True)
+        self.app.push_screen(dialog, confirmed)
 
     @work(group="account-revoke")
     async def revoke(self, kind, device_id):
@@ -229,11 +287,13 @@ class AccountScreen(ModalScreen):
             self.query_one(Select).set_options([(label, key) for key, label in providers.items()])
             self.update_controls()
             if self.account_status == "remote":
-                self.feedback("当前使用主机授权。管理本机云账号请运行 any --host local account status。")
-                self.show_devices()
+                self.select_group("host")
+                self.feedback("远程主机 · 在本机运行 any --host local account status 管理云账号。")
             elif self.logout_requested and self.account_status == "signed_in":
                 self.feedback("退出后，共用这个后台的桌面端和 CLI 都将退出账号。主机授权仍然有效。")
                 self.query_one("#account-logout", Button).focus()
+            elif self.account_status == "signed_in":
+                self.query_one("#account-overview").focus()
             elif providers and self.account_status == "signed_out":
                 self.query_one(Select).focus()
             elif self.account_status == "signed_out":
@@ -310,7 +370,7 @@ class AccountScreen(ModalScreen):
 
     def finish_action(self):
         self.busy = False
-        if self.account_status != "signed_in":
+        if self.group == "overview" and self.account_status != "signed_in":
             self.query_one("#account-device-list", Static).update("")
             self.query_one("#account-revoke-list").display = False
         if self.cancelled:

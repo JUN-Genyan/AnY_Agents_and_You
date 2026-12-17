@@ -262,7 +262,7 @@ class Splash(Screen):
 
 
 def splash_enabled(app):
-    if os.environ.get("ANY_NO_SPLASH"):
+    if os.environ.get("ANY_NO_SPLASH") or os.environ.get("ANY_SPLASH") != "1":
         return False
     if getattr(app, "no_color", False) or app.animation_level == "none":
         return False

@@ -60,6 +60,9 @@ from .terminal_brand import (
 from .terminal_filter import filter_tui_rooms, parse_room_filter_query
 from .terminal_input import COMMANDS, Completion, Composer, plain, resolve_command_name
 from .terminal_modals import (
+    BoardSettings,
+    HomeSearch,
+    read_board_sections,
     CLI_EFFORT_DESCS,
     CLI_EFFORT_LABELS,
     ConfirmModal,
@@ -185,51 +188,57 @@ class AnYTerminal(App):
         ("f2", "show_projects", "项目与会话"), ("f3", "toggle_details", "会话详情"),
         ("f4", "account", "AnY 账号"), Binding("f6", "hosts", "切换主机", priority=True),
         Binding("tab", "board_tab", show=False, priority=True),
-        ("ctrl+r", "resume", "切换会话"), ("ctrl+q", "quit", "退出"),
+        Binding("ctrl+r", "resume", "切换会话", priority=True), ("ctrl+q", "quit", "退出"),
         Binding("left", "switch_to_rooms", show=False),
-        Binding("right", "switch_to_chat", show=False),
-        Binding("ctrl+n", "new_room", show=False), Binding("ctrl+l", "compose_message", show=False),
-        Binding("ctrl+f", "find_in_room", show=False),
+        Binding("right", "switch_to_chat", show=False, priority=True),
+        Binding("ctrl+n", "new_room", show=False, priority=True), Binding("ctrl+l", "compose_message", show=False, priority=True),
+        Binding("ctrl+f", "find_in_room", show=False, priority=True),
         Binding("pageup", "scroll_transcript_up", show=False, priority=True),
         Binding("pagedown", "scroll_transcript_down", show=False, priority=True),
-        Binding("a", "home_archive", show=False),
-        Binding("x", "home_delete", show=False),
-        Binding("escape", "interrupt", show=False), Binding("f1", "help", show=False),
+        Binding("alt+a", "home_archive", show=False),
+        Binding("f5", "board_settings", show=False),
+        Binding("f9", "debate_details", show=False),
+        Binding("alt+x", "home_delete", show=False),
+        Binding("escape", "interrupt", show=False, priority=True), Binding("f1", "help", show=False),
         Binding("f7", "approve_pending", show=False), Binding("f8", "reject_pending", show=False),
     ]
     CSS = """
     #layout { height: 1fr; }
-    #navigation { display: none; width: 100%; max-width: 104; padding: 0 1; }
+    #navigation { display: none; width: 100%; max-width: 94; padding: 1 3; }
     #layout.home { align-horizontal: center; }
     #layout.home #navigation { display: block; }
     #layout.home #chat, #layout.home #details-pane { display: none; }
-    #masthead { height: auto; margin-bottom: 1; border: round #89651e; padding: 0 1; }
-    #masthead-body { height: auto; }
-    #welcome { width: auto; height: auto; padding: 0 2 0 1; }
-    #masthead-info { width: 1fr; height: auto; padding: 0 1; }
-    #masthead-tips { width: auto; height: auto; padding: 0 1 0 2; border-left: solid #2c3644; display: none; }
-    #layout.wide #masthead-tips { display: block; }
-    #masthead-tagline { display: none; width: auto; height: 1; padding: 0 1; color: $text-muted; }
-    #layout.compact #masthead { border: none; padding: 0; }
-    #layout.compact #masthead-info, #layout.compact #masthead-tips { display: none; }
-    #layout.compact #masthead-tagline { display: block; }
+    #layout.compact #navigation { padding: 0 1; }
+    #masthead { height: auto; margin: 1 0; }
+    #welcome { width: auto; height: 1; padding: 0 2 0 1; }
+    #masthead-info { width: 1fr; height: 1; color: $text-muted; text-overflow: ellipsis; }
+    #home-search, #home-search:focus { border: none; border-left: thick $accent;
+        background: $surface; padding: 1 2; height: 3; }
     #projects-heading { height: 1; width: 1fr; }
-    #project-actions { height: 1; margin: 0 0 1 1; }
-    #rooms { height: 1fr; border: none; padding: 0 1; background: $background; background-tint: transparent; }
-    #rooms:focus { border: none; background: $background; background-tint: transparent; }
-    #rooms > .option-list--option-highlighted { background: $surface; color: $text; text-style: bold; }
+    #project-actions { height: 1; margin: 1 0; }
+    #rooms, #rooms:focus { height: 1fr; border: none; padding: 0; background: $background;
+        background-tint: transparent; scrollbar-size-vertical: 1; }
+    #rooms > .option-list--option-disabled { color: $text-muted; text-style: bold; }
+    #rooms > .option-list--option-highlighted, #completion > .option-list--option-highlighted {
+        background: $primary 18%; color: $text; text-style: bold; }
+    #layout.wide #rooms > .option-list--option-disabled { padding: 1 1 0 1; }
     #home-help { height: 1; padding: 0 1; color: $text-muted; text-overflow: ellipsis; }
     #chat { width: 1fr; min-width: 10; }
-    #transcript { height: 1fr; min-height: 2; padding: 1 1 0 1; background: $background; overflow-x: hidden; scrollbar-size-vertical: 1; }
-    #details-pane { display: none; width: 42; max-width: 44%; background: $surface; border-left: solid $panel; }
+    #transcript { height: 1fr; min-height: 2; padding: 1 2 0 2; background: $background; overflow-x: hidden; scrollbar-size-vertical: 1; }
+    #details-pane { display: none; width: 38%; min-width: 39; max-width: 54; background: $surface; border-left: solid $panel; }
     #layout.expanded #details-pane { display: block; }
     #layout.expanded.narrow #chat { display: none; }
-    #layout.expanded.narrow #details-pane { width: 1fr; max-width: 100%; border: none; }
+    #layout.expanded.narrow #details-pane { width: 1fr; min-width: 0; max-width: 100%; border: none; }
     #details { padding: 1 1 1 2; }
+    #board-scroll, #board-scroll:focus { border: none; scrollbar-size-vertical: 1; }
+    #board-help { height: 1; color: $text-muted; padding: 0 1; }
+
     .heading { color: $text; padding: 0 1; height: 1; text-style: bold; }
     #chat-heading, #details-heading, #roster-bar { height: 1; }
     #chat-heading, #details-heading { margin: 0; padding: 0 1; background: $background; }
     #details-heading { background: $surface; }
+    #chat-heading, #details-heading { margin-top: 1; }
+    #layout.compact #chat-heading, #layout.compact #details-heading { margin-top: 0; }
     #title, #details-label { width: 1fr; height: 1; text-overflow: ellipsis; }
     #meeting-mode { width: auto; height: 1; padding: 0; background: $background; }
     #roster-bar { height: 1; padding: 0 1; background: $background; }
@@ -254,27 +263,28 @@ class AnYTerminal(App):
     #quote-bar { display: none; height: auto; padding: 0 2; background: $surface; color: $text-muted; border-top: solid $panel; }
     #new-members { height: auto; max-height: 6; margin-bottom: 1; }
     #composer { height: auto; padding: 0 1; }
-    #message { height: 3; border: round #46576b; background: $background; }
-    #message:focus { border: round #9f7523; }
-    #completion { display: none; width: 100%; padding: 0; background: $surface; border: round $panel; }
-    #completion > .option-list--option-highlighted { background: $primary 30%; color: $text; }
+    #message, #message:focus { height: 3; border: none; border-left: thick $panel;
+        background: $surface; padding: 1 2; }
+    #message:focus { border-left: thick $accent; }
+    #completion { display: none; width: 100%; padding: 1; background: $surface;
+        border: none; margin-bottom: 1; scrollbar-size-vertical: 1; }
     #prompt-hint { padding: 0 1; height: 1; color: $text-muted; text-overflow: ellipsis; }
     HelpModal, ConfirmModal, CreateForm, SessionPicker, DebateForm { align: center middle; }
-    #help-box { width: 78; max-width: 96%; height: 28; max-height: 92%; border: round #9f7523; background: $surface; padding: 1 2; }
+    #help-box { width: 78; max-width: 96%; height: 28; max-height: 92%; border: solid $panel; background: $surface; padding: 1 2; }
     #help-body { margin: 1 0; height: auto; }
-    #confirm-box { width: 64; max-width: 95%; height: auto; max-height: 85%; border: round #9f7523; background: $surface; padding: 1 2; }
+    #confirm-box { width: 64; max-width: 95%; height: auto; max-height: 85%; border: solid $panel; background: $surface; padding: 1 2; }
     #confirm-body { margin: 1 0; height: auto; max-height: 16; overflow-y: auto; }
     #confirm-actions { height: auto; }
-    #session-picker { width: 72; max-width: 95%; height: 18; max-height: 90%; border: round #9f7523; background: $surface; }
+    #session-picker { width: 72; max-width: 95%; height: 18; max-height: 90%; border: solid $panel; background: $surface; }
     ModelPicker { align: center middle; }
-    #model-picker { width: 66; max-width: 95%; height: auto; max-height: 88%; border: round #9f7523; background: $surface; padding: 1 1 0 1; }
+    #model-picker { width: 66; max-width: 95%; height: auto; max-height: 88%; border: solid $panel; background: $surface; padding: 1 1 0 1; }
     #mp-sub { height: 1; padding: 0 1; color: $text-muted; }
     #mp-options { height: auto; max-height: 14; border: none; margin-top: 1; }
     #mp-hint { height: 1; padding: 0 1; color: $text-muted; }
     #session-results { height: 1fr; border: none; }
-    #new-form { width: 62; max-width: 95%; height: auto; border: round #9f7523; background: $surface; padding: 1 2; }
+    #new-form { width: 66; max-width: 95%; height: auto; max-height: 96%; border: solid $panel; background: $surface; padding: 1 2; }
     #new-actions { height: auto; }
-    #debate-form { width: 64; max-width: 95%; height: auto; max-height: 96%; border: round #9f7523; background: $surface; padding: 1; }
+    #debate-form { width: 64; max-width: 95%; height: auto; max-height: 96%; border: solid $panel; background: $surface; padding: 1; }
     #debate-rounds { height: 4; }
     #debate-members { height: auto; max-height: 9; }
     #debate-actions { height: 3; }
@@ -307,6 +317,7 @@ class AnYTerminal(App):
         self.connected = False
         self.lease_request: asyncio.Task | None = None
         self.show_details = False
+        self.board_sections = read_board_sections()
         self.last_room = None
         self.pending_open = None
         self.drafts: dict[str | None, str] = {}
@@ -333,26 +344,19 @@ class AnYTerminal(App):
     def compose(self) -> ComposeResult:
         with Horizontal(id="layout", classes="home" if self.room is None else ""):
             with Vertical(id="navigation"):
-                with Vertical(id="masthead"):
-                    with Horizontal(id="masthead-body"):
-                        yield WelcomeMark(id="welcome")
-                        yield Static(id="masthead-info", markup=False)
-                        yield Static(
-                            Text.assemble(("上手提示", f"bold {GOLD}"),
-                                          ("\nEnter 打开会话 · Ctrl+N 新建", f"dim {MUTED_TEXT}"),
-                                          ("\n/ 命令 · @ 点名成员", f"dim {MUTED_TEXT}"),
-                                          ("\nTab 看板与成员 · F1 帮助", f"dim {MUTED_TEXT}")),
-                            id="masthead-tips", markup=False)
-                        yield Static(f"  v{CLI_VERSION} · Agents and You", id="masthead-tagline", markup=False)
+                with Horizontal(id="masthead"):
+                    yield WelcomeMark(id="welcome")
+                    yield Static(id="masthead-info", markup=False)
+                yield HomeSearch(placeholder="搜索项目或会话，输入 / 查看命令", id="home-search")
                 with Horizontal(id="project-actions"):
                     yield Label("项目与会话", id="projects-heading", classes="heading")
-                    yield Button("新建会话", id="home-new", compact=True, classes="link-button")
+                    yield Button("新建会话 Ctrl+N", id="home-new", compact=True, classes="link-button")
                     yield Button("新建项目", id="home-project", compact=True, classes="link-button")
                 yield OptionList(id="rooms", compact=True)
-                yield Static("↑↓ 选择  ·  Enter 打开  ·  Ctrl+R 搜索  ·  F6 主机", id="home-help")
+                yield Static("↑↓ 选择    Enter 打开    / 命令    F4 账号    F6 主机    F1 帮助", id="home-help")
             with Vertical(id="chat"):
                 with Horizontal(id="chat-heading"):
-                    yield Button("‹ 项目", id="back-projects", compact=True, classes="link-button")
+                    yield Button("‹ F2", id="back-projects", compact=True, classes="link-button")
                     yield Static("AnY", id="title", classes="heading", markup=False)
                     yield Static(id="meeting-mode", markup=False)
                 with Horizontal(id="roster-bar"):
@@ -376,9 +380,10 @@ class AnYTerminal(App):
             with Vertical(id="details-pane"):
                 with Horizontal(id="details-heading"):
                     yield Label("看板与成员", id="details-label", classes="heading")
-                    yield Button("‹ 聊天", id="hide-members", compact=True, classes="link-button")
-                with VerticalScroll():
+                    yield Button("关闭 Tab", id="hide-members", compact=True, classes="link-button")
+                with VerticalScroll(id="board-scroll"):
                     yield Static(id="details", markup=False)
+                yield Static("F5 设置    PgUp/PgDn 翻页", id="board-help")
         with Horizontal(id="terminal-footer"):
             yield Static("正在连接 " + target_label(self.client) + "…", id="status", markup=False)
             yield Button(ACCOUNT_LABELS["loading"] + " F4", id="terminal-account",
@@ -403,37 +408,53 @@ class AnYTerminal(App):
 
             self.push_screen(Splash(), splash_done)
 
-    def _sync_compact(self):
+    def _sync_compact(self, size=None):
+        size = size or self.size
         layout = self.query_one("#layout")
-        compact = self.size.width < 72 or self.size.height < 26
+        compact = size.width < 72 or size.height < 26
         layout.set_class(compact, "compact")
-        layout.set_class(self.size.width >= 100, "wide")
+        layout.set_class(not compact, "wide")
+        layout.set_class(size.width < 110, "narrow")
         mark = self.query_one("#welcome", WelcomeMark)
-        if mark.compact != compact:
-            mark.compact = compact
-            mark.redraw()
-        with suppress(Exception):
-            self.query_one("#masthead").border_title = f" AnY v{CLI_VERSION} "
+        mark.compact = True
+        mark.redraw()
 
     def update_masthead(self):
-        try:
-            info = self.query_one("#masthead-info", Static)
-        except Exception:
-            return
-        cwd = getattr(self.client, "base", "") or os.getcwd()
-        width = max(20, self.size.width - 60)
-        if cell_len(cwd) > width:
-            while cwd and cell_len("…" + cwd) > width:
-                cwd = cwd[1:]
-            cwd = "…" + cwd
-        connection = ("已连接", MINT) if self.connected else ("连接中…", MUTED_TEXT)
-        lines = Text()
-        lines.append("欢迎回来\n", style=f"bold {PAPER}")
-        lines.append("Agents and You\n\n", style=MUTED_TEXT)
-        lines.append(cwd + "\n", style=f"dim {MUTED_TEXT}")
-        lines.append(plain(target_label(self.client)) + "  ", style=f"dim {MUTED_TEXT}")
-        lines.append(connection[0], style=connection[1])
-        info.update(lines)
+        info = self.query_one("#masthead-info", Static)
+        location = getattr(self.client, "base", "") or os.getcwd()
+        info.update(f"v{CLI_VERSION}    {plain(location)}")
+
+    @on(Input.Changed, "#home-search")
+    def filter_home(self):
+        self.render_rooms({"rooms": self.rooms, "projects": self.projects}, force=True)
+
+    @on(Input.Submitted, "#home-search")
+    def open_selection(self):
+        option = self.query_one("#rooms", OptionList).highlighted_option
+        if option and option.id:
+            self.activate_home(option.id)
+        elif not self.rooms and not self.query_one(HomeSearch).value:
+            self.action_new_room()
+
+    def activate_home(self, target):
+        if target.startswith("/"):
+            self.query_one(HomeSearch).clear()
+            self.send_message(Composer.Submitted(target))
+        else:
+            self.open_room(target)
+            self.action_compose_message()
+
+    def action_debate_details(self):
+        self.toggle_debate_bar()
+
+    def action_board_settings(self):
+        def apply(selected):
+            if selected:
+                self.board_sections = selected
+                self.set_details(True)
+            else:
+                self.focus_main()
+        self.push_screen(BoardSettings(self.board_sections), apply)
 
     async def on_unmount(self):
         self.workers.cancel_group(self, "refresh")
@@ -446,27 +467,35 @@ class AnYTerminal(App):
                 await self.request("/api/ui/session", {"tab": self.tab, "action": "close"})
 
     def on_resize(self, event):
-        self.query_one("#layout").set_class(event.size.width < 100, "narrow")
-        self._sync_compact()
+        was_narrow = self.query_one("#layout").has_class("narrow")
+        self._sync_compact(event.size)
         self.update_masthead()
+        if self.show_details and self.screen is self.default_screen and was_narrow != (event.size.width < 110):
+            self.focus_main()
         self.composer.size_completion_menu()
         self.call_after_refresh(self._sync_transcript_width)
         if self.show_details and self.state:
             self.call_after_refresh(self._refresh_details_layout)
 
     def check_action(self, action, parameters):
-        if action == "board_tab":
-            return (self.screen is self.default_screen and self.room is not None
-                    and not self.composer.menu.display
-                    and self.focused in (self.composer.prompt, self.query_one("#hide-members")))
-        if action in ("show_projects", "toggle_details", "resume", "new_room", "interrupt",
-                      "switch_to_rooms", "switch_to_chat", "hosts", "account") and self.screen is not self.default_screen:
+        if self.screen is not self.default_screen:
+            if action in ("focus_next", "focus_previous", "quit"):
+                return super().check_action(action, parameters)
             return False
+        if action == "board_tab":
+            return self.room is not None
+        if action in ("board_settings", "toggle_details", "compose_message",
+                      "scroll_transcript_up", "scroll_transcript_down"):
+            return self.room is not None
+        if action == "debate_details":
+            return self.room is not None and self.query_one("#debate-bar").display
         if action == "switch_to_rooms":
             return self.room is not None
         if action == "switch_to_chat":
-            return self.room is None
+            return self.room is None and not self.query_one(HomeSearch).value
         if action == "interrupt":
+            if self.show_details:
+                return not (self.composer.menu.display and self.composer.prompt.has_focus)
             return bool(self.room and not self.sending and not self.composer.menu.display
                         and (self.state.get("running") or self.state.get("queued")))
         return super().check_action(action, parameters)
@@ -489,6 +518,7 @@ class AnYTerminal(App):
             return
         self.drafts[self.room] = self.composer.prompt.text
         self.room = room
+        self.query_one(HomeSearch).clear()
         self.query_one("#layout").set_class(room is None, "home")
         self.set_details(False)
         self.cursor = 0
@@ -511,6 +541,8 @@ class AnYTerminal(App):
         self.query_one("#title", Static).update(plain(title or "AnY"))
         self.query_one(ReplyActivity).show([])
         self.query_one("#details", Static).update("")
+        self.query_one("#board-scroll").scroll_home(animate=False)
+        self.query_one("#debate-bar").display = False
         self.query_one("#roster", Static).update("你")
         self.composer.set_history([])
         self.composer.dismissed = None
@@ -518,8 +550,7 @@ class AnYTerminal(App):
 
     @on(OptionList.OptionSelected, "#rooms")
     def choose_room(self, event):
-        self.open_room(event.option_id)
-        self.action_compose_message()
+        self.activate_home(event.option_id)
 
     def open_room(self, room):
         self.select_room(room)

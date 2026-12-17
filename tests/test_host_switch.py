@@ -95,7 +95,7 @@ class HostSwitchTests(unittest.TestCase):
                 await pilot.press("f4")
                 panel = app.screen
                 await self.wait(pilot, lambda: panel.account_status == "signed_in")
-                panel.show_devices()
+                await pilot.press("right")
                 await self.wait(pilot, lambda: len(panel.targets) == 2)
                 await pilot.press("enter")
                 self.assertIsInstance(app.screen, ConfirmModal)
@@ -105,6 +105,10 @@ class HostSwitchTests(unittest.TestCase):
                 await self.wait(pilot, lambda: backend.revoked and not panel.busy and len(panel.targets) == 2)
                 self.assertEqual(backend.revoked, [("host", "same")])
                 await pilot.press("down", "enter", "y")
+                self.assertEqual(backend.revoked, [("host", "same")])
+                await pilot.press("right")
+                await self.wait(pilot, lambda: len(panel.targets) == 1 and panel.targets[0][0] == "cloud")
+                await pilot.press("enter", "y")
                 await self.wait(pilot, lambda: len(backend.revoked) == 2)
                 self.assertEqual(backend.revoked[1], ("cloud", "same"))
 

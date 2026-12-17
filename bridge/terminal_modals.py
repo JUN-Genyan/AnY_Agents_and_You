@@ -1,16 +1,20 @@
 """Session, account and collaboration dialogs."""
+import json
 import os
+import secrets
 from typing import Any
 
 from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Label, OptionList, Select, SelectionList, Static
 from textual.widgets.option_list import Option
 
 from .cli import CliError
+from .cli_remote import cli_home
 from .terminal_filter import filter_tui_rooms
 from .terminal_filter import parse_room_filter_query as parse_room_filter_query
 from .terminal_input import COMMANDS, plain
@@ -27,6 +31,90 @@ class SessionSearch(Input):
 
     def action_next_room(self):
         self.screen.query_one(OptionList).action_cursor_down()
+
+
+class HomeSearch(SessionSearch):
+    BINDINGS = [Binding("tab", "complete", priority=True), ("escape", "clear_search")]
+
+    def check_action(self, action, parameters):
+        if action == "complete":
+            return self.value.startswith("/")
+        return super().check_action(action, parameters)
+
+    def action_complete(self):
+        option = self.screen.query_one("#rooms", OptionList).highlighted_option
+        if option and option.id:
+            self.value = option.id
+            self.cursor_position = len(self.value)
+
+    def action_clear_search(self):
+        self.clear()
+
+
+BOARD_SECTIONS = {
+    "goal": "会议目标",
+    "todo": "待办",
+    "notes": "公告",
+    "done": "已完成",
+    "files": "正在修改的文件",
+    "debate": "论道进度与议题",
+    "git": "工作目录与 Git",
+    "members": "成员与模型",
+}
+
+
+def read_board_sections():
+    try:
+        data = json.loads((cli_home() / "board.json").read_text(encoding="utf8"))
+        if isinstance(data, list):
+            selected = {key for key in BOARD_SECTIONS if key in data}
+            if selected:
+                return selected
+    except (OSError, ValueError):
+        pass
+    return set(BOARD_SECTIONS)
+
+
+class BoardSettings(ModalScreen):
+    BINDINGS = [Binding("enter", "apply", priority=True), ("escape", "cancel")]
+    DEFAULT_CSS = """
+    BoardSettings { align: center middle; }
+    #board-settings { width: 56; max-width: 96%; height: 20; max-height: 95%;
+                      padding: 1 2; background: $surface; }
+    #board-fields { height: 1fr; margin: 1 0; background: $surface; border: none; }
+    #board-fields:focus { border: none; }
+    """
+
+    def __init__(self, selected):
+        super().__init__()
+        self.selected = selected
+
+    def compose(self):
+        with Vertical(id="board-settings"):
+            yield Label("看板设置", classes="heading")
+            yield Static("仅影响本机 CLI。待审批操作始终显示。")
+            yield SelectionList[str](*[(label, key, key in self.selected)
+                                       for key, label in BOARD_SECTIONS.items()], id="board-fields")
+            yield Static("空格 选择    Enter 保存    Esc 取消")
+
+    def action_apply(self):
+        selected = self.query_one(SelectionList).selected
+        if not selected:
+            self.notify("请至少选择一项。", severity="warning")
+            return
+        path = cli_home() / "board.json"
+        tmp = path.with_suffix("." + secrets.token_hex(6))
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(selected), encoding="utf8")
+            tmp.replace(path)
+        except OSError as exc:
+            self.notify(f"无法保存设置 · {exc}", severity="error", markup=False)
+            return
+        self.dismiss(set(selected))
+
+    def action_cancel(self):
+        self.dismiss()
 
 
 class SessionPicker(ModalScreen):
@@ -229,14 +317,17 @@ class HelpModal(ModalScreen):
 
     def compose(self):
         lines = [
-            "快捷键：",
+            "导航",
             "  F1 帮助弹窗 · F2 会话列表 · F3/Tab 右侧看板 · F4 账号与设备 · F6 主机 · Ctrl+R 搜索切换",
             "  Ctrl+N 新建会话 · Ctrl+F 会话内搜索 · PageUp/PageDown 翻看历史",
-            "  首页：Enter/→ 打开 · a 归档 · x 删除进回收站",
+            "  首页直接搜索 · / 命令 · Enter 打开 · Ctrl+N 新建 · Alt+A 归档 · Alt+X 删除",
+            "  F5 看板设置 · PgUp/PgDn 翻看已打开的看板 · F9 展开论道 · Ctrl+L 回到输入",
+            "",
+            "对话",
             "  会话内：Enter 发送 · Shift+Enter 换行 · F7 批准 / F8 拒绝 · 双按 Esc 停止",
             "  完整 CLI 使用文档：https://lugen4570-hash.github.io/AnY_Agents_and_You/cli.html",
             "",
-            "常用命令：",
+            "命令",
         ]
         for name, spec in COMMANDS.items():
             args = f" {spec.arguments}" if spec.arguments else ""
@@ -258,12 +349,14 @@ class ConfirmModal(ModalScreen[bool]):
         ("y", "confirm", "确认"),
     ]
 
-    def __init__(self, title: str, body: str, *, confirm_label: str = "确认", danger: bool = False):
+    def __init__(self, title: str, body: str, *, confirm_label: str = "确认", danger: bool = False,
+                 default_cancel: bool = False):
         super().__init__()
         self._title = title
         self._body = body
         self._confirm_label = confirm_label
         self._danger = danger
+        self._default_cancel = default_cancel
 
     def compose(self):
         with Vertical(id="confirm-box"):
@@ -278,7 +371,7 @@ class ConfirmModal(ModalScreen[bool]):
                 yield Button("取消", id="confirm-cancel")
 
     def on_mount(self):
-        self.query_one("#confirm-ok", Button).focus()
+        self.query_one("#confirm-cancel" if self._default_cancel else "#confirm-ok", Button).focus()
 
     @on(Button.Pressed, "#confirm-ok")
     def action_confirm(self):
@@ -300,7 +393,7 @@ class CreateForm(ModalScreen):
         self.contacts = [c for c in (contacts or []) if isinstance(c, dict) and c.get("enabled")]
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="new-form"):
+        with VerticalScroll(id="new-form"):
             yield Label("新建项目" if self.create_project else "新建会话")
             yield Input(placeholder="项目名称" if self.create_project else "会话标题", id="new-title")
             if not self.create_project:
@@ -315,6 +408,7 @@ class CreateForm(ModalScreen):
                     yield Label("邀请成员（空格勾选）")
                     yield SelectionList[str](*items, id="new-members")
             yield Input(os.getcwd(), placeholder="工作目录", id="new-directory")
+            yield Static("Enter 创建    Tab 更多选项    Esc 取消")
             with Horizontal(id="new-actions"):
                 yield Button("创建", id="create", variant="primary")
                 yield Button("取消", id="cancel")
@@ -328,6 +422,7 @@ class CreateForm(ModalScreen):
 
     @on(Input.Submitted, "#new-title")
     @on(Input.Submitted, "#new-goal")
+    @on(Input.Submitted, "#new-directory")
     @on(Button.Pressed, "#create")
     def submit(self):
         title = self.query_one("#new-title", Input).value.strip()

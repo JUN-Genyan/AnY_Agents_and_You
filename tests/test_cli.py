@@ -397,8 +397,7 @@ class CojamCliTest(unittest.TestCase):
             app.no_color = False
             app.animation_level = "full"
             async with app.run_test(size=(120, 36)) as pilot:
-                self.assertTrue(app.splash_active)
-                await wait_for(pilot, lambda: not app.splash_active)
+                self.assertFalse(app.splash_active)
                 await wait_for(pilot, lambda: app.connected and app.rooms)
                 self.assertIsNone(app.room)
                 self.assertFalse(app.query_one("#chat").display)
@@ -432,7 +431,7 @@ class CojamCliTest(unittest.TestCase):
                 await wait_for(pilot, lambda: app.state.get("title") == "终端开会")
                 self.assertTrue(app.state["project"])
                 await pilot.press("f2")
-                self.assertTrue(app.query_one("#rooms", OptionList).has_focus)
+                self.assertTrue(app.query_one("#home-search", Input).has_focus)
                 self.assertIsNone(app.room)
                 await pilot.press("enter")
                 self.assertFalse(app.query_one("#navigation").display)
@@ -731,6 +730,7 @@ class CojamCliTest(unittest.TestCase):
         self.assertIsNotNone(left, "expected a chrome-ish pixel in the left arm of the Y")
 
     @unittest.skipUnless(importlib.util.find_spec("textual"), "install the cli extra to test the terminal UI")
+    @patch.dict(os.environ, {"ANY_SPLASH": "1"})
     def test_terminal_splash_shows_and_dismisses_on_key(self):
         from bridge.terminal import AnYTerminal
         from bridge.terminal_brand import Splash

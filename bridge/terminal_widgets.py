@@ -5,18 +5,16 @@ import time
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
-from rich import box
 from rich.cells import cell_len, get_character_cell_size
 from rich.console import Group, Measurement
 from rich.markdown import Markdown
 from rich.padding import Padding
-from rich.panel import Panel
 from rich.rule import Rule
 from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
 from textual import on
-from textual.widgets import Button, Label, OptionList, RichLog, Static
+from textual.widgets import Button, Input, Label, OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
 from .cli import target_label
@@ -33,7 +31,8 @@ from .terminal_brand import (
     SILVER,
 )
 from .terminal_filter import parse_room_filter_query as parse_room_filter_query
-from .terminal_input import plain
+from .terminal_input import COMMANDS, command_matches, plain
+from .terminal_filter import filter_tui_rooms
 
 if TYPE_CHECKING:
     from .terminal import AnYTerminal
@@ -139,7 +138,7 @@ def transcript_entry(message, agents, colors, members):
             header = Text.assemble(("─ 系统 · 等待确认", f"bold {CORAL}"), (f"  {time_str}" if time_str else "", f"dim {MUTED_TEXT}"))
             return Padding(Group(header, *(Padding(item, (0, 0, 0, 2)) for item in body_items)), (0, 2, 1, 2))
         if "\n" not in text and len(text) <= 44 and not message.get("attachments") and not message.get("reply_to"):
-            return Padding(Rule(f" ─ 系统 · {text} ", style=f"dim {MUTED_TEXT}", characters="─"), (0, 2, 1, 2))
+            return Padding(Text("─ 系统 · " + text, style=CORAL if "错误" in text else MUTED_TEXT), (0, 0, 1, 0))
         body_items = _message_body_items(message, markdown=False)
         header = Text.assemble(("─ 系统", f"bold {MUTED_TEXT}"), (f"  {time_str}" if time_str else "", f"dim {MUTED_TEXT}"))
         return Padding(Group(header, *(Padding(item, (0, 0, 0, 2)) for item in body_items)), (0, 2, 1, 2))
@@ -154,24 +153,15 @@ def transcript_entry(message, agents, colors, members):
         if time_str:
             header.append(f"  {time_str}", style=f"dim {MUTED_TEXT}")
         bar_style = SILVER if speaker == "你" else MUTED_TEXT
-        block = Barred(Group(header, content), prefix="▌ ", style=bar_style, bg=RAISED)
+        block = Barred(Group(header, Padding(content, (1, 1, 0, 0))), prefix="▌ ", style=bar_style, bg=RAISED)
         return Padding(block, (0, 0, 1, 0))
 
     color = colors.get(speaker) or GOLD
     if message.get("origin") == "debate-summary" and not message.get("recalled"):
         title = Text.assemble(("✦ 论道总结", f"bold {GOLD}"), (f" · 由 {name} 综合结论", f"dim {PAPER}"))
-        subtitle = Text(time_str, style=f"dim {MUTED_TEXT}") if time_str else None
-        panel = Panel(
-            content,
-            title=title,
-            title_align="left",
-            subtitle=subtitle,
-            subtitle_align="right",
-            border_style=GOLD,
-            box=box.ROUNDED,
-            padding=(1, 2),
-        )
-        return Padding(panel, (1, 0, 1, 0))
+        if time_str:
+            title.append("  " + time_str, style=MUTED_TEXT)
+        return Padding(Group(title, Padding(content, (1, 0, 0, 2))), (0, 0, 1, 0))
     header = Text.assemble((f"● {name}", f"bold {color}"), (" · AI", f"dim {GOLD}"))
     if name.casefold() != speaker.casefold():
         header.append(f"  @{plain(speaker)}", style=f"dim {MUTED_TEXT}")
@@ -179,7 +169,7 @@ def transcript_entry(message, agents, colors, members):
         header.append("  → 用户", style=f"bold {SILVER}")
     if time_str:
         header.append(f"  {time_str}", style=f"dim {MUTED_TEXT}")
-    return Padding(Group(header, Padding(content, (0, 0, 0, 2))), (0, 0, 1, 0))
+    return Padding(Group(header, Padding(content, (1, 0, 0, 2))), (0, 0, 1, 0))
 
 
 def _format_ctx_line(ctx):
@@ -192,18 +182,14 @@ def _format_ctx_line(ctx):
     tag = "·参考" if win_src == "reference" else ("·自定义" if win_src == "custom" else "")
     if used and win:
         pct = min(100, max(0, round(used * 100 / win)))
-        filled = min(10, max(0, round(pct / 10)))
-        bar = "█" * filled + "░" * (10 - filled)
         ctx_style = f"bold {RED}" if pct >= 80 else (GOLD if pct >= 60 else f"dim {MUTED_TEXT}")
         used_k = f"{used / 1000:.0f}k" if used < 1_000_000 else f"{used / 1_000_000:.1f}M"
         win_k = f"{win / 1000:.0f}k" if win < 1_000_000 else f"{win / 1_000_000:.1f}M"
-        return f"上下文 {pct}% [{bar}] {used_k}/{win_k}{tag}", ctx_style
+        return f"上下文 {pct}% {used_k}/{win_k}{tag}", ctx_style
     if isinstance(ratio, (int, float)) and ratio > 0:
         pct = min(100, max(0, round(ratio * 100)))
-        filled = min(10, max(0, round(pct / 10)))
-        bar = "█" * filled + "░" * (10 - filled)
         ctx_style = f"bold {RED}" if pct >= 80 else (GOLD if pct >= 60 else f"dim {MUTED_TEXT}")
-        return f"上下文 {pct}% [{bar}]", ctx_style
+        return f"上下文 {pct}%", ctx_style
     if used:
         used_k = f"{used / 1000:.0f}k" if used < 1_000_000 else f"{used / 1_000_000:.1f}M"
         return f"上下文 已用 {used_k} tokens · 上限未知", f"dim {MUTED_TEXT}"
@@ -211,7 +197,7 @@ def _format_ctx_line(ctx):
 
 
 def append_details_header(details, title, bg_color, count=None, right_note="", *, first=False):
-    if not first:
+    if details:
         details.append("\n\n")
     details.append(title, style=f"bold {bg_color}")
     if count is not None:
@@ -363,13 +349,25 @@ def render_rooms(self: "AnYTerminal", payload, *, force=False):
     rooms = payload["rooms"]
     projects = payload["projects"]
     self.last_room = payload.get("last", self.last_room)
-    if not force and rooms == self.rooms and projects == self.projects:
-        widget = self.query_one("#rooms", OptionList)
-        if not widget.option_count:
-            widget.add_option(Option("暂无会话，可先新建项目或会话。", disabled=True))
+    widget = self.query_one("#rooms", OptionList)
+    if not force and widget.option_count and rooms == self.rooms and projects == self.projects:
         return
     self.rooms, self.projects = rooms, projects
     groups = {p["id"]: p["name"] for p in projects}
+    query = self.query_one("#home-search", Input).value.strip()
+    commands = query.startswith("/")
+    self.query_one("#projects-heading", Label).update("快捷命令" if commands else "搜索结果" if query else "项目与会话")
+    self.query_one("#home-help", Static).update(
+        "↑↓ 选择    Tab 补全    Enter 执行    Esc 返回" if commands else
+        "↑↓ 选择    Enter 打开    / 命令    F4 账号    F6 主机    F1 帮助")
+    if commands:
+        matches = command_matches(query[1:], home=True)
+        widget.set_options([Option(Text.assemble((f"/{key:<12}", "bold"), COMMANDS[key].description), id="/" + key)
+                            for key in matches] or [Option("没有匹配的命令 · Esc 清空", disabled=True)])
+        widget.highlighted = 0 if matches else None
+        return
+    if query:
+        rooms = filter_tui_rooms(rooms, groups, query)
     archived_projects = {room.get("project", "") for room in rooms if room.get("archived")}
     buckets: dict[str, list[dict[str, Any]]] = {pid: [] for pid in groups}
     for room in rooms:
@@ -377,7 +375,7 @@ def render_rooms(self: "AnYTerminal", payload, *, force=False):
             buckets.setdefault(room.get("project", ""), []).append(room)
     options = []
     for project, rows in buckets.items():
-        if not rows and project in archived_projects:
+        if not rows and (query or project in archived_projects):
             continue
         name = groups.get(project, "独立会话")
         heading = name if rows else f"{name} · 暂无会话"
@@ -386,10 +384,10 @@ def render_rooms(self: "AnYTerminal", payload, *, force=False):
             state, color = room_status(row)
             options.append(Option(Text.assemble(("  ● " if row.get("running") else "  ○ ", color),
                                                 (plain(row["title"]), PAPER), ("  ·  " + state, color)), id=row["id"]))
-    widget = self.query_one("#rooms", OptionList)
     previous = widget.highlighted_option
     selected = previous.id if not force and previous and previous.id else self.room or self.last_room
-    widget.set_options(options or [Option("暂无会话，可先新建项目或会话。", disabled=True)])
+    empty = "没有匹配的会话 · Esc 清空搜索" if query else "Ctrl+N 创建第一场会话，或输入 /project 新建项目。"
+    widget.set_options(options or [Option(empty, disabled=True)])
     widget.highlighted = next((i for i, opt in enumerate(options) if opt.id and opt.id == selected),
                               next((i for i, opt in enumerate(options) if opt.id), None))
 
@@ -446,16 +444,14 @@ def render_state(self: "AnYTerminal", state):
     pending_todos = [i for i in todos if not i.get("done")]
     done_todos = [i for i in todos if i.get("done")]
     self.query_one("#details-label", Label).update(
-        f"看板({len(pending_todos)} 待办) · 成员" if pending_todos else "看板与成员"
-    )
+        f"看板 · {len(pending_todos)} 待办" if pending_todos and "todo" in self.board_sections else "会话看板")
 
     details = Text()
+    sections = self.board_sections
     wrap_w = self._details_wrap_width()
     pending_approvals = self._pending_approvals()
-    first_section = True
     if pending_approvals:
         append_details_header(details, "等待确认", CORAL, count=len(pending_approvals), first=True)
-        first_section = False
         for idx, (member, approval) in enumerate(pending_approvals):
             if idx:
                 details.append("\n")
@@ -468,18 +464,14 @@ def render_state(self: "AnYTerminal", state):
             )
         details.append("\n  F7 或 /approve 批准 · F8 或 /reject 拒绝", style=f"bold {CORAL}")
 
-    # 1. 会议目标
-    append_details_header(details, "会议目标", SILVER, first=first_section)
     announcement = (state.get("announcement") or "").strip()
-    if announcement:
-        _append_wrapped_row(details, "  ▌ ", f"bold {SILVER}", announcement, f"bold {PAPER}", cont_indent="  ▌ ", total_width=wrap_w)
-    else:
-        details.append("  ▌ ", style=f"dim {SILVER}")
-        details.append("用 /announce 设置会议目标", style=f"dim {MUTED_TEXT}")
+    if announcement and "goal" in sections:
+        append_details_header(details, "会议目标", SILVER)
+        _append_wrapped_row(details, "  ", SILVER, announcement, PAPER, cont_indent="  ", total_width=wrap_w)
 
     # 2. 待办
-    append_details_header(details, "待办", SILVER, count=len(pending_todos))
-    if pending_todos:
+    if pending_todos and "todo" in sections:
+        append_details_header(details, "待办", SILVER, count=len(pending_todos))
         for idx, item in enumerate(pending_todos):
             if idx:
                 details.append("\n")
@@ -487,12 +479,10 @@ def render_state(self: "AnYTerminal", state):
                 details, "  [ ] ", f"bold {SILVER}", item["text"], PAPER,
                 id_prefix=f"#{item['id']} ", id_style=f"bold {SILVER}", cont_indent="      ", total_width=wrap_w,
             )
-    else:
-        details.append("  暂无", style=f"dim {MUTED_TEXT}")
 
     # 3. 公告
-    append_details_header(details, "公告", SILVER, count=len(notes))
-    if notes:
+    if notes and "notes" in sections:
+        append_details_header(details, "公告", SILVER, count=len(notes))
         for idx, item in enumerate(notes):
             if idx:
                 details.append("\n")
@@ -500,12 +490,10 @@ def render_state(self: "AnYTerminal", state):
                 details, "  › ", f"bold {SILVER}", item["text"], PAPER,
                 id_prefix=f"#{item['id']} ", id_style=f"bold {SILVER}", cont_indent="    ", total_width=wrap_w,
             )
-    else:
-        details.append("  暂无", style=f"dim {MUTED_TEXT}")
 
     # 4. 已完成
-    append_details_header(details, "已完成", MUTED_TEXT, count=len(done_todos))
-    if done_todos:
+    if done_todos and "done" in sections:
+        append_details_header(details, "已完成", MUTED_TEXT, count=len(done_todos))
         for idx, item in enumerate(done_todos):
             if idx:
                 details.append("\n")
@@ -513,12 +501,10 @@ def render_state(self: "AnYTerminal", state):
                 details, "  [x] ", f"dim {SILVER}", f"#{item['id']} {item['text']}", f"dim strike {MUTED_TEXT}",
                 cont_indent="      ", total_width=wrap_w,
             )
-    else:
-        details.append("  暂无", style=f"dim {MUTED_TEXT}")
 
     # 5. 正在改的文件（仅在存在占锁时展示）
     claims = state.get("claims") or []
-    if claims:
+    if claims and "files" in sections:
         append_details_header(details, "正在改的文件", MUTED_TEXT, count=len(claims))
         for idx, claim in enumerate(claims):
             if idx:
@@ -533,16 +519,19 @@ def render_state(self: "AnYTerminal", state):
     debate_state = debate.get("status") or ""
     blind_done = [a for a in (debate.get("blind_done") or ()) if a not in running] if debate_state == "running" and debate.get("blind_active") else []
     blind_pending = [a for a in (debate.get("blind_pending") or ()) if a not in blind_done] if debate_state == "running" and debate.get("blind_active") else []
-    if debate.get("topic"):
+    if debate.get("topic") and "debate" in sections:
         phase = {"running": "进行中", "summarizing": "总结中", "completed": "已完成", "interrupted": "已中断",
                  "cancelled": "已取消", "failed": "未完成"}.get(debate_state, "")
         append_details_header(details, "论道", GOLD, right_note=phase)
-        _append_wrapped_row(details, "  ▌ ", f"bold {GOLD}", debate["topic"], f"bold {PAPER}", cont_indent="  ▌ ", total_width=wrap_w)
+        topic = " ".join(plain(debate["topic"]).split())
+        preview = Text(topic)
+        preview.truncate(2 * (wrap_w - 3), overflow="ellipsis")
+        _append_wrapped_row(details, "  ", GOLD, preview.plain, PAPER, cont_indent="  ", total_width=wrap_w)
         done_r = int(debate.get("completed_rounds") or 0)
         eff_r = int(debate.get("effective_rounds") or 0)
         min_eff_r = debate.get("min_effective_rounds")
         if min_eff_r is not None:
-            round_label = f"\n  已完成 {done_r} 轮 · 有效 {eff_r}/{min_eff_r} 轮"
+            round_label = f"\n  已完成 {done_r} 轮 · 有效 {eff_r} 轮（至少 {min_eff_r}）"
         elif eff_r > 0 and eff_r != done_r:
             round_label = f"\n  已完成 {done_r} 轮 · 有效 {eff_r} 轮"
         else:
@@ -556,7 +545,7 @@ def render_state(self: "AnYTerminal", state):
     # 6.5 工作区与 Git 状态
     git_info = state.get("git")
     workdir = state.get("workdir") or ""
-    if workdir or git_info:
+    if (workdir or git_info) and "git" in sections:
         append_details_header(details, "环境与 Git", SILVER)
         if git_info:
             branch = plain(git_info.get("branch") or "HEAD")
@@ -568,29 +557,31 @@ def render_state(self: "AnYTerminal", state):
         if workdir:
             _append_wrapped_row(details, "  ▸ ", f"dim {MUTED_TEXT}", os.path.basename(workdir.rstrip("\\/")) or workdir, f"dim {MUTED_TEXT}", cont_indent="    ", total_width=wrap_w)
 
-    # 7. 成员
-    append_details_header(details, "成员", MINT, count=1 + len(member_rows))
-    details.append("  ◆ ", style=f"bold {SILVER}")
-    details.append("你", style=f"bold {PAPER}")
-    details.append(" · 主持人", style=f"dim {MUTED_TEXT}")
-    if member_rows:
-        for is_human, member, name, member_color, tag, status, status_color, model in member_rows:
-            details.append("\n")
-            details.append("  ○ " if is_human else "  ● ", style=f"bold {member_color}")
-            details.append(plain(name), style=f"bold {PAPER}")
-            details.append(f" @{plain(member)}", style=f"dim {MUTED_TEXT}")
-            meta = " · ".join(filter(None, (tag, status)))
-            if meta:
-                details.append(f"  {meta}", style=status_color)
-            if model:
-                details.append(f"\n    {plain(model)}", style=f"dim {MUTED_TEXT}")
-            ctx = (state.get("ais", {}).get(member) or {}).get("ctx") or {}
-            ctx_row = _format_ctx_line(ctx)
-            if ctx_row:
-                details.append(f"\n    {ctx_row[0]}", style=ctx_row[1])
-    else:
-        details.append("\n  用 /agents 查看并邀请联系人", style=f"dim {MUTED_TEXT}")
+    if "todo" in sections and not pending_todos and not done_todos:
+        append_details_header(details, "待办", SILVER)
+        details.append("  /todo 添加任务", style=MUTED_TEXT)
 
+    if "members" in sections:
+        append_details_header(details, "成员", MINT, count=1 + len(member_rows))
+        details.append("  ◆ 你 · 主持人", style=MUTED_TEXT)
+        for is_human, member, name, member_color, tag, status, status_color, model in member_rows:
+            details.append("\n\n  ○ " if is_human else "\n\n  ● ", style=member_color)
+            details.append(plain(name), style=PAPER)
+            details.append("  " + status, style=status_color)
+            identity = ("@" + plain(member)) if name.casefold() != member.casefold() else ""
+            meta = " · ".join(filter(None, (identity, tag)))
+            if meta:
+                details.append("\n    " + meta, style=MUTED_TEXT)
+            if model:
+                details.append("\n    " + plain(model), style=MUTED_TEXT)
+            ctx_row = _format_ctx_line((state.get("ais", {}).get(member) or {}).get("ctx") or {})
+            if ctx_row:
+                details.append("\n    " + ctx_row[0], style=ctx_row[1])
+        if not member_rows:
+            details.append("\n\n  /agents 查看联系人", style=MUTED_TEXT)
+
+    if not details:
+        details.append("暂无内容 · F5 选择显示项目", style=MUTED_TEXT)
     self.query_one("#details", Static).update(details)
     self._sync_debate_bar(debate, names)
     self._sync_approval_bar()
@@ -644,7 +635,7 @@ def _sync_debate_bar(self: "AnYTerminal", debate, names):
         bar.display = True
         opened = bool(self._debate_bar_open.get(self.room, False))
         bar.set_class(opened, "expanded")
-        toggle.label = "收起 ▴" if opened else "展开 ▾"
+        toggle.label = "F9 收起" if opened else "F9 展开"
         phase = {"running": "论道中", "summarizing": "总结中"}.get(st, "论道")
         done_r = int(debate.get("completed_rounds") or 0)
         eff_r = int(debate.get("effective_rounds") or 0)

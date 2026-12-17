@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, cast
 
-from rich.cells import cell_len
+from rich.cells import cell_len, set_cell_size
 from rich.text import Text
 from textual import on
 from textual.binding import Binding
@@ -63,6 +63,7 @@ COMMANDS = {
     "debate-continue": Command("补充意见，继续上一场论道", "[补充意见]", optional=True),
     "debate-finish": Command("结束轮流发言并请主持人总结"),
     "mode": Command("切换讨论或干活模式（省略参数则切换）", "[discuss|work]", optional=True),
+    "board": Command("开关会话看板", "[settings]", optional=True),
     "status": Command("查看目录、成员和执行状态"),
     "stop": Command("停止当前回复", "[成员]", optional=True),
     "approve": Command("批准等待确认的工具操作", "[成员]", optional=True),
@@ -104,7 +105,7 @@ COMMANDS = {
     "session-reset": Command("重置成员底层上下文会话", "成员"),
     "endpoint": Command("切换成员执行端（cli / desktop）", "成员 cli|desktop"),
     "theme": Command("切换终端主题（dark / light / ansi）", "[dark|light|ansi]", optional=True),
-    "account": Command("查看 AnY 账号状态"),
+    "account": Command("账号、主机授权与云登录设备"),
     "settings": Command("查看或修改本机应用设置", "[list|get 字段|set 字段 值]", optional=True),
     "hosts": Command("选择并切换主机，成功后设为默认（F6）", "[别名|local]", optional=True),
     "device": Command("查看或审批设备用户登录请求", "[pending|approve [ID] 6位码|reject ID]", optional=True),
@@ -124,6 +125,8 @@ COMMAND_ALIASES = {
     "继续论道": "debate-continue",
     "总结论道": "debate-finish",
     "模式": "mode",
+    "看板": "board",
+    "账户": "account",
     "状态": "status",
     "停止": "stop",
     "停": "stop",
@@ -193,6 +196,20 @@ class Completion:
     value: str
     execute: bool = False
     cursor: int | None = None
+
+
+HOME_COMMANDS = ("new", "resume", "project", "hosts", "account", "login", "logout", "help", "quit")
+FREQUENT = ("new", "resume", "model", "mode", "board", "todo", "agents", "debate", "account", "help")
+
+
+def command_matches(query, *, home=False):
+    name = query.lower()
+    canonical = resolve_command_name(name)
+    keys = HOME_COMMANDS if home else tuple(dict.fromkeys((*FREQUENT, *COMMANDS)))
+    aliases = {target for alias, target in COMMAND_ALIASES.items() if name and alias.startswith(name)}
+    return sorted((key for key in keys if key.startswith(name) or key in aliases
+                   or (not name.isascii() and name in COMMANDS[key].description)),
+                  key=lambda key: (key != canonical, not key.startswith(name)))
 
 
 class Prompt(TextArea):
@@ -273,8 +290,8 @@ class Composer(Vertical):
 
     def compose(self):
         yield OptionList(id="completion", compact=True)
-        yield Prompt(id="message", placeholder="输入消息 · / 命令 · @ 成员", highlight_cursor_line=False)
-        yield Static("Enter 发送  ·  Shift+Enter 换行  ·  / 命令  ·  @ 成员  ·  Tab 看板", id="prompt-hint", markup=False)
+        yield Prompt(id="message", placeholder="输入消息，或用 @ 指定成员", highlight_cursor_line=False)
+        yield Static("/ 命令    @ 成员    Tab 看板    Shift+Enter 换行    F1 帮助", id="prompt-hint", markup=False)
 
     def on_mount(self):
         self.menu.display = False
@@ -300,10 +317,19 @@ class Composer(Vertical):
 
     @on(TextArea.Changed)
     def prompt_changed(self):
-        self.prompt.styles.height = min(8, self.prompt.document.line_count + 2)
+        self.fit_prompt()
         if self.prompt.text != self.recalled:
             self.history_index = None
         self.refresh_completion()
+
+    def fit_prompt(self):
+        lines = self.prompt.wrapped_document.height
+        self.prompt.styles.height = min(8, max(1, lines) + 2)
+
+    def on_resize(self):
+        if self.is_mounted:
+            self.call_after_refresh(self.fit_prompt)
+            self.refresh_completion()
 
     @on(TextArea.SelectionChanged)
     def refresh_completion(self):
@@ -314,23 +340,28 @@ class Composer(Vertical):
         if key != self.dismissed:
             self.dismissed = None
         suggestions = self.matches(prompt.text, position) if key != self.dismissed and not prompt.selected_text else []
-        if self.menu_state == (key, suggestions):
+        available = self.size.width or self.app.size.width
+        if self.menu_state == (key, suggestions, available):
             return
-        self.menu_state = (key, suggestions)
+        self.menu_state = (key, suggestions, available)
         self.suggestions = suggestions
         width = min(24, max((cell_len(item.label) for item in suggestions), default=0))
         options = []
         for item in suggestions:
             label = plain(item.label)
             gap = " " * (max(0, width - cell_len(label)) + 2)
-            options.append(Option(Text.assemble((label, "bold"), (gap + plain(item.hint), "dim"))))
+            hint = " ".join(plain(item.hint).split())
+            space = max(0, available - cell_len(label + gap) - 6)
+            if space and cell_len(hint) > space:
+                hint = set_cell_size(hint, space - 1) + "…"
+            options.append(Option(Text.assemble((label, "bold"), gap + hint if space else "", no_wrap=True)))
         self.menu.set_options(options)
         self.menu.highlighted = 0 if suggestions else None
         self.size_completion_menu()
         self.menu.display = bool(suggestions)
         self.query_one("#prompt-hint", Static).update(
             "↑↓ 选择  ·  Tab 补全  ·  Enter 确认  ·  Esc 收起" if suggestions
-            else "Enter 发送  ·  Shift+Enter 换行  ·  / 命令  ·  @ 成员  ·  Tab 看板"
+            else "/ 命令    @ 成员    Tab 看板    Shift+Enter 换行    F1 帮助"
         )
 
     def size_completion_menu(self):
@@ -343,15 +374,11 @@ class Composer(Vertical):
             name, space, argument = value[1:].partition(" ")
             if not space:
                 name = name.lower()
-                alias_set = {COMMAND_ALIASES[alias] for alias in COMMAND_ALIASES if name and alias.startswith(name)}
                 canonical = resolve_command_name(name)
-                matched = sorted(
-                    (key for key in COMMANDS if key.startswith(name) or key in alias_set),
-                    key=lambda key: key != canonical,
-                )
+                matched = command_matches(name)
                 items = [Completion(f"/{key}", COMMANDS[key].description,
                                     f"/{key}" + (" " if COMMANDS[key].arguments else ""),
-                                    not COMMANDS[key].arguments or (key == canonical and COMMANDS[key].optional))
+                                    not COMMANDS[key].arguments or key in ("model", "board") or (key == canonical and COMMANDS[key].optional))
                          for key in matched]
                 if self.extra_skills:
                     for sname, sdesc in self.extra_skills:

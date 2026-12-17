@@ -54,6 +54,7 @@ jobs:
           python tests/test_cli_updater.py
           python tests/test_cli_installer_and_website.py
           python tests/test_cli_account.py
+          python tests/test_terminal_keyboard.py
           python tests/test_host_switch.py
       - name: Verify contact and room sharing commands against the local backend
         working-directory: tests
