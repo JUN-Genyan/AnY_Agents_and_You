@@ -1,5 +1,76 @@
 # AnY 交接摘要
 
+## AnY 2.8.86 / CLI 2.8.76 · 终端键盘交互重设计（2026-12-17）
+
+[产品源码 dd41bef](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/dd41bef94c8b076dc75f8049872ce82c8d7b2c05) · [官网清单 617095f](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/617095fb0efa8ad88862ccf0fd077b1e79aea63d) · [CLI 使用说明](CLI.md) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
+
+- 首页直接输入关键字或 `/`，方向键选中，Enter 打开。Alt+A 归档，Alt+X 删除。启动动画改为 `ANY_SPLASH=1` 开启。会话里 Tab 切换看板，有候选时补全，弹窗内切换控件。110 列起并排显示。F5 或 `/board settings` 自选栏目，存放于本机 CLI 目录的 `board.json`，审批信息始终显示。F9 展开论道。消息标题、正文和成员信息增加留白。字体与物理行高沿用用户的终端设置。
+- F4 将账号概览、主机授权和云登录分开。已登录时用左右键切换，设备列表隐藏完整 ID，Enter 查看详情，撤权确认默认选取消。未更改服务端权限、API 3 或运行时 ABI 3。桌面和便携版沿用图形界面，Linux 沿用 CLI 和源码入口。
+- 首个候选 2.8.85 / CLI 2.8.75 因看板配置读取的异常处理检查未通过，未切换正式下载。修正版区分首次使用和文件异常，配置损坏时保留原文件并记录警告。
+- [产品 CI](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49972693583) 在 Windows、Ubuntu、macOS arm64 和 x86_64 各 833 项，跳过 3，失败模块 0。[CLI 安装与交互验证](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49972693840) 四平台通过。逐文件回归包含 CLI 主测试、账号、主机切换、更新器、安装器、成员端和键盘测试。解包候选 CLI 核对 9 个终端模块与业务包一致，Textual 模拟会话通过 60×18、80×24、109×25、110×26、145×34 五档尺寸。未使用真实云账号执行撤权，未逐个测试终端模拟器和中文输入法。
+- 本机原用户环境下，端口发现测试首次加载 Agent 注册表耗时 4.58 秒，超过 1 秒探测时限。预加载和隔离 Windows 用户目录分别复测该文件均 12/12 通过。保留此冷启动风险，未改端口探测逻辑。截图中的 WinError 267 未独立复现。
+- [Windows 构建](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49972695471) 和 [Windows 发布](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49973732722) 通过，含核心、Electron 壳、便携版、成员连接端、安装卸载、从 2.8.84 覆盖升级及数据保留。沿用未签名下载渠道。MSIX 仅构建和运行测试，未提交应用商店。[双架构 macOS 构建](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49972701200) 验证 DMG 挂载、安装及窗口启动退出，[macOS 发布](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49973602533) 通过，使用临时签名，未获 Apple 公证。
+- [业务包](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49972693951) 与 [macOS Python 及 MCP](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49973430573) 已发布。四个 GitHub Release 的 21 份附件逐个回读核对大小和 SHA-256。[Pages 部署及验收](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/49974369555) 成功。另从官网回读首页、下载页、CLI 文档、支持页、更新清单和下列 8 份文件，核对 CLI 归档与本地按标签生成的文件一致，其余各包与 Release 哈希一致。
+
+### 官网下载核验
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-Setup-2.8.86.exe` | 157906424 | `b926a3a65c7a7ca4fbdc047707c1061e363a5c2fae83cef5a17bf072a9547cbb` |
+| `AnY-Portable-2.8.86.exe` | 16290786 | `2edfa1037c04fcf4f1d44d8bdf75fd9ea8ac525fd931dd958f6dd5433b5c2580` |
+| `AnY-App-2.8.86.zip` | 1680164 | `2bea018a1f12c5b3c1905e6a88ea5143308258e093b26aa7177c95b4ec24da01` |
+| `any-cli-dd41bef94c8b076dc75f8049872ce82c8d7b2c05.tar.gz` | 1152843 | `b9d9caebdd8fd6543fdc2bae15bf14c4ecfa2854295fcc635e1acecbaca4b5c9` |
+| `AnY-macOS-arm64.dmg` | 138322596 | `333061061524417cbd4de868246d93db742ebc685a25e03e571e2944f67396ce` |
+| `AnY-macOS-x86_64.dmg` | 145060864 | `1ce33bddea3111c44d2026586b1958ebd61a8283641aaaeb5de83fd8d995b547` |
+| `AnY-2.8.86-macOS-Python.zip` | 2874478 | `a88817964f1736889b0c6436f0f4b3bf4e0c2e2b9d8e0ea7c9a9203b9dcc1e35` |
+| `AnY-MCP.zip` | 29692 | `94926fe25de1dfb3c98b140ae6665f6b8ceeeb16ca620892d1b877db88d30433` |
+
+<details>
+<summary>GitHub Release 附件核验</summary>
+
+[v2.8.86-unsigned-windows](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.86-unsigned-windows)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.86-win64.zip` | 16038683 | `591e726d4c858db80c94c20965a2db5088272ab9917c632bdee89be69bede7e2` |
+| `AnY-App-2.8.86.zip` | 1680164 | `2bea018a1f12c5b3c1905e6a88ea5143308258e093b26aa7177c95b4ec24da01` |
+| `AnY-Desktop-2.8.86-win64.zip` | 176102054 | `1ed7f68975e2c318364552c91f68064e04007f2e1351375ca4b9fb1e060f82a9` |
+| `AnY-Member-2.8.86.zip` | 468315 | `89351ca4bc5159d26e10e56e77990fce749479886687376a2900d669d1a6f6ff` |
+| `AnY-Portable-2.8.86.exe` | 16290786 | `2edfa1037c04fcf4f1d44d8bdf75fd9ea8ac525fd931dd958f6dd5433b5c2580` |
+| `AnY-Setup-2.8.86.exe` | 157906424 | `b926a3a65c7a7ca4fbdc047707c1061e363a5c2fae83cef5a17bf072a9547cbb` |
+| `build-report-2.8.86.json` | 2371 | `ba0ddcc114ef04672ae6097ea1b75b00a348bf2e5ee69b3959becebb24e5a437` |
+| `SHA256SUMS-2.8.86.txt` | 538 | `636629580c5fc6790f6e8f4fb63bd502465f45bbeb14365fc1a541775b470449` |
+
+[v2.8.86-bundle](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.86-bundle)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-App-2.8.86.zip` | 1680164 | `2bea018a1f12c5b3c1905e6a88ea5143308258e093b26aa7177c95b4ec24da01` |
+| `AnY-App-2.8.86.zip.sha256` | 86 | `f0f634a42818986143caeae0f75b47db72be348be1a3a64a441e3c795d393ec2` |
+
+[v2.8.86-macos-electron](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.86-macos-electron)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.86-macOS-arm64.dmg` | 138322596 | `333061061524417cbd4de868246d93db742ebc685a25e03e571e2944f67396ce` |
+| `AnY-2.8.86-macOS-arm64.zip` | 133603798 | `fd491d55a95713a070aaf1024834675b7abf82ccfafcdecd7358e67370e6ee69` |
+| `AnY-2.8.86-macOS-Python.zip` | 2874478 | `a88817964f1736889b0c6436f0f4b3bf4e0c2e2b9d8e0ea7c9a9203b9dcc1e35` |
+| `AnY-2.8.86-macOS-x86_64.dmg` | 145060864 | `1ce33bddea3111c44d2026586b1958ebd61a8283641aaaeb5de83fd8d995b547` |
+| `AnY-2.8.86-macOS-x86_64.zip` | 140370519 | `a9b5de39cc69470bbb2299a491fe1f8b2f682d50b9e7228be67aa242c4a4e0df` |
+| `build-report-2.8.86-macOS-Electron.json` | 1121 | `42fa89f53626fd4a70f6ca1d75293332e291c74e2396dca4ef580ce2fe85dd94` |
+| `SHA256SUMS-2.8.86.txt` | 468 | `a4903dcd9ff7303402e6bce78d7d13174dbadd8b538c5d8f375a32d4533faa9d` |
+
+[v2.8.86](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.86)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.86-macOS-Python.zip` | 2874478 | `a88817964f1736889b0c6436f0f4b3bf4e0c2e2b9d8e0ea7c9a9203b9dcc1e35` |
+| `AnY-MCP-2.8.86.zip` | 29692 | `94926fe25de1dfb3c98b140ae6665f6b8ceeeb16ca620892d1b877db88d30433` |
+| `build-report-2.8.86-macOS-Python.json` | 435 | `93daa85995548caf6f7d6d853c6e07ee13d36757652eb1b91709bcce80ded418` |
+| `SHA256SUMS-2.8.86.txt` | 283 | `d58c325cba6b5611d95ecf8b22feb3e6e1d5591d8c08eb673a02ac5f2493e561` |
+
+</details>
+
 ## AnY 2.8.84 / CLI 2.8.74 · 阶段三（2026-12-16）
 
 [产品源码 73916ed](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/73916ed) · [官网清单 f2521a0](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/f2521a0) · [逐里程碑文件、验证命令和附件校验表](ARCHITECTURE_PHASE3_2026-12-16.md) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
