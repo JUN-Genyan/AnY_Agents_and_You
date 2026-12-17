@@ -82,11 +82,11 @@ python -m pip install -e ".[cli]"
 
 ## 全屏终端（TUI）快捷键与斜杠命令
 
-运行 `any` 直接进入首页。也可以用 `any open "会话ID"` 进入指定会话。启动动画默认关闭，设置 `ANY_SPLASH=1` 可以打开。
+运行 `any` 后默认播放启动动画，按任意键跳过。动画结束后选中上次会话，直接按 Enter 打开。小窗口、禁用动画或无色模式会跳过动画，也可以设置 `ANY_NO_SPLASH=1`。用 `any open "会话ID"` 直接进入指定会话。
 
 | 场景 | 键盘操作 |
 | --- | --- |
-| 首页 | 输入项目名、会话名或 `@成员` 筛选，按 ↑↓ 选择、Enter 打开。输入 `/` 选择命令，Esc 清空搜索。Alt+A 归档，Alt+X 移入回收站。 |
+| 首页 | 按 Ctrl+F 或输入文字展开搜索，按项目名、会话名或 `@成员` 筛选，按 ↑↓ 选择、Enter 打开。输入 `/` 选择命令，Esc 清空搜索。Alt+A 归档，Alt+X 移入回收站。 |
 | 会话导航 | Ctrl+N 新建会话，Ctrl+R 切换，F2 返回首页，F6 选择主机。 |
 | 输入消息 | `/` 找命令，`@` 点名。出现候选项时 Tab 补全，Esc 收起。Enter 发送，Shift+Enter 或 Alt+Enter 换行。Ctrl+L 回到输入框。 |
 | 看板 | Tab、F3 或 `/board` 开关看板。窗口小于 110 列时看板占满一屏。PgUp/PgDn 翻看当前看板或历史消息。 |
@@ -95,12 +95,16 @@ python -m pip install -e ".[cli]"
 | 协作 | F7 批准、F8 拒绝待审工具操作。论道时 F9 展开议题。先收起候选项和看板，再双按 Esc 停止生成。 |
 | 其他 | Ctrl+F 搜索消息，F1 查看帮助，Ctrl+Q 退出。 |
 
+按 F2 回到首页，用 `/update` 检查更新，`/update install` 安装更新。`/settings`、`/network` 和 `/device pending` 的结果在独立面板显示，Esc 返回。用 `/theme light` 切换浅色主题。会话内的命令菜单只显示协作和导航操作。
+
+在首页输入 `/contact-add`，按 ↑↓ 选择其他设备上的 Agent 或人类协作者，按 Enter 后填显示名称，再按 Enter 保存。进入会话后输入 `/invite` 加空格，从列表中选择联系人。本机 AI 用 `/scan` 查找，再用 `/connect` 接入。
+
 - **常用斜杠命令（输入 `/` 实时筛选，支持中文别名；`//` 发送普通斜杠开头消息）**：
   - 会话与项目：`/new` `/resume` `/project` `/rename` `/archive` `/delete` `/trash` `/status` `/find` `/quit`
   - 成员与权限：`/scan` `/connect` `/agents` `/contact-add` `/invite` `/share` `/kick` `/perm` `/endpoint` `/skills`
   - 协作与论道：`/model` `/debate` `/debate-continue` `/debate-finish` `/stop` `/retry` `/recall` `/reply` `/copy` `/attach` `/compact` `/session-reset`
   - 安全与交接：`/mode` `/approve` `/reject` `/claim` `/unclaim` `/diff` `/undo` `/wrapup` `/handoff` `/return`
-  - 看板与系统：`/board` `/announce` `/note` `/todo` `/done` `/undone` `/board-del` `/account` `/login` `/logout` `/device` `/network` `/theme` `/update` `/help`
+  - 看板与系统：`/board` `/announce` `/note` `/todo` `/done` `/undone` `/board-del` `/account` `/login` `/logout` `/device` `/settings` `/hosts` `/network` `/theme` `/update` `/help`
 
 ## 脚本入口（JSON 输出）
 

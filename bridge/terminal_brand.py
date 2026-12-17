@@ -5,7 +5,10 @@ import logging
 import time
 from functools import lru_cache
 
+from rich.segment import Segment
+from rich.style import Style
 from rich.text import Text
+from textual.filter import LineFilter
 from textual.app import ComposeResult
 from textual.containers import Center, Vertical
 from textual.screen import Screen
@@ -44,6 +47,44 @@ TERMINAL_ANSI_THEME = Theme(
     warning="ansi_yellow", error="ansi_red", foreground="ansi_default",
     background="ansi_default", surface="ansi_default", panel="ansi_bright_black",
 )
+
+# RichLog keeps rendered segments across theme changes. Translate their brand
+# colors at paint time so that history, live output and the sidebar switch together.
+_LIGHT_COLORS = {
+    PAPER: "#1d2835", SILVER: "#24546a", GOLD: "#795000", CORAL: "#913715",
+    RED: "#a42731", MINT: "#136046", MUTED_TEXT: "#455565",
+}
+
+
+@lru_cache(maxsize=1024)
+def _light_style(style, background):
+    bg = style.bgcolor.get_truecolor() if style.bgcolor else background
+    if bg.hex == RAISED:
+        style += Style(bgcolor="#eaf0f4")
+    elif sum(bg) < 510:
+        # Keep dark code blocks, reverse badges and the splash artwork intact.
+        return style
+    if style.color:
+        rgb = style.color.get_truecolor()
+        color = _LIGHT_COLORS.get(rgb.hex)
+        if not color and (rgb.red * 299 + rgb.green * 587 + rgb.blue * 114) > 90000:
+            # Member colors can be arbitrary, including white or bright cyan.
+            scale = 90 / max(rgb)
+            color = "#" + "".join(f"{int(v * scale):02x}" for v in rgb)
+        if color:
+            return style + Style(color=color, dim=False)
+    return style
+
+
+class LightContrast(LineFilter):
+    def apply(self, segments, background):
+        rgb = background.rich_color.get_truecolor()
+        return [Segment(text, _light_style(style, rgb) if style else style, control)
+                for text, style, control in segments]
+
+
+LIGHT_CONTRAST = LightContrast()
+
 
 # Logo geometry in the SVG's 256-space (design/brand/any-logo-t2).
 # The brand A is vertically squashed (x0.85 around y=105): apex y 44 -> 53.15, crossbar
@@ -252,7 +293,9 @@ class Splash(Screen):
             logger.exception("Failed to update terminal splash")
 
     def on_key(self, event):
-        self.dismiss()
+        event.stop()
+        event.prevent_default()
+        self.dismiss(event.character if event.is_printable and not event.character.isspace() else None)
 
     def on_click(self, event):
         self.dismiss()
@@ -262,7 +305,7 @@ class Splash(Screen):
 
 
 def splash_enabled(app):
-    if os.environ.get("ANY_NO_SPLASH") or os.environ.get("ANY_SPLASH") != "1":
+    if os.environ.get("ANY_NO_SPLASH") or os.environ.get("ANY_SPLASH") == "0":
         return False
     if getattr(app, "no_color", False) or app.animation_level == "none":
         return False

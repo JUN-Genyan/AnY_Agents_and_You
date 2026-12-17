@@ -29,7 +29,6 @@ from .terminal_brand import (
     GOLD,
     MINT,
     MUTED_TEXT,
-    RED,
     SILVER,
 )
 from .terminal_filter import parse_room_filter_query as parse_room_filter_query
@@ -37,6 +36,7 @@ from .terminal_input import COMMANDS, Completion, Composer, plain, resolve_comma
 from .terminal_modals import (
     CLI_EFFORT_LABELS,
     ConfirmModal,
+    ContactForm,
     CreateForm,
     DebateForm,
     HelpModal,
@@ -62,6 +62,9 @@ def action_show_projects(self: "AnYTerminal"):
         with suppress(Exception):
             rooms.highlighted = rooms.get_option_index(previous)
     self.focus_main()
+    if self.pending_result:
+        result, self.pending_result = self.pending_result, None
+        self.show_result(*result)
 
 
 def action_switch_to_rooms(self: "AnYTerminal"):
@@ -138,7 +141,7 @@ def _refresh_details_layout(self: "AnYTerminal"):
 
 def focus_main(self: "AnYTerminal"):
     if self.room is None:
-        self.query_one("#home-search").focus()
+        self.query_one("#rooms").focus()
     elif self.show_details and self.query_one("#layout").has_class("narrow"):
         self.query_one("#board-scroll").focus()
     else:
@@ -153,12 +156,12 @@ def action_compose_message(self: "AnYTerminal"):
 
 
 def action_help(self: "AnYTerminal"):
-    self.push_screen(HelpModal())
+    self.push_screen(HelpModal(home=self.room is None))
 
 
 def action_find_in_room(self: "AnYTerminal"):
     if self.room is None:
-        self.action_resume()
+        self.start_home_search()
         return
     self.action_compose_message()
     self.composer.set_text("/find ")
@@ -345,6 +348,8 @@ def argument_values(self: "AnYTerminal", command, args, index, participants):
     if command == "connect" and index == 1:
         return {"cli": "原生命令行", "acp": "Agent Client Protocol"}, ""
     if index == 0:
+        if command == "settings":
+            return {"list": "查看所有设置", "get": "查看字段", "set": "修改字段"}, " "
         if command == "board":
             return {"settings": "设置看板显示内容"}, ""
         if command == "mode":
@@ -399,16 +404,25 @@ def send_message(self: "AnYTerminal", event):
         self.composer.set_text("")
         local[command]()
         return
+    if command in ("update", "settings", "network", "device", "trash", "agents", "scan", "connect", "contact-add") and self.room:
+        self.composer.set_text("")
+        self.action_show_projects()
     if command == "agents":
         self.submit("/api/agents", None, draft=event.text)
         return
     if command == "contact-add":
+        def add_contact(selection):
+            if selection:
+                kind, name = selection
+                self.submit("/api/agents/add", {"spec": external_contact(name, kind)}, draft=event.text)
+
         parts = argument.split(maxsplit=1)
-        if len(parts) != 2 or parts[0] not in ("agent", "user"):
-            self.notify("用法 /contact-add agent 名称 或 /contact-add user 名称", severity="warning")
-            return
-        spec = external_contact(parts[1], parts[0])
-        self.submit("/api/agents/add", {"spec": spec}, draft=event.text)
+        kind = parts[0] if parts and parts[0] in ("agent", "user") else ""
+        if kind and len(parts) == 2:
+            add_contact(parts)
+        else:
+            self.composer.set_text("")
+            self.push_screen(ContactForm(kind, "" if kind else argument), add_contact)
         return
     if command == "scan":
         self.submit("/api/discovery/scan", {}, draft=event.text)
@@ -419,6 +433,12 @@ def send_message(self: "AnYTerminal", event):
         return
     if command == "connect":
         parts = argument.split()
+        if not parts:
+            if self.discovered:
+                self.start_home_search("/connect ")
+            else:
+                self.submit("/api/discovery/scan", {}, draft=event.text)
+            return
         if len(parts) != 2 or parts[1] not in ("cli", "acp"):
             self.notify("用法 /connect ID cli 或 /connect ID acp。先用 /scan 查找程序。", severity="warning")
             return
@@ -454,6 +474,14 @@ def send_message(self: "AnYTerminal", event):
         self.composer.set_text("")
         self.run_cli_update(install=(sub == "install"))
         return
+    if command == "theme":
+        self.composer.set_text("")
+        self._switch_theme(argument.strip().lower())
+        return
+    if command == "trash":
+        self.composer.set_text("")
+        self._run_trash(argument.strip())
+        return
     if not self.room:
         self.notify("请先选择或创建会话。", severity="warning")
         return
@@ -476,10 +504,6 @@ def send_message(self: "AnYTerminal", event):
     if command == "skills":
         self.composer.set_text("")
         self.show_skills(argument.strip().lstrip("@"))
-        return
-    if command == "theme":
-        self.composer.set_text("")
-        self._switch_theme(argument.strip().lower())
         return
     if command == "find":
         self.composer.set_text("")
@@ -517,10 +541,6 @@ def send_message(self: "AnYTerminal", event):
     if command == "diff":
         self.composer.set_text("")
         self._run_diff(argument.strip())
-        return
-    if command == "trash":
-        self.composer.set_text("")
-        self._run_trash(argument.strip())
         return
     if command == "claim":
         self._run_claim(argument.strip(), draft=event.text)
@@ -731,7 +751,7 @@ async def _run_host_command(self: "AnYTerminal", command, argument):
         if {"list": 1, "get": 2, "set": 3}.get(parts[0]) != len(parts):
             raise CliError("用法 /settings list | get 字段 | set 字段 值")
         result = await asyncio.to_thread(settings_result, self.client, *parts)
-        self.write(settings_text(result), SILVER)
+        self.show_result("主机设置", settings_text(result))
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -751,7 +771,7 @@ async def _poll_pending_devices(self: "AnYTerminal"):
             continue
         self._seen_pending_devices.add(rid)
         label = plain(req.get("label") or "新设备")
-        self.notify(f"设备「{label}」正在请求登录，输入 /device approve {rid} <6位验证码> 或 /device pending 查看。",
+        self.notify(f"设备「{label}」正在请求登录，按 F2 返回首页，输入 /device pending 查看。",
                     title="设备用户登录请求", markup=False, timeout=15)
 
 
@@ -764,11 +784,11 @@ async def _run_device_command(self: "AnYTerminal", argument: str):
             res = await self.request("/api/devices/pending")
             reqs = res.get("requests") or []
             if not reqs:
-                self.write("当前没有待审批的设备登录请求。", MUTED_TEXT)
+                self.show_result("设备登录", "当前没有待审批的设备登录请求。")
                 return
             lines = [f"{target_label(self.client)} · /device approve <请求ID或配对ID> <6位码> [--replace]"]
             lines.extend(pending_line(req) for req in reqs)
-            self.write("\n".join(lines), SILVER)
+            self.show_result("设备登录", "\n".join(lines))
             return
         if sub in ("approve", "批准") and len(parts) >= 2:
             replace = parts[-1] == "--replace"
@@ -779,11 +799,11 @@ async def _run_device_command(self: "AnYTerminal", argument: str):
                                           params[1] if len(params) > 1 else "", replace="__auto__" if replace else "")
             dev = res.get("device") or {}
             verb = "已替换并重连设备" if res.get("replaced") else "已允许新设备登录"
-            self.write(f"{verb}：「{dev.get('label', '我的设备')}」（{dev.get('id', '')}）", MINT)
+            self.show_result("设备登录", f"{verb}：「{dev.get('label', '我的设备')}」（{dev.get('id', '')}）")
             return
         if sub in ("reject", "拒绝") and len(parts) >= 2:
             await self.request("/api/devices/pending/reject", {"id": parts[1]})
-            self.write(f"已拒绝设备登录请求：{parts[1]}", SILVER)
+            self.show_result("设备登录", f"已拒绝设备登录请求：{parts[1]}")
             return
         self.notify("用法 /device pending | /device approve [请求ID或配对ID] <6位验证码> [--replace] | /device reject <请求ID>", severity="warning")
     except CliError as error:
@@ -807,7 +827,7 @@ async def _run_network_command(self: "AnYTerminal"):
         hint = res.get("hostname_hint")
         if isinstance(hint, dict) and hint.get("message"):
             lines.append(f"提示：{hint['message']}")
-        self.write("\n".join(lines), SILVER)
+        self.show_result("网络与访问", "\n".join(lines))
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -823,17 +843,17 @@ async def _run_trash(self: "AnYTerminal", argument: str):
                 self.notify(plain(res.get("error") or "恢复失败"), severity="warning", markup=False)
                 return
             self.render_rooms(await self.request("/api/rooms"), force=True)
-            self.write(f"已从回收站恢复会话：{tid}", MINT)
+            self.show_result("回收站", f"已从回收站恢复会话：{tid}")
             return
         payload = await self.request("/api/rooms")
         trash = payload.get("trash") or []
         if not trash:
-            self.write("回收站为空。", MUTED_TEXT)
+            self.show_result("回收站", "回收站为空。")
             return
         lines = ["回收站会话（输入 /trash restore <ID> 恢复）："]
         for row in trash[:20]:
             lines.append(f"  · {row.get('id')}  ·  {row.get('title') or '未命名'}")
-        self.write("\n".join(lines), SILVER)
+        self.show_result("回收站", "\n".join(lines))
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -1394,11 +1414,12 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
             self.render_rooms(await self.request("/api/rooms"))
             self.action_compose_message()
         elif path == "/api/agents":
-            self.write("\n".join(f"{a['id']}  ·  {a['label']}  ·  {'启用' if a['enabled'] else '未启用'}"
-                                 for a in result["agents"]) or "没有已配置的联系人。", "cyan")
+            self.show_result("联系人", "\n".join(f"{a['id']}  ·  {a['label']}  ·  {'启用' if a['enabled'] else '未启用'}"
+                                 for a in result["agents"]) or "没有已配置的联系人。")
         elif path == "/api/agents/add":
             contact = data["spec"]["id"]
-            self.write(f"已添加联系人 {contact}\n用 /invite {contact} 加入会话。", "cyan")
+            label = data["spec"]["label"]
+            self.show_result("联系人", f"已添加联系人「{label}」\n\n进入会话，输入 /invite 后按空格，选择「{label}」并确认。\n也可直接输入 /invite {contact}")
             if self.room:
                 selected = self.room
                 state = await self.request(room_path(selected, "state"))
@@ -1420,9 +1441,11 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
                 if modes:
                     self.discovered[item["id"]] = item["label"]
                     lines.append(f"{item['id']}  ·  {item['label']}  ·  {' / '.join(modes)}")
-            self.write("\n".join(lines) or "没有发现可直连的本机 CLI 或 ACP 程序。", "cyan")
+            if lines:
+                lines.extend(["", "在首页输入 /connect 后按空格，选择程序与接入方式。"])
+            self.show_result("本机接入", "\n".join(lines) or "没有发现可直连的本机 CLI 或 ACP 程序。")
         elif path == "/api/discovery/connect":
-            self.write(f"{result['id']}  ·  {result.get('msg') or '接入成功'}\n用 /invite {result['id']} 加入当前会话。", "cyan")
+            self.show_result("本机接入", f"{result['id']}  ·  {result.get('msg') or '接入成功'}\n用 /invite {result['id']} 加入会话。")
             if self.room:
                 selected = self.room
                 state = await self.request(room_path(selected, "state"))
@@ -1445,18 +1468,18 @@ async def run_cli_update(self: "AnYTerminal", *, install: bool):
     if self.updating_cli:
         return
     self.updating_cli = True
-    self.write("正在检查 AnY CLI 更新（与桌面端更新独立）…", "dim")
+    self.notify("正在检查 AnY CLI 更新…", timeout=1)
     try:
         result = await asyncio.to_thread(cli_updater.check)
         state = result.get("state")
         if state == "error":
             msg = f"检查 AnY CLI 更新失败：{result.get('error') or '请检查网络后重试'}"
-            self.write(msg, RED)
+            self.show_result("AnY CLI 更新", msg)
             self.notify(plain(msg), severity="error", markup=False)
             return
         if state != "available":
             msg = f"AnY CLI 当前已是最新版本（v{result.get('current')}，独立于桌面端更新）。"
-            self.write(msg, "cyan")
+            self.show_result("AnY CLI 更新", msg)
             return
 
         notes = f"\n{result['notes']}" if result.get("notes") else ""
@@ -1466,10 +1489,7 @@ async def run_cli_update(self: "AnYTerminal", *, install: bool):
                 if result.get("can_install")
                 else "\n当前为源码运行模式，请在源码目录执行 git pull 更新。"
             )
-            self.write(
-                f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）{notes}{hint}",
-                GOLD,
-            )
+            self.show_result("AnY CLI 更新", f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）{notes}{hint}")
             return
 
         if not result.get("can_install") or not result.get("release"):
@@ -1477,20 +1497,20 @@ async def run_cli_update(self: "AnYTerminal", *, install: bool):
                 f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）。\n"
                 "当前不是通过官方终端安装脚本部署的环境，请在源码目录执行 git pull 更新。"
             )
-            self.write(msg, CORAL)
+            self.show_result("AnY CLI 更新", msg)
             return
 
-        self.write(f"正在下载并安装 AnY CLI v{result['latest']}…", "cyan")
+        self.notify(f"正在下载并安装 AnY CLI v{result['latest']}…")
         installed = await asyncio.to_thread(cli_updater.install_update, result["release"])
         msg = (
             f"AnY CLI 已更新至 v{installed['installed']}（{installed['commit'][:7]}），桌面端未受影响。\n"
             "退出后重新运行 any 即可启用新版（可输入 /quit 退出）。"
         )
-        self.write(msg, MINT)
+        self.show_result("AnY CLI 更新", msg)
         self.notify("AnY CLI 更新完成，重新运行 any 即可生效。", timeout=6)
     except Exception as error:
         msg = f"AnY CLI 更新失败：{error}"
-        self.write(msg, RED)
+        self.show_result("AnY CLI 更新", msg)
         self.notify(plain(msg), severity="error", markup=False)
     finally:
         self.updating_cli = False

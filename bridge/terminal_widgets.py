@@ -31,7 +31,7 @@ from .terminal_brand import (
     SILVER,
 )
 from .terminal_filter import parse_room_filter_query as parse_room_filter_query
-from .terminal_input import COMMANDS, command_matches, plain
+from .terminal_input import COMMANDS, HOME_COMMANDS, command_matches, plain, resolve_command_name
 from .terminal_filter import filter_tui_rooms
 
 if TYPE_CHECKING:
@@ -161,7 +161,9 @@ def transcript_entry(message, agents, colors, members):
         title = Text.assemble(("✦ 论道总结", f"bold {GOLD}"), (f" · 由 {name} 综合结论", f"dim {PAPER}"))
         if time_str:
             title.append("  " + time_str, style=MUTED_TEXT)
-        return Padding(Group(title, Padding(content, (1, 0, 0, 2))), (0, 0, 1, 0))
+        end = Text("─ 论道总结结束  ·  " + name, style=f"bold {GOLD}")
+        block = Barred(Group(title, Padding(content, (1, 1, 1, 0)), end), prefix="┃ ", style=GOLD)
+        return Padding(block, (0, 0, 1, 0))
     header = Text.assemble((f"● {name}", f"bold {color}"), (" · AI", f"dim {GOLD}"))
     if name.casefold() != speaker.casefold():
         header.append(f"  @{plain(speaker)}", style=f"dim {MUTED_TEXT}")
@@ -354,17 +356,30 @@ def render_rooms(self: "AnYTerminal", payload, *, force=False):
         return
     self.rooms, self.projects = rooms, projects
     groups = {p["id"]: p["name"] for p in projects}
-    query = self.query_one("#home-search", Input).value.strip()
+    raw = self.query_one("#home-search", Input).value.lstrip()
+    query = raw.strip()
     commands = query.startswith("/")
+    self.query_one("#home-tools").set_class(bool(query), "hidden")
     self.query_one("#projects-heading", Label).update("快捷命令" if commands else "搜索结果" if query else "项目与会话")
     self.query_one("#home-help", Static).update(
         "↑↓ 选择    Tab 补全    Enter 执行    Esc 返回" if commands else
-        "↑↓ 选择    Enter 打开    / 命令    F4 账号    F6 主机    F1 帮助")
+        "↑↓ 选择    Enter 打开    Esc 返回" if query else
+        "↑↓ 选择  Enter 打开  / 命令  输入文字搜索  F4 账号  F6 主机")
     if commands:
-        matches = command_matches(query[1:], home=True)
-        widget.set_options([Option(Text.assemble((f"/{key:<12}", "bold"), COMMANDS[key].description), id="/" + key)
-                            for key in matches] or [Option("没有匹配的命令 · Esc 清空", disabled=True)])
-        widget.highlighted = 0 if matches else None
+        name, space, argument = raw[1:].partition(" ")
+        key = resolve_command_name(name)
+        choices = []
+        if not space:
+            choices = [Option(Text.assemble((f"/{cmd:<15}", "bold"), COMMANDS[cmd].description), id="/" + cmd)
+                       for cmd in command_matches(name, home=True)]
+        elif key in HOME_COMMANDS:
+            spec = COMMANDS[key]
+            candidates = self.complete_argument(key, argument)
+            choices = [Option(Text.assemble((f"{c.label:<16}", "bold"), c.hint), id=c.value) for c in candidates]
+            if not choices:
+                choices.append(Option(Text(f"/{key} {spec.arguments}    {spec.description}"), id=query))
+        widget.set_options(choices or [Option("没有匹配的命令 · Esc 返回", disabled=True)])
+        widget.highlighted = 0 if choices else None
         return
     if query:
         rooms = filter_tui_rooms(rooms, groups, query)

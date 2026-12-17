@@ -108,8 +108,12 @@ class CojamCliTest(unittest.TestCase):
             app = AnYTerminal(LocalClient(self.port), meeting.id)
             async with app.run_test(size=(120, 36)) as pilot:
                 await wait_for(pilot, lambda: app.state.get("title") == "CLI terminal sharing")
-                app.composer.set_text("/contact-add user 终端访友")
+                await pilot.press("f2")
+                app.start_home_search("/contact-add user 终端访友")
+                await pilot.pause()
                 await pilot.press("enter")
+                await wait_for(pilot, lambda: "已添加联系人" in getattr(app.screen, "text", ""))
+                await pilot.press("escape", "enter")
                 await wait_for(pilot, lambda: any(a["label"] == "终端访友" for a in app.state.get("agents", [])))
                 app.composer.set_text("/share https://any.example.test")
                 await pilot.press("enter")
@@ -378,6 +382,7 @@ class CojamCliTest(unittest.TestCase):
 
         asyncio.run(run())
 
+    @patch.dict(os.environ, {"ANY_NO_SPLASH": "1"})
     def test_terminal_create_send_and_receive(self):
         from textual.widgets import Footer, Input, OptionList, RichLog, Static
         from bridge.terminal import AnYTerminal
@@ -431,7 +436,7 @@ class CojamCliTest(unittest.TestCase):
                 await wait_for(pilot, lambda: app.state.get("title") == "终端开会")
                 self.assertTrue(app.state["project"])
                 await pilot.press("f2")
-                self.assertTrue(app.query_one("#home-search", Input).has_focus)
+                self.assertTrue(app.query_one("#rooms", OptionList).has_focus)
                 self.assertIsNone(app.room)
                 await pilot.press("enter")
                 self.assertFalse(app.query_one("#navigation").display)
@@ -442,9 +447,9 @@ class CojamCliTest(unittest.TestCase):
                 app.composer.set_text("/mode")
                 self.assertEqual(app.composer.suggestions[0].label, "/mode")
                 app.composer.set_text("/upd")
-                self.assertEqual([c.label for c in app.composer.suggestions], ["/update"])
-                app.composer.set_text("/update ")
-                self.assertEqual([c.label for c in app.composer.suggestions], ["check", "install"])
+                self.assertFalse(app.composer.suggestions)
+                app.composer.set_text("")
+                await pilot.press("f2")
                 with patch("bridge.cli_updater.check", return_value={
                     "state": "available", "channel": "cli", "current": "2.8.40", "latest": "2.8.41",
                     "commit": "b" * 40, "sha256": "c" * 64, "size": 128, "url": "", "notes": "CLI 新特性",
@@ -453,17 +458,21 @@ class CojamCliTest(unittest.TestCase):
                 }) as cli_check, patch("bridge.cli_updater.install_update", return_value={
                     "state": "installed", "installed": "2.8.41", "commit": "b" * 40,
                 }) as cli_install:
-                    app.composer.set_text("/update")
+                    app.start_home_search("/update")
+                    await pilot.pause()
                     await pilot.press("enter")
-                    await wait_for(pilot, lambda: any("发现 AnY CLI 新版本 v2.8.41" in line.text
-                                                      for line in app.query_one(RichLog).lines))
+                    await wait_for(pilot, lambda: "发现 AnY CLI 新版本 v2.8.41" in getattr(app.screen, "text", ""))
+                    await pilot.press("escape")
                     cli_install.assert_not_called()
-                    app.composer.set_text("/update install")
+                    app.start_home_search("/update install")
+                    await pilot.pause()
                     await pilot.press("enter")
-                    await wait_for(pilot, lambda: any("AnY CLI 已更新至 v2.8.41" in line.text
-                                                      for line in app.query_one(RichLog).lines))
+                    await wait_for(pilot, lambda: "AnY CLI 已更新至 v2.8.41" in getattr(app.screen, "text", ""))
+                    await pilot.press("escape")
                     self.assertEqual(cli_check.call_count, 2)
                     cli_install.assert_called_once()
+                    await pilot.press("enter")
+                    await wait_for(pilot, lambda: app.state.get("title") == "终端开会")
                 app.composer.set_text("/mode")
                 self.assertEqual(app.composer.suggestions[0].label, "/mode")
                 await pilot.press("tab")
@@ -507,14 +516,21 @@ class CojamCliTest(unittest.TestCase):
                       patch.object(web.discovery, "ensure_scanned"),
                       patch.object(web.discovery, "status", return_value=detected),
                       patch.object(web.discovery, "connect", return_value=(True, {"id": "codex", "msg": "测试接入成功"})) as connect):
-                    app.composer.set_text("/scan")
+                    await pilot.press("f2")
+                    app.start_home_search("/scan")
+                    await pilot.pause()
                     await pilot.press("enter")
-                    await wait_for(pilot, lambda: any("Codex  ·  cli" in line.text for line in app.query_one(RichLog).lines))
-                    app.composer.set_text("/connect codex cli")
+                    await wait_for(pilot, lambda: "Codex  ·  cli" in getattr(app.screen, "text", ""))
+                    await pilot.press("escape")
+                    app.start_home_search("/connect codex cli")
+                    await pilot.pause()
                     await pilot.press("enter")
-                    await wait_for(pilot, lambda: any("测试接入成功" in line.text for line in app.query_one(RichLog).lines))
+                    await wait_for(pilot, lambda: "测试接入成功" in getattr(app.screen, "text", ""))
+                    await pilot.press("escape")
                     connect.assert_called_once_with("codex", "codex", False)
                     await wait_for(pilot, lambda: not app.sending)
+                await pilot.press("enter")
+                await wait_for(pilot, lambda: app.state.get("title") == "终端开会")
                 app.composer.set_text("/invite codex")
                 await pilot.press("enter")
                 await wait_for(pilot, lambda: "codex" in app.state.get("participants", []))
@@ -730,7 +746,7 @@ class CojamCliTest(unittest.TestCase):
         self.assertIsNotNone(left, "expected a chrome-ish pixel in the left arm of the Y")
 
     @unittest.skipUnless(importlib.util.find_spec("textual"), "install the cli extra to test the terminal UI")
-    @patch.dict(os.environ, {"ANY_SPLASH": "1"})
+    @patch.dict(os.environ, {"ANY_SPLASH": "", "ANY_NO_SPLASH": ""})
     def test_terminal_splash_shows_and_dismisses_on_key(self):
         from bridge.terminal import AnYTerminal
         from bridge.terminal_brand import Splash
@@ -750,6 +766,7 @@ class CojamCliTest(unittest.TestCase):
         asyncio.run(run())
 
     @unittest.skipUnless(importlib.util.find_spec("textual"), "install the cli extra to test the terminal UI")
+    @patch.dict(os.environ, {"ANY_NO_SPLASH": "1"})
     def test_terminal_left_right_arrows_switch_between_home_and_chat(self):
         from textual.widgets import OptionList
         from bridge.terminal import AnYTerminal

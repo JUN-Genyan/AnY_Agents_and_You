@@ -50,6 +50,7 @@ from .terminal_brand import (
     RAISED,
     RED,
     SILVER,
+    LIGHT_CONTRAST,
     TERMINAL_ANSI_THEME,
     TERMINAL_LIGHT_THEME,
     TERMINAL_THEME,
@@ -62,6 +63,7 @@ from .terminal_input import COMMANDS, Completion, Composer, plain, resolve_comma
 from .terminal_modals import (
     BoardSettings,
     HomeSearch,
+    HomeResult,
     read_board_sections,
     CLI_EFFORT_DESCS,
     CLI_EFFORT_LABELS,
@@ -212,6 +214,7 @@ class AnYTerminal(App):
     #masthead { height: auto; margin: 1 0; }
     #welcome { width: auto; height: 1; padding: 0 2 0 1; }
     #masthead-info { width: 1fr; height: 1; color: $text-muted; text-overflow: ellipsis; }
+    #home-search { display: none; }
     #home-search, #home-search:focus { border: none; border-left: thick $accent;
         background: $surface; padding: 1 2; height: 3; }
     #projects-heading { height: 1; width: 1fr; }
@@ -222,6 +225,8 @@ class AnYTerminal(App):
     #rooms > .option-list--option-highlighted, #completion > .option-list--option-highlighted {
         background: $primary 18%; color: $text; text-style: bold; }
     #layout.wide #rooms > .option-list--option-disabled { padding: 1 1 0 1; }
+    #home-tools { height: 1; padding: 0 1; color: $text-muted; text-overflow: ellipsis; }
+    #home-tools.hidden, #layout.compact #home-tools { display: none; }
     #home-help { height: 1; padding: 0 1; color: $text-muted; text-overflow: ellipsis; }
     #chat { width: 1fr; min-width: 10; }
     #transcript { height: 1fr; min-height: 2; padding: 1 2 0 2; background: $background; overflow-x: hidden; scrollbar-size-vertical: 1; }
@@ -296,6 +301,12 @@ class AnYTerminal(App):
     #splash-tag { width: 34; height: 1; text-align: center; }
     """
 
+    def get_line_filters(self):
+        filters = super().get_line_filters()
+        if self.theme == "any-light" and not self.no_color:
+            return [LIGHT_CONTRAST, *filters]
+        return filters
+
     def __init__(self, client, room=None):
         super().__init__()
         self.register_theme(TERMINAL_THEME)
@@ -315,6 +326,8 @@ class AnYTerminal(App):
         self.tab = secrets.token_urlsafe(18)
         self.sending = False
         self.connected = False
+        self._connection_warning = False
+        self.pending_result = None
         self.lease_request: asyncio.Task | None = None
         self.show_details = False
         self.board_sections = read_board_sections()
@@ -347,11 +360,13 @@ class AnYTerminal(App):
                 with Horizontal(id="masthead"):
                     yield WelcomeMark(id="welcome")
                     yield Static(id="masthead-info", markup=False)
-                yield HomeSearch(placeholder="搜索项目或会话，输入 / 查看命令", id="home-search")
+                yield HomeSearch(select_on_focus=False, placeholder="搜索项目或会话，输入 / 查看命令", id="home-search")
                 with Horizontal(id="project-actions"):
                     yield Label("项目与会话", id="projects-heading", classes="heading")
                     yield Button("新建会话 Ctrl+N", id="home-new", compact=True, classes="link-button")
                     yield Button("新建项目", id="home-project", compact=True, classes="link-button")
+                yield Static("/update 更新    /contact-add 添加联系人    /settings 设置    /network 网络",
+                             id="home-tools")
                 yield OptionList(id="rooms", compact=True)
                 yield Static("↑↓ 选择    Enter 打开    / 命令    F4 账号    F6 主机    F1 帮助", id="home-help")
             with Vertical(id="chat"):
@@ -384,7 +399,8 @@ class AnYTerminal(App):
                 with VerticalScroll(id="board-scroll"):
                     yield Static(id="details", markup=False)
                 yield Static("F5 设置    PgUp/PgDn 翻页", id="board-help")
-        with Horizontal(id="terminal-footer"):
+        with Horizontal(id="terminal-footer") as footer:
+            footer.display = self.room is None
             yield Static("正在连接 " + target_label(self.client) + "…", id="status", markup=False)
             yield Button(ACCOUNT_LABELS["loading"] + " F4", id="terminal-account",
                          compact=True, classes="link-button")
@@ -403,8 +419,12 @@ class AnYTerminal(App):
         if self.room is None and motion_enabled(self) and splash_enabled(self):
             self.splash_active = True
 
-            def splash_done(_result=None):
+            def splash_done(first_key=None):
                 self.splash_active = False
+                if first_key:
+                    self.start_home_search(first_key)
+                else:
+                    self.focus_main()
 
             self.push_screen(Splash(), splash_done)
 
@@ -424,6 +444,34 @@ class AnYTerminal(App):
         location = getattr(self.client, "base", "") or os.getcwd()
         info.update(f"v{CLI_VERSION}    {plain(location)}")
 
+    def on_key(self, event):
+        if (self.room is None and self.screen is self.default_screen and self.focused is self.query_one("#rooms")
+                and event.is_printable and not event.character.isspace()):
+            event.stop()
+            event.prevent_default()
+            self.start_home_search(event.character)
+
+    def start_home_search(self, text=""):
+        search = self.query_one(HomeSearch)
+        search.display = True
+        search.value = text
+        search.cursor_position = len(text)
+        search.focus()
+
+    def close_home_search(self):
+        search = self.query_one(HomeSearch)
+        search.clear()
+        search.display = False
+        if self.room is None:
+            self.query_one("#rooms").focus()
+
+    def show_result(self, heading, text):
+        if self.room is not None or self.screen is not self.default_screen:
+            self.pending_result = (heading, text)
+            self.notify("操作已完成，按 F2 回首页查看结果。")
+            return
+        self.push_screen(HomeResult(heading, text))
+
     @on(Input.Changed, "#home-search")
     def filter_home(self):
         self.render_rooms({"rooms": self.rooms, "projects": self.projects}, force=True)
@@ -438,7 +486,12 @@ class AnYTerminal(App):
 
     def activate_home(self, target):
         if target.startswith("/"):
-            self.query_one(HomeSearch).clear()
+            # A suggestion can fill an argument, but only explicit input may install or mutate.
+            raw = self.query_one(HomeSearch).value.strip()
+            if " " in target and target.strip() != raw:
+                self.start_home_search(target)
+                return
+            self.close_home_search()
             self.send_message(Composer.Submitted(target))
         else:
             self.open_room(target)
@@ -482,6 +535,8 @@ class AnYTerminal(App):
             if action in ("focus_next", "focus_previous", "quit"):
                 return super().check_action(action, parameters)
             return False
+        if action in ("home_archive", "home_delete"):
+            return self.room is None and not self.query_one(HomeSearch).display
         if action == "board_tab":
             return self.room is not None
         if action in ("board_settings", "toggle_details", "compose_message",
@@ -492,7 +547,7 @@ class AnYTerminal(App):
         if action == "switch_to_rooms":
             return self.room is not None
         if action == "switch_to_chat":
-            return self.room is None and not self.query_one(HomeSearch).value
+            return self.room is None and not self.query_one(HomeSearch).display
         if action == "interrupt":
             if self.show_details:
                 return not (self.composer.menu.display and self.composer.prompt.has_focus)
@@ -518,7 +573,8 @@ class AnYTerminal(App):
             return
         self.drafts[self.room] = self.composer.prompt.text
         self.room = room
-        self.query_one(HomeSearch).clear()
+        self.close_home_search()
+        self.query_one("#terminal-footer").display = room is None
         self.query_one("#layout").set_class(room is None, "home")
         self.set_details(False)
         self.cursor = 0
@@ -601,6 +657,7 @@ class AnYTerminal(App):
                             break
                         if self.room == room:
                             self.render_messages(batch)
+                self._connection_warning = False
                 if self.sending:
                     self.status("正在处理命令…")
                 else:
@@ -609,6 +666,9 @@ class AnYTerminal(App):
                 if not self.is_running:
                     break
                 self.status(str(error))
+                if self.room is not None and not self._connection_warning:
+                    self.notify(plain(error), title="会话连接中断", severity="error", markup=False)
+                    self._connection_warning = True
                 lease_due = 0
                 if error.status == 404 and room is not None and room == self.room:
                     self.notify(plain(error), severity="warning", markup=False)

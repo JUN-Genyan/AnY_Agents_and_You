@@ -80,7 +80,7 @@ COMMANDS = {
     "skills": Command("查看当前会话成员启用的技能与工具", "[成员]", optional=True),
     "compact": Command("压缩成员上下文", "[成员]", optional=True),
     "agents": Command("查看已配置的联系人"),
-    "contact-add": Command("添加其他设备上的 Agent 或其他用户", "agent|user 名称"),
+    "contact-add": Command("添加其他设备上的 Agent 或其他用户", "[agent|user 名称]", optional=True),
     "scan": Command("查找本机 CLI / ACP Harness"),
     "connect": Command("接入并检查本机 Harness", "成员 cli|acp"),
     "invite": Command("将联系人加入当前会话", "成员"),
@@ -198,14 +198,16 @@ class Completion:
     cursor: int | None = None
 
 
-HOME_COMMANDS = ("new", "resume", "project", "hosts", "account", "login", "logout", "help", "quit")
-FREQUENT = ("new", "resume", "model", "mode", "board", "todo", "agents", "debate", "account", "help")
+HOME_TOOLS = ("update", "account", "device", "network", "settings", "hosts", "agents", "contact-add",
+              "scan", "connect", "theme", "trash", "login", "logout")
+HOME_COMMANDS = ("new", "resume", "project", *HOME_TOOLS, "help", "quit")
+FREQUENT = ("new", "resume", "model", "mode", "board", "todo", "invite", "debate", "help")
 
 
 def command_matches(query, *, home=False):
     name = query.lower()
     canonical = resolve_command_name(name)
-    keys = HOME_COMMANDS if home else tuple(dict.fromkeys((*FREQUENT, *COMMANDS)))
+    keys = HOME_COMMANDS if home else [key for key in dict.fromkeys((*FREQUENT, *COMMANDS)) if key not in HOME_TOOLS]
     aliases = {target for alias, target in COMMAND_ALIASES.items() if name and alias.startswith(name)}
     return sorted((key for key in keys if key.startswith(name) or key in aliases
                    or (not name.isascii() and name in COMMANDS[key].description)),
@@ -386,7 +388,7 @@ class Composer(Vertical):
                             items.append(Completion(f"/{sname}", sdesc or "Agent 技能", f"/{sname} ", False))
                 return items
             canonical = resolve_command_name(name)
-            if canonical in COMMANDS:
+            if canonical in COMMANDS and canonical not in HOME_TOOLS:
                 return self.complete_argument(canonical, argument)
             return []
         mention = re.search(r"(?<![\w@])@([\w.-]*)$", value[:position])

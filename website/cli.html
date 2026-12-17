@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070A0F">
-  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、58 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
+  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、59 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
   <title>CLI 终端使用文档 · AnY</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
   <link rel="stylesheet" href="style.css?v=2.8.86">
@@ -127,7 +127,7 @@ any --help</code></pre>
 
           <article class="doc-card" data-doc-block data-keywords="tui 布局 首页 看板 输入框 补全">
             <h3>界面布局一览</h3>
-            <p class="doc-note">运行 <code>any</code> 直接进入项目首页，输入项目名、会话标题或 @成员筛选，输入 / 选择常用命令，Esc 清空搜索。选择会话按 <kbd class="cli-kbd">Enter</kbd> 进入协作区。按 <kbd class="cli-kbd">Tab</kbd> 或 <kbd class="cli-kbd">F3</kbd> 开关看板。窗口达到 110 列时，看板与消息并排显示。窄窗口里，看板占满一屏，按 Esc 返回输入框。</p>
+            <p class="doc-note">运行 <code>any</code> 默认播放启动动画，按任意键可跳过。首页选中上次会话，输入文字展开搜索，按 / 选择命令，Esc 返回列表。按 F2 回首页管理更新、网络、设备和设置，操作结果在独立面板显示。选择会话按 <kbd class="cli-kbd">Enter</kbd> 进入协作区。按 <kbd class="cli-kbd">Tab</kbd> 或 <kbd class="cli-kbd">F3</kbd> 开关看板。窗口达到 110 列时，看板与消息并排显示。窄窗口里，看板占满一屏，按 Esc 返回输入框。</p>
             <pre class="cli-tui-preview" aria-label="AnY TUI 界面结构示意">‹ F2   AnY / 键盘操作                                  讨论     │  看板 · 1 待办              关闭 Tab
 ◆ 你  ·  ● Codex  ·  ● Antigravity                  看板 Tab    │
                                                                 │  待办  1
@@ -215,7 +215,7 @@ any --help</code></pre>
                   <tr data-doc-row><td><code>/scan</code></td><td><code>/扫描</code></td><td>扫描本机已安装的 CLI / ACP Harness</td></tr>
                   <tr data-doc-row><td><code>/connect 成员 cli|acp</code></td><td><code>/接入</code></td><td>接入并检测验证指定本机 Harness</td></tr>
                   <tr data-doc-row><td><code>/agents</code></td><td><code>/成员</code></td><td>列出所有已配置的联系人与状态</td></tr>
-                  <tr data-doc-row><td><code>/contact-add agent|user 名称</code></td><td><code>/添加联系人</code></td><td>添加其他设备上的 Agent 或人类协作者</td></tr>
+                  <tr data-doc-row><td><code>/contact-add [agent|user 名称]</code></td><td><code>/添加联系人</code></td><td>在首页输入 /contact-add，选择其他设备上的 Agent 或人类协作者，输入显示名称。保存后进入会话用 /invite 邀请</td></tr>
                   <tr data-doc-row><td><code>/invite 成员</code></td><td><code>/邀请</code></td><td>将已有联系人加入当前会话</td></tr>
                   <tr data-doc-row><td><code>/share [访问地址]</code></td><td><code>/分享</code></td><td>生成当前会话的访客网页邀请链接</td></tr>
                   <tr data-doc-row><td><code>/kick 成员</code></td><td><code>/移出</code></td><td>将成员移出当前会话</td></tr>
@@ -490,7 +490,7 @@ any messages "ROOM_ID" --since 0</code></pre>
                 <thead><tr><th>变量名</th><th>说明</th></tr></thead>
                 <tbody>
                   <tr data-doc-row><td><code>ROUNDTABLE_PORT</code></td><td>指定默认连接的本机后台端口（默认 <code>8765</code>，也可通过 <code>any --port</code> 临时覆盖）</td></tr>
-                  <tr data-doc-row><td><code>ANY_NO_SPLASH=1</code></td><td>默认跳过启动动画。设置 <code>ANY_SPLASH=1</code> 可开启，ANY_NO_SPLASH 优先</td></tr>
+                  <tr data-doc-row><td><code>ANY_NO_SPLASH=1</code></td><td>跳过默认开启的启动动画。小窗口、无色模式或关闭动画时自动跳过</td></tr>
                   <tr data-doc-row><td><code>TEXTUAL_ANIMATIONS=none</code></td><td>关闭 Textual 终端动画，适合低带宽 SSH 或老旧终端</td></tr>
                   <tr data-doc-row><td><code>NO_COLOR=1</code></td><td>禁用彩色转义输出，遵循通用无色终端规范</td></tr>
                 </tbody>
@@ -513,7 +513,7 @@ any messages "ROOM_ID" --since 0</code></pre>
             </details>
             <details data-doc-block data-keywords="更新 update 独立版本 桌面端">
               <summary>如何单独升级 CLI？会影响桌面端吗？<span aria-hidden="true">＋</span></summary>
-              <p>CLI 与桌面端采用独立版本通道。终端外运行 <code>any update --check</code> 检查版本、<code>any update</code> 自动更新；在 TUI 内可输入 <code>/update check</code> 或 <code>/update install</code>，不会改动已安装的桌面端。</p>
+              <p>CLI 与桌面端采用独立版本通道。终端外运行 <code>any update --check</code> 检查版本、<code>any update</code> 自动更新；在 TUI 首页可输入 <code>/update check</code> 或 <code>/update install</code>，不会改动已安装的桌面端。</p>
             </details>
             <details data-doc-block data-keywords="doctor 诊断 日志 bridge.log 端口占用">
               <summary>连不上后台或某个 Harness 无响应怎么排查？<span aria-hidden="true">＋</span></summary>

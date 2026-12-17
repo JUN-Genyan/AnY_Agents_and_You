@@ -205,7 +205,7 @@ class AccountScreen(ModalScreen):
             summary = (f"访问此主机 · {len(rows)} 台设备" if host else
                        f"已登录 · {len(rows)} 台设备    下线不会撤销主机授权")
             if host and pending:
-                summary += f"\n待审批 {pending} 项 · 会话内输入 /device pending"
+                summary += f"\n待审批 {pending} 项 · 首页输入 /device pending"
             panel.update(summary if rows else summary + "\n\n暂无设备")
             for row in rows:
                 current = bool(row.get("current"))

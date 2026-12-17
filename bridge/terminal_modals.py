@@ -18,7 +18,7 @@ from .cli import CliError
 from .cli_remote import cli_home
 from .terminal_filter import filter_tui_rooms
 from .terminal_filter import parse_room_filter_query as parse_room_filter_query
-from .terminal_input import COMMANDS, plain
+from .terminal_input import COMMANDS, HOME_COMMANDS, HOME_TOOLS, plain
 from .terminal_widgets import (
     room_status,
 )
@@ -46,10 +46,97 @@ class HomeSearch(SessionSearch):
         option = self.screen.query_one("#rooms", OptionList).highlighted_option
         if option and option.id:
             self.value = option.id
+            command = COMMANDS.get(self.value[1:])
+            if command and command.arguments:
+                self.value += " "
             self.cursor_position = len(self.value)
 
     def action_clear_search(self):
         self.clear()
+        self.display = False
+        self.screen.query_one("#rooms").focus()
+
+
+class HomeResult(ModalScreen):
+    BINDINGS = [("escape", "close"), ("enter", "close")]
+    DEFAULT_CSS = """
+    HomeResult { align: center middle; }
+    #result-panel { width: 82; max-width: 94%; height: auto; max-height: 88%;
+                    background: $surface; border: solid $panel; padding: 1 2; }
+    #result-scroll { height: auto; max-height: 60vh; margin: 1 0; }
+    #result-hint { color: $text-muted; }
+    """
+
+    def __init__(self, heading, text):
+        super().__init__()
+        self.heading = heading
+        self.text = plain(text)
+
+    def compose(self):
+        with Vertical(id="result-panel"):
+            yield Label(self.heading, classes="heading")
+            with VerticalScroll(id="result-scroll"):
+                yield Static(self.text, id="result-text", markup=False)
+            yield Static("↑↓ 翻阅    Esc 返回", id="result-hint")
+
+    def action_close(self):
+        self.dismiss()
+
+
+class ContactForm(ModalScreen):
+    BINDINGS = [("escape", "back")]
+    DEFAULT_CSS = """
+    ContactForm { align: center middle; }
+    #contact-panel { width: 64; max-width: 96%; height: auto; background: $surface;
+                     border: solid $panel; padding: 1 2; }
+    #contact-type { border: none; height: 4; margin: 1 0; }
+    #contact-name { margin: 1 0; }
+    #contact-hint { color: $text-muted; }
+    """
+
+    def __init__(self, kind="", name=""):
+        super().__init__()
+        self.kind, self.initial_name = kind, name
+
+    def compose(self):
+        with Vertical(id="contact-panel"):
+            yield Label("添加联系人", id="contact-title", classes="heading")
+            yield OptionList(Option("其他设备上的 Agent", id="agent"),
+                             Option("人类协作者", id="user"), id="contact-type")
+            yield Input(self.initial_name, placeholder="输入显示名称", id="contact-name")
+            yield Static(id="contact-hint")
+
+    def on_mount(self):
+        self.step(self.kind)
+
+    def step(self, kind):
+        self.kind = kind
+        options = self.query_one(OptionList)
+        name = self.query_one(Input)
+        options.display, name.display = not kind, bool(kind)
+        label = {"agent": "其他设备上的 Agent", "user": "人类协作者"}.get(kind)
+        self.query_one("#contact-title", Label).update("添加联系人" + (f"  /  {label}" if label else ""))
+        self.query_one("#contact-hint", Static).update(
+            "Enter 保存联系人，随后在会话用 /invite 邀请    Esc 上一步" if kind else
+            "↑↓ 选择类型    Enter 下一步    Esc 取消\n本机的 AI 请用 /scan 查找，再用 /connect 接入。")
+        (name if kind else options).focus()
+
+    @on(OptionList.OptionSelected)
+    def choose(self, event):
+        self.step(event.option_id)
+
+    @on(Input.Submitted)
+    def save(self, event):
+        if event.value.strip() and self.kind:
+            self.dismiss((self.kind, event.value.strip()))
+        else:
+            self.notify("请先输入显示名称", severity="warning")
+
+    def action_back(self):
+        if self.kind:
+            self.step("")
+        else:
+            self.dismiss(None)
 
 
 BOARD_SECTIONS = {
@@ -318,6 +405,10 @@ class ModelPicker(ModalScreen):
 
 
 class HelpModal(ModalScreen):
+    def __init__(self, *, home=False):
+        super().__init__()
+        self.home = home
+
     BINDINGS = [("escape", "close", "关闭"), ("q", "close", "关闭"), ("f1", "close", "关闭")]
 
     def compose(self):
@@ -325,7 +416,7 @@ class HelpModal(ModalScreen):
             "导航",
             "  F1 帮助弹窗 · F2 会话列表 · F3/Tab 右侧看板 · F4 账号与设备 · F6 主机 · Ctrl+R 搜索切换",
             "  Ctrl+N 新建会话 · Ctrl+F 会话内搜索 · PageUp/PageDown 翻看历史",
-            "  首页直接搜索 · / 命令 · Enter 打开 · Ctrl+N 新建 · Alt+A 归档 · Alt+X 删除",
+            "  首页输入文字搜索 · / 命令 · Enter 打开 · Ctrl+N 新建 · Alt+A 归档 · Alt+X 删除",
             "  F5 看板设置 · PgUp/PgDn 翻看已打开的看板 · F9 展开论道 · Ctrl+L 回到输入",
             "",
             "对话",
@@ -334,7 +425,12 @@ class HelpModal(ModalScreen):
             "",
             "命令",
         ]
-        for name, spec in COMMANDS.items():
+        home = self.home
+        lines.append("  首页命令" if home else "  会话命令 · 按 F2 回首页管理设备、设置和更新")
+        for name in HOME_COMMANDS if home else COMMANDS:
+            if not home and name in HOME_TOOLS:
+                continue
+            spec = COMMANDS[name]
             args = f" {spec.arguments}" if spec.arguments else ""
             lines.append(f"  /{name}{args}  —  {spec.description}")
         with VerticalScroll(id="help-box"):
