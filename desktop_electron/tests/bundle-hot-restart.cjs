@@ -232,6 +232,81 @@ async function test() {
     resolved = coreMod.resolveBundleState(dataDir, baseVersion, baseAssets, { isPackaged: true });
     assert.equal(resolved.isBundle, false);
     assert.equal(resolved.assetsDir, baseAssets);
+
+    // 10. Packaged desktop reuses an external/CLI core sharing the same data dir & api_revision
+    // even when install path and minor version differ, while still rejecting stale same-install
+    // cores, mismatched api_revision, or cores serving a different data dir.
+    const cliInstallDir = path.join(tmp, 'cli-install');
+    const otherDataDir = path.join(tmp, 'other-data');
+    fs.mkdirSync(cliInstallDir, { recursive: true });
+    fs.mkdirSync(otherDataDir, { recursive: true });
+    writeVersionPy(path.join(resDir, 'version.py'), '2.9.2', 3, 1);
+    fs.rmSync(fakeAppDir, { recursive: true, force: true });
+    fs.mkdirSync(fakeData, { recursive: true });
+    const oldExec2 = process.execPath;
+    const oldRes2 = process.resourcesPath;
+    Object.defineProperty(process, 'resourcesPath', { value: resDir, configurable: true });
+    Object.defineProperty(process, 'execPath', { value: path.join(fakeRoot, 'AnY.exe'), configurable: true });
+    try {
+      const connectWithMock = async (infoPayload, runtimePayload) => {
+        const mocked = loadCore({
+          net: {
+            fetch: async url => {
+              const u = new URL(url);
+              if (u.pathname === '/api/server/info') {
+                return { ok: true, json: async () => infoPayload };
+              }
+              if (u.pathname === '/') {
+                return { ok: true, text: async () => '<meta name="rt-token" content="tok123">' };
+              }
+              if (u.pathname === '/api/server/runtime') {
+                return { ok: true, json: async () => runtimePayload };
+              }
+              throw Error('unexpected ' + u.pathname);
+            },
+          },
+        });
+        const instance = mocked.createCore({ isPackaged: true, getPath: () => tmp });
+        await instance.connect();
+        return instance;
+      };
+
+      // 10a. CLI core (different install & newer minor version) on same data dir -> reuses
+      await connectWithMock(
+        { app: 'AI Bridge', version: '2.9.99', api_revision: 3 },
+        { install: cliInstallDir, data: fakeData }
+      );
+
+      // 10b. Same install & same data dir with mismatched version -> still rejects
+      await assert.rejects(
+        connectWithMock(
+          { app: 'AI Bridge', version: '2.0.0', api_revision: 3 },
+          { install: coreExe, data: fakeData }
+        ),
+        /本机核心版本与桌面端不一致/
+      );
+
+      // 10c. Different data dir -> rejects as another AnY instance
+      await assert.rejects(
+        connectWithMock(
+          { app: 'AI Bridge', version: '2.9.2', api_revision: 3 },
+          { install: cliInstallDir, data: otherDataDir }
+        ),
+        /端口上已有另一份 AnY/
+      );
+
+      // 10d. Incompatible api_revision -> rejects
+      await assert.rejects(
+        connectWithMock(
+          { app: 'AI Bridge', version: '2.9.99', api_revision: 99 },
+          { install: cliInstallDir, data: fakeData }
+        ),
+        /本机核心版本与桌面端不一致/
+      );
+    } finally {
+      Object.defineProperty(process, 'resourcesPath', { value: oldRes2, configurable: true });
+      Object.defineProperty(process, 'execPath', { value: oldExec2, configurable: true });
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

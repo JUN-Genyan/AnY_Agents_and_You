@@ -408,7 +408,7 @@ function createCore(app) {
       }
       if (!info) throw Error('AnY 本机核心启动超时。请查看日志后重试。');
     }
-    if (!version || !Number.isSafeInteger(revision) || info.version !== version || info.api_revision !== revision) {
+    if (!version || !Number.isSafeInteger(revision) || info.api_revision !== revision) {
       throw Error('本机核心版本与桌面端不一致。请先退出旧版 AnY，再重试。');
     }
     const page = await request('/');
@@ -416,8 +416,13 @@ function createCore(app) {
     if (!credential || credential === '__RT_TOKEN__') throw Error('无法验证本机核心身份。');
     const response = await request('/api/server/runtime', { headers: { 'X-RT-Token': credential } });
     const runtime = response.ok && await response.json();
-    if (!samePath(runtime?.install, location.install) || !samePath(runtime?.data, location.data)) {
+    if (!samePath(runtime?.data, location.data)) {
       throw Error('端口上已有另一份 AnY。请先退出它，再打开当前桌面应用。');
+    }
+    // Reject minor version drift only for cores launched from this installation;
+    // independent shells (e.g. CLI) sharing the same data directory interoperate by api_revision.
+    if (samePath(runtime?.install, location.install) && info.version !== version) {
+      throw Error('本机核心版本与桌面端不一致。请先退出旧版 AnY，再重试。');
     }
     token = credential;
   }

@@ -20,6 +20,8 @@ from bridge.version import VERSION, API_REVISION
 
 class OldServer(BaseHTTPRequestHandler):
     version = VERSION
+    api_revision = API_REVISION
+    install = common.HERE
     busy = False
     old = False
     other = False
@@ -37,9 +39,9 @@ class OldServer(BaseHTTPRequestHandler):
             self.send_response(404); self.end_headers(); self.wfile.write(b'not found')
             return
         if self.path == '/api/server/info':
-            value = {'app':'AI Bridge', 'version':self.version, 'api_revision':API_REVISION}
+            value = {'app':'AI Bridge', 'version':self.version, 'api_revision':self.api_revision}
         elif self.path == '/api/server/runtime' and self.headers.get('X-RT-Token') == 'test-key':
-            value = {'install':common.HERE, 'data':'another-directory' if self.other else common.LOG_DIR}
+            value = {'install':self.install, 'data':'another-directory' if self.other else common.LOG_DIR}
         else:
             self.send_response(403); self.end_headers(); return
         self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(value).encode())
@@ -58,6 +60,8 @@ class OldServer(BaseHTTPRequestHandler):
 class Runtime(unittest.TestCase):
     def setUp(self):
         OldServer.version = VERSION
+        OldServer.api_revision = API_REVISION
+        OldServer.install = common.HERE
         OldServer.busy = OldServer.old = OldServer.other = False
         OldServer.stops = 0
         self.server = BoundedServer(('127.0.0.1',0), OldServer)
@@ -102,6 +106,24 @@ class Runtime(unittest.TestCase):
         OldServer.version = 'old'
         self.assertEqual(server_runtime.reuse_or_stop(self.url)[0], 'stopped')
         self.assertEqual(OldServer.stops, 1)
+
+    def test_reuses_compatible_other_shell_on_same_data_dir(self):
+        with tempfile.TemporaryDirectory() as other_install:
+            OldServer.install = other_install
+            OldServer.version = '2.9.99'
+            OldServer.api_revision = API_REVISION
+            self.assertEqual(server_runtime.reuse_or_stop(self.url), ('reuse', ''))
+            self.assertEqual(OldServer.stops, 0)
+
+    def test_rejects_incompatible_api_revision_from_other_shell(self):
+        with tempfile.TemporaryDirectory() as other_install:
+            OldServer.install = other_install
+            OldServer.version = '2.9.99'
+            OldServer.api_revision = API_REVISION + 1
+            action, message = server_runtime.reuse_or_stop(self.url)
+            self.assertEqual(action, 'error')
+            self.assertIn('不兼容', message)
+            self.assertEqual(OldServer.stops, 0)
 
     def test_running_backend_keeps_matching_ui_assets(self):
         with tempfile.TemporaryDirectory() as temp:

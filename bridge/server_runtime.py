@@ -54,8 +54,12 @@ def reuse_or_stop(url):
         token = match.group(1)
         runtime = json.loads(request("/api/server/runtime", token))
         same_path = lambda a, b: os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
-        if not same_path(runtime.get("install", ""), installation()) or not same_path(runtime.get("data", ""), LOG_DIR):
+        if not same_path(runtime.get("data", ""), LOG_DIR):
             return "error", "端口上已有另一份 AnY。请先退出原来的程序，再打开这一份，以免混用会话数据。"
+        if not same_path(runtime.get("install", ""), installation()):
+            if info.get("api_revision") == API_REVISION:
+                return "reuse", ""
+            return "error", "端口上已有另一份 AnY，且接口版本不兼容。请先退出原来的程序再重试。"
         if info.get("version") == VERSION and info.get("api_revision") == API_REVISION:
             return "reuse", ""
         request("/api/server/stop", token, {})
