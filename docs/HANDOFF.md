@@ -1,5 +1,66 @@
 # AnY 交接摘要
 
+## AnY 2.8.90 / CLI 2.8.80 · 桌面重连容错、ABI 4 锁校验与全平台发布收尾（2026-12-18）
+
+[发布源码 1bb3b07](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/1bb3b07716723b112c332955b6b7b031d705cfe2)（含重连容错与 ABI 锁 [63a4876](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/63a4876)，汇总 [2.8.89](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.89-unsigned-windows) 群聊派发与论道断点功能） · [官网清单 8bcc8c7](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/8bcc8c7bd9fcafe4ede2f71ff08ef8a7e84b6393) · [CLI 使用说明](CLI.md) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
+
+- **桌面端重连与心跳容错**：`desktop_electron/core.cjs` 记录已拉起子进程端口 `childPort`，将非启动期的 `identity()` 探测超时从 `750ms` 放宽至 `2500ms` 并在遇到 `TimeoutError` 时重试 1 次；`connectAttempt()` 优先探测 `childPort`，端口回退且 `childPort !== port` 时先终止并清理旧 `child` 再拉起新核心，避免误切 `8766` 后卡死 60 秒启动超时。`desktop_electron/main.cjs` 增加 `heartbeatMisses` 计数容错，连续 3 次心跳未命中才退回 `startup.html`。
+- **升级至 `RUNTIME_ABI = 4` 与壳层校验**：`bridge/version.py` 递增 `VERSION = "2.8.90"`、`CLI_VERSION = "2.8.80"`、`RUNTIME_ABI = 4`（`API_REVISION = 3` 不变）；`packaging/check_runtime_abi.py` 与 `packaging/runtime_abi_lock.json` 对 `bridge_boot.py`、`roundtable.py`、`desktop_electron/core.cjs`、`main.cjs`、`preload.cjs`、`package-desktop.cjs`、`startup-fallback.html` 及 `desktop_electron/renderer/*` 做 CRLF 规范化 SHA-256 校验，确保壳层改动必须递增 `RUNTIME_ABI`（从而使旧版自动走完整安装包覆盖更新与重启）。
+- **本地验证**：推前按模块逐一运行并通过 `check_versions.py`、`check_runtime_abi.py`、`node --check`、`node desktop_electron/tests/bundle-hot-restart.cjs`、`ruff check`、`mypy bridge bridge_boot.py`（90 文件）、`electron desktop_electron/tests/smoke.cjs`，以及 `test_app_bundle_build`（5/5）、`test_bundle_boot`（11 项、1 skipped）、`test_updater`（31/31）、`test_update_ui`（9/9）、`test_cli_installer_and_website`（8/8）、`test_cli_updater`（8/8）、`test_cli_account`（5/5）、`test_cli`（22/22）、`test_terminal_keyboard`（4/4）、`test_host_switch`（2/2）、`test_server_runtime`（9/9）、`test_owner_lifecycle`（12/12）、`test_macos_distribution`（1/1）、`test_members`（24/24）。
+- **GitHub Actions 构建与发布**：
+  - [Windows 构建 50263033153](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50263033153) 与 [Windows 发布 50264681617](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50264681617)（[v2.8.90-unsigned-windows](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.90-unsigned-windows)）均通过，涵盖 Core、Electron 壳、安装包、便携版、成员连接端、MSIX 构建与烟测（未提交商店）及从 `2.8.89` 覆盖升级与数据保留验证；沿用未签名渠道。
+  - [业务包 50263029377](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50263029377)（[v2.8.90-bundle](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.90-bundle)）与 [配套包 50263976698](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50263976698)（[v2.8.90](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.90)）均通过，发布 `AnY-App-2.8.90.zip`（ABI 4）、`AnY-2.8.90-macOS-Python.zip` 与 `AnY-MCP-2.8.90.zip` 并核对字节数与 SHA-256。
+  - [产品 CI 50270084117](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50270084117) 与 `aabab1c` 的 [产品 CI 50225263859](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50225263859) 中 `ubuntu-latest`、`windows-latest`、`macos-15-intel` 均通过（`1bb3b07` 上的 [CLI 验证 50265961916](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50265961916) 中 `ubuntu-latest` 含 Docker、`windows-latest` 与 `macos-15-intel` 全部通过；此前 [50263016466](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50263016466) `macos-15-intel` 首跑曾出现 `test_cli`/`test_owner_lifecycle` 时序抖动，重跑后通过）。
+- **发布缺口（macOS Apple Silicon 托管机容量阻塞）**：[macOS 构建 50263041432](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50263041432)（`macos-15-intel` x86_64 已于 9m12s 通过）与备用 [macOS 构建 50265973969](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50265973969)（`macos-15-intel` x86_64 已于 7m37s 通过）中的 Apple Silicon 任务（`macos-15` 排队 21m49s、`macos-26` 排队 23m53s），以及 `CLI 验证` [50263030258](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50263030258) / [50265961916](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50265961916) 和 `CI` 中的 Apple Silicon 任务均因 GitHub 托管运行器容量排队超时取消。因此本轮暂未发布 `2.8.90` macOS 双架构 Electron DMG（`v2.8.90-macos-electron` 标签已打在 `1bb3b07`，尚无对应 Release）；官网双架构 DMG 与 `macos-update-*.json` 底座保留 `2.8.89`（ABI 3，不会误拉 ABI 4 热更包）；`AnY-2.8.90-macOS-Python.zip` 与 `any-cli`（`CLI 2.8.80`）源码归档均已同步更新至 `2.8.90`。待 Apple Silicon 托管机容量恢复后，重跑 `build-macos.yml` 并执行 `publish-macos-electron.yml` 即可补齐 `2.8.90` 双架构 DMG。
+- **官网与线上核验**：[Pages 部署 50270084114](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50270084114)（含线上双向 `sha256sum` 校验）已成功上线。本机实测回读 `update.json`、`cli/current.json`、`downloads/manifest.json`、`macos-update.json`、`macos-update-arm64.json`、`macos-update-x86_64.json`、完整下载校验 `AnY-App-2.8.90.zip`、`any-cli-1bb3b07716723b112c332955b6b7b031d705cfe2.tar.gz`、`AnY-2.8.90-macOS-Python.zip`、`AnY-MCP.zip`，并结合 Pages `deploy` 实测 `sha256sum` 与本地 `HEAD` `Content-Length` 核对以下全部线上文件一致。
+
+### 官网下载核验（两份 DMG 底座保留 2.8.89）
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-Setup-2.8.90.exe` | 157962864 | `70c5987a40c0cdb406827bd00d23d3ec0032e5a150c9e3b3c57d4fee92a43eb2` |
+| `AnY-Portable-2.8.90.exe` | 16333860 | `f1029879a2ba2c45a2305081d3a9bd4a475ed03803369f4cdc0013d83ef568a2` |
+| `AnY-App-2.8.90.zip` | 1711394 | `8dd36620a082a1af2084445c7649c864f3218561bd158302402404c3c11a8d07` |
+| `any-cli-1bb3b07716723b112c332955b6b7b031d705cfe2.tar.gz` | 1168948 | `c95463f82dd13584e495d350f2b4600d47f58c2eae77c14e0db7e8a7dfc741f8` |
+| `AnY-macOS-arm64.dmg` | 138361255 | `fdc90c6d92f60567960c726d2e6d8f1d976266328db6fdcdebc2c07b5ae54934` |
+| `AnY-macOS-x86_64.dmg` | 145139352 | `a57eb61bb9c7b24974c60b18b0df5dc407cad9a04b5761a9db7798e4ba87970c` |
+| `AnY-2.8.90-macOS-Python.zip` | 2905711 | `2aebac0e9f0cd8ef99f3741b7c090b7cd556c12a717118fb4e3cfd44a48f9e34` |
+| `AnY-MCP.zip` | 29692 | `94926fe25de1dfb3c98b140ae6665f6b8ceeeb16ca620892d1b877db88d30433` |
+
+<details>
+<summary>GitHub Release 附件核验</summary>
+
+[v2.8.90-unsigned-windows](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.90-unsigned-windows)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.90-win64.zip` | 16081081 | `b179aad7579a8162f28298e3741be066f211269fbbf21122d4f2ea3ffd8141d2` |
+| `AnY-App-2.8.90.zip` | 1711394 | `8dd36620a082a1af2084445c7649c864f3218561bd158302402404c3c11a8d07` |
+| `AnY-Desktop-2.8.90-win64.zip` | 176160008 | `7a4061fd3056eced0f0aed16299f38ee2675690fd94dfb9c815270837dcb3c78` |
+| `AnY-Member-2.8.90.zip` | 482049 | `5802f85d523e523bb248020af1b5b18720f1b3b6dcbac2d5b15dcc99afe9de71` |
+| `AnY-Portable-2.8.90.exe` | 16333860 | `f1029879a2ba2c45a2305081d3a9bd4a475ed03803369f4cdc0013d83ef568a2` |
+| `AnY-Setup-2.8.90.exe` | 157962864 | `70c5987a40c0cdb406827bd00d23d3ec0032e5a150c9e3b3c57d4fee92a43eb2` |
+| `build-report-2.8.90.json` | 2371 | `dc23fd90b53e4d062c11a73414b9e01046f1257317002c24074105d536b91568` |
+| `SHA256SUMS-2.8.90.txt` | 538 | `b70ed896f01480a3dc85eb281c8752918112a36c98031de817c186693fa0fb90` |
+
+[v2.8.90-bundle](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.90-bundle)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-App-2.8.90.zip` | 1711394 | `8dd36620a082a1af2084445c7649c864f3218561bd158302402404c3c11a8d07` |
+| `AnY-App-2.8.90.zip.sha256` | 86 | `2ddfee6f3e1ca1a40a37ffe971397a111635d2a52c7c4a882422715ebab60933` |
+
+[v2.8.90](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.90)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.90-macOS-Python.zip` | 2905711 | `2aebac0e9f0cd8ef99f3741b7c090b7cd556c12a717118fb4e3cfd44a48f9e34` |
+| `AnY-MCP-2.8.90.zip` | 29692 | `94926fe25de1dfb3c98b140ae6665f6b8ceeeb16ca620892d1b877db88d30433` |
+| `build-report-2.8.90-macOS-Python.json` | 435 | `79d9098a602f3f821a8a8452b6ce7bf530b7be242814947eeaaf108a16581fe` |
+| `SHA256SUMS-2.8.90.txt` | 283 | `42b3d35fba60a4af3973a50f19bafb0f17bbf9c0cce111ba1c23f8a89c002c91` |
+
+</details>
+
 ## AnY 2.8.89 / CLI 2.8.79 · 群聊派发、停止和论道恢复（2026-12-18）
 
 [发布源码 a905f9c](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/a905f9c93a5272420a54507f316eeef2a8fccc22) · [群聊规则](GROUP_REPLY_AND_USAGE_2026-12-17.md) · [命令行入口](CLI.md)
