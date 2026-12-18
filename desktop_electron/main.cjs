@@ -36,6 +36,7 @@ let core;
 let status = { phase: 'starting', message: '正在连接本机核心…' };
 let connection;
 let heartbeat;
+let heartbeatMisses = 0;
 let heartbeatTimer;
 let closing = false;
 let mayClose = false;
@@ -94,8 +95,10 @@ function connect(message = '正在连接本机核心…') {
       await core.connect();
       if (closing) return;
       await core.lease(tab, 'open');
+      heartbeatMisses = 0;
       setStatus('ready', '本机核心已连接');
       await loadWorkspace();
+      clearInterval(heartbeatTimer);
       heartbeatTimer = setInterval(tick, 5000);
     } catch (error) {
       setStatus('error', error.message);
@@ -106,8 +109,12 @@ function connect(message = '正在连接本机核心…') {
 
 function tick() {
   if (heartbeat || closing || updating) return;
-  heartbeat = core.lease(tab, 'open').catch(async () => {
+  heartbeat = core.lease(tab, 'open').then(() => {
+    heartbeatMisses = 0;
+  }).catch(async () => {
     if (closing || updating) return;
+    heartbeatMisses += 1;
+    if (heartbeatMisses < 3) return;
     clearInterval(heartbeatTimer);
     rememberWorkspace();
     const message = '与本机核心的连接中断，正在重新连接…';

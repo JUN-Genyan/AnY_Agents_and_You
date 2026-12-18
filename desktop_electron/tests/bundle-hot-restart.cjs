@@ -303,6 +303,101 @@ async function test() {
         ),
         /本机核心版本与桌面端不一致/
       );
+
+      // 11. Transient TimeoutError during /api/server/info probe retries once instead of jumping ports
+      let probeCount = 0;
+      const mockedRetry = loadCore({
+        net: {
+          fetch: async url => {
+            const u = new URL(url);
+            if (u.pathname === '/api/server/info') {
+              probeCount++;
+              if (probeCount === 1) {
+                const err = new Error('timed out');
+                err.name = 'TimeoutError';
+                throw err;
+              }
+              return { ok: true, json: async () => ({ app: 'AI Bridge', version: '2.9.2', api_revision: 3 }) };
+            }
+            if (u.pathname === '/') {
+              return { ok: true, text: async () => '<meta name="rt-token" content="tok123">' };
+            }
+            if (u.pathname === '/api/server/runtime') {
+              return { ok: true, json: async () => ({ install: coreExe, data: fakeData }) };
+            }
+            throw Error('unexpected ' + u.pathname);
+          },
+        },
+      });
+      const retryInstance = mockedRetry.createCore({ isPackaged: true, getPath: () => tmp });
+      await retryInstance.connect();
+      assert.equal(retryInstance.port, 8765);
+      assert.equal(probeCount, 2);
+
+      // 12. If a spawned child on basePort becomes unresponsive and discovery moves to basePort+1,
+      // connectAttempt kills/clears the stale child and spawns on the newly selected port.
+      const EventEmitter = require('node:events');
+      const childProcess = require('node:child_process');
+      const origSpawn = childProcess.spawn;
+      const spawnedPorts = [];
+      let fakeChildren = [];
+      const oldPortEnv = process.env.ROUNDTABLE_PORT;
+      process.env.ROUNDTABLE_PORT = '19765';
+      let baseUnresponsive = false;
+      childProcess.spawn = (_cmd, _args, opts) => {
+        const proc = new EventEmitter();
+        proc.killed = false;
+        proc.kill = () => {
+          proc.killed = true;
+          process.nextTick(() => proc.emit('exit', null, 'SIGTERM'));
+        };
+        spawnedPorts.push(Number(opts.env.ROUNDTABLE_PORT));
+        fakeChildren.push(proc);
+        return proc;
+      };
+      try {
+        const mockedRespawn = loadCore({
+          net: {
+            fetch: async url => {
+              const u = new URL(url);
+              const p = Number(u.port);
+              if (u.pathname === '/api/server/info') {
+                if (p === 19765) {
+                  if (baseUnresponsive) {
+                    const err = new Error('timed out');
+                    err.name = 'TimeoutError';
+                    throw err;
+                  }
+                  if (!spawnedPorts.includes(19765)) throw new Error('net::ERR_CONNECTION_REFUSED');
+                }
+                if (p === 19766 && !spawnedPorts.includes(19766)) {
+                  throw new Error('net::ERR_CONNECTION_REFUSED');
+                }
+                return { ok: true, json: async () => ({ app: 'AI Bridge', version: '2.9.2', api_revision: 3 }) };
+              }
+              if (u.pathname === '/') {
+                return { ok: true, text: async () => '<meta name="rt-token" content="tok123">' };
+              }
+              if (u.pathname === '/api/server/runtime') {
+                return { ok: true, json: async () => ({ install: coreExe, data: fakeData }) };
+              }
+              throw Error('unexpected ' + u.pathname);
+            },
+          },
+        });
+        const inst = mockedRespawn.createCore({ isPackaged: true, getPath: () => tmp });
+        await inst.connect();
+        assert.equal(inst.port, 19765);
+        baseUnresponsive = true;
+        await inst.connect();
+        assert.equal(inst.port, 19766);
+        assert.deepEqual(spawnedPorts, [19765, 19766]);
+        assert.equal(fakeChildren[0].killed, true);
+      } finally {
+        childProcess.spawn = origSpawn;
+        if (oldPortEnv === undefined) delete process.env.ROUNDTABLE_PORT;
+        else process.env.ROUNDTABLE_PORT = oldPortEnv;
+      }
     } finally {
       Object.defineProperty(process, 'resourcesPath', { value: oldRes2, configurable: true });
       Object.defineProperty(process, 'execPath', { value: oldExec2, configurable: true });
