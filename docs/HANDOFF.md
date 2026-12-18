@@ -1,5 +1,15 @@
 # AnY 交接摘要
 
+## AnY 2.8.89 / CLI 2.8.79 · 群聊派发、停止和论道恢复（2026-12-18）
+
+[发布源码 a905f9c](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/a905f9c93a5272420a54507f316eeef2a8fccc22) · [群聊规则](GROUP_REPLY_AND_USAGE_2026-12-17.md) · [命令行入口](CLI.md)
+
+- 桌面、便携版、Web 与 CLI 共用房间派发逻辑。默认自由群聊，可选主答协作或严格点名。手选对象覆盖正文提及，空选仅记录。成员连接端需要明确选择。每条消息自动接力默认最多 4 次，越界邀请需确认。选人控制唤醒，消息可见性仍由权限决定。
+- 摘要留到下一次派活再带入新会话。撤回或权限变化会让过期摘要失效。取消后拒收迟到结果，执行状态、结果处理与用量分开记录。上游未确认时不能断言已停扣。论道保护未完成断点，可按消息编号采用补交并只补缺席成员。
+- 本地用模拟成员验证了浏览器预览、取消正文点名和空选不唤醒。按模块单独运行群聊 12 项、论道 22 项等回归。[跨平台 CI](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50212839302) 与 [CLI 标签验证](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50212915152) 均通过 Windows、Linux、macOS Apple 芯片及 Intel。未用真实订阅测算节省金额，未逐台验证所有第三方客户端的上游取消行为。
+- [Windows 未签名发布](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.89-unsigned-windows) 通过桌面窗口、旧版升级、数据保留、安装与卸载保护测试。构建报告与 GitHub 附件的大小和 SHA-256 相符，安装包 157963197 字节、便携版 16334361 字节、成员连接端 482048 字节。[macOS 双架构](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.89-macos-electron) DMG 分别为 138361255 和 145139352 字节，使用临时签名，未经 Apple 公证。[应用包](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.89-bundle) 与本地重建的 SHA-256 均为 `0aeb2b8ef45febeabdf5f63b525b5e13faa810252af09c3e9e50677a6e9449a6`。[MCP 和 macOS Python 配套包](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.89) 已发布。
+- [网站清单 e24e810](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/e24e81011998422fdcb937d11ea630d8a97bf2d4) 合入主线时源码已升至 2.8.90。Pages 跳过了版本不匹配的部署，复查时官网仍为 2.8.88、CLI 2.8.78 和 macOS 桌面版 2.8.86。2.8.89 的发布依据为上述 GitHub 附件，官网升级由后续版本承接。
+
 ## AnY 2.8.88 / CLI 2.8.78 · 跨壳同数据目录复用、论道自动重试与断点恢复（2026-12-18）
 
 [产品源码 4887ada](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/4887ada12908dbf9839f7392997b7b14cb1842a6)（含跨壳复用 [d4213b3](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/d4213b31a3c45c003ca129d092996bfcd8916d2c) 与论道重试恢复 [951d18e](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/951d18ea59a218dbf494972fa07f27a2026ce6ef)） · [官网清单 b8dce84](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/b8dce842475efff8a83be1f6418c00c269bf8746) · [CLI 使用说明](CLI.md) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
