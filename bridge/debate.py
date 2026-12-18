@@ -1,5 +1,6 @@
 """Run a read-only, round-based debate using the room's existing Agent sessions."""
 
+import secrets
 import threading
 from typing import Any
 
@@ -115,6 +116,9 @@ def snapshot(room):
         value.update(status="interrupted", speaker=None)
     value["checkpoint"] = cp
     value["can_resume"] = (not active) and value.get("status") in ("failed", "interrupted", "cancelled")
+    if value["can_resume"]:
+        value["resume_id"] = value.get("resume_id") or "legacy-" + str(len(room.messages))
+        value["candidates"] = _candidates(room, value)
     value["last_error"] = dict(value["last_error"]) if isinstance(value.get("last_error"), dict) else None
     if active:
         retrying_map = room.state.get("debate_retrying") or {}
@@ -194,6 +198,47 @@ def _activate_debate_thread(room):
     threading.Thread(target=run, args=(room,), daemon=True, name="debate-" + room.id).start()
 
 
+def _protect_checkpoint(room, data):
+    previous = snapshot(room)
+    if not previous or not previous["can_resume"]:
+        return
+    if not previous.get("resume_id") or data.get("replace_checkpoint") != previous["resume_id"]:
+        raise ValueError("上次论道尚未完成，请从断点恢复，或明确选择放弃断点并重新讨论")
+
+
+def _candidates(room, state):
+    cp = state.get("checkpoint") or {}
+    if cp.get("stage") not in ("round", "blind"):
+        return []
+    missing = set(cp.get("failed_agents", ())) - set(cp.get("done", ()))
+    return [{"id": m["id"], "agent": m["speaker"]} for m in room.messages[state.get("resume_from", len(room.messages)):]
+            if m["speaker"] in missing and m.get("origin") == "answer" and m.get("text", "").strip()
+            and not m.get("recalled") and m.get("source_message") not in room.recalled]
+
+
+def _adopt(room, raw, data, participants, cp):
+    ids = data.get("adopt", [])
+    if not ids:
+        return
+    if not isinstance(ids, list) or data.get("resume_id") != raw.get("resume_id") or data.get("finish_now"):
+        raise ValueError("请刷新断点，确认要采用的补交发言")
+    candidates = {item["id"]: item["agent"] for item in _candidates(room, raw)}
+    for mid in ids:
+        ai = candidates.get(mid) if type(mid) is int else None
+        if not ai or ai not in participants or ai in cp["done"]:
+            raise ValueError("补交发言已失效或重复，请重新选择")
+        text, ready, skipped = parse_turn(room.messages[mid]["text"])
+        if not text or skipped:
+            raise ValueError("补交发言须有实际内容")
+        cp["done"].append(ai)
+        if cp["stage"] == "blind":
+            cp["published_agents"].append(ai)
+            cp["blind_results"][ai] = {"text": text, "ready": ready, "skipped": False}
+        else:
+            cp["ready"] = cp["ready"] and ready and not _needs_more_effective(raw)
+            cp["substantive"] = True
+
+
 def start(room, data, device=""):
     topic = data.get("topic")
     if "min_rounds" in data or "max_rounds" in data:
@@ -216,6 +261,7 @@ def start(room, data, device=""):
         moderator = data.get("moderator") or participants[0]
         if moderator not in participants:
             raise ValueError("主持人须为参辩 Agent")
+        _protect_checkpoint(room, data)
         _flush_unpublished_blind(room, room.meta.get("debate"))
         room.meta["debate"] = {"topic": topic.strip(), "participants": list(participants), "moderator": moderator,
                                "min_rounds": minimum, "max_rounds": maximum, "min_effective_rounds": min_effective,
@@ -251,6 +297,7 @@ def continue_debate(room, data, device=""):
         moderator = data.get("moderator") or (prev.get("moderator") if prev.get("moderator") in participants else participants[0])
         if moderator not in participants:
             raise ValueError("主持人须为参辩 Agent")
+        _protect_checkpoint(room, data)
         _flush_unpublished_blind(room, room.meta.get("debate"))
         base = int(prev.get("completed_rounds", 0))
         base_effective = int(prev.get("effective_rounds", 0))
@@ -309,6 +356,9 @@ def resume(room, data=None, device=""):
         moderator = data.get("moderator") or (raw.get("moderator") if raw.get("moderator") in participants else participants[0])
         if moderator not in participants:
             raise ValueError("主持人须为参辩 Agent")
+        if data.get("resume_id") is not None and data["resume_id"] != prev["resume_id"]:
+            raise ValueError("断点已更新，请重新打开恢复面板")
+        _adopt(room, raw, data, participants, cp)
         removed = [ai for ai in raw.get("participants", []) if ai not in participants]
         if finish_now and cp.get("stage") != "summarizing":
             _flush_unpublished_blind(room, raw)
@@ -464,7 +514,7 @@ def _run_turn_with_retry(room, ai, prompt, *, debate_summary=False, debate_defer
             )
         except Exception as exc:
             res = None
-            outcome.update(retryable=True, error="内部错误：%s" % exc)
+            outcome.update(retryable=False, error="执行状态未知：%s" % exc)
         with room.lock:
             retrying = room.state.get("debate_retrying")
             if isinstance(retrying, dict) and retrying.pop(ai, None) is not None and hasattr(room, "events"):
@@ -754,6 +804,8 @@ def run(room):
             if room.state["debate_cancelled"]:
                 status = "cancelled"
             state.update(status=status, speaker=None)
+            if status != "completed":
+                state.update(resume_id=secrets.token_hex(12), resume_from=len(room.messages))
             room.state["debate_active"] = False
             room.save_meta()
             if status == "failed":

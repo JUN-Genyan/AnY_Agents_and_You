@@ -588,7 +588,7 @@ def send_message(self: "AnYTerminal", event):
         return
     handoff_target = argument.strip().lstrip("@") if command == "handoff" else None
     self.submit(room_path(self.room, action), data, draft=event.text, handoff=handoff_target,
-                clear_pending_send=(action == "send"))
+                clear_pending_send=(action in ("send", "dispatch/send")))
 
 
 @work(group="confirm-undo")
@@ -992,6 +992,10 @@ def _show_permissions(self: "AnYTerminal", target: str = ""):
 def show_status(self: "AnYTerminal"):
     if self.room:
         self.set_details(True)
+        for req in self.state.get("relay_requests", []):
+            self.write(f"{req['caller']} 邀请 {req['target']}，允许一次请用 /relay {req['source']} {req['target']}", MINT)
+        for c in (self.state.get("debate") or {}).get("candidates", []):
+            self.write(f"采用 {c['agent']} 的补交并恢复论道可用 /adopt {c['id']}", MINT)
 
 
 def _sync_quote_bar(self: "AnYTerminal"):
@@ -1184,7 +1188,16 @@ def open_debate(self: "AnYTerminal", topic, *, resume=False):
     draft = self.composer.prompt.text
     action = "debate/continue" if resume else "debate/start"
 
+    pending = self.state.get("debate") or {}
+
     def start_debate(data):
+        if data is not None and pending.get("can_resume"):
+            def replace(confirmed):
+                if confirmed and room == self.room:
+                    data["replace_checkpoint"] = pending["resume_id"]
+                    self.submit(room_path(room, action), data, draft=draft)
+            self.push_screen(ConfirmModal("放弃旧断点？", "重新讨论可能重复调用已完成成员。保留进度请用 /debate-resume。", danger=True), replace)
+            return
         if data is not None:
             self.submit(room_path(room, action), data, draft=draft)
 
@@ -1211,6 +1224,7 @@ def open_debate_resume(self: "AnYTerminal"):
 
     def submit_resume(data):
         if data is not None:
+            data["resume_id"] = previous.get("resume_id")
             self.submit(room_path(room, "debate/resume"), data, draft=draft)
 
     self.push_screen(DebateResumeForm(members, previous), submit_resume)
@@ -1260,6 +1274,19 @@ def open_model_picker(self: "AnYTerminal", member):
 
 
 def message_action(self: "AnYTerminal", command, argument, value):
+    if command == "routing":
+        mode, _, lead = argument.strip().partition(" ")
+        return "dispatch/settings", {"mode": mode, "lead": lead.strip().lstrip("@")}
+    if command == "relay":
+        mid, _, target = argument.partition(" ")
+        if not mid.isdecimal() or not target:
+            raise CliError("用法 /relay 消息编号 成员")
+        return "dispatch/approve", {"source": int(mid), "target": target.strip().lstrip("@")}
+    if command == "adopt":
+        previous = self.state.get("debate") or {}
+        if not argument.isdecimal() or not previous.get("can_resume"):
+            raise CliError("请在未完成的论道中使用 /adopt 补交发言编号")
+        return "debate/resume", {"resume_id": previous.get("resume_id"), "adopt": [int(argument)]}
     if command == "debate-finish":
         return "debate/finish", {}
     if command in ("stop", "compact"):
@@ -1388,11 +1415,18 @@ def message_action(self: "AnYTerminal", command, argument, value):
             raise CliError("用法 /board-del 条目编号")
         return "board", {"op": "del", "id": int(argument)}
     payload: dict[str, Any] = {"text": value}
+    if command == "preview":
+        payload["text"] = argument
+    if command in ("silent", "to"):
+        names, _, text = argument.partition(" ") if command == "to" else ("", "", argument)
+        if not text.strip() or (command == "to" and not names):
+            raise CliError("请输入消息内容")
+        payload.update(text=text, targets=[a.lstrip("@") for a in names.split(",")] if names else [])
     if self._pending_reply is not None:
         payload["reply_to"] = self._pending_reply
     if self._pending_attachments:
         payload["attachments"] = list(self._pending_attachments)
-    return "send", payload
+    return ("dispatch/preview" if command == "preview" else "dispatch/send" if "targets" in payload else "send"), payload
 
 
 @work(group="send")
@@ -1416,6 +1450,9 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
             result = await asyncio.to_thread(share_room, self.client.call, data["room"], options)
         else:
             result = await self.request(path, data)
+        if path.endswith("/dispatch/preview"):
+            self.write("预计唤醒 " + ("、".join(result["targets"]) or "无人，仅记录"), MINT)
+            return
         if clear_pending_send:
             self._send_attempts.pop(path, None)
         if clear_pending_send and room == self.room:

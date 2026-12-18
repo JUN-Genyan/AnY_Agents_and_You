@@ -534,9 +534,8 @@ class DeviceHTTP(unittest.TestCase):
 
     def test_concurrent_retry_enqueues_once(self):
         from concurrent.futures import ThreadPoolExecutor
-        self.assertTrue(registry.save_agent({"id": "retry-fixture", "driver": "external", "enabled": True})[0])
-        self.addCleanup(registry.remove_agent, "retry-fixture")
-        room = web.R.rooms.create("concurrent retry", participants=["retry-fixture"])
+        # Ordinary broadcasts only target local agents. Enqueue is mocked below.
+        room = web.R.rooms.create("concurrent retry", participants=["codex"])
         path = f"/api/r/{quote(room.id)}/send"
         def send(_):
             status, body, _ = call(path, {"request_id": "same", "text": "hello"}, token=web.RT_TOKEN)

@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from . import access, agents, app_settings, common, debate, detached_jobs, devices, execution, model_catalog, registry
+from . import group_dispatch as group
 from . import workspace as ws
 from .common import get_logger, is_archived, kill_tree, mentions, mode_key
 from .guard import guard
@@ -239,6 +240,12 @@ def make_reply(self: "Room", mid, part=None):
 
 def send_once(self: "Room", data, device):
     """Serialize a retry with its original send, including enqueue and the durable receipt."""
+    selected, relay = data.get("targets"), data.get("relay_targets")
+    try:
+        group.check_targets(selected)
+        group.check_targets(relay)
+    except ValueError as exc:
+        return 400, {"error": str(exc)}
     request_id = data.get("request_id")
     receipt = None
     if request_id is not None:
@@ -246,6 +253,9 @@ def send_once(self: "Room", data, device):
             return 400, {"error": "无效的发送编号"}
         key = ws.sha256_of(json.dumps([device or "", request_id]).encode())
         payload = {field: data.get(field) for field in ("text", "attachments", "reply_to", "reply_part")}
+        for field in ("targets", "relay_targets"):
+            if data.get(field) is not None:
+                payload[field] = data[field]
         digest = ws.sha256_of(json.dumps(payload, sort_keys=True).encode())
         receipt = (key, digest)
     with self.lock:
@@ -254,12 +264,20 @@ def send_once(self: "Room", data, device):
             if previous != receipt[1]:
                 return 409, {"error": "该发送编号已用于另一条消息"}
             return 200, {"ok": True, "id": mid}
+        if "preview_rev" in data and data["preview_rev"] != self.meta.get("perm_rev", 0):
+            return 409, {"error": "成员、权限或执行端已变化，请重新确认接收者"}
         text = str(data.get("text", "")).strip()
         atts = self.clean_attachments(data.get("attachments"))
         if not text and not atts:
             return 400, {"error": "empty"}
         reply = self.make_reply(data.get("reply_to"), data.get("reply_part")) if data.get("reply_to") is not None else None
-        if not self.handle_message("你", text, atts, reply_to=reply, dispatch_device=device, receipt=receipt):
+        if data.get("auto_preview") is True and selected is not None and not self.state.get("debate_active"):
+            # Never widen the displayed set if browser and server parsed mentions differently.
+            expected = group.plan(self, text, reply)["targets"]
+            if selected and selected != expected:
+                return 409, {"error": "预览与实际成员不一致，请手动选择本次接收者"}
+        if not self.handle_message("你", text, atts, reply_to=reply, dispatch_device=device, receipt=receipt,
+                                   selected=selected, relay=relay):
             return 409, {"error": "会话已关闭"}
         if receipt:
             # Slash commands may not create a message.
@@ -271,34 +289,33 @@ def send_once(self: "Room", data, device):
 
 
 def handle_message(self: "Room", speaker, text, attachments=None, origin="room", reply_to=None, source=None,
-                   dispatch_errors=None, dispatch_device="", dispatch=None, receipt=None):
+                   dispatch_errors=None, dispatch_device="", dispatch=None, receipt=None, selected=None, relay=None):
     """记录一条消息并按 @ 路由。origin：room = 用户或会议室自己叫起来的 AI；external = 会议室外的 claude/codex（/api/post、MCP）。"""
     external = origin == "external"
     with self.lock:
-        if self.closed or source in self.recalled:
+        if self.closed or source in self.recalled or (speaker in self.state["stopped"] and not external):
             return False
         allow_dispatch = not dispatch_device or self.device_can_dispatch(dispatch_device)
         if external and speaker in self.state.get("debate_blind_posts", {}):
             return self.post_progress(speaker, text, attachments) is not None
         cmd = text.strip().lower().split()
-        if allow_dispatch and speaker == "你" and not attachments and cmd and cmd[0] == "/compact" and len(cmd) <= 2 and set(cmd[1:]) <= set(common.AIS):
+        if allow_dispatch and speaker == "你" and selected is None and not attachments and cmd and cmd[0] == "/compact" and len(cmd) <= 2 and set(cmd[1:]) <= set(common.AIS):
             self.request_compact(cmd[1:] or self.ais)
             return True
         outside_human = access.human(speaker)
         human = speaker == "你" or outside_human
-        if human:
+        plan = None
+        if speaker == "你":
+            plan = group.plan(self, text, reply_to, selected, relay)
+            targets = plan["targets"]
+            plan["request_id"] = receipt[0] if receipt else None
+            to_user = False
+        elif human:
             names = mentions(text)
-            # 没 @ 人、引用的是某个 AI 的话：就是回它，只叫它
-            quoted = reply_to["speaker"] if reply_to and reply_to["speaker"] in self.ais else None
-            want = [n for n in names if n not in ("用户",)]
+            want = [n for n in names if n != "用户"]
             targets = [n for n in want if n in self.ais]
-            if not names and not outside_human:  # 明确点名用户时，不自动叫 AI；外部真人须明确点名 AI
-                targets = [quoted] if quoted else list(self.ais)
-            elif want and not targets:                 # @ 了一个不在会里的 AI：别顺手把别人叫起来
-                if outside_human and dispatch_errors is not None:
-                    dispatch_errors.extend({"agent": name, "reason": "此 Agent 不在本会话"} for name in want)
-                elif not outside_human:
-                    self.system_note("%s 不在这场会议里（现在有：%s）" % ("、".join(want), "、".join(self.ais)))
+            if want and not targets and dispatch_errors is not None:
+                dispatch_errors.extend({"agent": name, "reason": "此 Agent 不在本会话"} for name in want)
             to_user = False
         elif speaker in self.ais:
             # external 的 @自己 也要叫会议室里的同名 AI，所以不排除
@@ -318,11 +335,17 @@ def handle_message(self: "Room", speaker, text, attachments=None, origin="room",
                 targets = []
         if text or attachments or not (changes or send_errs):
             progress = self.live.get(speaker, {}).get("details") if not external else None
-            message = self.add_message(speaker, text, attachments, to_user, origin="external" if external else None,
+            message = self.add_message(speaker, text, attachments, to_user, origin="external" if external else "answer" if not human else None,
                                        reply_to=reply_to, progress=progress, duration=None if external else self.turn_secs(speaker),
                                        source=source, dispatch_device=dispatch_device, receipt=receipt)
             if human:
                 source = message["id"]
+                if plan is not None:
+                    if not allow_dispatch or self.state.get("debate_active"):
+                        plan["blocked_reasons"].append("permission" if not allow_dispatch else "debate")
+                    group.remember(self, source, plan)
+                    if not targets and selected is None and plan["baseline_count"] and plan["policy"]["mode"] != "named":
+                        self.system_note("未自动唤醒成员，请明确选择接收者。")
         self.board_note(speaker, changes, not_for=None if external else speaker)
         self.send_note(speaker, send_errs)
         if speaker == "你":
@@ -341,18 +364,20 @@ def handle_message(self: "Room", speaker, text, attachments=None, origin="room",
         if not human:
             context = context.handoff(speaker)
         for t in targets:
-            if access.human(t):
-                continue
-            if error := access.can_dispatch(self, context, t):
+            if error := group.unavailable(self, t, context):
                 if dispatch_errors is not None:
                     dispatch_errors.append({"agent": t, "reason": error})
-                elif speaker != "你" or want:
-                    self.system_note("@%s：%s" % (t, error))
+                elif t in self.ais:
+                    self.system_note("%s：%s。消息已保留，可稍后点名补发或改派。" % (t, error))
+                else:
+                    self.system_note("所选成员不在这场会议里，请重新选择。")
+                if plan:
+                    plan["blocked_reasons"].append("unavailable")
+                    self.save_meta()
                 continue
-            if self.meta["handed_off"][t]:
-                self.system_note("%s 现在在终端里，回来后会补看" % t)
-            else:
-                self.enqueue(t, user=human, source=source, dispatch=context)
+            if not human and not group.relay_allowed(self, source, t, context):
+                continue
+            self.enqueue(t, user=human, source=source, dispatch=context)
     return True
 
 
@@ -380,7 +405,7 @@ def push_live(self: "Room", ai, res):
     if "answer_delta" in res:
         with self.lock:
             entry = self.live.get(ai)
-            if entry is not None and not self.turn_recalled(ai):
+            if entry is not None and not self.turn_recalled(ai) and ai not in self.state["stopped"]:
                 item = res["answer_item"]
                 previous = entry.get("answer", "") if entry.get("answer_item") == item else ""
                 entry.update(answer_item=item, answer=(previous + res["answer_delta"])[-12000:])
@@ -390,7 +415,7 @@ def push_live(self: "Room", ai, res):
         t = res.pop("live", None)
         tool = res.pop("tool", None)
         entry = self.live.get(ai)
-        if entry is None or self.turn_recalled(ai):
+        if entry is None or self.turn_recalled(ai) or ai in self.state["stopped"]:
             return
         self.events.change(self.id, "live")
         if tool and (title := tool.strip()[:300]) and title != entry.get("last_tool"):
@@ -574,6 +599,10 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                 if debate_outcome is not None:
                     debate_outcome.update(stopped=True, retryable=False, error="论道已取消")
                 return
+            planned = group.find(self, source)
+            if planned and planned.get("endpoints", {}).get(ai) != execution.binding(self, ai)["endpoint"]:
+                self.system_note("%s 已切换执行端，请确认额度归属后重新点名。" % ai)
+                return
             if execution.binding(self, ai)["phase"] != "ready":
                 if debate_outcome is not None:
                     debate_outcome.update(retryable=True, error="%s 正在交接或重连执行端" % ai)
@@ -641,10 +670,18 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                 self.meta.get("instruction_seen", {}).pop(ai, None)
             if debate_prompt:
                 prompt += "\n\n" + debate_prompt
+            with self.lock:
+                if ai in self.state["stopped"] or self.turn_recalled(ai) or self.turn_revoked(ai):
+                    return
+                plan = group.find(self, source)
+                kind = "debate" if debate_prompt else "relay" if not user else "direct"
+                if plan and ai in plan.get("failed", {}):
+                    kind = "retry"
+                row = group.begin(self, ai, source, kind)
             model_revision = model_catalog.request_id(self, ai)
             if not debate_prompt and detached_jobs.should_detach(self, ai, api.ai_caller):
                 with self.lock:
-                    if self.turn_recalled(ai) or self.turn_revoked(ai):
+                    if ai in self.state["stopped"] or self.turn_recalled(ai) or self.turn_revoked(ai):
                         return
                 job_path = detached_jobs.spawn_job(
                     self, ai, prompt, sid, imgs, mode,
@@ -664,7 +701,6 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                 if jstate == "done" and isinstance(jdata, dict):
                     with self.lock:
                         was_stopped = ai in self.state["stopped"]
-                        self.state["stopped"].discard(ai)
                     detached_jobs.apply_job_result(self, job_path, jdata, was_stopped=was_stopped)
                     return
                 if jstate == "cancelled":
@@ -676,13 +712,15 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                 self.add_turn_failure(ai, "%s 后台任务意外退出，未返回结果。" % ai, mode, source)
                 return
             try:
-                if self.turn_recalled(ai) or self.turn_revoked(ai):
+                if self.turn_recalled(ai) or self.turn_revoked(ai) or ai in self.state["stopped"]:
                     return
                 res = api.ai_caller(ai, prompt, sid, imgs, mode, self)   # 明着传：落盘那一轮是强制干活模式，跟会议的模式不一样
             except Exception as error:
                 api.logger.exception("Agent %s failed in %s", ai, self.id)
+                if ai in self.state["stopped"]:
+                    return
                 if debate_outcome is not None:
-                    debate_outcome.update(retryable=True, error="内部错误：%s" % error)
+                    debate_outcome.update(retryable=False, error="执行状态未知：%s" % error)
                 else:
                     self.add_turn_failure(ai, "内部错误：%s" % error, mode, source)
                 return
@@ -692,19 +730,22 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                 if pre is not None:
                     self.record_step(ai, pre, edits, t0, time.time())
                 return
-            model_catalog.result(self, ai, model_revision, ok, out, new_sid)
             with self.lock:
                 was_stopped = ai in self.state["stopped"]
-                self.state["stopped"].discard(ai)
                 was_blind_aborted = ai in self.state.get("blind_aborted", ())
-                if "blind_aborted" in self.state:
-                    self.state["blind_aborted"].discard(ai)
-            if was_blind_aborted and not ok:
+                rejected = was_stopped or self.turn_recalled(ai) or self.turn_revoked(ai)
+                status = "completed" if ok else "unknown" if rejected or remote else "failed"
+                group.finish(self, row, status, "rejected" if rejected else "accepted")
+                if not rejected:
+                    model_catalog.result(self, ai, model_revision, ok, out, new_sid)
+            if rejected:
+                if pre is not None:
+                    self.record_step(ai, pre, edits, t0, time.time())
                 if debate_outcome is not None:
                     debate_outcome.update(stopped=True, retryable=False, error="%s 已被中止" % ai)
+                if was_stopped and not was_blind_aborted:
+                    self.system_note("%s 被你打断了，本轮结果已拒收" % ai)
                 return
-            if was_stopped and not ok:
-                ok, out = False, "%s 被你打断了" % ai
             if ok:
                 with self.lock:
                     self.meta[ai + "_session"] = new_sid
@@ -738,15 +779,6 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                         return out
                     self.add_message(ai, text, to_user=False, origin="debate", progress=progress, duration=self.turn_secs(ai))
                     return out
-                elif was_stopped and remote:
-                    self.add_message(ai, out, to_user="用户" in mentions(out, exclude=ai), source=source)
-                elif was_stopped:   # 刚好在"停"的时候说完：话照登，但里面的 @ 不再叫人
-                    rest, ch = self.apply_board_cmds(ai, out)
-                    rest, sent, errs = self.apply_send_cmds(rest, ai)
-                    if rest or sent or not (ch or errs):
-                        self.add_message(ai, rest, sent, to_user="用户" in mentions(rest, exclude=ai), source=source)
-                    self.board_note(ai, ch, not_for=ai)
-                    self.send_note(ai, errs)
                 else:
                     self.handle_message(ai, out, source=source)
             else:
@@ -758,7 +790,7 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                 if debate_outcome is not None:
                     debate_outcome.update(
                         stopped=bool(was_stopped),
-                        retryable=not was_stopped and not self.state.get("debate_cancelled"),
+                        retryable=not remote and not was_stopped and not self.state.get("debate_cancelled"),
                         error=(out or "").strip() or ("%s 调用失败" % ai),
                     )
                     if was_stopped:
@@ -774,6 +806,9 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
             with self.turn_ready:
                 if ai in self.state["running"]:
                     self.state["running"].remove(ai)
+                active = self.state.get("active_executions", {}).pop(ai, None)
+                if active and active["result"] == "pending" and not detached_jobs.is_shutting_down():
+                    group.finish(self, active, "unknown", "rejected")
                 self.turn_sources.pop(ai, None)
                 self.turn_dispatch.pop(ai, None)
                 self.state["stopped"].discard(ai)
@@ -844,16 +879,30 @@ def stop_ais(self: "Room", targets=None):
             self.state["epoch"][a] = self.state["epoch"].get(a, 0) + 1     # 已经排上的（队列里、等锁的）开跑时对不上计数，自己放弃
         self.pending[:] = [job for job in self.pending if job[0] not in targets]
         self._retain_queued_replies(lambda job: job[0] not in targets)
-        running = [a for a in self.state["running"] if a in targets]
+        running = [a for a in targets if a in self.state["running"] or "compact:" + a in self.state["running"]]
         self.state["stopped"].update(running)
         for a in targets:
+            self.state.get("compact_tags", {}).pop(a, None)
+            for p in self.meta.get("dispatch_plans", {}).values():
+                p["requests"] = {k: v for k, v in p["requests"].items() if a not in (k, v["caller"])}
+            for row in self.meta.get("execution_log", []):
+                if row["member_session_id"] == a and row["result"] == "pending":
+                    row.update(execution="unknown", result="rejected", stop_requested=True)
+                    self.meta.setdefault("last_stop", {})[a] = row
+        self.save_meta()
+        for a in targets:
             self.state["force_work"].discard(a)
-    detached_jobs.cancel_jobs(self, targets)
-    self._interrupt_turns(running, targets)
+        self.interrupting.update(targets)
+    try:
+        detached_jobs.cancel_jobs(self, targets)
+        self._interrupt_turns(running, targets)
+    finally:
+        with self.turn_ready:
+            self.interrupting.difference_update(targets)
+            self.turn_ready.notify_all()
     who = "、".join(targets)
     if running:
-        msg = "你强行打断了：%s。%s排着的也清掉了。" % ("、".join(running), who)
-        msg += "已经改了的文件不会自动还原，干活模式下可以按步骤撤回；起的命令（比如 git push）也一起停了，可能只做了一半。"
+        msg = "已请求停止 %s，排队已清除，后续结果将拒收。上游是否停止和用量待确认，已作的修改不会自动撤销。" % "、".join(running)
     else:
         msg = "你按了停（%s）：排着的都清掉了。" % who
     self.add_message("系统", msg)
@@ -894,6 +943,8 @@ def set_handoff(self: "Room", ai, on):
             if not (registry.get(ai) or {}).get("caps", {}).get("handoff"):
                 return False, "这个 AI 不支持交给终端"
             if not self.meta.get(ai + "_session"):
+                if self.meta.get("compact_checkpoints", {}).get(ai):
+                    return False, "已压缩，下次发送消息建立新会话后即可交给终端"
                 return False, "还没叫过它，先在会议里 @ 它一次"
             if self.busy_for(ai):
                 return False, "它正在跑或排着队，等它说完再交"

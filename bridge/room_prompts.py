@@ -48,6 +48,12 @@ def ctx_info(self: "Room", ai):
 
 
 def note_ctx(self: "Room", ai, res):
+    from .group_dispatch import usage
+    with self.lock:
+        row = self.state.get("active_executions", {}).get(ai)
+        counts = usage(res.get("turn_usage") or res.get("last_usage"))
+        if row and counts:
+            row.update(usage=counts, usage_status="reported" if res.get("turn_usage") else "last_only")
     used, win = res.get("ctx_used"), res.get("ctx_win")
     win_src = "reported" if win else ""
     raw_ratio = res.get("ctx_ratio")
@@ -181,17 +187,6 @@ def _can_compact_locked(self: "Room", ai):
     return True, ""
 
 
-def _compact_head(self: "Room", ai, mode):
-    spec = registry.get(ai) or {}
-    if spec.get("driver") in ("claude", "codex") and execution.local(self, ai):
-        return preamble(mode, self.workdir())
-    allowed = [label for key, label in {"read": "读消息", "post": "发言", "trigger": "唤起成员", "board": "改看板",
-                                        "files": "发文件", "work": "修改文件/执行命令"}.items()
-               if access.permissions(self, ai)[key] and (key != "work" or mode == "work")]
-    return ("【AnY】你是 @%s；工作目录：%s；%s。仅允许：%s。遵守文件护栏；用 @成员 交接、@用户 汇报。附件用【发送】路径；看板用【公告】/【待办】内容、【完成】编号。" %
-            (ai, self.execution_workdir(ai), "讨论模式，只读" if mode != "work" else "干活模式", "、".join(allowed) or "无"))
-
-
 def request_compact(self: "Room", targets=None):
     """每个 AI 各压各的：各开一个线程，只等它自己的锁，另一个 AI 照常能叫。返回这次排上的 AI（已在压的不重复排）。"""
     targets = self.ais if targets is None else targets
@@ -201,6 +196,7 @@ def request_compact(self: "Room", targets=None):
         todo = [a for a in self.ais if a in targets and a not in self.state["compacting"]
                 and (registry.get(a) or {}).get("kind") != "user"]
         self.state["compacting"].update(todo)
+        self.state.setdefault("compact_tags", {}).update({ai: self.job_tag(ai) for ai in todo})
         if todo:
             self.system_note("开始压缩：" + "、".join(todo))
     for a in todo:
@@ -216,14 +212,26 @@ def compact_one(self: "Room", ai):
         if not ok_can:
             return reason
         self._prepare_recall_context(ai)
+        revision = (len(self.recall_order), self.meta.get("perm_rev", 0), self.job_tag(ai))
+        upto = len(self.messages) - 1
+        ver, mode = self.meta["ann_ver"], self.mode()
+        delta, _ = self.delta_for(ai)
         spec = registry.get(ai) or {}
         full = spec.get("context") == "full"
         sid = self.meta.get(ai + "_session")
         cp = (self.meta.get("compact_checkpoints") or {}).get(ai)
         cp = cp if isinstance(cp, dict) and cp.get("summary") else None
         cp_upto = int(cp.get("upto", -1)) if cp is not None else -1
+
+    def obsolete():
+        return (self.closed or sid != self.meta.get(ai + "_session") or
+                revision != (len(self.recall_order), self.meta.get("perm_rev", 0), self.job_tag(ai)))
+
+    stale = "%s 压缩已取消，记录、权限或会话状态已更改" % ai
     if sid and api.ai_native_compact(ai, sid, self):
         with self.lock:
+            if obsolete():
+                return stale
             self.meta["ctx"][ai] = None   # 压完多少不知道，下一轮回话后再显示
             if isinstance(self.meta.get("compact_checkpoints"), dict):
                 self.meta["compact_checkpoints"].pop(ai, None)
@@ -233,74 +241,44 @@ def compact_one(self: "Room", ai):
         if agents.CODEX_BACKEND == "exec":
             return "codex（exec 方式）不支持手动压缩，它快装不下时会自己压"
         return "codex 没压成（没看到压缩记录），会话没动"
-    if sid and not full:
-        # 退化：让它写摘要，再新建会话，第一条消息是前言 + 目标 + 摘要
-        d, upto = self.delta_for(ai)
-        body = "\n\n".join(api.fmt_message(m) for m in d)
-        ask = ("会议室要压缩上下文了。请把这场会议到目前为止的要点写成一份摘要："
-               "已定的结论、没解决的问题、各人的立场、谁答应了要做什么、重要的文件路径。"
-               "不要 @ 任何人，直接输出摘要。\n\n" + ("还没递给你的新消息：\n" + body if body else "（没有新消息）"))
-        r = api.ai_caller(ai, ask, sid, (), None, self)
-        ok, summary = r[0], r[1]
-        if not ok:
-            return "%s 压缩失败（写摘要出错：%s）" % (ai, summary.splitlines()[0] if summary else "")
-        if not (summary or "").strip():
-            return "%s 压缩失败（摘要为空）" % ai
-        with self.lock:
-            ver = self.meta["ann_ver"]
-            mode = self.mode()
-            head_inst = self._compact_head(ai, mode)
-        first = "\n\n".join([head_inst, "这场会议的目标：\n" + self.goal_text(), "看板：\n" + self.board_text(),
-                             "这场会议到目前为止的摘要：\n" + summary.strip() + "\n\n以上是这场会议之前的摘要。",
-                             "收到后只回复“收到”两个字。"])
-        r2 = api.ai_caller(ai, first, None, (), None, self)
-        ok2, new_sid = r2[0], r2[2]
-        if not ok2:
-            return "%s 压缩失败（新建会话出错）" % ai
-        with self.lock:
-            if sid and sid != new_sid:
-                self.meta["old_sessions"][ai].append(sid)   # 摘要续接换了新会话；旧的留着记录，删会议时一起删
-            if new_sid:
-                self.meta[ai + "_session"] = new_sid
-                if isinstance(self.meta.get("compact_checkpoints"), dict):
-                    self.meta["compact_checkpoints"].pop(ai, None)
-                msg = "%s 续接（摘要 + 新会话）" % ai
-            else:
-                self.meta[ai + "_session"] = None
-                self.meta.setdefault("compact_checkpoints", {})[ai] = {
-                    "summary": summary.strip(), "upto": upto, "time": now_str()}
-                msg = "%s 压缩好了（摘要检查点）" % ai
-            self.meta["last_seen"][ai] = upto
-            self.meta["announcement_seen"][ai] = ver
-            self.meta["mode_seen"][ai] = mode_key(mode)
-            self.meta.setdefault("instruction_seen", {})[ai] = self.instruction_signature(ai, mode)
-            self.meta["returned"][ai] = False
-            self.meta["ctx"][ai] = self.last_ctx.pop(ai, None)
-            self.save_meta()
-        return msg
     with self.lock:
-        upto = len(self.messages) - 1
-        tail = self.messages[cp_upto + 1:] if cp is not None else self.messages
-        d = [m for m in tail if not m.get("quiet") and not api._hidden_from(m, ai)][-api.MAX_CONTEXT:]
-        prev_sum = cp["summary"] if cp is not None else ""
-        ver = self.meta["ann_ver"]
-        mode = self.mode()
-    sections = []
-    if prev_sum:
-        sections.append("此前会议摘要：\n" + prev_sum)
-    body = "\n\n".join(api.fmt_message(m) for m in d)
-    if body:
-        sections.append("需要压缩的会议记录：\n" + body)
-    ask = ("会议室要压缩上下文了。请把这场会议到目前为止的要点写成一份精炼摘要："
-           "已定的结论、没解决的问题、各人的立场、谁答应了要做什么、重要的文件路径。"
-           "不要 @ 任何人，直接输出摘要。\n\n" + "\n\n".join(sections))
-    r = api.ai_caller(ai, ask, None, (), None, self)
+        if obsolete():
+            return stale
+        resume = sid if not full else None
+        if resume:
+            d = delta
+        else:
+            tail = self.messages[cp_upto + 1:upto + 1]
+            d = [m for m in tail if not m.get("quiet") and not m.get("recalled")
+                 and not api._hidden_from(m, ai)][-api.MAX_CONTEXT:]
+        sections = ["此前会议摘要：\n" + cp["summary"]] if cp and not resume else []
+        sections.extend(api.fmt_message(m) for m in d)
+    ask = ("会议室要压缩上下文了。请写一份精炼摘要，保留已定结论及理由、未决问题、"
+           "各人立场、分工和重要文件路径。不要 @ 任何人，直接输出摘要。\n\n" + "\n\n".join(sections))
+    from . import group_dispatch as group
+    with self.lock:
+        if obsolete():
+            return stale
+        row = group.begin(self, ai, None, "summary")
+    try:
+        r = api.ai_caller(ai, ask, resume, (), None, self)
+    except Exception:
+        with self.lock:
+            group.finish(self, row, "unknown", "rejected")
+        raise
+    finally:
+        with self.lock:
+            self.state["active_executions"].pop(ai, None)
+    with self.lock:
+        group.finish(self, row, "completed" if r[0] else "failed", "rejected" if obsolete() else "accepted")
     ok, summary = r[0], r[1]
     if not ok:
         return "%s 压缩失败（写摘要出错：%s）" % (ai, summary.splitlines()[0] if summary else "")
     if not (summary or "").strip():
         return "%s 压缩失败（摘要为空）" % ai
     with self.lock:
+        if obsolete():
+            return stale
         if sid:
             self.meta["old_sessions"][ai].append(sid)
             self.meta[ai + "_session"] = None
@@ -311,7 +289,8 @@ def compact_one(self: "Room", ai):
         self.meta["mode_seen"][ai] = mode_key(mode)
         self.meta.setdefault("instruction_seen", {})[ai] = self.instruction_signature(ai, mode)
         self.meta["returned"][ai] = False
-        self.meta["ctx"][ai] = self.last_ctx.pop(ai, None)
+        self.last_ctx.pop(ai, None)
+        self.meta["ctx"][ai] = None
         self.save_meta()
     return "%s 压缩好了（摘要检查点）" % ai
 
@@ -321,7 +300,7 @@ def process_compact(self: "Room", ai):
     try:
         with self.ai_lock(ai):
             with self.lock:
-                if self.closed:
+                if self.closed or self.state.get("compact_tags", {}).pop(ai, None) != self.job_tag(ai):
                     return
                 self.state["running"].append("compact:" + ai)
             try:
@@ -332,6 +311,7 @@ def process_compact(self: "Room", ai):
                 with self.lock:
                     if "compact:" + ai in self.state["running"]:
                         self.state["running"].remove("compact:" + ai)
+                    self.state["stopped"].discard(ai)
         self.system_note(r)
     finally:
         with self.lock:

@@ -884,6 +884,9 @@ def main(argv=None):
     send = commands.add_parser("send", help="向指定会话发言，输出 JSON")
     send.add_argument("--host", dest="sub_host", default="", help="指定远程主机别名")
     send.add_argument("room", help="会话 ID")
+    send.add_argument("--preview", action="store_true", help="预览接收者，不发送消息")
+    send.add_argument("--to", action="append", help="只唤醒指定成员，可重复使用")
+    send.add_argument("--silent", action="store_true", help="只记录，不唤醒")
     send.add_argument("--request-id", help="网络中断后重试同一条消息时复用的发送编号")
     send.add_argument("text", help="消息文本，使用 - 从标准输入读入")
     messages = commands.add_parser("messages", help="读取指定会话消息，输出 JSON")
@@ -1064,7 +1067,13 @@ def main(argv=None):
             result = client.call(room_path(args.room, f"messages?since={args.since}"))
         elif args.command == "send":
             message = sys.stdin.read() if args.text == "-" else args.text
-            result = client.call(room_path(args.room, "send"), {"text": message, "request_id": args.request_id or token_hex(16)})
+            if args.silent and args.to:
+                parser.error("--silent 和 --to 不能同时使用")
+            send_body: dict[str, object] = {"text": message, "request_id": args.request_id or token_hex(16)}
+            if args.silent or args.to:
+                send_body["targets"] = [a.lstrip("@") for a in args.to or []]
+            action = "dispatch/preview" if args.preview else "dispatch/send" if "targets" in send_body else "send"
+            result = client.call(room_path(args.room, action), send_body)
         else:
             if not all(importlib.util.find_spec(name) for name in ("textual", "rich")):
                 raise CliError('请先在源码目录运行 python -m pip install -e ".[cli]"。')

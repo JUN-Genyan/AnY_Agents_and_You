@@ -808,6 +808,7 @@ def parse_claude_line(line, edits, res):
                     edits.append({"path": str(p), "op": c["name"]})
     elif t == "result":
         res["result"] = j
+        res["turn_usage"] = j.get("usage")
         mu = j.get("modelUsage")
         if isinstance(mu, dict):   # 主模型 = 读得最多的那个
             best = max((v for v in mu.values() if isinstance(v, dict)),
@@ -827,7 +828,9 @@ def parse_codex_line(line, edits, res):
     if not isinstance(j, dict):
         return
     t = j.get("type")
-    if t == "thread.started":
+    if t == "turn.completed":
+        res["turn_usage"] = j.get("usage")
+    elif t == "thread.started":
         res["sid"] = j.get("thread_id") or res.get("sid")
     elif t in ("item.started", "item.completed"):
         it = j.get("item") or {}
@@ -1386,6 +1389,10 @@ class CodexServer:
                 elif meth == "thread/tokenUsage/updated":
                     tu = pr.get("tokenUsage") or {}
                     last = tu.get("last") or {}
+                    res["last_usage"] = {"input_tokens": last.get("inputTokens"),
+                                         "cached_input_tokens": last.get("cachedInputTokens"),
+                                         "output_tokens": last.get("outputTokens"),
+                                         "reasoning_output_tokens": last.get("reasoningOutputTokens")}
                     if last.get("totalTokens"):
                         res["ctx_used"] = last["totalTokens"]
                     if tu.get("modelContextWindow"):

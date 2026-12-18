@@ -31,6 +31,7 @@ def summary(self: "Room"):
 def api_state(self: "Room"):
     from . import room as api
     from .members import broker
+    from . import group_dispatch as group
     gi = ws.git_info(self.workdir())   # 锁外跑 git
     with self.lock:
         cps = self.meta.get("compact_checkpoints") or {}
@@ -75,6 +76,10 @@ def api_state(self: "Room"):
                 "board": self.meta["board"], "workdir": self.workdir(), "default_workdir": common.PROJECT, "stop_each": True,
                 "wrapup_target": self._wrapup_target(),
                 "mode": self.mode(),
+                "preview_rev": self.meta.get("perm_rev", 0),
+                "reply_policy": group.settings(self), "relay_requests": group.invitations(self),
+                "last_stop": {ai: {k: row[k] for k in ("execution", "result", "usage_status")}
+                              for ai, row in self.meta.get("last_stop", {}).items() if ai in self.ais},
                 "debate": debate.snapshot(self),
                 "steps_undone": [int(k) for k, v in self.meta["steps"].items() if v.get("undone")],
                 "steps": [self.step_info(seq) for seq in sorted(map(int, self.meta["steps"]))[-40:]],

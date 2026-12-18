@@ -168,6 +168,7 @@ def spawn_job(
         session_named = bool(sid and agents.named.get(("claude", sid)) == room.session_name())
     payload: dict[str, Any] = {
         "id": job_id,
+        "execution_id": room.state.get("active_executions", {}).get(ai, {}).get("execution_id"),
         "room_id": room.id,
         "room_dir": room.dir,
         "ai": ai,
@@ -426,11 +427,16 @@ def _apply_result(room: Any, data: dict[str, Any], was_stopped: bool) -> bool:
             # A crash can leave the job between the durable reply and cleanup.
             save_step()
             return True
-    if source in room.recalled:
-        save_step()
-        return True
-    context = _authorized_dispatch(room, data)
-    if context is None:
+    from . import group_dispatch as group
+    with room.lock:
+        context = _authorized_dispatch(room, data)
+        row = next((r for r in room.meta.get("execution_log", [])
+                    if r["execution_id"] == data.get("execution_id")), None)
+        rejected = (was_stopped or context is None or ai in room.state.get("stopped", ()) or source in room.recalled
+                    or bool(data.get("execution_id") and (not row or row["result"] == "rejected")))
+        group.finish(room, row, "completed" if ok else "failed",
+                     "rejected" if rejected else "accepted", res.get("usage"))
+    if rejected:
         save_step()
         return True
 
@@ -462,16 +468,7 @@ def _apply_result(room: Any, data: dict[str, Any], was_stopped: bool) -> bool:
                 room.meta["ctx"][ai] = ctx
             room.save_meta()
             room.state["chain"] += 1
-        if was_stopped:
-            rest, ch = room.apply_board_cmds(ai, out)
-            rest, sent, errs = room.apply_send_cmds(rest, ai)
-            if rest or sent or not (ch or errs):
-                from .common import mentions
-                room.add_message(ai, rest, sent, to_user="用户" in mentions(rest, exclude=ai), source=source, receipt=receipt)
-            room.board_note(ai, ch, not_for=ai)
-            room.send_note(ai, errs)
-        else:
-            room.handle_message(ai, out, source=source, dispatch=context, receipt=receipt)
+        room.handle_message(ai, out, source=source, dispatch=context, receipt=receipt)
     else:
         if new_sid and new_sid != data.get("sid"):
             with room.lock:
@@ -706,6 +703,8 @@ class _DetachedRoomProxy:
         self.acp_config_accepted = True
 
     def note_ctx(self, _ai: str, res: dict[str, Any]) -> None:
+        from .group_dispatch import usage
+        self.usage = usage(res.get("turn_usage"))
         used = res.get("ctx_used")
         raw_ratio = res.get("ctx_ratio")
         ratio = min(1.0, float(raw_ratio)) if isinstance(raw_ratio, (int, float)) and not isinstance(raw_ratio, bool) and raw_ratio > 0 else None
@@ -828,6 +827,7 @@ def _finish_job(job_path, proxy, ok, out, new_sid, edits):
         "sid": new_sid,
         "edits": edits,
         "ctx": proxy.ctx,
+        "usage": getattr(proxy, "usage", {}),
         "allowed_send_paths": list(proxy.allowed_send_paths),
         "acp_config_options": proxy.acp_config_options,
         "acp_config_accepted": proxy.acp_config_accepted,

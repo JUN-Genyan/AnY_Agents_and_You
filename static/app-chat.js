@@ -560,6 +560,7 @@ let quote=null;
 const quoteEl=document.getElementById('quote');
 function renderQuote(){
   quoteEl.classList.toggle('on',!!quote);
+  refreshRouting();
   if(quote)quoteEl.querySelector('.qtx').textContent=quote.label||'回复 '+quote.speaker;
 }
 function setQuote(m,part){
@@ -657,6 +658,89 @@ document.addEventListener('keydown',e=>{
 feed.addEventListener('scroll',()=>{hideMenu();updateSelectionTools()});
 addEventListener('resize',()=>{hideMenu();updateSelectionTools()});
 fileEl.onchange=()=>{const fs=[...fileEl.files],rid=filePickerRoom||RID;filePickerRoom=null;fileEl.value='';fs.forEach(f=>upload(f,rid))};
+let routeTimer,routeKey='',routePlan=null;
+function routingKey(){
+  return JSON.stringify([RID,ta.value.trim(),quote?.id,getDraft(RID).targets,S.reply_policy,S.preview_rev,S.debate?.status,S.participants,S.execution&&Object.values(S.execution).map(e=>[e.endpoint,e.version])]);
+}
+function displayPlan(plan){
+  const names=plan.targets.join('、');
+  const button=document.getElementById('replyTargets');
+  button.textContent=names?'预计唤醒 '+names:'仅记录 · 不唤醒';
+  button.title='调整本次接收者与群聊设置';
+}
+// Only send known mentions to the room for live previews. Keep unfinished prose on this device.
+function previewMentions(){
+  const known=new Set([...(S.agents||[]).map(a=>a.id),...(S.participants||[]),'用户','user']);
+  const text=ta.value.replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm,' ').replace(/(`+)([^\n]*?)\1/g,' ');
+  const tokens=text.match(/(?<![A-Za-z0-9._%+-])@(?:用户|[A-Za-z0-9_]+(?:[-.][A-Za-z0-9_]+)*)(?![A-Za-z0-9_]|[-/.][A-Za-z0-9_])/gi)||[];
+  return tokens.filter(t=>known.has(t.slice(1).toLowerCase())).join(' ');
+}
+async function getPlan(key){
+  const [ok,p]=await post(api('dispatch/preview'),{text:previewMentions(),reply_to:quote?.id,targets:getDraft(RID).targets});
+  if(!RID||key!==routingKey())return null;
+  if(!ok)throw new Error(p.error||'暂时无法预览');
+  routeKey=key;routePlan=p;displayPlan(p);return p;
+}
+function refreshRouting(){
+  const box=document.getElementById('routing');
+  if(!box||typeof S==='undefined')return;
+  box.hidden=!RID||!S?.reply_policy||S.meeting!==RID;
+  if(box.hidden)return;
+  const rid=RID,button=document.getElementById('replyTargets');
+  button.onclick=editRouting;
+  const requests=document.getElementById('relayRequests');
+  requests.replaceChildren();
+  for(const req of S.relay_requests||[]){
+    const b=document.createElement('button');
+    b.type='button';b.className='composer-chip';
+    b.textContent=req.caller+' 邀请 '+req.target+' · 允许本次接力';
+    b.onclick=async()=>{
+      if(rid!==RID)return;
+      b.disabled=true;
+      const [ok,j]=await post(api('dispatch/approve'),req);
+      if(!ok)await uiAlert(j.error||'接力失败');
+      poll();
+    };
+    requests.append(b);
+  }
+  const key=routingKey();
+  if(key===routeKey&&routePlan){displayPlan(routePlan);return}
+  button.textContent='正在确认接收者…';
+  clearTimeout(routeTimer);
+  routeTimer=setTimeout(()=>{if(RID&&key===routingKey())getPlan(key).catch(()=>{button.textContent='无法预览 · 点击重试'})},180);
+}
+async function editRouting(){
+  const rid=RID,key=routingKey();
+  let p;
+  try{p=key===routeKey?routePlan:await getPlan(key)}catch(e){await uiAlert(e.message);return}
+  if(!p||rid!==RID)return;
+  const ids=S.participants.filter(a=>S.members?.[a]?.transport!=='human');
+  const label=a=>esc(a)+(S.execution?.[a]?.endpoint==='member'?' · 远端额度':'');
+  showModal('<form id="routingForm"><h3>这次叫谁</h3><div class="perm-grid">'+ids.map(a=>
+    '<label class="contact-pick"><input type="checkbox" name="target" value="'+esc(a)+'" '+(p.targets.includes(a)?'checked':'')+'>'+label(a)+'</label>').join('')+
+    '</div><p class="hint">不勾选则只记录。其他成员仍可按权限补看。</p>'+
+    '<div class="btns"><button type="button" id="resetRouting">恢复自动选择</button><button class="pri">应用本次选择</button></div>'+
+    '<h3>房间默认设置</h3><label>回复方式<select name="mode"><option value="free">自由群聊</option><option value="lead">主答协作</option><option value="named">严格点名</option></select></label>'+
+    '<label>主答<select name="lead">'+ids.filter(a=>S.execution?.[a]?.endpoint!=='member').map(a=>'<option value="'+esc(a)+'">'+label(a)+'</option>').join('')+'</select></label>'+
+    '<label>每条消息最多自动接力几次<input type="number" name="limit" min="0" max="12" value="'+Number(p.policy.limit)+'"></label>'+
+    '<div class="btns"><button type="button" data-modal-close>取消</button><button type="button" id="savePolicy">保存默认设置</button></div></form>');
+  const form=document.getElementById('routingForm');
+  form.elements.mode.value=p.policy.mode;
+  if(p.policy.lead)form.elements.lead.value=p.policy.lead;
+  const apply=targets=>{
+    if(rid!==RID)return;
+    getDraft(rid).targets=targets;saveDraft();hideModal();refreshRouting();
+  };
+  form.onsubmit=e=>{e.preventDefault();apply(new FormData(form).getAll('target'))};
+  document.getElementById('resetRouting').onclick=()=>apply(undefined);
+  document.getElementById('savePolicy').onclick=async()=>{
+    if(rid!==RID)return;
+    const [ok,j]=await post(api('dispatch/settings'),{mode:form.elements.mode.value,lead:form.elements.lead.value,limit:Number(form.elements.limit.value)});
+    if(!ok){await uiAlert(j.error);return}
+    if(rid===RID){S.reply_policy=j;apply(undefined);poll()}
+  };
+}
+ta.addEventListener('input',refreshRouting);
 async function send(){
   const rid=RID,original=ta.value;
   const harness=typeof window!=='undefined'&&(window.AnYHarness||window.CojamHarness);
@@ -686,16 +770,27 @@ async function send(){
   try{
     const body={text,attachments:atts.map(a=>({path:a.path,kind:a.kind}))};
     if(qm){body.reply_to=qm.id;if(qm.part)body.reply_part=qm.part}
-    const pending=getDraft(rid),payload=JSON.stringify(body);
+    const pending=getDraft(rid);
+    let revision;
+    if(S?.reply_policy&&(!/^\/compact(?:\s|$)/i.test(text)||pending.targets!==undefined)){
+      const key=routingKey();
+      const plan=key===routeKey?routePlan:await getPlan(key);
+      if(!plan||rid!==RID||original!==ta.value)return;
+      body.targets=plan.targets;body.relay_targets=plan.relay;revision=plan.preview_rev;
+      body.auto_preview=pending.targets===undefined;
+    }
+    const payload=JSON.stringify(body);
     if(pending.sendAttempt?.payload!==payload){
       const id=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
       pending.sendAttempt={payload,id};
       persistDraft(rid,pending);
     }
     body.request_id=pending.sendAttempt.id;
-    const r=await fetch(api('send'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!r.ok)throw new Error((await r.json()).error||'发送失败');
+    if(revision!==undefined)body.preview_rev=revision;
+    const r=await fetch(api(body.targets?'dispatch/send':'send'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!r.ok){if(r.status===409){routeKey='';routePlan=null;refreshRouting()}throw new Error((await r.json()).error||'发送失败')}
     delete pending.sendAttempt;
+    delete pending.targets;
     if(rid===RID)saveDraft();
     const draft=getDraft(rid);
     if(draft.text===original)draft.text='';
@@ -887,6 +982,6 @@ feed?.addEventListener?.('scroll',()=>syncScrollBottomPill(0));
 // Compatibility for workspace actions and shared state used by the other modules.
 if (typeof window !== 'undefined' && globalThis === window) {
   Object.assign(window, {
-    render, add, applyMessageRecalls, stopAttachmentPreview, resumeDraftUploads, saveDraft, restoreDraft, upload, selectionTools, placeMessageTools, hideMenu, send, queueJump, openToc, closeToc, openRoomSearch, syncScrollBottomPill
+    refreshRouting, render, add, applyMessageRecalls, stopAttachmentPreview, resumeDraftUploads, saveDraft, restoreDraft, upload, selectionTools, placeMessageTools, hideMenu, send, queueJump, openToc, closeToc, openRoomSearch, syncScrollBottomPill
   });
 }

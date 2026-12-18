@@ -268,6 +268,7 @@ function wrapupTarget(){
   return null;
 }
 function drawState(){
+  window.refreshRouting?.();
   drawRoomIdentity();
   const has=S&&S.meeting;
   document.getElementById('bAgents').disabled=!has;document.getElementById('ta').disabled=!has;document.getElementById('send').disabled=!has;
@@ -653,6 +654,11 @@ debateBtn.onclick=async()=>{
     const payload={topic:f.get('topic'),participants:selected(),min_rounds:Number(f.get('minimum')),max_rounds:max===''?null:Number(max),moderator:moderator.value};
     if(minEffEl){const raw=String(minEffEl.value??'').trim();payload.min_effective_rounds=raw===''?null:Number(raw);}
     if(blindEl)payload.blind_first=!!blindEl.checked;
+    if(S.debate?.can_resume){
+      const checkpoint=S.debate.resume_id;
+      if(!await meetConfirm('上次论道还有断点。重新讨论将放弃断点，已完成的成员可能再次调用。',{title:'重新讨论？',confirmText:'放弃断点并重开'})||rid!==RID){submit.disabled=false;return}
+      payload.replace_checkpoint=checkpoint;
+    }
     const [ok,j]=await post(api('debate/start'),payload);
     submit.disabled=false;
     if(!ok){form.querySelector('.form-error').textContent=j.error||'启动失败';return}
@@ -676,6 +682,7 @@ function openDebateResume(){
     +'<p class="hint">原议题：'+esc(d.topic)+'（已完成 '+esc(d.completed_rounds)+' 轮'+(d.max_rounds!=null?'/'+esc(d.max_rounds)+' 轮':'')+'）</p>'
     +(cpText||errText?'<div class="side-debate-checkpoint">'+(cpText?'<div>'+esc(cpText)+'</div>':'')+(errText?'<div class="side-debate-error">上次失败：'+esc(errText)+'</div>':'')+'</div>':'')
     +'<form id="debateResumeForm">'
+    +(d.candidates||[]).map(c=>'<label class="contact-pick"><input type="checkbox" name="adopt" value="'+Number(c.id)+'">采用 '+esc(label(c.agent))+' 已公开的补交发言 #'+Number(c.id)+'，跳过本轮重跑</label>').join('')
     +'<fieldset class="debate-agents"><legend>参辩成员（可取消勾选离线成员）</legend>'
     +ids.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'"'+(checked(id)?' checked':'')+'>'+esc(label(id))+(failedSet.has(id)?'<span class="debate-agent-tag">上次失败</span>':'')+'</label>').join('')
     +'</fieldset>'
@@ -699,6 +706,8 @@ function openDebateResume(){
     submit.disabled=true;
     const finishEl=form.elements.namedItem&&form.elements.namedItem('finish_now');
     const payload={participants:selected(),moderator:moderator.value,finish_now:!!(finishEl&&finishEl.checked)};
+    if(d.resume_id)payload.resume_id=d.resume_id;
+    if(d.candidates?.length)payload.adopt=new FormData(form).getAll('adopt').map(Number);
     const [ok,j]=await post(api('debate/resume'),payload);
     submit.disabled=false;
     if(!ok){form.querySelector('.form-error').textContent=j.error||'恢复论道失败';return}
@@ -733,6 +742,10 @@ function openDebateContinue(){
     const payload={feedback:f.get('feedback'),participants:selected(),min_rounds:Number(f.get('minimum')),max_rounds:max===''?null:Number(max),moderator:moderator.value};
     if(minEffEl){const raw=String(minEffEl.value??'').trim();payload.min_effective_rounds=raw===''?null:Number(raw);}
     if(blindEl)payload.blind_first=!!blindEl.checked;
+    if(d.can_resume){
+      if(!await meetConfirm('追加新一轮会放弃旧断点。保留原有进度请选从断点恢复。',{title:'放弃断点？',confirmText:'继续追加'})||rid!==RID){submit.disabled=false;return}
+      payload.replace_checkpoint=d.resume_id;
+    }
     const [ok,j]=await post(api('debate/continue'),payload);
     submit.disabled=false;
     if(!ok){form.querySelector('.form-error').textContent=j.error||'继续论道失败';return}
@@ -944,7 +957,7 @@ function drawStops(){
 }
 async function stopAi(a){
   const who=a||'会里的 AI';
-  if(!await meetConfirm('强行打断 '+who+'？\n\n正在跑的立刻停掉，连同它起的命令（比如 git push）；它排着的也清掉。\n已经改了的文件不会自动还原，干活模式下可以按步骤撤回。',{title:'停止执行',confirmText:'强行打断',danger:true}))return;
+  if(!await meetConfirm('强行打断 '+who+'？\n\n将清除排队并拒收迟到结果。执行端可能仍在运行或消耗额度。\n已经改了的文件不会自动还原，干活模式下可以按步骤撤回。',{title:'停止执行',confirmText:'强行打断',danger:true}))return;
   const [ok,j]=await post(api('stop'),a?{ai:a}:{});if(!ok)await meetAlert(j.error||'失败',{title:'停止失败'});poll();
 }
 document.getElementById('bWrap').onclick=async()=>{

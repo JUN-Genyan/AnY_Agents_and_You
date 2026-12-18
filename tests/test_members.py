@@ -106,7 +106,7 @@ class Members(unittest.TestCase):
         self.connect('member-b', allow_work=True)
         self.assertTrue(r.set_members(['member-a', 'member-b'], {'member-a': {'work': False}, 'member-b': {'work': True}})[0])
         self.assertTrue(r.set_mode('work')[0])
-        r.handle_message('你','@member-a 请讨论')
+        r.handle_message('你','@member-a 请讨论', relay=['member-a', 'member-b'])
         a = self.receive('member-a')
         self.assertEqual(a['room'], r.id)
         self.assertEqual(a['mode'], 'discuss')
@@ -120,6 +120,23 @@ class Members(unittest.TestCase):
         self.reply('member-a',a2,'@用户 讨论完成')
         wait_until(lambda: not r.busy_for())
         self.assertEqual([m['speaker'] for m in r.messages if m['speaker'] != '系统'],['你','member-a','member-b','member-a'])
+
+    def test_remote_relay_requires_approval_by_default(self):
+        from bridge import group_dispatch
+        r = self.room(['member-a', 'member-b'])
+        self.connect('member-a')
+        self.connect('member-b')
+        r.handle_message('你', '@member-a 请讨论')
+        self.assertEqual(self.reply('member-a', self.receive('member-a'), '@member-b 请补充')[0], 200)
+        wait_until(lambda: not r.busy_for())
+        self.assertIsNone(self.op('member-b', 'receive', {'worker': 'worker', 'timeout': 0})[1]['task'])
+        request, = group_dispatch.invitations(r)
+        self.assertEqual(request['target'], 'member-b')
+        with r.lock:
+            group_dispatch.approve(r, request, '')
+        self.assertEqual(self.reply('member-b', self.receive('member-b'), '已补充')[0], 200)
+        wait_until(lambda: not r.busy_for())
+        self.assertFalse(group_dispatch.invitations(r))
 
     def test_same_brand_on_different_devices_remains_distinct(self):
         registry.save_agent({'id':'member-a','label':'我的 Codex','driver':'external','enabled':True})

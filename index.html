@@ -60,6 +60,10 @@
   <div class="composer-box">
     <div id="quote"><span class="qtx"></span><button type="button" id="quoteX" aria-label="取消引用">&times;</button></div>
     <div id="pend"></div>
+    <div id="routing" hidden>
+      <button type="button" class="composer-chip" id="replyTargets" aria-live="polite">选择接收者</button>
+      <span id="relayRequests"></span>
+    </div>
     <div class="row composer-input-row"><input type="file" id="file" multiple class="sr-file-input"><textarea id="ta" rows="1" autocomplete="off" aria-label="会话消息" placeholder="有什么新想法？@ 指定成员，/ 命令与技能…"></textarea></div>
     <div class="composer-bar" id="composerBar">
       <div class="composer-controls">

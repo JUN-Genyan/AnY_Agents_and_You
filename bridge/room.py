@@ -343,7 +343,6 @@ class Room:
     delta_for = room_prompts.delta_for
     build_prompt = room_prompts.build_prompt
     _can_compact_locked = room_prompts._can_compact_locked
-    _compact_head = room_prompts._compact_head
     request_compact = room_prompts.request_compact
     compact_one = room_prompts.compact_one
     process_compact = room_prompts.process_compact
@@ -577,8 +576,11 @@ class Room:
     def save_meta(self):
         with self.lock:
             if not self.closed:
-                self.store.save(self.meta)
                 signature = self._acl_signature()
+                if signature != self._stream_acl:
+                    self.meta["perm_rev"] = self.meta.get("perm_rev", 0) + 1
+                    self.meta.pop("compact_checkpoints", None)
+                self.store.save(self.meta)
                 self.events.change(self.id, revoke="room" if signature != self._stream_acl else "")
                 self._stream_acl = signature
 
@@ -686,6 +688,12 @@ class Room:
             self.recall_order = order
             self.recalled.update(newly_recalled)
             self._apply_recalls()
+            checkpoints = self.meta.get("compact_checkpoints", {})
+            stale = [a for a, cp in checkpoints.items() if isinstance(cp, dict) and mid <= cp.get("upto", -1)]
+            for a in stale:
+                del checkpoints[a]
+            if stale:
+                self.save_meta()
             queued = {job[0] for job in self.pending if job[2] == mid}
             self.pending[:] = [job for job in self.pending if job[2] != mid]
             self._retain_queued_replies(lambda job: job[2] != mid)
