@@ -1,28 +1,28 @@
 {
   "app": "AnY",
-  "version": "2.8.88",
-  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.88.exe",
-  "sha256": "1beabe3f3a4f0883ea5291d2bd9e87088e7e1ddf197c859f977a90b68bcac998",
-  "size": 157932821,
-  "notes": "支持 CLI 先启核心后桌面端同数据目录无缝挂载复用；论道新增 5 次自动重试与断点恢复。运行 any update 升级 CLI。升级前请备份数据目录。macOS 双架构桌面安装包仍为 2.8.86，Python 源码包已更新。",
-  "windows_release": "v2.8.88-unsigned-windows",
-  "companion_version": "2.8.88",
-  "macos_version": "2.8.86",
-  "macos_release": "v2.8.86-macos-electron",
+  "version": "2.8.89",
+  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.89.exe",
+  "sha256": "1e57ea39cea69d9b9a1bb6f172e9413078e35c415474eec95285ba32a28a8778",
+  "size": 157963197,
+  "notes": "新增群聊回复模式（自由群聊 / 主答协作 / 严格点名）、发送前预览与接力上限；延迟绑定摘要压缩并强化断点保护与可信停止；同步发布 Windows 与 macOS 双架构桌面安装包。运行 any update 升级 CLI。升级前请备份数据目录。",
+  "windows_release": "v2.8.89-unsigned-windows",
+  "companion_version": "2.8.89",
+  "macos_version": "2.8.89",
+  "macos_release": "v2.8.89-macos-electron",
   "runtime_abi": 3,
   "portable": {
-    "version": "2.8.88",
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.88.exe",
-    "sha256": "b9af15bf245a2bc5bdba9dd9423374d44d23094550b52a51f7a1c834c0b27d89",
-    "size": 16312301
+    "version": "2.8.89",
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.89.exe",
+    "sha256": "0a0e1e42751476d7e587cdcafd212b89b882b6684116d0b4b0f064f1570b4d52",
+    "size": 16334361
   },
   "bundle": {
-    "version": "2.8.88",
+    "version": "2.8.89",
     "api_revision": 3,
     "runtime_abi": 3,
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.88.zip",
-    "sha256": "4cd5d91cd4fb060f5d2b37dc577e2c0ee2516f92f68e940dda631c4646f5b2f3",
-    "size": 1696865,
-    "notes": "共用核心与 CLI 2.8.78 同步更新，适用于 ABI 3 底座（论道自动重试与断点恢复、跨壳同目录复用）。全屏终端请运行 any update 单独升级。"
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.89.zip",
+    "sha256": "0aeb2b8ef45febeabdf5f63b525b5e13faa810252af09c3e9e50677a6e9449a6",
+    "size": 1711383,
+    "notes": "共用核心与 CLI 2.8.79 同步更新，适用于 ABI 3 底座（群聊派发模式与发送预览、接力上限、延迟摘要压缩、断点保护与可信停止）。全屏终端请运行 any update 单独升级。"
   }
 }
