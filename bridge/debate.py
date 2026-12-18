@@ -1,6 +1,7 @@
 """Run a read-only, round-based debate using the room's existing Agent sessions."""
 
 import threading
+from typing import Any
 
 from . import access, execution, registry
 from .common import MAX_ANN, is_archived
@@ -450,7 +451,7 @@ def _run_turn_with_retry(room, ai, prompt, *, debate_summary=False, debate_defer
                 if isinstance(blind_posts, dict) and ai in blind_posts:
                     blind_posts[ai] = []
             tag = room.job_tag(ai)
-        outcome = {}
+        outcome: dict[str, Any] = {}
         try:
             res = room.process_job(
                 ai,
@@ -637,13 +638,13 @@ def run(room):
                         state["checkpoint"] = cp
                     else:
                         cp["failed_agents"] = []
-                    already_done = set(cp["done"])
+                    done_set = set(cp["done"])
                     ready = bool(cp.get("ready", True))
                     round_substantive = bool(cp.get("substantive", False))
                     room.save_meta()
                 turn = _round_turn_prompt(state, rounds, require_substantive=require_substantive)
                 for ai in participants:
-                    if ai in already_done:
+                    if ai in done_set:
                         continue
                     with room.lock:
                         if room.state["debate_cancelled"]:

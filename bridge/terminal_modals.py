@@ -710,7 +710,7 @@ class DebateResumeForm(ModalScreen):
     def submit_resume(self):
         selected = self.query_one("#debate-resume-members", SelectionList).selected
         moderator = self.query_one("#debate-resume-moderator", Select).value
-        finish_boxes = list(self.query("#debate-resume-finish"))
+        finish_boxes = list(self.query("#debate-resume-finish").results(Checkbox))
         finish_now = bool(finish_boxes and finish_boxes[0].value)
         cp = self.previous.get("checkpoint") or {}
         allow_single = finish_now or cp.get("stage") == "summarizing" or self.previous.get("max_rounds") == 0
