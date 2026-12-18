@@ -314,6 +314,7 @@ function createCore(app) {
   let origin = `http://127.0.0.1:${port}`;
   let token = '';
   let child;
+  let childPort = null;
   let childError;
 
   function setPort(nextPort) {
@@ -333,14 +334,20 @@ function createCore(app) {
   }
 
   async function identity({ starting = false } = {}) {
+    const timeoutMs = starting ? 750 : 2500;
+    const attempts = starting ? 1 : 2;
     let response;
-    try {
-      response = await request('/api/server/info', { signal: AbortSignal.timeout(750) });
-    } catch (error) {
-      if (error.message === 'net::ERR_CONNECTION_REFUSED' || (starting && error.name === 'TimeoutError')) return null;
-      const err = Error(`无法连接本机端口 ${port}，请检查是否被其他程序占用。`);
-      err.portOccupied = true;
-      throw err;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        response = await request('/api/server/info', { signal: AbortSignal.timeout(timeoutMs) });
+        break;
+      } catch (error) {
+        if (error.message === 'net::ERR_CONNECTION_REFUSED' || (starting && error.name === 'TimeoutError')) return null;
+        if (error.name === 'TimeoutError' && attempt + 1 < attempts) continue;
+        const err = Error(`无法连接本机端口 ${port}，请检查是否被其他程序占用。`);
+        err.portOccupied = true;
+        throw err;
+      }
     }
     if (!response.ok) {
       const err = Error(`本机端口 ${port} 已被其他程序占用。`);
@@ -381,21 +388,38 @@ function createCore(app) {
       isPackaged: app.isPackaged, isMsix: location.isMsix,
     });
     const { version, revision } = parseVersionMeta(currentBundle.versionFile);
-    let info = await pickAvailablePort();
+    let info = null;
+    if (child && childPort !== null) {
+      setPort(childPort);
+      try {
+        info = await identity();
+      } catch (error) {
+        if (!error?.portOccupied) throw error;
+      }
+    }
+    if (!info) info = await pickAvailablePort();
     if (!info) {
       // A heartbeat may fail just before the previous process reports its exit.
       // Retry discovery once after that process has actually released its resources.
       const previousChild = child;
+      if (child && childPort !== port) {
+        try { child.kill(); } catch {}
+        await waitChildExit(3000);
+        child = null;
+        childPort = null;
+      }
       if (!child) {
         childError = null;
+        childPort = port;
         child = spawn(location.executable, location.args, {
           cwd: location.cwd, windowsHide: true, stdio: 'ignore',
           env: coreEnvironment(app, location, port),
         });
-        child.once('error', error => { childError = error; child = null; });
+        child.once('error', error => { childError = error; child = null; childPort = null; });
         child.once('exit', (code, signal) => {
           childError = Error(`后台退出（${signal || code}）。`);
           child = null;
+          childPort = null;
         });
       }
       const deadline = Date.now() + 60000;
@@ -458,6 +482,7 @@ function createCore(app) {
             await waitChildExit(3000);
           }
           child = null;
+          childPort = null;
           childError = null;
           await connectAttempt();
           return;
@@ -493,6 +518,7 @@ function createCore(app) {
       }
     }
     child = null;
+    childPort = null;
     childError = null;
     token = '';
     await connect();

@@ -112,6 +112,35 @@ class AppBundleBuildTests(unittest.TestCase):
             self.assertEqual(len(errors), 1)
             self.assertIn("nonexistent_third_party_pkg", errors[0])
 
+    def test_check_shell_abi_detects_shell_changes_and_blocks_stale_lock_update(self):
+        check_runtime_abi = _load_script("check_runtime_abi")
+        root = Path(__file__).resolve().parents[1]
+        self.assertEqual(check_runtime_abi.check_shell_abi(root), [])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp)
+            (fake / "bridge").mkdir()
+            (fake / "packaging").mkdir()
+            (fake / "website").mkdir()
+            (fake / "desktop_electron" / "renderer").mkdir(parents=True)
+            (fake / "bridge_boot.py").write_text("print('boot')\n", encoding="utf-8")
+            (fake / "roundtable.py").write_text("print('rt')\n", encoding="utf-8")
+            (fake / "desktop_electron" / "core.cjs").write_text("// core\n", encoding="utf-8")
+            (fake / "bridge" / "version.py").write_text('VERSION = "2.9.0"\nRUNTIME_ABI = 4\n', encoding="utf-8")
+            (fake / "website" / "update.json").write_text(json.dumps({"runtime_abi": 3}), encoding="utf-8")
+            check_runtime_abi.update_abi_lock(fake)
+            self.assertEqual(check_runtime_abi.check_shell_abi(fake), [])
+
+            # Editing a shell file without updating lock must fail
+            (fake / "desktop_electron" / "core.cjs").write_text("// changed core\n", encoding="utf-8")
+            errs = check_runtime_abi.check_shell_abi(fake)
+            self.assertTrue(any("desktop_electron/core.cjs" in e for e in errs))
+
+            # If published ABI catches up to RUNTIME_ABI, --update-abi-lock must refuse until bumped
+            (fake / "website" / "update.json").write_text(json.dumps({"runtime_abi": 4}), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                check_runtime_abi.update_abi_lock(fake)
+
 
 if __name__ == "__main__":
     unittest.main()
