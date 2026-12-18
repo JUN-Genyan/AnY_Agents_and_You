@@ -534,14 +534,17 @@ class DeviceHTTP(unittest.TestCase):
 
     def test_concurrent_retry_enqueues_once(self):
         from concurrent.futures import ThreadPoolExecutor
-        # Ordinary broadcasts only target local agents. Enqueue is mocked below.
-        room = web.R.rooms.create("concurrent retry", participants=["codex"])
+        from bridge.members import broker
+        self.assertTrue(registry.save_agent({"id": "retry-fixture", "driver": "external", "enabled": True})[0])
+        self.addCleanup(registry.remove_agent, "retry-fixture")
+        room = web.R.rooms.create("concurrent retry", participants=["retry-fixture"])
         path = f"/api/r/{quote(room.id)}/send"
         def send(_):
-            status, body, _ = call(path, {"request_id": "same", "text": "hello"}, token=web.RT_TOKEN)
+            status, body, _ = call(path, {"request_id": "same", "text": "hello", "targets": ["retry-fixture"]}, token=web.RT_TOKEN)
             self.assertEqual(status, 200, body)
             return body_json(body)["id"]
-        with patch.object(room, "enqueue") as enqueue, ThreadPoolExecutor(max_workers=4) as pool:
+        with (patch.object(broker, "status", return_value={"automatic": True}),
+              patch.object(room, "enqueue") as enqueue, ThreadPoolExecutor(max_workers=4) as pool):
             self.assertEqual(list(pool.map(send, range(4))), [0] * 4)
             enqueue.assert_called_once()
 
