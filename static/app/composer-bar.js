@@ -297,6 +297,14 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
       }
       return true;
     }
+    case 'debate-resume': {
+      if (typeof canResumeDebate !== 'function' || !canResumeDebate()) {
+        await notifyAlert('当前没有可从断点恢复的论道。', { title: '无法恢复论道' });
+        return false;
+      }
+      openDebateResume();
+      return true;
+    }
     case 'debate-continue': {
       if (typeof canContinueDebate !== 'function' || !canContinueDebate()) {
         await notifyAlert('当前没有可继续的论道。', { title: '无法继续论道' });

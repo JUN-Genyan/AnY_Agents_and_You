@@ -582,10 +582,17 @@ class Room:
                 self.events.change(self.id, revoke="room" if signature != self._stream_acl else "")
                 self._stream_acl = signature
 
+    def cancel_debate(self):
+        self.state["debate_cancelled"] = True
+        ev = self.state.get("debate_cancel_event")
+        if ev is not None:
+            ev.set()
+
     def close(self, release_guard=True):
         """会议移进回收站前：停后台、钥匙作废。"""
         with self.lock:
             self.closed = True
+            self.cancel_debate()
         self.jobs.put(None)
         agents.stop_codex(self)
         from . import acp

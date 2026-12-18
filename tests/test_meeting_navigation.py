@@ -432,9 +432,9 @@ function makeNode(tag){
 
 const feed=makeNode('div'), debateBar=makeNode('section'), debateBtn=makeNode('button');
 const nodes={debateBar,debateBtn};
-const minEffInput={value:''}, blindInput={checked:true};
+const minEffInput={value:''}, blindInput={checked:true}, finishNowInput={checked:false};
 const formObj={
-  elements:{namedItem:name=>({moderator:{value:'codex',innerHTML:''},topic:{focus(){}},minimum:{value:'0'},maximum:{value:'3'},min_effective_rounds:minEffInput,blind_first:blindInput}[name])},
+  elements:{namedItem:name=>({moderator:{value:'codex',innerHTML:''},topic:{focus(){}},minimum:{value:'0'},maximum:{value:'3'},min_effective_rounds:minEffInput,blind_first:blindInput,finish_now:finishNowInput}[name])},
   querySelector:()=>({disabled:false,textContent:''}),
   querySelectorAll:()=>[{value:'codex'},{value:'antigravity'}],
   onchange:null,onsubmit:null,
@@ -472,7 +472,7 @@ const ctx=vm.createContext({
   FormData:function(){return {get:k=>({topic:'新议题',minimum:'1',maximum:'4'}[k]??'')}},
   document:{
     createElement:makeNode,
-    getElementById:id=>id==='debateForm'?formObj:(nodes[id]||(nodes[id]=makeNode('button'))),
+    getElementById:id=>(id==='debateForm'||id==='debateResumeForm')?formObj:(nodes[id]||(nodes[id]=makeNode('button'))),
   },
   async post(url,body){posts.push([url,JSON.parse(JSON.stringify(body))]);return [true,{debate:{topic:'新议题',status:'running',completed_rounds:0,effective_rounds:0}}]},
 });
@@ -530,6 +530,37 @@ ctx.S.debate=null;
   minEffInput.value='2';
   await formObj.onsubmit({preventDefault(){}});
   assert.equal(posts[1][1].min_effective_rounds,2);
+
+  // 5) Retrying debate shows live retry badge in debateBar, failed debate shows resume controls and submits debate/resume.
+  ctx.S.debate={
+    topic:'断线恢复议题',status:'running',completed_rounds:0,effective_rounds:0,
+    min_rounds:1,max_rounds:2,blind_first:true,participants:['codex','antigravity'],moderator:'codex',
+    retrying:[{ai:'antigravity',attempt:3,max_retries:5,error:'timeout'}],
+  };
+  ctx.drawDebate();
+  assert.match(debateBar.innerHTML,/自动重试 Antigravity \(3\/5\)/);
+
+  ctx.S.debate={
+    topic:'断线恢复议题',status:'failed',can_resume:true,completed_rounds:0,effective_rounds:0,
+    min_rounds:1,max_rounds:2,blind_first:true,participants:['codex','antigravity'],moderator:'codex',
+    checkpoint:{stage:'blind',round:0,done:['codex'],failed_agents:['antigravity'],has_stashed_blind:true},
+    last_error:{ai:'antigravity',stage:'blind',message:'远端连接断开',retries:5},
+  };
+  ctx.add({id:9,speaker:'系统',text:'恢复论道：断线恢复议题',time:'14:12:00'});
+  const resumeEvent=feed.children.find(n=>n.dataset.id===9);
+  assert.ok(resumeEvent.classList.contains('debate-event'));
+  assert.match(resumeEvent.innerHTML,/恢复了论道/);
+  ctx.drawDebate();
+  assert.match(sideDebateBox.innerHTML,/从断点恢复/);
+  assert.match(sideDebateBox.innerHTML,/断点：第 1 轮（独立盲发）/);
+  assert.match(sideDebateBox.innerHTML,/远端连接断开/);
+  ctx.openDebateResume();
+  assert.match(modalHtml,/从断点恢复论道/);
+  assert.match(modalHtml,/上次失败/);
+  finishNowInput.checked=true;
+  await formObj.onsubmit({preventDefault(){}});
+  assert.equal(posts[2][0],'/api/r/room1/debate/resume');
+  assert.equal(posts[2][1].finish_now,true);
 })().catch(error=>{console.error(error);process.exitCode=1});
 """
         result = subprocess.run(['node', '-e', script], cwd=Path(__file__).resolve().parents[1],

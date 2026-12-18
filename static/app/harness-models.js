@@ -269,6 +269,14 @@ const SLASH_COMMANDS = [
     descEn: 'Start multi-round agent debate',
   },
   {
+    name: 'debate-resume',
+    aliases: ['恢复论道'],
+    argsHint: '',
+    fillArgs: false,
+    desc: '从断点恢复未完成的论道',
+    descEn: 'Resume an interrupted or failed debate from checkpoint',
+  },
+  {
     name: 'debate-continue',
     aliases: ['继续论道'],
     argsHint: '[补充意见]',

@@ -648,6 +648,21 @@ class CojamCliTest(unittest.TestCase):
                     self.assertEqual(meeting.meta["debate"]["completed_rounds"], 2)
                     self.assertEqual(meeting.meta["debate"]["effective_rounds"], 2)
                     self.assertFalse(meeting.meta["debate"]["blind_first"])
+                with meeting.lock:
+                    meeting.meta["debate"].update(
+                        status="failed",
+                        checkpoint={"stage": "summarizing", "round": 2, "done": [], "ready": True, "substantive": True,
+                                    "blind_results": {}, "blind_posts": {}, "published_agents": [], "failed_agents": ["codex"]},
+                        last_error={"ai": "codex", "stage": "summarizing", "message": "模拟断线", "retries": 5},
+                    )
+                    meeting.save_meta()
+                with patch.object(room, "ai_caller", debate_reply):
+                    await wait_for(pilot, lambda: bool((app.state.get("debate") or {}).get("can_resume")))
+                    app.composer.set_text("/恢复论道")
+                    await pilot.press("enter")
+                    await wait_for(pilot, lambda: bool(app.screen.query("#debate-resume-start")))
+                    await pilot.click("#debate-resume-start")
+                    await wait_for(pilot, lambda: meeting.meta["debate"]["status"] == "completed")
                 app.composer.set_text("未发送的草稿")
                 app.composer.prompt.focus()
                 await pilot.press("tab")

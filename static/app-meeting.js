@@ -431,6 +431,23 @@ function setDebateBarOpen(open){
 function canContinueDebate(){
   return !!(S&&S.meeting===RID&&!S.archived&&['completed','cancelled','failed','interrupted'].includes(S.debate?.status));
 }
+function canResumeDebate(){
+  return !!(S&&S.meeting===RID&&!S.archived&&(S.debate?.can_resume||['cancelled','failed','interrupted'].includes(S.debate?.status)));
+}
+function debateCheckpointText(d,label){
+  const cp=d&&d.checkpoint;
+  if(!cp)return '';
+  const bits=[];
+  if(cp.stage==='summarizing'){
+    bits.push('断点：总结阶段'+(d.moderator?'（主持人 '+label(d.moderator)+'）':''));
+  }else{
+    const roundNo=(Number(cp.round)||0)+1;
+    bits.push('断点：第 '+roundNo+' 轮'+(cp.stage==='blind'?'（独立盲发）':''));
+    if(Array.isArray(cp.done)&&cp.done.length)bits.push('已完成 '+cp.done.map(label).join('、'));
+  }
+  if(Array.isArray(cp.failed_agents)&&cp.failed_agents.length)bits.push('未完成 '+cp.failed_agents.map(label).join('、'));
+  return bits.join(' · ');
+}
 async function requestDebateFinish(){
   const rid=RID;if(!S||S.meeting!==rid)return;
   debateBtn.disabled=true;
@@ -475,7 +492,8 @@ function drawDebateBar(d){
   const running=typeof lastRun!=='undefined'&&Array.isArray(lastRun?.running)?lastRun.running:[];
   const blindDone=(d.status==='running'&&d.blind_active&&Array.isArray(d.blind_done))?d.blind_done.filter(id=>!running.includes(id)):[];
   const blindPending=(d.status==='running'&&d.blind_active&&Array.isArray(d.blind_pending))?d.blind_pending.filter(id=>!blindDone.includes(id)):[];
-  const sig=JSON.stringify([RID,open,d.topic,d.status,d.completed_rounds,d.effective_rounds,d.min_rounds,d.max_rounds,d.min_effective_rounds,d.blind_first,d.finish_requested,d.moderator,d.feedback,d.participants,blindDone,blindPending,!!S.archived]);
+  const retrying=Array.isArray(d.retrying)?d.retrying:[];
+  const sig=JSON.stringify([RID,open,d.topic,d.status,d.completed_rounds,d.effective_rounds,d.min_rounds,d.max_rounds,d.min_effective_rounds,d.blind_first,d.finish_requested,d.moderator,d.feedback,d.participants,blindDone,blindPending,retrying,!!S.archived]);
   if(sig===lastDebateBarSig)return;
   const prevTopic=bar.querySelector?.('.debate-bar-topic-full');
   const prevScroll=prevTopic?prevTopic.scrollTop:0;
@@ -485,6 +503,7 @@ function drawDebateBar(d){
   const firstLine=(String(d.topic).trim().split(/\r?\n/)[0]||'').trim();
   const roundText=debateRoundSummary(d);
   const blindText=blindDone.length?' · 已完成 '+blindDone.map(label).join('、')+'（等 '+(blindPending.length?blindPending.map(label).join('、'):'其他成员')+'）':'';
+  const retryText=retrying.length?' · 自动重试 '+retrying.map(r=>label(r.ai)+' ('+r.attempt+'/'+r.max_retries+')').join('、'):'';
   const acts=[];
   if(d.status==='running')acts.push('<button type="button" id="debateBarFinish" class="debate-bar-act"'+(d.finish_requested?' disabled':'')+'>'+(d.finish_requested?'等待总结':'结束并总结')+'</button>');
   acts.push('<button type="button" id="debateBarToggle" class="debate-bar-toggle" aria-expanded="'+(open?'true':'false')+'">'+(open?'收起':'展开')+'<svg class="debate-bar-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>');
@@ -493,7 +512,7 @@ function drawDebateBar(d){
   bar.innerHTML='<div class="debate-bar-head">'
     +'<button type="button" class="debate-bar-summary" aria-expanded="'+(open?'true':'false')+'">'
     +'<span class="debate-bar-badge '+badgeCls+'">'+esc(badgeText)+'</span>'
-    +'<span class="debate-bar-rounds">'+esc(roundText+blindText)+'</span>'
+    +'<span class="debate-bar-rounds">'+esc(roundText+blindText+retryText)+'</span>'
     +'<span class="debate-bar-topic">'+esc(firstLine)+'</span>'
     +'</button>'
     +'<div class="debate-bar-actions">'+acts.join('')+'</div>'
@@ -524,7 +543,7 @@ function drawSideDebate(d){
   }
   const label=id=>(typeof agentMeta==='function'&&(agentMeta(id)||{}).label)||id;
   const summaryMsg=latestDebateSummaryMessage();
-  const sig=JSON.stringify([RID,d.topic,d.status,d.completed_rounds,d.effective_rounds,d.min_rounds,d.max_rounds,d.min_effective_rounds,d.blind_first,d.moderator,d.feedback,d.participants,!!S.archived,summaryMsg?summaryMsg.id:null]);
+  const sig=JSON.stringify([RID,d.topic,d.status,d.completed_rounds,d.effective_rounds,d.min_rounds,d.max_rounds,d.min_effective_rounds,d.blind_first,d.moderator,d.feedback,d.participants,d.can_resume,d.checkpoint,d.last_error,!!S.archived,summaryMsg?summaryMsg.id:null]);
   card.hidden=false;
   if(sig===lastSideDebateSig)return;
   lastSideDebateSig=sig;
@@ -533,11 +552,16 @@ function drawSideDebate(d){
   const roundText=debateRoundSummary(d);
   if(statusEl)statusEl.textContent=badgeText+' · '+roundText;
   const metaParts=debateMetaParts(d,label);
+  const cpText=debateCheckpointText(d,label);
+  const errText=d.last_error&&d.last_error.message?(d.last_error.ai?label(d.last_error.ai)+'：':'')+d.last_error.message:'';
+  const resumable=canResumeDebate();
   const actions=[];
   if(summaryMsg)actions.push('<button type="button" id="sideDebateJumpSummary">定位到总结</button>');
-  if(canContinueDebate())actions.push('<button type="button" id="sideDebateContinue" class="pri">继续论道</button>');
+  if(resumable)actions.push('<button type="button" id="sideDebateResume" class="pri">从断点恢复</button>');
+  if(canContinueDebate())actions.push('<button type="button" id="sideDebateContinue"'+(resumable?'':' class="pri"')+'>继续论道</button>');
   box.innerHTML='<div class="side-debate-status-row"><span class="debate-bar-badge '+badgeCls+'">'+esc(badgeText)+'</span><span class="side-debate-rounds">'+esc(roundText)+'</span></div>'
     +'<div class="side-debate-meta">'+esc(metaParts.join(' ｜ '))+'</div>'
+    +(cpText||errText?'<div class="side-debate-checkpoint">'+(cpText?'<div>'+esc(cpText)+'</div>':'')+(errText?'<div class="side-debate-error">'+esc(errText)+'</div>':'')+'</div>':'')
     +'<div class="side-debate-topic">'+esc(d.topic)+'</div>'
     +(d.feedback?'<div class="side-debate-feedback"><b>补充反馈：</b>'+esc(d.feedback)+'</div>':'')
     +(actions.length?'<div class="side-debate-actions">'+actions.join('')+'</div>':'');
@@ -551,6 +575,8 @@ function drawSideDebate(d){
       setTimeout(()=>node.classList.remove('flash'),1200);
     }
   };
+  const resumeBtn=box.querySelector?.('#sideDebateResume');
+  if(resumeBtn)resumeBtn.onclick=openDebateResume;
   const contBtn=box.querySelector?.('#sideDebateContinue');
   if(contBtn)contBtn.onclick=openDebateContinue;
 }
@@ -562,14 +588,26 @@ function drawDebate(){
   debateBtn.classList.toggle('is-debating',!!active);
   drawDebateBar(d);
   drawSideDebate(d);
+  let resumeBtn=document.getElementById('debateResumeBtn');
   let button=document.getElementById('debateContinueBtn');
   let message;
+  const resumable=canResumeDebate();
   if(canContinueDebate()){
     message=Object.values(msgById).filter(m=>m&&!m.recalled).sort((a,b)=>Number(b.id)-Number(a.id)).find(m=>m.origin==='debate-summary'||m.origin==='debate'||
-      (m.speaker==='系统'&&/^论道未完成。/.test(m.text||'')));
+      (m.speaker==='系统'&&/^论道未完成/.test(m.text||'')));
   }
   const anchor=message&&feed.querySelector('.msg[data-id="'+message.id+'"]');
-  if(!anchor){button?.remove();return}
+  if(!anchor){resumeBtn?.remove();button?.remove();return}
+  if(resumable){
+    if(!resumeBtn){
+      resumeBtn=document.createElement('button');resumeBtn.type='button';resumeBtn.id='debateResumeBtn';
+      resumeBtn.className='composer-chip debate-resume-chip';resumeBtn.textContent='从断点恢复';resumeBtn.onclick=openDebateResume;
+    }
+    resumeBtn.title='从中断位置继续「'+d.topic+'」，无需重新填写反馈';
+    if(resumeBtn.parentElement!==anchor)anchor.appendChild(resumeBtn);
+  }else{
+    resumeBtn?.remove();
+  }
   if(!button){
     button=document.createElement('button');button.type='button';button.id='debateContinueBtn';
     button.className='composer-chip';button.textContent='继续论道';button.onclick=openDebateContinue;
@@ -622,6 +660,52 @@ debateBtn.onclick=async()=>{
     if(rid===RID){S.debate=j.debate;drawDebate();poll()}
   };
 };
+function openDebateResume(){
+  const rid=RID;if(!canResumeDebate())return;
+  const d=S.debate;
+  const ids=(S.participants||[]).filter(id=>(agentMeta(id)||{}).kind!=='user'&&S.permissions?.[id]?.read&&S.permissions?.[id]?.post&&!S.ais?.[id]?.handed_off);
+  const label=id=>(agentMeta(id)||{}).label||id;
+  if(!ids.length){meetAlert('请先邀请能读消息和发言的 Agent。',{title:'无法恢复论道'});return;}
+  const prevSet=new Set((d.participants||[]).filter(id=>ids.includes(id)));
+  const failedSet=new Set((d.checkpoint&&Array.isArray(d.checkpoint.failed_agents))?d.checkpoint.failed_agents:[]);
+  const checked=id=>prevSet.size?prevSet.has(id):true;
+  const cpText=debateCheckpointText(d,label);
+  const errText=d.last_error&&d.last_error.message?(d.last_error.ai?label(d.last_error.ai)+'：':'')+d.last_error.message:'';
+  const isSummaryStage=d.checkpoint&&d.checkpoint.stage==='summarizing';
+  showModal('<h3>从断点恢复论道</h3>'
+    +'<p class="hint">原议题：'+esc(d.topic)+'（已完成 '+esc(d.completed_rounds)+' 轮'+(d.max_rounds!=null?'/'+esc(d.max_rounds)+' 轮':'')+'）</p>'
+    +(cpText||errText?'<div class="side-debate-checkpoint">'+(cpText?'<div>'+esc(cpText)+'</div>':'')+(errText?'<div class="side-debate-error">上次失败：'+esc(errText)+'</div>':'')+'</div>':'')
+    +'<form id="debateResumeForm">'
+    +'<fieldset class="debate-agents"><legend>参辩成员（可取消勾选离线成员）</legend>'
+    +ids.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'"'+(checked(id)?' checked':'')+'>'+esc(label(id))+(failedSet.has(id)?'<span class="debate-agent-tag">上次失败</span>':'')+'</label>').join('')
+    +'</fieldset>'
+    +'<label>总结由谁负责<select name="moderator" required></select></label>'
+    +(isSummaryStage?'':'<label class="contact-pick debate-blind-opt"><input type="checkbox" name="finish_now">跳过剩余轮次，直接由主持人总结</label>')
+    +'<p class="hint">已完成的本轮发言会自动保留，不会重复调用；如需剔除掉线成员，取消勾选即可。若仅剩 1 位在线成员，请勾选“直接由主持人总结”。</p>'
+    +'<p class="form-error" role="alert"></p>'
+    +'<div class="btns"><button type="button" id="debateResumeCancel">取消</button><button class="pri" type="submit">立即恢复</button></div>'
+    +'</form>');
+  const form=document.getElementById('debateResumeForm'),moderator=form.elements.namedItem('moderator'),submit=form.querySelector('[type=submit]');
+  const selected=()=>[...form.querySelectorAll('input[name=participant]:checked')].map(i=>i.value);
+  const sync=(prefer='')=>{
+    const prev=prefer||moderator.value,participants=selected();
+    moderator.innerHTML=participants.map(id=>'<option value="'+esc(id)+'">'+esc(label(id))+'</option>').join('');
+    if(participants.includes(prev))moderator.value=prev;
+  };
+  form.onchange=()=>sync();sync(d.moderator||'');
+  document.getElementById('debateResumeCancel').onclick=hideModal;
+  form.onsubmit=async e=>{
+    e.preventDefault();if(rid!==RID||submit.disabled)return;
+    submit.disabled=true;
+    const finishEl=form.elements.namedItem&&form.elements.namedItem('finish_now');
+    const payload={participants:selected(),moderator:moderator.value,finish_now:!!(finishEl&&finishEl.checked)};
+    const [ok,j]=await post(api('debate/resume'),payload);
+    submit.disabled=false;
+    if(!ok){form.querySelector('.form-error').textContent=j.error||'恢复论道失败';return}
+    if(document.getElementById('debateResumeForm')===form)hideModal();
+    if(rid===RID){S.debate=j.debate;drawDebate();poll()}
+  };
+}
 function openDebateContinue(){
   const rid=RID;if(!canContinueDebate())return;
   const d=S.debate;
@@ -964,7 +1048,7 @@ drawQuick();
 // Compatibility for workspace actions and shared state used by the other modules.
 if (typeof window !== 'undefined' && globalThis === window) {
   Object.assign(window, {
-    liveCards, attachAgentProgress, drawStatus, showAnn, closeEdit, boardPost, setMeetingSide, fmtK, ctxTitle, agentMeta, isAgent, agentColor, agentLetter, drawQuick, AG_DRV, drawState, openRename, exportRoomMarkdown, setDebateBarOpen, canContinueDebate, drawDebate, openDebateContinue, syncUndo, undoStep, toggleMode, openList, openAi, stopAi, loadTools
+    liveCards, attachAgentProgress, drawStatus, showAnn, closeEdit, boardPost, setMeetingSide, fmtK, ctxTitle, agentMeta, isAgent, agentColor, agentLetter, drawQuick, AG_DRV, drawState, openRename, exportRoomMarkdown, setDebateBarOpen, canContinueDebate, canResumeDebate, drawDebate, openDebateResume, openDebateContinue, syncUndo, undoStep, toggleMode, openList, openAi, stopAi, loadTools
   });
   Object.defineProperties(window, {
     lastRun: { configurable: true, get: () => lastRun, set: value => { lastRun = value; } },

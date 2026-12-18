@@ -647,6 +647,86 @@ class DebateForm(ModalScreen):
         self.dismiss()
 
 
+class DebateResumeForm(ModalScreen):
+    BINDINGS = [("escape", "cancel")]
+
+    def __init__(self, members, previous):
+        super().__init__()
+        self.members = members
+        self.previous = previous
+
+    def compose(self):
+        cp = self.previous.get("checkpoint") or {}
+        err = self.previous.get("last_error") or {}
+        failed = set(cp.get("failed_agents") or ())
+        stage = cp.get("stage") or "round"
+        with VerticalScroll(id="debate-resume-form"):
+            yield Label("从断点恢复论道", classes="heading")
+            yield Label("原议题  " + plain(self.previous.get("topic") or ""), markup=False)
+            if stage == "summarizing":
+                cp_desc = "断点：总结阶段"
+            else:
+                round_no = int(cp.get("round") or self.previous.get("completed_rounds") or 0) + 1
+                cp_desc = f"断点：第 {round_no} 轮" + ("（独立盲发）" if stage == "blind" else "")
+                done = [self.members.get(a, a) for a in (cp.get("done") or ())]
+                if done:
+                    cp_desc += " · 已完成 " + "、".join(plain(x) for x in done)
+            yield Label(cp_desc, markup=False)
+            if err.get("message"):
+                who = self.members.get(err.get("ai"), err.get("ai") or "")
+                prefix = f"{plain(who)}：" if who else ""
+                yield Label("上次失败：" + prefix + plain(err["message"]), markup=False)
+            yield Label("参辩成员 · 空格切换（可取消勾选离线成员）")
+            included = set(self.previous.get("participants") or self.members)
+            moderator = self.previous.get("moderator")
+            selected = [pid for pid in self.members if pid in included]
+            options = [
+                (plain(label) + ("（上次失败）" if pid in failed else ""), pid, pid in included)
+                for pid, label in self.members.items()
+            ]
+            yield SelectionList(*options, id="debate-resume-members")
+            yield Label("负责总结")
+            yield Select(
+                [(plain(self.members[pid]), pid) for pid in selected],
+                value=moderator if moderator in selected else next(iter(selected), Select.BLANK),
+                id="debate-resume-moderator",
+            )
+            if stage != "summarizing":
+                yield Checkbox("跳过剩余轮次，直接由主持人总结", value=False, id="debate-resume-finish")
+            with Horizontal(id="debate-resume-actions"):
+                yield Button("立即恢复", id="debate-resume-start", variant="primary")
+                yield Button("取消", id="debate-resume-cancel")
+
+    @on(SelectionList.SelectedChanged)
+    def participants_changed(self, event):
+        moderator = self.query_one("#debate-resume-moderator", Select)
+        selected = event.selection_list.selected
+        previous = moderator.value
+        moderator.set_options([(plain(self.members[pid]), pid) for pid in selected])
+        if selected:
+            moderator.value = previous if previous in selected else selected[0]
+
+    @on(Button.Pressed, "#debate-resume-start")
+    def submit_resume(self):
+        selected = self.query_one("#debate-resume-members", SelectionList).selected
+        moderator = self.query_one("#debate-resume-moderator", Select).value
+        finish_boxes = list(self.query("#debate-resume-finish"))
+        finish_now = bool(finish_boxes and finish_boxes[0].value)
+        cp = self.previous.get("checkpoint") or {}
+        allow_single = finish_now or cp.get("stage") == "summarizing" or self.previous.get("max_rounds") == 0
+        if len(selected) < (1 if allow_single else 2) or moderator not in selected:
+            self.notify("请至少选择两位参辩成员，或勾选「直接由主持人总结」并保留一位主持人。", severity="warning")
+            return
+        self.dismiss({"participants": selected, "moderator": moderator, "finish_now": finish_now})
+
+    @on(Button.Pressed, "#debate-resume-cancel")
+    def cancel(self):
+        self.action_cancel()
+
+    def action_cancel(self):
+        self.dismiss()
+
+
 class HostPicker(ModalScreen[str]):
     BINDINGS = [("escape", "cancel", "取消")]
     DEFAULT_CSS = """

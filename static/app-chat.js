@@ -148,9 +148,9 @@ function add(m,existing){
   const md=cls==='ai'||cls==='human'||cls==='me';
   const rawText=m.text||'';
   const isDebateSummary=m.origin==='debate-summary'&&!m.recalled;
-  const debateMatch=cls==='sys'?rawText.match(/^(开始论道：|继续论道：)([\s\S]*)$/):null;
+  const debateMatch=cls==='sys'?rawText.match(/^(开始论道：|继续论道：|恢复论道：)([\s\S]*)$/):null;
   if(debateMatch){
-    const lead=debateMatch[1]==='继续论道：'?'继续了论道':'开始了论道';
+    const lead=debateMatch[1]==='继续论道：'?'继续了论道':debateMatch[1]==='恢复论道：'?'恢复了论道':'开始了论道';
     const firstLine=(debateMatch[2].trim().split(/\r?\n/)[0]||'').trim();
     const snippet=firstLine.length>42?firstLine.slice(0,42)+'…':firstLine;
     d.classList.add('debate-event');

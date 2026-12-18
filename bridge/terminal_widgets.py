@@ -126,8 +126,8 @@ def transcript_entry(message, agents, colors, members):
     time_str = plain(message.get("time") or "")
     if speaker == "系统":
         text = plain(message.get("text") or "系统通知")
-        if text.startswith(("开始论道：", "继续论道：")):
-            lead = "继续了论道" if text.startswith("继续论道：") else "开始了论道"
+        if text.startswith(("开始论道：", "继续论道：", "恢复论道：")):
+            lead = "继续了论道" if text.startswith("继续论道：") else ("恢复了论道" if text.startswith("恢复论道：") else "开始了论道")
             first_line = (text.split("：", 1)[1].strip().splitlines() or [""])[0].strip()
             snippet = (first_line[:24] + "…") if len(first_line) > 24 else first_line
             summary = f"{lead} · {snippet}" if snippet else f"{lead}（议题见上方论道栏）"
@@ -556,6 +556,24 @@ def render_state(self: "AnYTerminal", state):
             done_names = "、".join(names.get(a, a) for a in blind_done)
             wait_names = "、".join(names.get(a, a) for a in blind_pending) or "其他成员"
             details.append(f"\n  已完成独立表态：{done_names}（等 {wait_names} 完成后一并公开）", style=MINT)
+        retrying = debate.get("retrying") or []
+        if debate_state in ("running", "summarizing") and retrying:
+            retry_text = "、".join(f"{names.get(r.get('ai'), r.get('ai'))}({r.get('attempt')}/{r.get('max_retries')})" for r in retrying)
+            details.append(f"\n  自动重试中：{retry_text}", style=CORAL)
+        if debate.get("can_resume"):
+            cp = debate.get("checkpoint") or {}
+            if cp.get("stage") == "summarizing":
+                cp_note = "断点：总结阶段"
+            else:
+                cp_note = f"断点：第 {int(cp.get('round') or done_r) + 1} 轮" + ("（独立盲发）" if cp.get("stage") == "blind" else "")
+            if cp.get("done"):
+                cp_note += " · 已完成 " + "、".join(names.get(a, a) for a in cp["done"])
+            details.append(f"\n  {cp_note}", style=CORAL)
+            err = debate.get("last_error") or {}
+            if err.get("message"):
+                who = names.get(err.get("ai"), err.get("ai") or "")
+                details.append(f"\n  失败原因：{(who + '：') if who else ''}{plain(err['message'])}", style=CORAL)
+            details.append("\n  输入 /恢复论道 可从断点继续", style=MINT)
 
     # 6.5 工作区与 Git 状态
     git_info = state.get("git")
@@ -611,12 +629,17 @@ def render_state(self: "AnYTerminal", state):
         stage = "总结中" if debate_state == "summarizing" else f"第 {debate.get('completed_rounds', 0) + 1} 轮"
         speaker = debate.get("speaker") or ""
         finish = " · 已请求收尾" if debate.get("finish_requested") and debate_state == "running" else ""
+        retrying = debate.get("retrying") or []
+        retry_note = (
+            " · 自动重试 " + "、".join(f"{names.get(r.get('ai'), r.get('ai'))}({r.get('attempt')}/{r.get('max_retries')})" for r in retrying)
+            if retrying else ""
+        )
         if debate_state == "running" and debate.get("blind_active") and blind_done:
             done_names = "、".join(names.get(a, a) for a in blind_done)
             wait_names = "、".join(names.get(a, a) for a in blind_pending) or "其他成员"
-            live.insert(0, f"论道 · {stage}（独立表态） · 已完成 {done_names}，等 {wait_names} 完成后一并公开{finish}")
+            live.insert(0, f"论道 · {stage}（独立表态） · 已完成 {done_names}，等 {wait_names} 完成后一并公开{retry_note}{finish}")
         else:
-            live.insert(0, f"论道 · {stage}" + (" · " + names.get(speaker, speaker) if speaker else "") + finish)
+            live.insert(0, f"论道 · {stage}" + (" · " + names.get(speaker, speaker) if speaker else "") + retry_note + finish)
     if not live and state.get("running"):
         live.append("工作中 · " + "、".join(
             f"{names.get(member, member)} {elapsed_text(state.get('live', {}).get(member, {}).get('secs'))}"
@@ -659,9 +682,14 @@ def _sync_debate_bar(self: "AnYTerminal", debate, names):
         round_head = f"第 {done_r + 1}" + (f"/{max_r}" if max_r is not None else "") + " 轮" if st == "running" else f"已完成 {done_r}" + (f"/{max_r}" if max_r is not None else "") + " 轮"
         eff_note = f" · 有效 {eff_r}/{min_eff}" if min_eff is not None else (f" · 有效 {eff_r}" if eff_r and eff_r != done_r else "")
         first_line = (plain(topic).strip().splitlines() or [""])[0].strip()
+        retrying = debate.get("retrying") or []
+        retry_note = (
+            " · 自动重试 " + "、".join(f"{plain(names.get(r.get('ai'), r.get('ai')))}({r.get('attempt')}/{r.get('max_retries')})" for r in retrying)
+            if retrying else ""
+        )
         head_text = Text()
         head_text.append(f"[{phase}] ", style=f"bold {GOLD}" if st in ("running", "summarizing") else f"bold {SILVER}")
-        head_text.append(f"{round_head}{eff_note}  ", style=GOLD if min_eff is not None else f"dim {MUTED_TEXT}")
+        head_text.append(f"{round_head}{eff_note}{retry_note}  ", style=CORAL if retrying else (GOLD if min_eff is not None else f"dim {MUTED_TEXT}"))
         head_text.append(first_line, style=PAPER)
         summary.update(head_text)
         if opened:

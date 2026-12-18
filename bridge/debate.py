@@ -7,6 +7,8 @@ from .common import MAX_ANN, is_archived
 
 READY = "【可总结】"
 PASS = "【跳过】"
+AUTO_RETRY_LIMIT = 5
+RETRY_DELAYS = (2.0, 4.0, 6.0, 8.0, 10.0)
 
 
 def parse_turn(raw):
@@ -17,6 +19,15 @@ def parse_turn(raw):
     if skipped:
         body = ""
     return body, ready, skipped
+
+
+def _short_error(text, limit=140):
+    clean = " ".join((str(text or "").strip().splitlines() or [""])[0].split())
+    if not clean:
+        return "未知错误"
+    if len(clean) > limit:
+        return clean[:limit - 1] + "…"
+    return clean
 
 
 def _parse_min_effective(value, max_rounds):
@@ -39,16 +50,80 @@ def _min_targets_met(state):
     return rounds >= int(state.get("min_rounds") or 0) and not _needs_more_effective(state)
 
 
+def _new_checkpoint(stage, round_idx):
+    return {
+        "stage": stage,
+        "round": int(round_idx),
+        "done": [],
+        "ready": True,
+        "substantive": False,
+        "blind_results": {},
+        "blind_posts": {},
+        "published_agents": [],
+        "failed_agents": [],
+    }
+
+
+def _copy_checkpoint(cp):
+    if not isinstance(cp, dict):
+        return None
+    return {
+        "stage": cp.get("stage") or "round",
+        "round": int(cp.get("round") or 0),
+        "done": list(cp.get("done") or ()),
+        "ready": bool(cp.get("ready", True)),
+        "substantive": bool(cp.get("substantive", False)),
+        "blind_results": {k: dict(v) for k, v in (cp.get("blind_results") or {}).items() if isinstance(v, dict)},
+        "blind_posts": {k: [list(item) for item in (v or ())] for k, v in (cp.get("blind_posts") or {}).items()},
+        "published_agents": list(cp.get("published_agents") or ()),
+        "failed_agents": list(cp.get("failed_agents") or ()),
+    }
+
+
+def _checkpoint_summary(cp):
+    if not isinstance(cp, dict):
+        return None
+    return {
+        "stage": cp.get("stage") or "round",
+        "round": int(cp.get("round") or 0),
+        "done": list(cp.get("done") or ()),
+        "failed_agents": list(cp.get("failed_agents") or ()),
+        "has_stashed_blind": bool(cp.get("blind_results")),
+    }
+
+
 def snapshot(room):
     value = room.meta.get("debate")
     if not value:
         return None
+    raw_status = value.get("status")
     value = dict(value)
     value.setdefault("min_effective_rounds", None)
     value["effective_rounds"] = int(value.get("effective_rounds") or 0)
+    cp = _checkpoint_summary(value.get("checkpoint"))
     active = bool(room.state.get("debate_active"))
-    if not active and value["status"] in ("running", "summarizing"):
+    if not active and raw_status in ("running", "summarizing"):
+        if cp is None:
+            cp = {
+                "stage": "summarizing" if raw_status == "summarizing" else "round",
+                "round": int(value.get("completed_rounds") or 0),
+                "done": [],
+                "failed_agents": [],
+                "has_stashed_blind": False,
+            }
         value.update(status="interrupted", speaker=None)
+    value["checkpoint"] = cp
+    value["can_resume"] = (not active) and value.get("status") in ("failed", "interrupted", "cancelled")
+    value["last_error"] = dict(value["last_error"]) if isinstance(value.get("last_error"), dict) else None
+    if active:
+        retrying_map = room.state.get("debate_retrying") or {}
+        ordered = [dict(retrying_map[ai]) for ai in value.get("participants", []) if ai in retrying_map]
+        for ai, item in retrying_map.items():
+            if ai not in value.get("participants", []):
+                ordered.append(dict(item))
+        value["retrying"] = ordered
+    else:
+        value["retrying"] = []
     if active and "debate_blind_posts" in room.state:
         done = list(room.state.get("debate_blind_done") or ())
         done_set = set(done)
@@ -70,6 +145,52 @@ def _validate_participants(available, participants, allow_single):
     if (not isinstance(participants, list) or any(not isinstance(ai, str) or ai not in available for ai in participants)
             or len(set(participants)) != len(participants) or len(participants) < (1 if allow_single else 2)):
         raise ValueError("请选择可在当前会话发言的 Agent，论道至少需要两位")
+
+
+def _flush_unpublished_blind(room, state):
+    """Publish any stashed blind-round replies that were not yet posted to the room."""
+    if not isinstance(state, dict) or room.closed:
+        return
+    cp = state.get("checkpoint")
+    if not isinstance(cp, dict) or cp.get("stage") != "blind":
+        return
+    results = cp.get("blind_results") or {}
+    if not results:
+        return
+    posts = cp.get("blind_posts") or {}
+    published = list(cp.get("published_agents") or ())
+    pub_set = set(published)
+    rounds = int(cp.get("round") or state.get("completed_rounds") or 0)
+    require_substantive = _needs_more_effective(state)
+    order = [ai for ai in state.get("participants", []) if ai in results]
+    for ai in results:
+        if ai not in order:
+            order.append(ai)
+    for ai in order:
+        if ai in pub_set:
+            continue
+        res = results.get(ai)
+        if not isinstance(res, dict):
+            continue
+        if res.get("skipped"):
+            note = "未提出新补充，跳过发言" if require_substantive else "无异议，跳过发言"
+            room.system_note("%s 第 %d 轮%s" % (ai, rounds + 1, note))
+        else:
+            for text, attachments in posts.get(ai, ()):
+                room.post_progress(ai, text, attachments)
+            room.add_message(ai, res.get("text", ""), to_user=False, origin="debate", progress=res.get("progress"),
+                             duration=res.get("duration"))
+        published.append(ai)
+        pub_set.add(ai)
+    cp["published_agents"] = published
+
+
+def _activate_debate_thread(room):
+    room.state["debate_active"] = True
+    room.state["debate_cancelled"] = False
+    room.state["debate_cancel_event"] = threading.Event()
+    room.state["debate_retrying"] = {}
+    threading.Thread(target=run, args=(room,), daemon=True, name="debate-" + room.id).start()
 
 
 def start(room, data, device=""):
@@ -94,19 +215,17 @@ def start(room, data, device=""):
         moderator = data.get("moderator") or participants[0]
         if moderator not in participants:
             raise ValueError("主持人须为参辩 Agent")
+        _flush_unpublished_blind(room, room.meta.get("debate"))
         room.meta["debate"] = {"topic": topic.strip(), "participants": list(participants), "moderator": moderator,
                                "min_rounds": minimum, "max_rounds": maximum, "min_effective_rounds": min_effective,
                                "completed_rounds": 0, "effective_rounds": 0,
                                "phase_start_round": 0, "blind_first": bool(data.get("blind_first", True)),
                                "feedback": "", "status": "running", "speaker": None, "finish_requested": False,
-                               "device": device}
+                               "device": device, "checkpoint": None, "last_error": None}
         room.save_meta()
-        room.state["debate_active"] = True
-        room.state["debate_cancelled"] = False
         room.system_note("开始论道：" + topic.strip())
-        state = snapshot(room)
-        threading.Thread(target=run, args=(room,), daemon=True, name="debate-" + room.id).start()
-        return state
+        _activate_debate_thread(room)
+        return snapshot(room)
 
 
 def continue_debate(room, data, device=""):
@@ -131,6 +250,7 @@ def continue_debate(room, data, device=""):
         moderator = data.get("moderator") or (prev.get("moderator") if prev.get("moderator") in participants else participants[0])
         if moderator not in participants:
             raise ValueError("主持人须为参辩 Agent")
+        _flush_unpublished_blind(room, room.meta.get("debate"))
         base = int(prev.get("completed_rounds", 0))
         base_effective = int(prev.get("effective_rounds", 0))
         note = feedback.strip()
@@ -151,14 +271,69 @@ def continue_debate(room, data, device=""):
             "speaker": None,
             "finish_requested": False,
             "device": device,
+            "checkpoint": None,
+            "last_error": None,
         }
         room.save_meta()
-        room.state["debate_active"] = True
-        room.state["debate_cancelled"] = False
         room.system_note("继续论道：" + prev["topic"])
-        state = snapshot(room)
-        threading.Thread(target=run, args=(room,), daemon=True, name="debate-" + room.id).start()
-        return state
+        _activate_debate_thread(room)
+        return snapshot(room)
+
+
+def resume(room, data=None, device=""):
+    data = data if isinstance(data, dict) else {}
+    finish_now = bool(data.get("finish_now", False))
+    with room.lock:
+        if room.closed or is_archived(room.meta.get("status")) or room.busy_for():
+            raise ValueError("会话正在忙或已归档，暂时不能恢复论道")
+        raw = room.meta.get("debate")
+        prev = snapshot(room)
+        if not raw or not prev or room.state.get("debate_active"):
+            raise ValueError("当前会话没有可恢复的论道")
+        if not prev.get("can_resume"):
+            raise ValueError("当前论道已完成，如需补充意见再辩请使用「继续论道」")
+        raw_status = raw.get("status")
+        cp = _copy_checkpoint(raw.get("checkpoint"))
+        if cp is None:
+            cp = _new_checkpoint(
+                "summarizing" if raw_status == "summarizing" else "round",
+                int(raw.get("completed_rounds") or 0),
+            )
+        available = _available_agents(room)
+        participants = data.get("participants")
+        if participants is None:
+            participants = [ai for ai in raw.get("participants", []) if ai in available]
+        allow_single = finish_now or cp.get("stage") == "summarizing" or raw.get("max_rounds") == 0
+        _validate_participants(available, participants, allow_single)
+        moderator = data.get("moderator") or (raw.get("moderator") if raw.get("moderator") in participants else participants[0])
+        if moderator not in participants:
+            raise ValueError("主持人须为参辩 Agent")
+        removed = [ai for ai in raw.get("participants", []) if ai not in participants]
+        if finish_now and cp.get("stage") != "summarizing":
+            _flush_unpublished_blind(room, raw)
+            cp = _new_checkpoint("summarizing", int(raw.get("completed_rounds") or 0))
+        else:
+            cp["failed_agents"] = []
+        raw["participants"] = list(participants)
+        raw["moderator"] = moderator
+        raw["checkpoint"] = cp
+        raw["last_error"] = None
+        raw["speaker"] = None
+        raw["status"] = "summarizing" if cp.get("stage") == "summarizing" else "running"
+        if finish_now:
+            raw["finish_requested"] = True
+        if device:
+            raw["device"] = device
+        room.save_meta()
+        room.system_note("恢复论道：" + raw["topic"])
+        if removed and finish_now:
+            room.system_note("已移出 %s，跳过剩余轮次，由 %s 直接总结。" % ("、".join(removed), moderator))
+        elif removed:
+            room.system_note("已移出 %s，从断点继续论道。" % "、".join(removed))
+        elif finish_now:
+            room.system_note("已跳过剩余轮次，由 %s 直接总结。" % moderator)
+        _activate_debate_thread(room)
+        return snapshot(room)
 
 
 def finish(room):
@@ -222,74 +397,153 @@ def _round_turn_prompt(state, rounds, require_substantive=False):
     )
 
 
-def _publish_blind_results(room, participants, results, posts, rounds, require_substantive=False):
-    """Publish every completed blind-round reply and return (ready, has_substantive)."""
+def _publish_blind_results(room, participants, results, posts, rounds, require_substantive=False, already_published=()):
+    """Publish every unpublished blind-round reply and return (ready, has_substantive)."""
     ready = True
     has_substantive = False
+    pub_set = set(already_published or ())
     for ai in participants:
         res = results.get(ai)
         if res is None:
             continue
-        if res["skipped"]:
-            note = "未提出新补充，跳过发言" if require_substantive else "无异议，跳过发言"
-            room.system_note("%s 第 %d 轮%s" % (ai, rounds + 1, note))
-        else:
+        if ai not in pub_set:
+            if res["skipped"]:
+                note = "未提出新补充，跳过发言" if require_substantive else "无异议，跳过发言"
+                room.system_note("%s 第 %d 轮%s" % (ai, rounds + 1, note))
+            else:
+                for text, attachments in posts.get(ai, ()):
+                    room.post_progress(ai, text, attachments)
+                room.add_message(ai, res["text"], to_user=False, origin="debate", progress=res.get("progress"),
+                                 duration=res.get("duration"))
+        if not res["skipped"]:
             has_substantive = True
-            for text, attachments in posts.get(ai, ()):
-                room.post_progress(ai, text, attachments)
-            room.add_message(ai, res["text"], to_user=False, origin="debate", progress=res.get("progress"),
-                             duration=res.get("duration"))
         ready = ready and (res["ready"] or res["skipped"]) and not require_substantive
     return ready, has_substantive
 
 
-def _run_blind_workers(room, participants, tags, turn, require_substantive, dispatch):
-    results, errors = {}, []
-    results_lock = threading.Lock()
-    blind_failed = threading.Event()
+def _wait_retry(room, delay):
+    if delay <= 0:
+        return not (room.closed or room.state.get("debate_cancelled"))
+    ev = room.state.get("debate_cancel_event")
+    if ev is not None:
+        ev.wait(delay)
+    else:
+        threading.Event().wait(delay)
+    return not (room.closed or room.state.get("debate_cancelled"))
 
-    def _abort_others(failed_ai):
-        if room.closed or room.state.get("debate_cancelled") or blind_failed.is_set():
-            return
-        blind_failed.set()
-        others = [p for p in participants if p != failed_ai]
-        room.abort_blind_peers(others, failed_ai)
 
-    def _worker(ai, tag):
+def _run_turn_with_retry(room, ai, prompt, *, debate_summary=False, debate_defer=False, dispatch=None):
+    """Execute one debate turn with up to AUTO_RETRY_LIMIT automatic retries on transient failures.
+
+    Returns (result, ok, error_message, cancelled).
+    """
+    dispatch = dispatch or {}
+    max_retries = max(0, int(AUTO_RETRY_LIMIT))
+    for attempt in range(max_retries + 1):
+        if room.closed or room.state.get("debate_cancelled"):
+            return None, False, "论道已取消", True
+        with room.lock:
+            if room.closed or room.state.get("debate_cancelled"):
+                return None, False, "论道已取消", True
+            if debate_defer and attempt > 0:
+                blind_posts = room.state.get("debate_blind_posts")
+                if isinstance(blind_posts, dict) and ai in blind_posts:
+                    blind_posts[ai] = []
+            tag = room.job_tag(ai)
+        outcome = {}
         try:
-            res = room.process_job(ai, tag, debate_prompt=turn, debate_defer=True, **dispatch)
-            if (
-                res is not None
-                and require_substantive
-                and res["skipped"]
-                and not room.closed
-                and not room.state.get("debate_cancelled")
-            ):
-                with room.lock:
-                    retry_tag = room.job_tag(ai)
-                res = room.process_job(ai, retry_tag, debate_prompt=_PROBE_FOLLOWUP, debate_defer=True, **dispatch)
+            res = room.process_job(
+                ai,
+                tag,
+                debate_prompt=prompt,
+                debate_summary=debate_summary,
+                debate_defer=debate_defer,
+                debate_outcome=outcome,
+                **dispatch,
+            )
         except Exception as exc:
-            with results_lock:
-                errors.append(exc)
-            _abort_others(ai)
-            return
-        with results_lock:
-            results[ai] = res
-        if res is None:
-            _abort_others(ai)
-        else:
+            res = None
+            outcome.update(retryable=True, error="内部错误：%s" % exc)
+        with room.lock:
+            retrying = room.state.get("debate_retrying")
+            if isinstance(retrying, dict) and retrying.pop(ai, None) is not None and hasattr(room, "events"):
+                room.events.change(room.id)
+        if res:
+            if attempt > 0 and not room.closed:
+                room.system_note("%s 第 %d 次自动重试成功，继续论道" % (ai, attempt))
+            return res, True, "", False
+        if room.closed or room.state.get("debate_cancelled") or outcome.get("stopped"):
+            return None, False, outcome.get("error") or "论道已取消", True
+        err_msg = (outcome.get("error") or "").strip() or ("%s 调用失败" % ai)
+        if outcome.get("retryable") and attempt < max_retries:
+            delay = float(RETRY_DELAYS[min(attempt, len(RETRY_DELAYS) - 1)]) if RETRY_DELAYS else 0.0
+            next_try = attempt + 1
             with room.lock:
-                done = room.state.get("debate_blind_done")
-                if isinstance(done, list) and ai not in done:
-                    done.append(ai)
+                room.state.setdefault("debate_retrying", {})[ai] = {
+                    "ai": ai,
+                    "attempt": next_try,
+                    "max_retries": max_retries,
+                    "error": _short_error(err_msg),
+                }
+                if hasattr(room, "events"):
+                    room.events.change(room.id)
+            delay_label = "%g" % delay
+            room.system_note(
+                "%s 发言失败（%s），%s 秒后自动重试（%d/%d）…"
+                % (ai, _short_error(err_msg), delay_label, next_try, max_retries)
+            )
+            if not _wait_retry(room, delay):
+                with room.lock:
+                    retrying = room.state.get("debate_retrying")
+                    if isinstance(retrying, dict):
+                        retrying.pop(ai, None)
+                return None, False, "论道已取消", True
+            continue
+        if attempt > 0:
+            room.system_note("%s 自动重试 %d 次后仍失败：%s" % (ai, attempt, _short_error(err_msg, 240)))
+        else:
+            room.system_note("%s 无法发言：%s" % (ai, _short_error(err_msg, 240)))
+        return None, False, err_msg, False
+    return None, False, "%s 调用失败" % ai, False
 
-    threads = [threading.Thread(target=_worker, args=(ai, tag), daemon=True,
-                                name=f"debate-blind-{room.id}-{ai}") for ai, tag in tags]
+
+def _run_blind_workers(room, pending_ais, cp, turn, require_substantive, dispatch):
+    failed_errors = {}
+    errors_lock = threading.Lock()
+
+    def _worker(ai):
+        res, ok, err, cancelled = _run_turn_with_retry(
+            room, ai, turn, debate_defer=True, dispatch=dispatch
+        )
+        if ok and require_substantive and res["skipped"] and not room.closed and not room.state.get("debate_cancelled"):
+            res, ok, err, cancelled = _run_turn_with_retry(
+                room, ai, _PROBE_FOLLOWUP, debate_defer=True, dispatch=dispatch
+            )
+        if not ok:
+            if not cancelled:
+                with errors_lock:
+                    failed_errors[ai] = err
+            return
+        with room.lock:
+            posts = room.state.get("debate_blind_posts", {}).get(ai, ())
+            cp["blind_results"][ai] = res
+            cp["blind_posts"][ai] = [[text, atts] for text, atts in posts]
+            if ai not in cp["done"]:
+                cp["done"].append(ai)
+            done = room.state.get("debate_blind_done")
+            if isinstance(done, list) and ai not in done:
+                done.append(ai)
+            room.save_meta()
+
+    threads = [
+        threading.Thread(target=_worker, args=(ai,), daemon=True, name=f"debate-blind-{room.id}-{ai}")
+        for ai in pending_ais
+    ]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    return results, errors
+    return failed_errors
 
 
 def run(room):
@@ -301,12 +555,19 @@ def run(room):
     try:
         while True:
             with room.lock:
-                rounds = state["completed_rounds"]
                 if room.state["debate_cancelled"]:
                     return
+                cp = state.get("checkpoint")
+                if isinstance(cp, dict) and cp.get("stage") == "summarizing":
+                    break
+                rounds = state["completed_rounds"]
                 if rounds == state["max_rounds"] or (state["finish_requested"] and _min_targets_met(state)):
                     break
-                is_blind = bool(state.get("blind_first", True)) and rounds == int(state.get("phase_start_round", 0))
+                if isinstance(cp, dict) and cp.get("round") == rounds and cp.get("stage") in ("blind", "round"):
+                    is_blind = cp["stage"] == "blind"
+                else:
+                    is_blind = bool(state.get("blind_first", True)) and rounds == int(state.get("phase_start_round", 0))
+                    cp = None
                 require_substantive = _needs_more_effective(state)
             ready = True
             round_substantive = False
@@ -315,43 +576,110 @@ def run(room):
                     if room.state["debate_cancelled"]:
                         return
                     participants = list(state["participants"])
-                    tags = [(ai, room.job_tag(ai)) for ai in participants]
-                    room.state["debate_blind_posts"] = {ai: [] for ai in participants}
-                    room.state["debate_blind_done"] = []
-                    state["speaker"] = "、".join(participants)
+                    if not isinstance(cp, dict) or cp.get("stage") != "blind" or cp.get("round") != rounds:
+                        cp = _new_checkpoint("blind", rounds)
+                        state["checkpoint"] = cp
+                    else:
+                        cp["failed_agents"] = []
+                    already_done = [ai for ai in participants if ai in cp["done"]]
+                    pending_ais = [ai for ai in participants if ai not in cp["done"]]
+                    if pending_ais:
+                        room.state["debate_blind_posts"] = {ai: [] for ai in pending_ais}
+                        room.state["debate_blind_done"] = list(already_done)
+                        state["speaker"] = "、".join(pending_ais)
                     room.save_meta()
-                turn = _blind_turn_prompt(state, rounds, require_substantive=require_substantive)
-                results, errors = _run_blind_workers(room, participants, tags, turn, require_substantive, dispatch)
+                failed_errors = {}
+                if pending_ais:
+                    turn = _blind_turn_prompt(state, rounds, require_substantive=require_substantive)
+                    failed_errors = _run_blind_workers(room, pending_ais, cp, turn, require_substantive, dispatch)
                 with room.lock:
-                    posts = room.state.pop("debate_blind_posts", {})
+                    room.state.pop("debate_blind_posts", None)
                     room.state.pop("debate_blind_done", None)
-                    if not room.closed:
-                        ready, round_substantive = _publish_blind_results(
-                            room, participants, results, posts, rounds, require_substantive=require_substantive
-                        )
-                    if room.closed or room.state["debate_cancelled"] or errors or any(results.get(ai) is None for ai in participants):
-                        if errors:
-                            raise errors[0]
+                    if room.closed:
                         return
+                    if room.state["debate_cancelled"]:
+                        _flush_unpublished_blind(room, state)
+                        room.save_meta()
+                        return
+                    missing = [ai for ai in participants if ai not in cp["done"]]
+                    if missing:
+                        cp["failed_agents"] = missing
+                        first_ai = missing[0]
+                        state["last_error"] = {
+                            "ai": first_ai,
+                            "stage": "blind",
+                            "message": _short_error(failed_errors.get(first_ai) or ("%s 本轮未完成" % first_ai), 240),
+                            "retries": AUTO_RETRY_LIMIT,
+                        }
+                        room.save_meta()
+                        return
+                    ready, round_substantive = _publish_blind_results(
+                        room,
+                        participants,
+                        cp["blind_results"],
+                        cp["blind_posts"],
+                        rounds,
+                        require_substantive=require_substantive,
+                        already_published=cp.get("published_agents"),
+                    )
+                    pub = list(cp.get("published_agents") or ())
+                    for ai in participants:
+                        if ai not in pub:
+                            pub.append(ai)
+                    cp["published_agents"] = pub
             else:
+                with room.lock:
+                    if room.state["debate_cancelled"]:
+                        return
+                    participants = list(state["participants"])
+                    if not isinstance(cp, dict) or cp.get("stage") != "round" or cp.get("round") != rounds:
+                        cp = _new_checkpoint("round", rounds)
+                        state["checkpoint"] = cp
+                    else:
+                        cp["failed_agents"] = []
+                    already_done = set(cp["done"])
+                    ready = bool(cp.get("ready", True))
+                    round_substantive = bool(cp.get("substantive", False))
+                    room.save_meta()
                 turn = _round_turn_prompt(state, rounds, require_substantive=require_substantive)
-                for ai in state["participants"]:
+                for ai in participants:
+                    if ai in already_done:
+                        continue
                     with room.lock:
                         if room.state["debate_cancelled"]:
                             return
                         state["speaker"] = ai
-                        tag = room.job_tag(ai)
-                    reply = room.process_job(ai, tag, debate_prompt=turn, **dispatch)
-                    if not reply:
+                        room.save_meta()
+                    reply, ok, err, cancelled = _run_turn_with_retry(room, ai, turn, dispatch=dispatch)
+                    if not ok:
+                        if not cancelled:
+                            with room.lock:
+                                cp["failed_agents"] = [ai]
+                                state["last_error"] = {
+                                    "ai": ai,
+                                    "stage": "round",
+                                    "message": _short_error(err, 240),
+                                    "retries": AUTO_RETRY_LIMIT,
+                                }
+                                room.save_meta()
                         return
                     _, is_ready, is_skipped = parse_turn(reply)
                     if require_substantive and is_skipped:
                         with room.lock:
                             if room.state["debate_cancelled"]:
                                 return
-                            retry_tag = room.job_tag(ai)
-                        reply = room.process_job(ai, retry_tag, debate_prompt=_PROBE_FOLLOWUP, **dispatch)
-                        if not reply:
+                        reply, ok, err, cancelled = _run_turn_with_retry(room, ai, _PROBE_FOLLOWUP, dispatch=dispatch)
+                        if not ok:
+                            if not cancelled:
+                                with room.lock:
+                                    cp["failed_agents"] = [ai]
+                                    state["last_error"] = {
+                                        "ai": ai,
+                                        "stage": "round",
+                                        "message": _short_error(err, 240),
+                                        "retries": AUTO_RETRY_LIMIT,
+                                    }
+                                    room.save_meta()
                             return
                         _, is_ready, is_skipped = parse_turn(reply)
                     if is_skipped:
@@ -360,6 +688,13 @@ def run(room):
                     else:
                         round_substantive = True
                     ready = ready and (is_ready or is_skipped) and not require_substantive
+                    with room.lock:
+                        if ai not in cp["done"]:
+                            cp["done"].append(ai)
+                        cp["ready"] = ready
+                        cp["substantive"] = round_substantive
+                        cp["failed_agents"] = []
+                        room.save_meta()
             with room.lock:
                 state["completed_rounds"] += 1
                 if round_substantive:
@@ -367,34 +702,66 @@ def run(room):
                 elif _needs_more_effective(state):
                     room.system_note("第 %d 轮全员跳过，未计入有效讨论轮数（当前有效 %d/%d 轮）" % (
                         state["completed_rounds"], int(state.get("effective_rounds") or 0), int(state["min_effective_rounds"])))
+                state["checkpoint"] = None
+                state["last_error"] = None
                 room.save_meta()
                 if ready and _min_targets_met(state):
                     break
-        ai = state["moderator"]
         with room.lock:
             if room.state["debate_cancelled"]:
                 return
-            state.update(status="summarizing", speaker=ai)
+            ai = state["moderator"]
+            cp = _new_checkpoint("summarizing", state["completed_rounds"])
+            state.update(status="summarizing", speaker=ai, checkpoint=cp)
             room.save_meta()
-            tag = room.job_tag(ai)
         prompt = ("【论道最终回答】议题：%s\n请综合本次论道，给出可以直接交给用户的最终答案，"
                   "说明采纳的观点和理由、仍存在的分歧。若没有进行辩论，直接作答。需要查证可使用只读工具。"
                   % state["topic"])
         if state.get("feedback"):
             prompt += "\n请回应用户本次补充的意见：\n" + state["feedback"]
-        if room.process_job(ai, tag, debate_prompt=prompt, debate_summary=True, **dispatch):
+        _, ok, err, cancelled = _run_turn_with_retry(room, ai, prompt, debate_summary=True, dispatch=dispatch)
+        if ok:
             status = "completed"
+            with room.lock:
+                state["checkpoint"] = None
+                state["last_error"] = None
+        elif not cancelled:
+            with room.lock:
+                cp["failed_agents"] = [ai]
+                state["last_error"] = {
+                    "ai": ai,
+                    "stage": "summarizing",
+                    "message": _short_error(err, 240),
+                    "retries": AUTO_RETRY_LIMIT,
+                }
     except Exception as error:
         room.system_note("论道运行失败：%s" % error)
+        with room.lock:
+            state["last_error"] = {
+                "ai": state.get("speaker") or "",
+                "stage": (state.get("checkpoint") or {}).get("stage") or "round",
+                "message": _short_error(error, 240),
+                "retries": 0,
+            }
     finally:
         with room.lock:
             room.state.pop("debate_blind_posts", None)
             room.state.pop("debate_blind_done", None)
             room.state.pop("blind_aborted", None)
+            room.state.pop("debate_retrying", None)
+            room.state.pop("debate_cancel_event", None)
             if room.state["debate_cancelled"]:
                 status = "cancelled"
             state.update(status=status, speaker=None)
             room.state["debate_active"] = False
             room.save_meta()
             if status == "failed":
-                room.system_note("论道未完成。已收到的发言仍在会话中，可检查 Agent 状态后重试。")
+                cp = state.get("checkpoint")
+                stashed = [a for a in (cp.get("done") or ()) if a not in set(cp.get("published_agents") or ())] if isinstance(cp, dict) and cp.get("stage") == "blind" else []
+                if stashed:
+                    room.system_note(
+                        "论道未完成（已保留断点与 %s 的首轮独立发言）。检查 Agent 状态后可点击「从断点恢复」，或移出离线成员继续。"
+                        % "、".join(stashed)
+                    )
+                else:
+                    room.system_note("论道未完成（已保留断点）。已收到的发言仍在会话中，检查 Agent 状态后可点击「从断点恢复」，或移出离线成员继续。")

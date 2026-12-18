@@ -39,6 +39,7 @@ from .terminal_modals import (
     ContactForm,
     CreateForm,
     DebateForm,
+    DebateResumeForm,
     HelpModal,
     HostPicker,
     ModelPicker,
@@ -500,6 +501,9 @@ def send_message(self: "AnYTerminal", event):
         return
     if command in ("debate", "debate-continue"):
         self.open_debate(argument, resume=command == "debate-continue")
+        return
+    if command == "debate-resume":
+        self.open_debate_resume()
         return
     if command == "skills":
         self.composer.set_text("")
@@ -1185,6 +1189,31 @@ def open_debate(self: "AnYTerminal", topic, *, resume=False):
             self.submit(room_path(room, action), data, draft=draft)
 
     self.push_screen(DebateForm(members, topic, previous), start_debate)
+
+
+def open_debate_resume(self: "AnYTerminal"):
+    previous = self.state.get("debate")
+    if not previous or not previous.get("can_resume"):
+        self.notify("当前没有可从断点恢复的论道。", severity="warning")
+        return
+    permissions = self.state.get("permissions", {})
+    participants = self.state.get("participants", [])
+    agents = self.state.get("agents", [])
+    members = {a["id"]: a["label"] for a in agents if a["id"] in participants and a.get("kind") != "user"
+               and permissions.get(a["id"], {}).get("read") and permissions.get(a["id"], {}).get("post")
+               and not self.state.get("ais", {}).get(a["id"], {}).get("handed_off")
+               and self.state.get("execution", {}).get(a["id"], {}).get("phase", "ready") == "ready"}
+    if not members:
+        self.notify("当前会话没有可参加论道的 Agent。", severity="warning")
+        return
+    room = self.room
+    draft = self.composer.prompt.text
+
+    def submit_resume(data):
+        if data is not None:
+            self.submit(room_path(room, "debate/resume"), data, draft=draft)
+
+    self.push_screen(DebateResumeForm(members, previous), submit_resume)
 
 
 def open_model_picker(self: "AnYTerminal", member):

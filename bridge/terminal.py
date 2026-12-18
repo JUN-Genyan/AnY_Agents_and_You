@@ -70,6 +70,7 @@ from .terminal_modals import (
     ConfirmModal,
     CreateForm,
     DebateForm,
+    DebateResumeForm,
     HelpModal,
     HostPicker,
     ModelPicker,
@@ -162,6 +163,7 @@ class AnYTerminal(App):
     show_skills = terminal_commands.show_skills
     _load_room_skills = terminal_commands._load_room_skills
     open_debate = terminal_commands.open_debate
+    open_debate_resume = terminal_commands.open_debate_resume
     open_model_picker = terminal_commands.open_model_picker
     message_action = terminal_commands.message_action
     submit = terminal_commands.submit
@@ -274,7 +276,7 @@ class AnYTerminal(App):
     #completion { display: none; width: 100%; padding: 1; background: $surface;
         border: none; margin-bottom: 1; scrollbar-size-vertical: 1; }
     #prompt-hint { padding: 0 1; height: 1; color: $text-muted; text-overflow: ellipsis; }
-    HelpModal, ConfirmModal, CreateForm, SessionPicker, DebateForm { align: center middle; }
+    HelpModal, ConfirmModal, CreateForm, SessionPicker, DebateForm, DebateResumeForm { align: center middle; }
     #help-box { width: 78; max-width: 96%; height: 28; max-height: 92%; border: solid $panel; background: $surface; padding: 1 2; }
     #help-body { margin: 1 0; height: auto; }
     #confirm-box { width: 64; max-width: 95%; height: auto; max-height: 85%; border: solid $panel; background: $surface; padding: 1 2; }
@@ -289,10 +291,10 @@ class AnYTerminal(App):
     #session-results { height: 1fr; border: none; }
     #new-form { width: 66; max-width: 95%; height: auto; max-height: 96%; border: solid $panel; background: $surface; padding: 1 2; }
     #new-actions { height: auto; }
-    #debate-form { width: 64; max-width: 95%; height: auto; max-height: 96%; border: solid $panel; background: $surface; padding: 1; }
+    #debate-form, #debate-resume-form { width: 64; max-width: 95%; height: auto; max-height: 96%; border: solid $panel; background: $surface; padding: 1; }
     #debate-rounds { height: 4; }
-    #debate-members { height: auto; max-height: 9; }
-    #debate-actions { height: 3; }
+    #debate-members, #debate-resume-members { height: auto; max-height: 9; }
+    #debate-actions, #debate-resume-actions { height: 3; }
     Splash { background: #0b0e13; }
     #splash-center { width: 100%; height: 100%; align: center middle; }
     #splash-box { width: auto; height: auto; }
@@ -680,7 +682,7 @@ class AnYTerminal(App):
 __all__ = [
     "ACCOUNT_LABELS", "AGENT_FALLBACKS", "AccountScreen", "AnYTerminal", "Any", "App", "Barred", "Binding",
     "Button", "CLI_EFFORT_DESCS", "CLI_EFFORT_LABELS", "CLI_VERSION", "CLI_VIAS", "COMMANDS", "CORAL", "Checkbox",
-    "CliError", "Completion", "ComposeResult", "Composer", "ConfirmModal", "CreateForm", "DebateForm", "GOLD",
+    "CliError", "Completion", "ComposeResult", "Composer", "ConfirmModal", "CreateForm", "DebateForm", "DebateResumeForm", "GOLD",
     "Group", "HelpModal", "Horizontal", "HorizontalScroll", "HostPicker", "INK", "Input", "Label", "MINT",
     "MUTED_TEXT", "Markdown", "Measurement", "ModalScreen", "ModelPicker", "Option", "OptionList", "PAPER",
     "Padding", "Panel", "RAISED", "RED", "ReplyActivity", "RichLog", "Rule", "SILVER", "Segment", "Select",

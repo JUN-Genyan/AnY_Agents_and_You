@@ -17,13 +17,13 @@ def _room_post(self: "Handler", r, act, qs):
     device = getattr(self, "_device_id", "")
     can_dispatch = not device or r.device_can_dispatch(device)
     if not can_dispatch and act in {"mode", "turn/retry", "turn/approval", "wrapup", "compact", "undo",
-                                    "debate/start", "debate/continue", "debate/finish"}:
+                                    "debate/start", "debate/continue", "debate/resume", "debate/finish"}:
         return self._json(403, {"error": "这台设备尚未获准在本会话派活，请在运行 AnY 的电脑上授权"})
     if device and act in {"execution", "tools", "handoff", "session/reset", "compact"}:
         return self._json(403, {"error": "请在运行 AnY 的电脑上管理执行环境"})
     if act in {"members", "participants", "participants/compare", "invite", "contact/revoke", "guest/discussion/revoke"} and not self._can_manage_collaboration():
         return self._json(403, {"error": "请使用有管理权限的个人设备管理本会话成员"})
-    if act in ('send', 'turn/retry', 'compact', 'wrapup', 'debate/start', 'debate/continue'):
+    if act in ('send', 'turn/retry', 'compact', 'wrapup', 'debate/start', 'debate/continue', 'debate/resume'):
         from .. import updater
         if updater.status().get('state') in ('installing', 'restarting'):
             return self._json(409, {"error": "AnY 正在更新，请重新打开后再操作"})
@@ -91,12 +91,14 @@ def _room_post(self: "Handler", r, act, qs):
         except OSError:
             return self._json(500, {"error": "无法保存会话，请检查数据目录权限或文件是否被占用后重试"})
         return self._json(200 if ok else 409, {"ok": ok, "error": msg, "title": r.title()})
-    if act in ("debate/start", "debate/finish", "debate/continue"):
+    if act in ("debate/start", "debate/finish", "debate/continue", "debate/resume"):
         try:
             if act == "debate/start":
                 state = debate.start(r, data, device)
             elif act == "debate/continue":
                 state = debate.continue_debate(r, data, device)
+            elif act == "debate/resume":
+                state = debate.resume(r, data, device)
             else:
                 state = debate.finish(r)
         except ValueError as error:

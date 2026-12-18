@@ -378,7 +378,7 @@ def _revoke_dispatch(self: "Room", denied, device_id=None):
         self.pending[:] = [job for job in self.pending if keep(job)]
         self._retain_queued_replies(keep)
         if device_id and self.state.get("debate_active") and self.meta.get("debate", {}).get("device") == device_id:
-            self.state["debate_cancelled"] = True
+            self.cancel_debate()
         if not running:
             return
         self.interrupting.update(running)

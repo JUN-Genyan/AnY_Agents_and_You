@@ -551,7 +551,7 @@ def _guest_discussion(self: "Room", ai, source, context):
                              origin="guest-discussion", source=source)
 
 
-def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate_summary=False, debate_defer=False, job=None, source=None, dispatch=None):
+def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate_summary=False, debate_defer=False, debate_outcome=None, job=None, source=None, dispatch=None):
     """叫一次 AI。整个过程持有这个 AI 自己的锁（同一个 AI 永远串行）；增量在拿到锁之后才取快照。"""
     from . import room as api
     with self.ai_lock(ai):
@@ -564,17 +564,32 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
             forced = ai in self.state["force_work"]   # 先取走：下面提前返回时也不能留到下一轮
             self.state["force_work"].discard(ai)
             if self.closed or source in self.recalled or ai not in self.ais or not access.allowed(self, ai, "read") or not access.allowed(self, ai, "post") or tag != self.job_tag(ai) or self.meta.get("handed_off", {}).get(ai):
+                if debate_outcome is not None:
+                    if self.closed or self.state.get("debate_cancelled"):
+                        debate_outcome.update(stopped=True, retryable=False, error="论道已取消")
+                    else:
+                        debate_outcome.update(retryable=False, error="%s 当前不可发言或已交接终端" % ai)
                 return
             if debate_prompt and self.state.get("debate_cancelled"):
+                if debate_outcome is not None:
+                    debate_outcome.update(stopped=True, retryable=False, error="论道已取消")
                 return
             if execution.binding(self, ai)["phase"] != "ready":
-                self.system_note("%s 正在交接执行端，本条消息已保留；接管完成后再 @ 它处理" % ai)
+                if debate_outcome is not None:
+                    debate_outcome.update(retryable=True, error="%s 正在交接或重连执行端" % ai)
+                else:
+                    self.system_note("%s 正在交接执行端，本条消息已保留；接管完成后再 @ 它处理" % ai)
                 return
             context = dispatch or self.dispatch_context(source, "work" if forced else None)
             if context is None:
+                if debate_outcome is not None:
+                    debate_outcome.update(retryable=False, error="无法获取调度上下文")
                 return
             if error := access.can_dispatch(self, context, ai):
-                self.system_note("@%s：%s" % (ai, error))
+                if debate_outcome is not None:
+                    debate_outcome.update(retryable=False, error=error)
+                else:
+                    self.system_note("@%s：%s" % (ai, error))
                 return
             mode = access.effective_mode(self, context, ai, "discuss" if debate_prompt else "work" if forced else self.mode())
             if mode == "work" and not devices.dispatch_work_allowed(context.devices(), self.workdir()):
@@ -666,7 +681,10 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                 res = api.ai_caller(ai, prompt, sid, imgs, mode, self)   # 明着传：落盘那一轮是强制干活模式，跟会议的模式不一样
             except Exception as error:
                 api.logger.exception("Agent %s failed in %s", ai, self.id)
-                self.add_turn_failure(ai, "内部错误：%s" % error, mode, source)
+                if debate_outcome is not None:
+                    debate_outcome.update(retryable=True, error="内部错误：%s" % error)
+                else:
+                    self.add_turn_failure(ai, "内部错误：%s" % error, mode, source)
                 return
             ok, out, new_sid = res[0], res[1], res[2]
             edits = res[3] if len(res) > 3 else []
@@ -682,6 +700,8 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                 if "blind_aborted" in self.state:
                     self.state["blind_aborted"].discard(ai)
             if was_blind_aborted and not ok:
+                if debate_outcome is not None:
+                    debate_outcome.update(stopped=True, retryable=False, error="%s 已被中止" % ai)
                 return
             if was_stopped and not ok:
                 ok, out = False, "%s 被你打断了" % ai
@@ -700,6 +720,11 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                         self.state["chain"] += 1
                 if debate_prompt:
                     if (was_stopped and not was_blind_aborted) or (not debate_defer and self.state.get("debate_cancelled")) or not out.strip():
+                        if debate_outcome is not None:
+                            if (was_stopped and not was_blind_aborted) or self.state.get("debate_cancelled"):
+                                debate_outcome.update(stopped=True, retryable=False, error="%s 被打断" % ai)
+                            else:
+                                debate_outcome.update(retryable=True, error="%s 返回了空回复" % ai)
                         return
                     progress = self.live.get(ai, {}).get("details")
                     if debate_summary:
@@ -730,7 +755,15 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                         self.meta[ai + "_session"] = new_sid
                         self.save_meta()
                 step = self.record_step(ai, pre, edits, t0, time.time()) if pre is not None else None
-                if was_stopped or debate_prompt:
+                if debate_outcome is not None:
+                    debate_outcome.update(
+                        stopped=bool(was_stopped),
+                        retryable=not was_stopped and not self.state.get("debate_cancelled"),
+                        error=(out or "").strip() or ("%s 调用失败" % ai),
+                    )
+                    if was_stopped:
+                        self.add_message("系统", out)
+                elif was_stopped or debate_prompt:
                     self.add_message("系统", out)
                 else:
                     self.add_turn_failure(ai, out, mode, source, step)
@@ -806,7 +839,7 @@ def stop_ais(self: "Room", targets=None):
     targets = [a for a in (self.ais if targets is None else targets) if a in self.ais]
     with self.lock:
         if self.state.get("debate_active") and set(targets).intersection(self.meta["debate"]["participants"]):
-            self.state["debate_cancelled"] = True
+            self.cancel_debate()
         for a in targets:
             self.state["epoch"][a] = self.state["epoch"].get(a, 0) + 1     # 已经排上的（队列里、等锁的）开跑时对不上计数，自己放弃
         self.pending[:] = [job for job in self.pending if job[0] not in targets]
