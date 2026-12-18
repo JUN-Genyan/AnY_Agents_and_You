@@ -772,7 +772,7 @@ async function send(){
     if(qm){body.reply_to=qm.id;if(qm.part)body.reply_part=qm.part}
     const pending=getDraft(rid);
     let revision;
-    if(S?.reply_policy&&(!/^\/compact(?:\s|$)/i.test(text)||pending.targets!==undefined)){
+    if(typeof S!=='undefined'&&S?.reply_policy&&(!/^\/compact(?:\s|$)/i.test(text)||pending.targets!==undefined)){
       const key=routingKey();
       const plan=key===routeKey?routePlan:await getPlan(key);
       if(!plan||rid!==RID||original!==ta.value)return;

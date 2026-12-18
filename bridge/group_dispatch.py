@@ -38,7 +38,8 @@ def unavailable(room, ai, context):
     bound = execution.binding(room, ai)
     if bound["phase"] != "ready":
         return "执行端交接中"
-    if execution.remote(room, ai):
+    # Guest discussion runs in its own sandbox, without the owner’s connector.
+    if context.is_owner() and execution.remote(room, ai):
         from .members import broker
         if not broker.status(ai, room.id if bound["endpoint"] == "desktop" else None)["automatic"]:
             return "执行端离线或尚未开启自动响应"

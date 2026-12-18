@@ -686,7 +686,7 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                 job_path = detached_jobs.spawn_job(
                     self, ai, prompt, sid, imgs, mode,
                     upto=upto, ver=ver, pre_tree=pre, raw_snapshot=pre is not None, t0=t0, model_revision=model_revision, source=source,
-                    dispatch=context.stored(), cancelled=lambda: ai in self.state["stopped"] or source in self.recalled or self.closed,
+                    execution_id=row["execution_id"], dispatch=context.stored(), cancelled=lambda: ai in self.state["stopped"] or source in self.recalled or self.closed,
                 )
                 if not job_path:
                     return

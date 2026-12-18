@@ -289,8 +289,8 @@ def compact_one(self: "Room", ai):
         self.meta["mode_seen"][ai] = mode_key(mode)
         self.meta.setdefault("instruction_seen", {})[ai] = self.instruction_signature(ai, mode)
         self.meta["returned"][ai] = False
-        self.last_ctx.pop(ai, None)
-        self.meta["ctx"][ai] = None
+        last = self.last_ctx.pop(ai, None)
+        self.meta["ctx"][ai] = last if full else None
         self.save_meta()
     return "%s 压缩好了（摘要检查点）" % ai
 

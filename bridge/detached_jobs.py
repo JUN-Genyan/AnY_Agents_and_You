@@ -146,6 +146,7 @@ def spawn_job(
     model_revision: str = "",
     source: int | None = None,
     dispatch: dict[str, Any] | None = None,
+    execution_id: str | None = None,
     cancelled: Callable[[], bool] | None = None,
 ) -> str:
     """Persist job spec to disk and launch a detached worker process. Returns job_path."""
@@ -168,7 +169,7 @@ def spawn_job(
         session_named = bool(sid and agents.named.get(("claude", sid)) == room.session_name())
     payload: dict[str, Any] = {
         "id": job_id,
-        "execution_id": room.state.get("active_executions", {}).get(ai, {}).get("execution_id"),
+        "execution_id": execution_id,
         "room_id": room.id,
         "room_dir": room.dir,
         "ai": ai,

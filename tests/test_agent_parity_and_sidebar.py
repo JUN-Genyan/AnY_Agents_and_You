@@ -577,7 +577,7 @@ class AllAgentCompactionTests(unittest.TestCase):
         self.assertEqual(r.meta['old_sessions']['h1'], ['old-http-sid'])
         self.assertEqual(r.meta['compact_checkpoints']['h1']['summary'], '摘要内容 A')
 
-    def test_acp_compacts_via_summary_and_new_session_and_user_skips(self):
+    def test_acp_defers_new_session_until_real_request_and_skips_humans(self):
         self._add_agent({
             'id': 'acp_c', 'label': 'ACPC', 'driver': 'acp', 'bin': ['python'],
             'models': [], 'efforts': [], 'default': ['', ''], 'caps': {}, 'enabled': True,
@@ -606,13 +606,19 @@ class AllAgentCompactionTests(unittest.TestCase):
         R.ai_caller = fake_caller
         R.ai_native_compact = lambda ai, sid, room=None: False
         msg = r.compact_one('acp_c')
-        self.assertIn('续接（摘要 + 新会话）', msg)
-        self.assertEqual(r.meta['acp_c_session'], 'acp-s2')
+        self.assertIn('摘要检查点', msg)
+        self.assertIsNone(r.meta.get('acp_c_session'))
         self.assertEqual(r.meta['old_sessions']['acp_c'], ['acp-s1'])
+        self.assertEqual(len(seen), 1)
         self.assertEqual(seen[0][2], 'acp-s1')
+        request = r.add_message('你', '请继续讨论')
+        r.process_job('acp_c', r.job_tag('acp_c'), user=True, source=request['id'])
+        self.assertEqual(len(seen), 2)
         self.assertIsNone(seen[1][2])
         self.assertIn('【AnY】你是 @acp_c', seen[1][1])
         self.assertIn('ACP 阶段摘要', seen[1][1])
+        self.assertIn('请继续讨论', seen[1][1])
+        self.assertEqual(r.meta['acp_c_session'], 'acp-s2')
 
     @unittest.skipUnless(shutil.which('node'), 'Node is needed to test openAi modal')
     def test_open_ai_modal_excludes_compact_and_session_tools(self):
