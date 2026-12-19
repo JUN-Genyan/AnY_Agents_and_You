@@ -1,0 +1,22 @@
+[Unit]
+Description=AnY Cloud Relay Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=anyrelay
+Group=anyrelay
+WorkingDirectory=/opt/any-relay
+EnvironmentFile=/etc/any-relay/env
+ExecStart=/usr/bin/node /opt/any-relay/index.mjs
+Restart=always
+RestartSec=2
+MemoryMax=512M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

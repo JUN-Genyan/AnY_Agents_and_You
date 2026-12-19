@@ -1,0 +1,22 @@
+{
+	on_demand_tls {
+		ask http://127.0.0.1:8081/internal/allow-host
+	}
+}
+
+{$ANY_RELAY_BASE_DOMAIN} {
+	reverse_proxy 127.0.0.1:8080 {
+		flush_interval -1
+		header_up X-Real-IP {remote_host}
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	reverse_proxy 127.0.0.1:8080 {
+		flush_interval -1
+		header_up X-Real-IP {remote_host}
+	}
+}
