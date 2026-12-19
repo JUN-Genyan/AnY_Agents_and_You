@@ -98,7 +98,9 @@ Type: filesandordirs; Name: "{app}\_internal"
 Source: "..\desktop_electron\dist\win-unpacked\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "connect-member.bat"; DestDir: "{app}"; DestName: "连接其他会议室.bat"; Flags: ignoreversion
 Source: "electron-readme.txt"; DestDir: "{app}"; DestName: "README.txt"; Flags: ignoreversion
+#ifndef TEST_BUILD
 Source: "inno_distribution.json"; DestDir: "{app}\resources"; DestName: "distribution.json"; Flags: ignoreversion
+#endif
 [Icons]
 #ifndef TEST_BUILD
 Name: "{autoprograms}\{#ShortcutName}"; Filename: "{app}\AnY.exe"; WorkingDir: "{app}"; AppUserModelID: "com.any.desktop"

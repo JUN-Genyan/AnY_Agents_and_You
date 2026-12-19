@@ -648,12 +648,13 @@ assert.ok(!/自动优先使用 Tailscale/.test(harnessJs));
         settings_center = (ROOT / 'static' / 'app' / 'settings-center.js').read_text(encoding='utf-8')
         self.assertIn('cloud-relay-account-bar', settings_center)
         self.assertIn("openAppSettings('cloud')", settings_center)
+        self.assertIn('any:cloud-account-changed', settings_center)
 
         self.run_node(r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const src = fs.readFileSync('static/cloud-account.js', 'utf8');
 
-async function runScenario({ protocolEnabled, coldStart }) {
+async function runScenario({ protocolEnabled, coldStart, failCapabilities = false }) {
   const calls = [];
   let authReturnCb = null;
   const navLoginBtn = { hidden: true, textContent: '' };
@@ -686,6 +687,7 @@ async function runScenario({ protocolEnabled, coldStart }) {
       const body = JSON.parse(opts.body);
       calls.push(body);
       if (body.action === 'capabilities') {
+        if (failCapabilities) return { json: async () => ({ error: 'cloud_unavailable' }) };
         return { json: async () => ({ enabled: true, email: true, oauth: ['google', 'azure', 'github'], consent_version: '2026-11-test', signed_in: signedIn }) };
       }
       if (body.action === 'oauth_start') {
@@ -715,8 +717,10 @@ async function runScenario({ protocolEnabled, coldStart }) {
   await new Promise(r => setImmediate(r));
   await new Promise(r => setImmediate(r));
   assert.equal(typeof ctx.anyCloudAccount.getStatus, 'function');
-  assert.equal(navLoginBtn.hidden, false);
-  assert.equal(openCloudBtn.hidden, false);
+  if (!failCapabilities) {
+    assert.equal(navLoginBtn.hidden, false);
+    assert.equal(openCloudBtn.hidden, false);
+  }
 
   if (coldStart) {
     assert.equal(typeof authReturnCb, 'function');
@@ -797,6 +801,7 @@ async function runScenario({ protocolEnabled, coldStart }) {
   await runScenario({ protocolEnabled: true, coldStart: false });
   await runScenario({ protocolEnabled: false, coldStart: false });
   await runScenario({ protocolEnabled: true, coldStart: true });
+  await runScenario({ protocolEnabled: true, coldStart: true, failCapabilities: true });
 })().catch(err => { console.error(err); process.exit(1); });
 ''')
 

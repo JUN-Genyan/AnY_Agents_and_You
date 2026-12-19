@@ -75,7 +75,11 @@ class ProtocolPackagingTests(unittest.TestCase):
         self.assertEqual(dist.get("protocol"), "any")
 
         iss = (ROOT / "packaging" / "any-desktop.iss").read_text(encoding="utf-8")
-        self.assertIn('Source: "inno_distribution.json"; DestDir: "{app}\\resources"; DestName: "distribution.json"', iss)
+        files_section = iss[iss.index("[Files]"):iss.index("[Icons]")]
+        self.assertRegex(
+            files_section,
+            r"#ifndef TEST_BUILD\s+Source:\s+\"inno_distribution\.json\";\s+DestDir:\s+\"\{app\}\\resources\";\s+DestName:\s+\"distribution\.json\"[^\n]*\s+#endif",
+        )
         self.assertIn("[Registry]", iss)
         self.assertIn('Subkey: "Software\\Classes\\any"', iss)
         self.assertIn('ValueName: "URL Protocol"', iss)

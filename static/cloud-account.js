@@ -114,8 +114,8 @@
     const navLogin = document.getElementById('navCloudLoginBtn');
     if (navLogin) navLogin.hidden = !enabled || active;
     const entry = document.getElementById('openCloudAccountBtn');
-    if (entry) entry.hidden = !enabled;
-    if (!enabled) {
+    if (entry) entry.hidden = !enabled && !active;
+    if (!enabled && !active) {
       notifyStatusChange();
       return;
     }
@@ -216,7 +216,7 @@
       conflict = null;
     }
     session = next;
-    caps.signed_in = true;
+    if (caps) caps.signed_in = true;
     updateAccountMenu();
     watchSession(next);
     return true;
@@ -357,7 +357,7 @@
   }
 
   async function loginComplete() {
-    caps.signed_in = true;
+    if (caps) caps.signed_in = true;
     signedOutMessage = '';
     status = '';
     if (await verifySession()) {

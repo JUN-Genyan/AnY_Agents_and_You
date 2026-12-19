@@ -709,23 +709,14 @@ async function bindSettingsTab(tab) {
           + '<label>自定义对外访问根地址<input id="networkCustomUrl" type="url" placeholder="https://any.example.com" value="' + esc(customUrl) + '"' + (local ? '' : ' disabled') + '></label>'
           + '<p class="hint">填写完整根地址后，所有配对二维码和游客邀请链接都会统一走此入口，不会暴露本机设备名和内网 IP。</p>'
           + '</div></div>';
-        const cloudStatus = root.anyCloudAccount?.getStatus?.();
-        const relayAccountBarHtml = local && cloudStatus?.enabled
-          ? '<div class="cloud-relay-account-bar" id="networkCloudRelayAccountBar">'
-            + (cloudStatus.signed_in
-              ? '<span>已登录云账号 <strong>' + esc(cloudStatus.label) + '</strong>，云中继服务端上线后可直接启用。</span>'
-                + '<button type="button" id="networkOpenCloudAccountBtn">管理云账号</button>'
-              : '<span>云中继将使用 AnY 云账号自动识别并加密连接你的设备。</span>'
-                + '<button type="button" class="pri" id="networkOpenCloudAccountBtn">登录云账号</button>')
-            + '</div>'
-          : '';
+        const relayAccountHostHtml = local ? '<div id="networkCloudRelayAccountHost"></div>' : '';
         mount.innerHTML = '<div class="settings-group"><h4>远程接入模式</h4>'
           + '<p class="hint">决定其他设备如何访问这台主机，并统一所有二维码、邀请链接与 CLI 的默认主入口。</p>'
           + (local ? '' : '<p class="hint connection-base-warning">切换网络模式请在运行 AnY 的电脑上进行。</p>')
           + '<div class="network-modes">'
           + scopes.map(s => renderCard('networkScope', s, curScope, '', !(local && s.available))
             + (s.id === 'private' ? privatePanelHtml : '')
-            + (s.id === 'cloud_relay' ? relayAccountBarHtml : '')).join('')
+            + (s.id === 'cloud_relay' ? relayAccountHostHtml : '')).join('')
           + '</div>'
           + (local ? '<div class="btns" style="justify-content:flex-start;margin-top:12px"><button type="button" class="pri" id="networkSaveBtn">保存网络设置</button></div>' : '')
           + '<p id="networkStatusMsg" class="hint" role="status"></p>'
@@ -737,8 +728,41 @@ async function bindSettingsTab(tab) {
           + (net.hostname_hint ? '<p class="hint network-privacy-tip">隐私提示：' + esc(net.hostname_hint.message) + '</p>' : '')
           + '<p class="hint">未登录外部访问者仅能看到登录页，无法通过接口获取上述内网 IP 或主机地址。</p>'
           + '</div>';
-        const openCloudFromNetwork = document.getElementById('networkOpenCloudAccountBtn');
-        if (openCloudFromNetwork) openCloudFromNetwork.onclick = () => openAppSettings('cloud');
+        const syncRelayAccountBar = () => {
+          const host = document.getElementById('networkCloudRelayAccountHost');
+          if (!host) return;
+          const cloudStatus = root.anyCloudAccount?.getStatus?.();
+          if (!local || !(cloudStatus?.enabled || cloudStatus?.signed_in)) {
+            host.innerHTML = '';
+            return;
+          }
+          host.innerHTML = '<div class="cloud-relay-account-bar" id="networkCloudRelayAccountBar">'
+            + (cloudStatus.signed_in
+              ? '<span>已登录云账号 <strong>' + esc(cloudStatus.label) + '</strong>，云中继服务端上线后可直接启用。</span>'
+                + '<button type="button" id="networkOpenCloudAccountBtn">管理云账号</button>'
+              : '<span>云中继将使用 AnY 云账号自动识别并加密连接你的设备。</span>'
+                + '<button type="button" class="pri" id="networkOpenCloudAccountBtn">登录云账号</button>')
+            + '</div>';
+          const openCloudFromNetwork = document.getElementById('networkOpenCloudAccountBtn');
+          if (openCloudFromNetwork) openCloudFromNetwork.onclick = () => openAppSettings('cloud');
+        };
+        syncRelayAccountBar();
+        if (typeof root.addEventListener === 'function') {
+          if (typeof mount._cloudAccountListener === 'function' && typeof root.removeEventListener === 'function') {
+            root.removeEventListener('any:cloud-account-changed', mount._cloudAccountListener);
+          }
+          const onCloudAccountChanged = () => {
+            if (!mount.isConnected) {
+              if (typeof root.removeEventListener === 'function') {
+                root.removeEventListener('any:cloud-account-changed', onCloudAccountChanged);
+              }
+              return;
+            }
+            syncRelayAccountBar();
+          };
+          mount._cloudAccountListener = onCloudAccountChanged;
+          root.addEventListener('any:cloud-account-changed', onCloudAccountChanged);
+        }
         const syncNetworkVisibility = () => {
           const scope = mount.querySelector('input[name="networkScope"]:checked')?.value || 'private';
           const subKind = mount.querySelector('input[name="networkPrivateKind"]:checked')?.value || 'direct';
