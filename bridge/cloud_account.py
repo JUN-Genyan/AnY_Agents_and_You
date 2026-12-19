@@ -51,8 +51,11 @@ class OAuthAttempt:
     consent: str
     verifier: str
     expires: float
+    provider: str = ""
+    client: str = "web"
     code: str = ""
     error: str = ""
+    callback_at: float = 0.0
 
 
 _oauth: OAuthAttempt | None = None
@@ -136,21 +139,60 @@ def _call(url: str, payload: dict[str, Any], token: str, timeout: float | None =
     return status, result
 
 
-def accept_oauth_callback(nonce: str, query: dict[str, list[str]]) -> bool:
+def has_active_oauth() -> bool:
+    with _LOCK:
+        attempt = _oauth
+        if not attempt:
+            return False
+        now = time.monotonic()
+        if attempt.expires <= now:
+            return False
+        if not attempt.code and not attempt.error:
+            return True
+        return attempt.callback_at > 0 and (now - attempt.callback_at) <= 20.0
+
+
+def accept_oauth_callback_detail(nonce: str, query: dict[str, list[str]]) -> dict[str, Any]:
+    invalid = {
+        "accepted": False,
+        "outcome": "invalid",
+        "attempt_id": "",
+        "provider": "",
+        "desktop_return": False,
+    }
     with _LOCK:
         attempt = _oauth
         if (not attempt or attempt.expires <= time.monotonic() or attempt.code or attempt.error
                 or not re.fullmatch(r"[\w-]{43}", nonce, re.ASCII)
                 or not secrets.compare_digest(attempt.nonce, nonce)):
-            return False
+            return invalid
         codes, errors = query.get("code", []), query.get("error", [])
         if len(codes) == 1 and not errors and re.fullmatch(r"[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}", codes[0], re.I | re.ASCII):
             attempt.code = codes[0]
-            return True
+            attempt.callback_at = time.monotonic()
+            return {
+                "accepted": True,
+                "outcome": "ok",
+                "attempt_id": attempt.id,
+                "provider": attempt.provider,
+                "desktop_return": attempt.client == "desktop",
+            }
         if not codes and len(errors) == 1 and errors[0]:
-            attempt.error = "oauth_cancelled" if errors[0] == "access_denied" else "oauth_failed"
-            return True
-        return False
+            cancelled = errors[0] == "access_denied"
+            attempt.error = "oauth_cancelled" if cancelled else "oauth_failed"
+            attempt.callback_at = time.monotonic()
+            return {
+                "accepted": True,
+                "outcome": "cancelled" if cancelled else "failed",
+                "attempt_id": attempt.id,
+                "provider": attempt.provider,
+                "desktop_return": attempt.client == "desktop",
+            }
+        return invalid
+
+
+def accept_oauth_callback(nonce: str, query: dict[str, list[str]]) -> bool:
+    return bool(accept_oauth_callback_detail(nonce, query)["accepted"])
 
 
 def _open_oauth_browser(attempt: OAuthAttempt, authorize: str) -> None:
@@ -175,8 +217,11 @@ def _handle_oauth(action: str, data: dict[str, Any], url: str, port: int) -> tup
         state = _state()
         if state.get("endpoint") == url and state.get("token"):
             return 409, {"error": "already_signed_in"}
+        raw_client = data.get("client")
+        client_kind = raw_client if raw_client in ("desktop", "web", "cli") else "web"
         attempt = OAuthAttempt(secrets.token_urlsafe(18), secrets.token_urlsafe(32), url,
-                               consent, secrets.token_urlsafe(48), time.monotonic() + 300)
+                               consent, secrets.token_urlsafe(48), time.monotonic() + 300,
+                               provider=provider, client=client_kind)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(attempt.verifier.encode()).digest()).decode().rstrip("=")
         status, result = _call(url, {
             "action": "oauth_start", "provider": provider, "consent": consent,
@@ -196,7 +241,10 @@ def _handle_oauth(action: str, data: dict[str, Any], url: str, port: int) -> tup
         _oauth = attempt
         _attempt = None
         threading.Thread(target=_open_oauth_browser, args=(attempt, authorize), daemon=True).start()
-        return 200, {"attempt": attempt.id}
+        response: dict[str, Any] = {"attempt": attempt.id}
+        if port != 8765 and not os.environ.get("ANY_TEST_CLOUD_URL"):
+            response["port_warning"] = True
+        return 200, response
 
     attempt = _oauth
     if not attempt or attempt.endpoint != url or attempt.id != data.get("attempt"):

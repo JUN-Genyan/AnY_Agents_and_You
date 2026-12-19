@@ -110,18 +110,126 @@ def _serve_file(self: "Handler", rel, private_share=False):
 
 
 
+def _render_oauth_callback_page(detail: dict) -> tuple[int, str, dict[str, str]]:
+    import html as html_lib
+    import json as json_lib
+    import secrets as secrets_lib
+    from urllib.parse import quote as url_quote
+
+    accepted = bool(detail.get("accepted"))
+    outcome = str(detail.get("outcome") or "invalid")
+    provider_map = {"google": "Google", "azure": "Microsoft", "github": "GitHub"}
+    provider_label = provider_map.get(str(detail.get("provider") or ""), "第三方账号")
+    desktop_return = bool(accepted and detail.get("desktop_return") and detail.get("attempt_id"))
+
+    if outcome == "ok":
+        tone = "ok"
+        badge = "✓"
+        heading = "授权已完成"
+        desc = (
+            f"已完成 {provider_label} 账号验证，正在自动返回 AnY 桌面应用。如果浏览器未自动弹出应用，请点击下方按钮。"
+            if desktop_return
+            else f"已完成 {provider_label} 账号验证。你可以关闭此标签页并返回 AnY 查看登录状态。"
+        )
+    elif outcome == "cancelled":
+        tone = "warn"
+        badge = "!"
+        heading = "已取消授权"
+        desc = (
+            f"你取消了 {provider_label} 授权，正在返回 AnY。如需登录可重新选择方式。"
+            if desktop_return
+            else f"你取消了 {provider_label} 授权。你可以关闭此标签页并返回 AnY。"
+        )
+    elif outcome == "failed":
+        tone = "err"
+        badge = "×"
+        heading = "授权未完成"
+        desc = (
+            f"{provider_label} 授权返回了错误，请返回 AnY 重新发起登录。"
+            if desktop_return
+            else f"{provider_label} 授权返回了错误。请关闭此标签页并返回 AnY 重试。"
+        )
+    else:
+        tone = "err"
+        badge = "×"
+        heading = "链接无效或已过期"
+        desc = "这次授权回调已失效或已被使用。请返回 AnY 重新发起登录。"
+
+    return_url = ""
+    action_html = ""
+    script_html = ""
+    headers = {
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store",
+    }
+    if desktop_return:
+        attempt_id = str(detail["attempt_id"])
+        return_url = f"any://auth/return?attempt={url_quote(attempt_id, safe='')}&status={url_quote(outcome, safe='')}"
+        script_nonce = secrets_lib.token_urlsafe(16)
+        action_html = (
+            f'<div class="actions">'
+            f'<a class="btn" id="openApp" href="{html_lib.escape(return_url, quote=True)}">立即返回 AnY</a>'
+            f'</div>'
+            f'<p class="sub">若浏览器弹出「打开 AnY」确认框，勾选始终允许后以后将自动切回应用。</p>'
+        )
+        script_html = f'<script nonce="{script_nonce}">window.location.href={json_lib.dumps(return_url)};</script>'
+        headers["Content-Security-Policy"] = (
+            f"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{script_nonce}'; "
+            "img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        )
+    else:
+        headers["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'unsafe-inline'; "
+            "img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        )
+
+    page = (
+        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="color-scheme" content="light dark">'
+        '<title>AnY 云账号</title>'
+        '<style>'
+        ':root{--bg:#f4f3f0;--card:#ffffff;--fg:#1d1c1a;--mut:#62605b;--line:#e4e1d9;'
+        '--pri:#1d1c1a;--pri-fg:#ffffff;--ok:#2f7d4d;--warn:#b7791f;--err:#c93d2b}'
+        '@media(prefers-color-scheme:dark){:root{--bg:#121110;--card:#1b1a18;--fg:#eceae3;--mut:#a6a29a;--line:#2d2b28;'
+        '--pri:#eceae3;--pri-fg:#141311;--ok:#47a76c;--warn:#e0a448;--err:#e56b5b}}'
+        '*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;'
+        'background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}'
+        'main{width:100%;max-width:440px;background:var(--card);border:1px solid var(--line);border-radius:16px;'
+        'padding:28px 26px;text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.08)}'
+        '.brand{font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--mut);margin:0 0 14px}'
+        '.badge{width:46px;height:46px;border-radius:50%;margin:0 auto 14px;display:grid;place-items:center;'
+        'font-size:22px;font-weight:700;color:#fff;background:var(--ok)}'
+        '.badge.warn{background:var(--warn)}.badge.err{background:var(--err)}'
+        'h1{margin:0 0 10px;font-size:20px;line-height:1.3}'
+        'p{margin:0;color:var(--mut);font-size:14px}'
+        '.actions{margin-top:22px;display:flex;justify-content:center}'
+        '.btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 20px;'
+        'border-radius:10px;background:var(--pri);color:var(--pri-fg);text-decoration:none;font-weight:600;font-size:14px}'
+        '.sub{margin-top:14px;font-size:12px}'
+        '</style></head><body><main>'
+        '<p class="brand">AnY · 云账号</p>'
+        f'<div class="badge {tone}" aria-hidden="true">{badge}</div>'
+        f'<h1>{html_lib.escape(heading)}</h1>'
+        f'<p>{html_lib.escape(desc)}</p>'
+        f'{action_html}'
+        '</main>'
+        f'{script_html}'
+        '</body></html>'
+    )
+    return (200 if accepted else 400), page, headers
+
+
 def oauth(self: "Handler", path, qs):
     from .. import cloud_account
-    accepted = (self._is_local_owner()
-                and self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
-                and cloud_account.accept_oauth_callback(
-                    path.removeprefix(cloud_account.OAUTH_CALLBACK), parse_qs(qs, keep_blank_values=True)))
-    message = "请返回 AnY 查看登录结果。" if accepted else "这次回调无效或已过期。请返回 AnY 检查登录状态。"
-    page = f'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>AnY 云账号</title><p>{message}</p></html>'
-    return self._send(200 if accepted else 400, page.encode(), "text/html; charset=utf-8", {
-        "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
-    })
+    if self._is_local_owner() and self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}":
+        detail = cloud_account.accept_oauth_callback_detail(
+            path.removeprefix(cloud_account.OAUTH_CALLBACK), parse_qs(qs, keep_blank_values=True),
+        )
+    else:
+        detail = {"accepted": False, "outcome": "invalid", "attempt_id": "", "provider": "", "desktop_return": False}
+    status, page, headers = _render_oauth_callback_page(detail)
+    return self._send(status, page.encode("utf-8"), "text/html; charset=utf-8", headers)
 
 
 def server_info(self: "Handler", path, qs):

@@ -47,7 +47,7 @@ class CliAccountTests(unittest.TestCase):
         self.assertNotIn("local-attempt", output)
         self.ensure.assert_called_once_with(8765)
         self.client.call.assert_any_call("/api/cloud/account", {
-            "action": "oauth_start", "provider": "azure", "consent": "fixture",
+            "action": "oauth_start", "provider": "azure", "consent": "fixture", "client": "cli",
         })
         lease = self.client.call.call_args_list[0].args[1]
         self.assertEqual(lease["action"], "open")
@@ -85,6 +85,20 @@ class CliAccountTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("当前未登录", errors)
         self.assertEqual(self.run_any("logout")[0], 0)
+
+    def test_account_status_displays_real_email_and_display_name(self):
+        self.client.call.side_effect = [
+            {"enabled": True, "signed_in": True},
+            {"account": "acc-1", "display_name": "Alice", "email": "alice@example.test"},
+            {"enabled": True, "signed_in": True},
+            {"account": "acc-1", "email": "alice@example.test"},
+        ]
+        code, output, errors = self.run_any("account", "status")
+        self.assertEqual((code, errors), (0, ""))
+        self.assertIn("Alice (alice@example.test)", output)
+        code, output, errors = self.run_any("account", "status")
+        self.assertEqual((code, errors), (0, ""))
+        self.assertIn("alice@example.test", output)
 
 
 @unittest.skipUnless(importlib.util.find_spec("textual"), "install the CLI extra")

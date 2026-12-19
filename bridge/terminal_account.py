@@ -17,8 +17,8 @@ from .cli import CliError, target_label
 from .cli_account import ERRORS, account_display_label, available_providers, cloud
 
 
-async def account_request(client, action, **data):
-    return await asyncio.to_thread(cloud, client, action, **data)
+async def account_request(local_client, action, /, **data):
+    return await asyncio.to_thread(cloud, local_client, action, **data)
 
 
 async def account_state(client):
@@ -401,7 +401,9 @@ class AccountScreen(ModalScreen):
 
     async def browser_login(self, provider, consent):
         start = await account_request(
-            self.client, "oauth_start", provider="azure" if provider == "microsoft" else provider, consent=consent,
+            self.client, "oauth_start",
+            provider="azure" if provider == "microsoft" else provider,
+            consent=consent, client="cli",
         )
         attempt = start.get("attempt")
         if not attempt:

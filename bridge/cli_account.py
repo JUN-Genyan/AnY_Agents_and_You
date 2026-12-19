@@ -32,9 +32,9 @@ ERRORS = {
 }
 
 
-def cloud(client: LocalClient, action: str, **data):
+def cloud(local_client: LocalClient, action: str, /, **data):
     try:
-        result = client.call("/api/cloud/account", {"action": action, **data})
+        result = local_client.call("/api/cloud/account", {"action": action, **data})
     except CliError as error:
         if str(error) == "signed_out":
             return {"error": "signed_out"}
@@ -79,7 +79,7 @@ def login_lease(client: LocalClient):
 
 
 def oauth_login(client: LocalClient, provider: str, consent: str):
-    start = cloud(client, "oauth_start", provider=provider, consent=consent)
+    start = cloud(client, "oauth_start", provider=provider, consent=consent, client="cli")
     attempt = start.get("attempt")
     if not attempt:
         raise CliError("无法发起浏览器授权。")
@@ -103,13 +103,17 @@ def oauth_login(client: LocalClient, provider: str, consent: str):
 def account_display_label(session) -> str:
     if not isinstance(session, dict):
         return ""
-    for key in ("email", "display_name", "name", "phone", "account_label"):
+    display = str(session.get("display_name") or session.get("name") or "").strip()
+    email = str(session.get("email") or "").strip()
+    if display and email and display.lower() != email.lower():
+        return f"{display} ({email})"
+    for key in ("display_name", "email", "name", "phone", "account_label"):
         val = str(session.get(key) or "").strip()
         if val:
             return val
     acct = session.get("account")
     if isinstance(acct, dict):
-        for key in ("email", "display_name", "name", "phone", "account_label"):
+        for key in ("display_name", "email", "name", "phone", "account_label"):
             val = str(acct.get(key) or "").strip()
             if val:
                 return val

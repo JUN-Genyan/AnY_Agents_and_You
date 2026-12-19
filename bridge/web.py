@@ -392,7 +392,7 @@ class RemoteListeners:
 
 
 def _serve_core(srv, url, *, headless):
-    from . import cloud_host, detached_jobs
+    from . import cloud_account, cloud_host, detached_jobs
     cloud_stop = threading.Event()
     common.context_thread(target=cloud_host.monitor, args=(cloud_stop,), daemon=True, name="cloud-host-security").start()
     if owner_lifecycle_enabled():
@@ -400,9 +400,11 @@ def _serve_core(srv, url, *, headless):
         drain = os.environ.get("ROUNDTABLE_NATIVE_LAUNCH") == "1"
 
         def busy():
-            return any(row.get("running") or row.get("queued") for row in R.rooms.listing())
+            if cloud_account.has_active_oauth():
+                return True
+            return drain and any(row.get("running") or row.get("queued") for row in R.rooms.listing())
 
-        srv.owner_lifecycle = OwnerLifecycle(lambda: stop_application(srv), is_busy=busy if drain else None)
+        srv.owner_lifecycle = OwnerLifecycle(lambda: stop_application(srv), is_busy=busy)
         if os.environ.get("ROUNDTABLE_OWNER_LIFECYCLE") == "1":
             lease = float(os.environ.get("ROUNDTABLE_STARTUP_LEASE", "90") or "90")
             srv.owner_lifecycle.arm(lease)
