@@ -35,6 +35,7 @@ build({
   config: {
     appId: releaseLayout ? 'com.any.desktop' : 'com.any.desktop.electron',
     productName: releaseLayout ? 'AnY' : 'AnY Electron',
+    protocols: [{ name: 'AnY', schemes: ['any'] }],
     directories: { buildResources: 'build' },
     extraMetadata: { version },
     artifactName: msix

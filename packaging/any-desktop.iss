@@ -98,6 +98,7 @@ Type: filesandordirs; Name: "{app}\_internal"
 Source: "..\desktop_electron\dist\win-unpacked\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "connect-member.bat"; DestDir: "{app}"; DestName: "连接其他会议室.bat"; Flags: ignoreversion
 Source: "electron-readme.txt"; DestDir: "{app}"; DestName: "README.txt"; Flags: ignoreversion
+Source: "inno_distribution.json"; DestDir: "{app}\resources"; DestName: "distribution.json"; Flags: ignoreversion
 [Icons]
 #ifndef TEST_BUILD
 Name: "{autoprograms}\{#ShortcutName}"; Filename: "{app}\AnY.exe"; WorkingDir: "{app}"; AppUserModelID: "com.any.desktop"
@@ -105,6 +106,13 @@ Name: "{autodesktop}\{#ShortcutName}"; Filename: "{app}\AnY.exe"; WorkingDir: "{
 #else
 Name: "{autoprograms}\{#ShortcutName}"; Filename: "{app}\AnY.exe"; WorkingDir: "{app}"
 Name: "{autodesktop}\{#ShortcutName}"; Filename: "{app}\AnY.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+#endif
+[Registry]
+#ifndef TEST_BUILD
+Root: HKCU; Subkey: "Software\Classes\any"; ValueType: string; ValueName: ""; ValueData: "URL:AnY Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\any"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\any\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\AnY.exe,0"
+Root: HKCU; Subkey: "Software\Classes\any\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\AnY.exe"" ""%1"""
 #endif
 [Run]
 Filename: "{app}\AnY.exe"; Description: "打开 AnY"; Flags: nowait postinstall skipifsilent

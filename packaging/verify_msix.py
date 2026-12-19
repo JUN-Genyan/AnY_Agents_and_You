@@ -99,6 +99,14 @@ def verify_msix(msix_path: Path, *, expected_arch: str = "x64", expected_display
         if app_elem is None or app_elem.attrib.get("Executable") != r"app\AnY.exe":
             raise RuntimeError(f"Unexpected Application Executable in AppxManifest.xml: {app_elem.attrib if app_elem is not None else None}")
 
+        protocols = [
+            elem.attrib.get("Name", "")
+            for elem in root.findall(".//uap:Extension[@Category='windows.protocol']/uap:Protocol", NS)
+            if elem.attrib.get("Name")
+        ]
+        if "any" not in protocols:
+            raise RuntimeError(f"AppxManifest.xml missing uap:Protocol Name='any' for windows.protocol (found: {protocols})")
+
         dist_meta = json.loads(archive.read("app/resources/distribution.json").decode("utf-8"))
         if dist_meta.get("channel") != "microsoft_store" or dist_meta.get("storeId") != store["storeId"]:
             raise RuntimeError(f"Unexpected distribution.json in MSIX: {dist_meta}")
@@ -118,6 +126,7 @@ def verify_msix(msix_path: Path, *, expected_arch: str = "x64", expected_display
         "publisherDisplayName": store["publisherDisplayName"],
         "displayName": display_name,
         "storeId": store["storeId"],
+        "protocols": protocols,
     }
 
 

@@ -37,6 +37,7 @@ _SHELL_ABI_STATIC = (
     "desktop_electron/core.cjs",
     "desktop_electron/main.cjs",
     "desktop_electron/preload.cjs",
+    "desktop_electron/protocol.cjs",
     "desktop_electron/package-desktop.cjs",
     "desktop_electron/startup-fallback.html",
 )
