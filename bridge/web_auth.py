@@ -43,11 +43,20 @@ def _verify_device_token(self: "Handler", token):
     return status, device
 
 
+def _is_shared_suffix_host(raw_host: str) -> bool:
+    host = str(raw_host or "").split(",", 1)[0].strip().lower()
+    if host.startswith("["):
+        host = host.split("]", 1)[0].lstrip("[")
+    else:
+        host = host.split(":", 1)[0]
+    return host in ("sslip.io", "nip.io") or host.endswith(".sslip.io") or host.endswith(".nip.io")
+
+
 def _cookies(self: "Handler"):
     out = {}
     for part in (self.headers.get("Cookie") or "").split(";"):
         name, sep, value = part.strip().partition("=")
-        if sep and name:
+        if sep and name and name not in out:
             out[name] = value
     return out
 
@@ -58,7 +67,15 @@ def _owner_cookie(self: "Handler"):
 
 
 def _device_cookie_info(self: "Handler"):
-    token = self._cookies().get("any_device") or self._cookies().get("cojam_device") or ""
+    cookies = self._cookies()
+    if self._https():
+        token = cookies.get("__Host-any_device") or ""
+        if not token:
+            req_host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
+            if not _is_shared_suffix_host(req_host):
+                token = cookies.get("any_device") or cookies.get("cojam_device") or ""
+    else:
+        token = cookies.get("any_device") or cookies.get("cojam_device") or ""
     if not token:
         return "", None
     status, device = self._verify_device_token(token)
@@ -154,8 +171,9 @@ def _device_cookie_header(self: "Handler", token, expires_at):
     now = int(time.time())
     remaining = 31536000 if expires_at is None else max(0, int(expires_at) - now)
     expires_http = formatdate(now + remaining, usegmt=True)
+    cookie_name = "__Host-any_device" if self._https() else "any_device"
     parts = [
-        "any_device=" + token,
+        cookie_name + "=" + token,
         "HttpOnly",
         "SameSite=Lax",
         "Path=/",

@@ -154,13 +154,17 @@ class RemoteClient:
         self.alias = alias
         self.port = urlsplit(self.base).port or (443 if self.base.startswith("https://") else 80)
 
+    def _cookie_header(self) -> str:
+        name = "__Host-any_device" if self.base.startswith("https://") else "any_device"
+        return f"{name}={self.token}"
+
     def call(self, path: str, data=None):
         timeout = 25 if path.startswith("/api/discovery") or path == "/api/cloud/account" else 12
         status, payload = _http_json(
             self.base,
             path,
             data,
-            headers={"X-RT-Token": self.token, "Cookie": f"any_device={self.token}"},
+            headers={"X-RT-Token": self.token, "Cookie": self._cookie_header()},
             timeout=timeout,
         )
         if not 200 <= status < 300:
@@ -185,7 +189,7 @@ class RemoteClient:
         try:
             headers = {
                 "X-RT-Token": self.token,
-                "Cookie": f"any_device={self.token}",
+                "Cookie": self._cookie_header(),
                 "Content-Type": "application/octet-stream",
             }
             path = room_path(room, "upload?name=" + quote(p.name, safe=""))

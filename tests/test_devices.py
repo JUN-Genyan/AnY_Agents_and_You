@@ -355,6 +355,10 @@ class DeviceHTTP(unittest.TestCase):
         prefix = "/api/r/" + quote(room.id) + "/"
         settings = {"participants": [], "permissions": {}, "dispatch_devices": [device["id"]]}
         self.assertEqual(call(prefix + "mode", {"mode": "work"}, token=token)[0], 403)
+        self.assertEqual(call(prefix + "dispatch/semantic", {"mode": "off"}, token=token)[0], 403)
+        status, preview, _ = call(prefix + "dispatch/preview", {"suggest": True, "text": "按钮歪了"}, token=token)
+        self.assertEqual(status, 200)
+        self.assertNotIn("suggestion", body_json(preview))
         self.assertEqual(call(prefix + "members", settings, token=token)[0], 403)
         self.assertEqual(call(prefix + "members", settings, token=web.RT_TOKEN)[0], 200)
         self.assertEqual(call(prefix + "mode", {"mode": "work"}, token=token)[0], 200)
@@ -1014,6 +1018,65 @@ class DeviceHTTP(unittest.TestCase):
             )
             self.assertEqual(st_bad, 401, body_bad)
             self.assertEqual(body_json(body_bad).get("status"), "invalid")
+
+    def test_https_host_cookie_hardening_and_sslip_tossing_defense(self):
+        # Issue enrollment code as local owner
+        st, body, _ = call("/api/devices/code", {"label": "Relay Phone"}, token=web.RT_TOKEN)
+        self.assertEqual(st, 200, body)
+        code = body_json(body)["code"]
+
+        # Enroll over HTTPS relay host (.sslip.io) -> must emit __Host-any_device with Secure & Path=/ & no Domain
+        relay_host = "a7k9m2p4x8q1.35-236-170-212.sslip.io"
+        https_headers = {
+            "Host": relay_host,
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-Host": relay_host,
+            "X-Forwarded-For": "203.0.113.5",
+        }
+        st, body, hdrs = call("/api/devices/enroll", {"code": code, "label": "Relay Phone"}, headers=https_headers)
+        self.assertEqual(st, 200, body)
+        token = body_json(body)["token"]
+        set_cookie = hdrs.get("Set-Cookie") or hdrs.get("set-cookie") or ""
+        self.assertTrue(set_cookie.startswith("__Host-any_device=" + token), set_cookie)
+        self.assertIn("Secure", set_cookie)
+        self.assertIn("Path=/", set_cookie)
+        self.assertNotIn("Domain=", set_cookie)
+
+        # On .sslip.io HTTPS host, plain any_device cookie alone MUST be rejected (cookie-tossing defense)
+        html_tossed = page(headers={**https_headers, "Cookie": f"any_device={token}"})
+        self.assertEqual(injected_token(html_tossed), "")
+
+        # Tossed attacker any_device alongside valid __Host-any_device MUST authenticate with __Host-any_device
+        html_ok = page(headers={**https_headers, "Cookie": f"any_device=attacker; __Host-any_device={token}"})
+        self.assertEqual(injected_token(html_ok), token)
+
+        # Duplicate cookie names MUST keep first occurrence (RFC 6265 host-specific precedence)
+        html_dup = page(headers={**https_headers, "Cookie": f"__Host-any_device={token}; __Host-any_device=attacker"})
+        self.assertEqual(injected_token(html_dup), token)
+
+        # On non-shared HTTPS host (e.g. Tailscale Serve / custom domain), legacy any_device still works
+        ts_headers = {
+            "Host": "mybox.tail123.ts.net",
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-Host": "mybox.tail123.ts.net",
+            "X-Forwarded-For": "100.64.0.9",
+        }
+        html_ts = page(headers={**ts_headers, "Cookie": f"any_device={token}"})
+        self.assertEqual(injected_token(html_ts), token)
+
+        # Plain HTTP LAN preserves any_device without __Host- or Secure
+        st_c2, body_c2, _ = call("/api/devices/code", {"label": "LAN Phone"}, token=web.RT_TOKEN)
+        self.assertEqual(st_c2, 200, body_c2)
+        st_lan, body_lan, hdrs_lan = call(
+            "/api/devices/enroll",
+            {"code": body_json(body_c2)["code"], "label": "LAN Phone"},
+            headers={"Host": "192.168.1.10:8766"},
+        )
+        self.assertEqual(st_lan, 200, body_lan)
+        lan_cookie = hdrs_lan.get("Set-Cookie") or hdrs_lan.get("set-cookie") or ""
+        self.assertTrue(lan_cookie.startswith("any_device="), lan_cookie)
+        self.assertNotIn("__Host-", lan_cookie)
+        self.assertNotIn("Secure", lan_cookie)
 
 
 if __name__ == "__main__":
