@@ -1,5 +1,82 @@
 # AnY 交接摘要
 
+## AnY 2.8.91 / CLI 2.8.81 · 桌面云账号登录、免配置云中继 V1、热更升级残留修复与全平台同步发布（2026-12-19）
+
+[发布源码 5105dd1](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/5105dd1c8b6f1b4222a6d7447f49525c7d02b664) · [官网清单 1bd22b8](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/1bd22b826f5903c44c09e5cac64a284dacdfdbd9) · [云账号说明](CLOUD_ACCOUNT.md) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
+
+- **桌面云账号登录与 `any://` 回跳（`RUNTIME_ABI = 5`）**：新增桌面端登录按钮与 Google / Microsoft / GitHub 第三方 OAuth 授权跳转、品牌化本地回调页、个人邮箱/昵称展示以及 Windows / MSIX / macOS 协议注册（`any://` 动态运行态门禁）；同步递增 `bridge/version.py` 至 `VERSION = "2.8.91"`、`CLI_VERSION = "2.8.81"`、`RUNTIME_ABI = 5`（`API_REVISION = 3` 不变）并刷新 `packaging/runtime_abi_lock.json`。
+- **AnY 云中继 V1（海外零配置公网 HTTPS 通道）**：
+  - 控制面与节点上线：Supabase `vyqpldzqagrcmcebrlye` 已应用迁移 `20261219060004` / `20261219075441` 并部署 `any-cloud` v8（`relay: true`、`relay_regions: ["tw-asia-east1"]`、`consent_version: "2026-12-relay"`，向后兼容 `2026-11-test`）；GCP 台湾 `asia-east1-a` 虚拟机 `jun-gen-yan` 降配至 `e2-micro`（1 GB RAM + 1 GB swap）绑定静态 IP `35.236.133.251`，部署零依赖 Node.js 22 多路复用 WSS 中继服务（`cloud/relay/`）与 Caddy 按需 TLS（`*.35-236-133-251.sslip.io`，`/internal/allow-host` 活跃隧道门禁），实测 `https://35-236-133-251.sslip.io/healthz` 返回 `200`。
+  - 多端接入与安全加固：新增零第三方依赖纯 Python 标准库 WSS 客户端（`bridge/cloud_relay.py`，支持 `HTTP/HTTPS CONNECT` 代理、SSE 流式转发与 `STREAM_RESET`），新登录用户默认自动启用 `cloud_relay`、老用户保留手动开启横幅；桌面设置页、CLI（`any network`）、交互终端（`/network`）与手机设备页（`website/pair-device.html`）全端同步；HTTPS 设备 Cookie 升级为 `__Host-any_device` 防止 `.sslip.io`/`.nip.io` 非 PSL 子域 Cookie 投毒。
+- **修复应用内升级残留 `ANY_ACTIVE_BUNDLE_DIR` 导致远程扫码 404**：`bridge_boot.py` 启动激活前清除继承的 `ANY_ACTIVE_BUNDLE_DIR`、`bridge/updater.py` 三处安装包/便携版重启助手统一剥离该变量、`desktop_electron/core.cjs` 的 `coreEnvironment()` 同步删除该继承变量，避免从热更版本升级高 ABI 安装包后，静态目录指向已清理旧热更目录。
+- **干净工作树本地验证**：在独立干净工作树（不含工作区未提交的群聊 V2/V3 改动）通过 37 个 JS/CJS `node --check`、`node --test cloud/relay/relay.test.mjs`（4/4）、`bundle-hot-restart.cjs`、`protocol-return.cjs`、`tests/cloud_account_integration.mjs`（5/5 E2E 套件）、`check_versions.py`、`check_runtime_abi.py`、`ruff`、`mypy bridge bridge_boot.py`（91 文件），以及 `tests/run_all.py`（879 项中本机因本地 TUN 代理延时导致 `test_ui_ux_batch1` 端口探活超时 1 项，该用例在 GitHub Actions 四平台 CI 中均通过；`test_logging_and_errors` 补齐 12 处异常处理规范后 8/8 通过）。
+- **GitHub Actions 全平台构建与发布（无渠道缺口）**：
+  - [产品 CI 50546248547](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50546248547)：`ubuntu-latest`、`windows-latest`、`macos-15`（Apple 芯片）首跑通过，`macos-15-intel` 重跑既有 `test_owner_lifecycle` 时序抖动后通过，四平台全绿。
+  - [CLI 验证 50546256176](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50546256176)（`cli-v2.8.81`）：`ubuntu-latest`（含 Docker 隔离测试）、`windows-latest`、`macos-15`、`macos-15-intel` 全部通过。
+  - [Windows 构建 50546258223](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50546258223) 与 [Windows 发布 50547389963](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50547389963)（[v2.8.91-unsigned-windows](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.91-unsigned-windows)）：涵盖 Core、Electron 壳、安装版、便携版、成员连接端、MSIX 烟测（未提交商店）及 `2.8.90 → 2.8.91` 覆盖升级与数据保留实测，全部通过；沿用未签名渠道。
+  - [macOS 双架构构建 50546262451](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50546262451) 与 [macOS Electron 发布 50547016339](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50547016339)（[v2.8.91-macos-electron](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.91-macos-electron)）：`arm64`（`macos-15`）与 `x86_64`（`macos-15-intel`）双架构 DMG / ZIP 全部构建、签名校验、安装烟测并发布通过（沿用临时签名、未公证）。
+  - [业务包 50546255807](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50546255807)（[v2.8.91-bundle](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.91-bundle)）与 [配套包 50547022805](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50547022805)（[v2.8.91](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.91)）全部发布并核对哈希一致。
+- **官网与线上核验**：[Pages 部署 50547861561](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50547861561) 成功上线（含部署后双向 `sha256sum` 与 CLI 归档解压校验）。本机实测回读线上 `update.json`、`cli/current.json`、`macos-update-arm64.json`、`macos-update-x86_64.json`、`pair-device.html`、`cloud-privacy.html`、`cloud-terms.html`、`download.html`、`index.html` 与以下全部下载文件 `HEAD Content-Length` / `.sha256` 均与 GitHub Release 一致。
+
+### 官网下载核验（全平台同步 2.8.91 / CLI 2.8.81 / ABI 5）
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-Setup-2.8.91.exe` | 158034323 | `e849bf1793753f959367df220ad0fbcee6d5b1f1953aa354067b3f0e9aab8722` |
+| `AnY-Portable-2.8.91.exe` | 16382624 | `5981728183821e4a9c0067ce202f7f6c417b32250af779830ddfe4c092c7e8f3` |
+| `AnY-App-2.8.91.zip` | 1743425 | `f6e8cdbf67180973f659cc411c6c53f284b3543d09fbf1a0fefec01ab4c56b47` |
+| `any-cli-5105dd1c8b6f1b4222a6d7447f49525c7d02b664.tar.gz` | 1188953 | `a2f559c8bac49bbbe031d79b0d8eee24c93e5ac14bfda4faadfb5be5c0fd3fff` |
+| `AnY-macOS-arm64.dmg` | 138434955 | `7c3bff72a30cc68b46dc2761017022d5bfa3e203c40f8ee3f751c90c36987ed2` |
+| `AnY-macOS-x86_64.dmg` | 145206541 | `df2c9c5110a64b2ad872f02ea18caa44d797b0407ccc2e7f01b6a813b0635d50` |
+| `AnY-macOS-Python.zip` | 2937832 | `20419650bb95d346ff87212e5ffc0e38730ba8ab9dda9a2ea190c3d14d374fc4` |
+| `AnY-MCP.zip` | 29692 | `94926fe25de1dfb3c98b140ae6665f6b8ceeeb16ca620892d1b877db88d30433` |
+
+<details>
+<summary>GitHub Release 附件核验</summary>
+
+[v2.8.91-unsigned-windows](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.91-unsigned-windows)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.91-win64.zip` | 16130312 | `93acbf62b6febc9b3d5c3a812f9204c4ad6450150276d800fb6d0f8d28bc8a8b` |
+| `AnY-App-2.8.91.zip` | 1743425 | `f6e8cdbf67180973f659cc411c6c53f284b3543d09fbf1a0fefec01ab4c56b47` |
+| `AnY-Desktop-2.8.91-win64.zip` | 176231042 | `c62ffb3d963ec8a93b3d9fc17c97191c875ea27963635c29c2f6589eeb9764e1` |
+| `AnY-Member-2.8.91.zip` | 495415 | `16b4149895074b4ab60eddda7bf54652c6984509562a3cec24f6fc2458e5e700` |
+| `AnY-Portable-2.8.91.exe` | 16382624 | `5981728183821e4a9c0067ce202f7f6c417b32250af779830ddfe4c092c7e8f3` |
+| `AnY-Setup-2.8.91.exe` | 158034323 | `e849bf1793753f959367df220ad0fbcee6d5b1f1953aa354067b3f0e9aab8722` |
+| `build-report-2.8.91.json` | 2371 | `9d75d6e2ce97c9f41d60fb20454ebec6b979995f1b5fdaba81a3482d44d1b5bb` |
+| `SHA256SUMS-2.8.91.txt` | 538 | `65789557129c519d4eb76b736517d721a26a749e7893ac433266ead167ad6784` |
+
+[v2.8.91-macos-electron](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.91-macos-electron)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.91-macOS-arm64.dmg` | 138434955 | `7c3bff72a30cc68b46dc2761017022d5bfa3e203c40f8ee3f751c90c36987ed2` |
+| `AnY-2.8.91-macOS-arm64.zip` | 133733742 | `e9ee897d55fbeeab7ba8d01022b1406a6a88328304a0e6d59ddc5d348a2cc8de` |
+| `AnY-2.8.91-macOS-x86_64.dmg` | 145206541 | `df2c9c5110a64b2ad872f02ea18caa44d797b0407ccc2e7f01b6a813b0635d50` |
+| `AnY-2.8.91-macOS-x86_64.zip` | 140500522 | `481f9147d6a82541c62cd8352f9da7a450c1aeb10e1eb8702f268546` |
+| `AnY-2.8.91-macOS-Python.zip` | 2937832 | `20419650bb95d346ff87212e5ffc0e38730ba8ab9dda9a2ea190c3d14d374fc4` |
+| `build-report-2.8.91-macOS-Electron.json` | 1121 | `d60978e5d161a557a4d4c232afbe1ec962bcbc74ae2c1a3ec4ed2d0165b70590` |
+| `SHA256SUMS-2.8.91.txt` | 468 | `107b0e5d9b41a622669ff1eb28c6148363022c28858f9a6daff3af8a13929ad2` |
+
+[v2.8.91-bundle](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.91-bundle)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-App-2.8.91.zip` | 1743425 | `f6e8cdbf67180973f659cc411c6c53f284b3543d09fbf1a0fefec01ab4c56b47` |
+| `AnY-App-2.8.91.zip.sha256` | 86 | `33a7ffbcec2b9b349c4e28971dff6efa344c0b61aa71779524dd8aef0304f518` |
+
+[v2.8.91](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.91)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.91-macOS-Python.zip` | 2937832 | `20419650bb95d346ff87212e5ffc0e38730ba8ab9dda9a2ea190c3d14d374fc4` |
+| `AnY-MCP-2.8.91.zip` | 29692 | `94926fe25de1dfb3c98b140ae6665f6b8ceeeb16ca620892d1b877db88d30433` |
+| `build-report-2.8.91-macOS-Python.json` | 435 | `9912caba7b122bea0d0040aa56268f4255fd00e08ead1722118c0590049de86e` |
+| `SHA256SUMS-2.8.91.txt` | 283 | `7ac050edc785e8c05fa504e950c15253d6a9b76c03761b08eab2cca8e59d8fba` |
+
+</details>
+
 ## AnY 2.8.90 / CLI 2.8.80 · 桌面重连容错、ABI 4 锁校验与全平台发布收尾（2026-12-18）
 
 [发布源码 1bb3b07](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/1bb3b07716723b112c332955b6b7b031d705cfe2)（含重连容错与 ABI 锁 [63a4876](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/63a4876)，汇总 [2.8.89](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.89-unsigned-windows) 群聊派发与论道断点功能） · [官网清单 8bcc8c7](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/8bcc8c7bd9fcafe4ede2f71ff08ef8a7e84b6393) · [CLI 使用说明](CLI.md) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
