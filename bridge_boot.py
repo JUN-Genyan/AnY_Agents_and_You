@@ -331,6 +331,9 @@ def activate_bundle(
     """Validate and activate the current bundle generation before bridge.* is imported."""
     env = os.environ if environ is None else environ
     path_list = sys.path if sys_path is None else sys_path
+    # Never trust a bundle path inherited from a parent/updater process; only set it if
+    # this process actually verifies and activates a generation below.
+    env.pop("ANY_ACTIVE_BUNDLE_DIR", None)
     if not frozen or _is_msix_runtime(executable, env):
         return None
 

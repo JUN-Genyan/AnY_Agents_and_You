@@ -388,6 +388,103 @@ class BundleBootTests(unittest.TestCase):
             saved = json.loads((app_dir / "state.json").read_text(encoding="utf-8"))
             self.assertEqual(saved["pending"]["attempts"], 0)
 
+    def test_activate_clears_inherited_active_bundle_dir_when_not_activated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / "resources" / "core" / "AnYCore.exe"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"")
+            meipass = root / "resources" / "core" / "_internal"
+            meipass.mkdir(parents=True)
+            data_dir = root / "data"
+            app_dir = data_dir / "app"
+            stale = _write_generation(
+                app_dir,
+                "release-2.8.88-aaaaaaaaaaaa",
+                version="2.8.88",
+                runtime_abi=3,
+                bundle_sha="a" * 64,
+            )
+            (app_dir / "state.json").write_text(
+                json.dumps(
+                    {
+                        "active": {
+                            "dir": stale.name,
+                            "version": "2.8.88",
+                            "api_revision": 3,
+                            "runtime_abi": 3,
+                            "sha256": "a" * 64,
+                        },
+                        "previous": None,
+                        "pending": None,
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            # Case 1: ABI mismatch (e.g. upgrading installer from ABI 3 hot bundle to ABI 4 base)
+            env = {
+                "ROUNDTABLE_LOG_DIR": str(data_dir),
+                "ANY_ACTIVE_BUNDLE_DIR": str(stale.resolve()),
+            }
+            path_list: list[str] = []
+            self.assertIsNone(
+                bridge_boot.activate_bundle(
+                    True,
+                    str(exe),
+                    4,
+                    environ=env,
+                    sys_path=path_list,
+                    base_version="2.8.90",
+                )
+            )
+            self.assertEqual(path_list, [])
+            self.assertNotIn("ANY_ACTIVE_BUNDLE_DIR", env)
+            self.assertEqual(
+                common.resolve_here(
+                    frozen=True,
+                    meipass=str(meipass),
+                    executable=str(exe),
+                    environ=env,
+                ),
+                str(meipass),
+            )
+
+            # Case 2: No active bundle in state.json (already cleared), stale env still inherited
+            env_empty = {
+                "ROUNDTABLE_LOG_DIR": str(data_dir),
+                "ANY_ACTIVE_BUNDLE_DIR": str(stale.resolve()),
+            }
+            self.assertIsNone(
+                bridge_boot.activate_bundle(
+                    True,
+                    str(exe),
+                    4,
+                    environ=env_empty,
+                    sys_path=[],
+                    base_version="2.8.90",
+                )
+            )
+            self.assertNotIn("ANY_ACTIVE_BUNDLE_DIR", env_empty)
+
+            # Case 3: MSIX / unfrozen still strips stale inherited variable
+            env_msix = {
+                "ROUNDTABLE_LOG_DIR": str(data_dir),
+                "ANY_DISTRIBUTION_CHANNEL": "microsoft_store",
+                "ANY_ACTIVE_BUNDLE_DIR": str(stale.resolve()),
+            }
+            self.assertIsNone(
+                bridge_boot.activate_bundle(
+                    True,
+                    str(root / "WindowsApps" / "AnYCore.exe"),
+                    4,
+                    environ=env_msix,
+                    sys_path=[],
+                    base_version="2.8.90",
+                )
+            )
+            self.assertNotIn("ANY_ACTIVE_BUNDLE_DIR", env_msix)
+
 
 if __name__ == "__main__":
     unittest.main()

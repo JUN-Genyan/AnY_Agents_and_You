@@ -536,6 +536,13 @@ def _extract_bundle_zip(zip_path: Path, app_dir: Path, expected_sha256: str, ver
         shutil.rmtree(stage, ignore_errors=True)
 
 
+def _relaunch_environment(**extra: str) -> dict[str, str]:
+    """Build a child env for installer/relaunch helpers without leaking the old bundle dir."""
+    env = dict(os.environ, **extra)
+    env.pop('ANY_ACTIVE_BUNDLE_DIR', None)
+    return env
+
+
 def _start_bundle_install(release: dict[str, Any], stop_backend: Any) -> dict[str, Any]:
     app_dir, bundle_mode = _bundle_root()
     if app_dir is None:
@@ -585,8 +592,7 @@ def _start_bundle_install(release: dict[str, Any], stop_backend: Any) -> dict[st
             if os.environ.get('ROUNDTABLE_OWNER_LIFECYCLE') != '1':
                 raise ValueError('当前窗口壳未托管后台进程，请退出后重新打开完成更新。')
         elif bundle_mode == 'portable':
-            environment = dict(
-                os.environ,
+            environment = _relaunch_environment(
                 ANY_UPDATE_CORE_PID=str(os.getpid()),
                 ANY_UPDATE_CORE_EXECUTABLE=str(Path(sys.executable).resolve()),
             )
@@ -651,8 +657,7 @@ def start_install(stop_backend=None):
                 raise ValueError('便携版新程序已丢失或被更改，请重新下载。')
             if _hash_file(str(installer))[1] != release['sha256']:
                 raise ValueError('便携版新程序校验失败，请重新下载。')
-            environment = dict(
-                os.environ,
+            environment = _relaunch_environment(
                 ANY_UPDATE_CORE_PID=str(os.getpid()),
                 ANY_UPDATE_CORE_EXECUTABLE=str(Path(sys.executable).resolve()),
                 ANY_UPDATE_SHA256=release['sha256'], ANY_UPDATE_INSTALLER=str(installer),
@@ -695,8 +700,10 @@ def start_install(stop_backend=None):
                     digest.update(chunk)
             if digest.hexdigest() != release['sha256']:
                 raise ValueError('安装包校验失败，请重新下载。')
-            environment = dict(os.environ, ANY_UPDATE_CORE_PID=str(os.getpid()), ANY_UPDATE_CORE_EXECUTABLE=str(core),
-                               ANY_UPDATE_SHA256=release['sha256'], ANY_UPDATE_INSTALLER=str(installer), ANY_UPDATE_DIRECTORY=str(root))
+            environment = _relaunch_environment(
+                ANY_UPDATE_CORE_PID=str(os.getpid()), ANY_UPDATE_CORE_EXECUTABLE=str(core),
+                ANY_UPDATE_SHA256=release['sha256'], ANY_UPDATE_INSTALLER=str(installer), ANY_UPDATE_DIRECTORY=str(root),
+            )
             encoded = base64.b64encode(_INSTALL_HELPER.encode('utf-16le')).decode('ascii')
             proc = pal.launch_hidden_powershell(encoded, environment, popen=subprocess.Popen)
         except OSError as error:

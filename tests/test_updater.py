@@ -858,6 +858,91 @@ class Updates(unittest.TestCase):
                 self.assertEqual(res['state'], 'restarting')
                 relaunch_mock.assert_not_called()
 
+    def test_windows_installers_and_relaunch_strip_stale_active_bundle_dir(self):
+        payload = b'verified-installer-payload'
+        release = updater.parse_manifest(self.manifest(payload))
+        bundle_bytes = self._make_bundle_zip(version='99.0.1', runtime_abi=updater.RUNTIME_ABI)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Windows Electron installer update
+            elec_root = root / 'AnY Electron'
+            elec_root.mkdir()
+            (elec_root / 'AnY.exe').write_bytes(b'shell')
+            core_dir = elec_root / 'resources' / 'core'
+            core_dir.mkdir(parents=True)
+            core = core_dir / 'AnYCore.exe'
+            core.write_bytes(b'core')
+            installer = root / 'AnY-Setup-99.0.0.exe'
+            installer.write_bytes(payload)
+            old_state = dict(updater.STATE)
+            old_release = updater.RELEASE
+            self.addCleanup(lambda: (updater.STATE.clear(), updater.STATE.update(old_state), setattr(updater, 'RELEASE', old_release)))
+
+            updater.STATE.update(state='downloaded', path=str(installer))
+            updater.RELEASE = release
+            with patch.object(updater.sys, 'platform', 'win32'), \
+                 patch.object(updater.sys, 'frozen', True, create=True), \
+                 patch.object(updater.pal, '_impl', _win32), \
+                 patch.object(updater.sys, 'executable', str(core)), \
+                 patch.dict('os.environ', {'ANY_ACTIVE_BUNDLE_DIR': str(root / 'stale-bundle')}, clear=False), \
+                 patch.object(updater.subprocess, 'Popen') as launch, \
+                 patch.object(updater, '_watch_install'):
+                self.assertEqual(updater.start_install(lambda: True)['state'], 'installing')
+                self.assertNotIn('ANY_ACTIVE_BUNDLE_DIR', launch.call_args.kwargs['env'])
+
+            # 2. Windows Portable full exe update
+            port_dir = root / 'AnY Portable'
+            port_dir.mkdir()
+            port_exe = port_dir / 'AnY-Portable.exe'
+            port_exe.write_bytes(b'old-portable')
+            port_new = root / 'AnY-Portable-99.0.0.exe'
+            port_new.write_bytes(payload)
+            port_release = {
+                'version': '99.0.0',
+                'portable_exe': True,
+                'sha256': hashlib.sha256(payload).hexdigest(),
+                'size': len(payload),
+            }
+            updater.STATE.update(state='downloaded', path=str(port_new))
+            updater.RELEASE = port_release
+            with patch.object(updater.sys, 'platform', 'win32'), \
+                 patch.object(updater.sys, 'frozen', True, create=True), \
+                 patch.object(updater.pal, '_impl', _win32), \
+                 patch.object(updater.sys, 'executable', str(port_exe)), \
+                 patch('bridge.common.LOG_DIR', str(port_dir / 'data')), \
+                 patch.dict('os.environ', {'ANY_ACTIVE_BUNDLE_DIR': str(root / 'stale-bundle')}, clear=False), \
+                 patch.object(updater.subprocess, 'Popen') as launch, \
+                 patch.object(updater, '_watch_install'):
+                self.assertEqual(updater.start_install(lambda: True)['state'], 'installing')
+                self.assertNotIn('ANY_ACTIVE_BUNDLE_DIR', launch.call_args.kwargs['env'])
+
+            # 3. Windows Portable bundle hot-relaunch
+            port_data = port_dir / 'data'
+            port_app = port_data / 'app'
+            bundle_release = {
+                'version': '99.0.1',
+                'update_mode': 'bundle',
+                'url': updater.DOWNLOAD_ROOT + 'AnY-App-99.0.1.zip',
+                'sha256': hashlib.sha256(bundle_bytes).hexdigest(),
+                'size': len(bundle_bytes),
+                'runtime_abi': updater.RUNTIME_ABI,
+                'api_revision': updater.API_REVISION,
+            }
+            updater.RELEASE = bundle_release
+            updater.STATE.update(state='downloading', update_mode='bundle')
+            with patch.object(updater.sys, 'platform', 'win32'), \
+                 patch.object(updater.sys, 'frozen', True, create=True), \
+                 patch.object(updater.pal, '_impl', _win32), \
+                 patch.object(updater.sys, 'executable', str(port_exe)), \
+                 patch('bridge.common.LOG_DIR', str(port_data)), \
+                 patch.dict('os.environ', {'ANY_ACTIVE_BUNDLE_DIR': str(root / 'stale-bundle')}, clear=False), \
+                 patch.object(updater, '_open', return_value=io.BytesIO(bundle_bytes)), \
+                 patch.object(updater.subprocess, 'Popen') as launch, \
+                 patch.object(updater, '_watch_install'):
+                updater._download(bundle_release, str(port_app))
+                self.assertEqual(updater.start_install(lambda on_abort=None: True)['state'], 'restarting')
+                self.assertNotIn('ANY_ACTIVE_BUNDLE_DIR', launch.call_args.kwargs['env'])
+
 
 if __name__ == '__main__':
     unittest.main()

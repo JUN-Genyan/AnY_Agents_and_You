@@ -340,9 +340,12 @@ async function test() {
       const childProcess = require('node:child_process');
       const origSpawn = childProcess.spawn;
       const spawnedPorts = [];
+      const spawnedEnvs = [];
       let fakeChildren = [];
       const oldPortEnv = process.env.ROUNDTABLE_PORT;
+      const oldBundleEnv = process.env.ANY_ACTIVE_BUNDLE_DIR;
       process.env.ROUNDTABLE_PORT = '19765';
+      process.env.ANY_ACTIVE_BUNDLE_DIR = path.join(fakeData, 'app', 'release-2.8.88-stale');
       let baseUnresponsive = false;
       childProcess.spawn = (_cmd, _args, opts) => {
         const proc = new EventEmitter();
@@ -352,6 +355,7 @@ async function test() {
           process.nextTick(() => proc.emit('exit', null, 'SIGTERM'));
         };
         spawnedPorts.push(Number(opts.env.ROUNDTABLE_PORT));
+        spawnedEnvs.push(opts.env);
         fakeChildren.push(proc);
         return proc;
       };
@@ -392,11 +396,15 @@ async function test() {
         await inst.connect();
         assert.equal(inst.port, 19766);
         assert.deepEqual(spawnedPorts, [19765, 19766]);
+        assert.equal(spawnedEnvs[0].ANY_ACTIVE_BUNDLE_DIR, undefined, 'coreEnvironment must strip inherited ANY_ACTIVE_BUNDLE_DIR');
+        assert.equal(spawnedEnvs[1].ANY_ACTIVE_BUNDLE_DIR, undefined, 'coreEnvironment must strip inherited ANY_ACTIVE_BUNDLE_DIR');
         assert.equal(fakeChildren[0].killed, true);
       } finally {
         childProcess.spawn = origSpawn;
         if (oldPortEnv === undefined) delete process.env.ROUNDTABLE_PORT;
         else process.env.ROUNDTABLE_PORT = oldPortEnv;
+        if (oldBundleEnv === undefined) delete process.env.ANY_ACTIVE_BUNDLE_DIR;
+        else process.env.ANY_ACTIVE_BUNDLE_DIR = oldBundleEnv;
       }
     } finally {
       Object.defineProperty(process, 'resourcesPath', { value: oldRes2, configurable: true });
