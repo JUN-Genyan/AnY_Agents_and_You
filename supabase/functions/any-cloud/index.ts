@@ -19,7 +19,16 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const testEnabled = testKey.length >= 32;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const phonePattern = /^\+[1-9]\d{7,14}$/;
-const consentVersion = "2026-11-test";
+const consentVersion = "2026-12-relay";
+const acceptedConsents = new Set(["2026-12-relay", "2026-11-test"]);
+const relaySecret = env("ANY_RELAY_SIGNING_SECRET");
+const relayBaseDomain = env("ANY_RELAY_BASE_DOMAIN").trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+const relayRegion = (env("ANY_RELAY_REGION").trim().toLowerCase() || "tw-asia-east1");
+const relayControlUrl = env("ANY_RELAY_CONTROL_URL").trim();
+const relayEnabled = Boolean(supabase && service && relaySecret.length >= 32 && /^[a-z0-9.-]+$/.test(relayBaseDomain));
+const relayLeaseSeconds = 300;
+const relayRenewAfterSeconds = 150;
+const relayHeartbeatSeconds = 60;
 const pairPage = (() => {
   try {
     const url = new URL(env("ANY_CLOUD_PAIR_PAGE") || (official ? officialPage : ""));
@@ -31,7 +40,7 @@ const pairCode = /^[a-f\d-]{72}$/i;
 const mobileEnrollment = new Set(["oauth_start", "oauth_exchange", "email_send", "email_verify"]);
 const mobileActions = new Set(["pair_check", "pair_oauth_start", "pair_oauth_exchange",
   "pair_email_send", "pair_email_verify", "pair_capabilities", "pair_session", "pair_logout",
-  "pair_devices", "pair_rename", "pair_revoke"]);
+  "pair_devices", "pair_rename", "pair_revoke", "pair_hosts"]);
 const encoder = new TextEncoder();
 const secret = () => crypto.randomUUID() + crypto.randomUUID();
 const json = (data: unknown, status = 200) => Response.json(data, {
@@ -63,6 +72,23 @@ const device = (p_action: string, p_token: string, p_data: Obj = {}) => rpc("any
 });
 const pair = (p_action: string, p_token: string, p_data: Obj) =>
   rpc("any_cloud_device_pair", { p_action, p_token, p_data });
+const relayRpc = (p_action: string, p_token: string, p_data: Obj = {}) =>
+  rpc("any_cloud_relay", { p_action, p_token, p_data });
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function signRelayLease(payload: Obj): Promise<string> {
+  const body = base64UrlEncode(encoder.encode(JSON.stringify(payload)));
+  const key = await crypto.subtle.importKey(
+    "raw", encoder.encode(relaySecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)));
+  return body + "." + base64UrlEncode(sig);
+}
 
 async function auth(action: string, payload: Obj) {
   return await fetch(supabase + "/auth/v1/" + action, {
@@ -248,14 +274,49 @@ async function handle(req: Request) {
   const name = field(data, "name").trim();
   const installation = field(data, "installation");
   const token = req.headers.get("authorization")?.match(/^Bearer ([\da-f-]{64,72})$/i)?.[1] || "";
-  const consent = data.consent === consentVersion;
+  const consent = acceptedConsents.has(field(data, "consent"));
   const enrollment = uuid.test(installation) && name.length > 0 && name.length <= 60 && consent;
   const allowed = testEnabled && secureEqual(req.headers.get("x-any-test-key") || "", testKey);
   const fixture = allowed && env("ANY_TEST_FIXTURES") === "1";
   if (action === "capabilities") {
     return json({ wechat: allowed && wechat, sms: allowed && sms, email: supabaseAuth,
       oauth: supabaseAuth ? oauthProviders : [], pairing: Boolean(supabaseAuth && pairPage),
+      relay: relayEnabled, relay_regions: relayEnabled ? [relayRegion] : [],
       test: !official, consent_version: consentVersion });
+  }
+  if (["relay_lease", "relay_heartbeat", "relay_offline", "hosts"].includes(action)) {
+    if (!token) return json({ error: "signed_out" }, 401);
+    if (action === "hosts") {
+      const result = await relayRpc("list_hosts", token, {});
+      return json(result, result.error === "signed_out" ? 401 : 200);
+    }
+    if (mobile) return json({ error: "invalid_request" }, 403);
+    if (!relayEnabled) return json({ error: "channel_unavailable" }, 400);
+    if (action === "relay_lease") {
+      const label = field(data, "label").trim();
+      const result = await relayRpc("lease", token, {
+        base_domain: relayBaseDomain, region: relayRegion, label,
+      });
+      if (result.error) return json(result, result.error === "signed_out" ? 401 : 400);
+      const exp = Math.floor(Date.now() / 1000) + relayLeaseSeconds;
+      const leaseToken = await signRelayLease({
+        v: 1, slug: result.slug, acc: result.account, ins: result.installation, reg: result.region, exp,
+      });
+      const tunnelUrl = relayControlUrl || ("wss://" + relayBaseDomain + "/v1/tunnel");
+      return json({
+        slug: result.slug,
+        public_url: result.public_url,
+        tunnel_url: tunnelUrl,
+        region: result.region,
+        lease_token: leaseToken,
+        expires_in: relayLeaseSeconds,
+        renew_after: relayRenewAfterSeconds,
+        heartbeat_interval: relayHeartbeatSeconds,
+      });
+    }
+    const rpcAction = action === "relay_heartbeat" ? "heartbeat" : "offline";
+    const result = await relayRpc(rpcAction, token, { label: field(data, "label").trim() });
+    return json(result, result.error === "signed_out" ? 401 : result.error ? 400 : 200);
   }
   if (["host_bind", "host_poll", "host_recover"].includes(action)) {
     if (!supabase || !service || mobile || (action !== "host_poll" && !token)) return json({ error: "signed_out" }, 401);

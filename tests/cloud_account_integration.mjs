@@ -69,6 +69,7 @@ const queries = {
   any_cloud_device: ['p_action', 'p_token', 'p_data'],
   any_cloud_device_pair: ['p_action', 'p_token', 'p_data'],
   any_cloud_host_security: ['p_action', 'p_token', 'p_data'],
+  any_cloud_relay: ['p_action', 'p_token', 'p_data'],
   any_cloud_qr: ['p_action', 'p_data'],
   any_cloud_sms_reserve: ['p_phone'],
 };
@@ -79,9 +80,11 @@ try {
   await db.exec(await readFile('supabase/migrations/20261202000100_any_cloud_device_pairing.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/20261206044136_any_cloud_host_recovery.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/20261219060004_any_cloud_profile_display.sql', 'utf8'));
+  await db.exec(await readFile('supabase/migrations/20261219120000_any_cloud_relay.sql', 'utf8'));
   for (const role of ['anon', 'authenticated']) {
     for (const fn of ['public.any_cloud_device(text,text,jsonb)', 'public.any_cloud_login(text,text,uuid,text)',
-      'public.any_cloud_device_pair(text,text,jsonb)', 'public.any_cloud_host_security(text,text,jsonb)']) {
+      'public.any_cloud_device_pair(text,text,jsonb)', 'public.any_cloud_host_security(text,text,jsonb)',
+      'public.any_cloud_relay(text,text,jsonb)']) {
       assert.equal((await db.query('select has_function_privilege($1, $2, \'execute\') as allowed', [role, fn])).rows[0].allowed, false);
     }
   }
@@ -169,11 +172,15 @@ try {
   const edgePort = await availablePort();
   const edge = 'http://127.0.0.1:' + edgePort + '/any-cloud';
   const pairPage = 'http://127.0.0.1:' + gateway.address().port + '/pair-device.html';
+  const relaySecret = 'r'.repeat(48);
   start(deno, ['run', '--allow-net', '--allow-env', 'supabase/functions/any-cloud/index.ts'], {
     SUPABASE_URL: 'http://127.0.0.1:' + gateway.address().port,
     SUPABASE_SERVICE_ROLE_KEY: 'local-service', SUPABASE_ANON_KEY: 'local-anon',
     ANY_CLOUD_SUPABASE_AUTH_ENABLED: '1',
     ANY_CLOUD_PAIR_PAGE: pairPage,
+    ANY_RELAY_SIGNING_SECRET: relaySecret,
+    ANY_RELAY_BASE_DOMAIN: 'relay.test.local',
+    ANY_RELAY_REGION: 'tw-asia-east1',
     ANY_TEST_KEY: testKey, ANY_TEST_FIXTURES: '1', ANY_TEST_SMS_ENABLED: '1', ANY_TEST_PORT: String(edgePort),
   });
   await waitFor(edge);
@@ -311,6 +318,9 @@ runpy.run_path('roundtable.py', run_name='__main__')
   const caps = await first.call('capabilities');
   assert.deepEqual(caps.oauth, ['google', 'azure', 'github']);
   assert.equal(caps.email, true);
+  assert.equal(caps.relay, true);
+  assert.deepEqual(caps.relay_regions, ['tw-asia-east1']);
+  assert.equal(caps.consent_version, '2026-12-relay');
 
   async function browserUrl(client, after) {
     for (let i = 0; i < 60; i++) {
@@ -415,6 +425,67 @@ runpy.run_path('roundtable.py', run_name='__main__')
   const standaloneDevices = await mobile('devices', {}, standaloneLogin.token);
   assert.equal(standaloneDevices.devices.length, 2);
   assert.equal(standaloneDevices.devices.find(row => row.current).name, standalone.name);
+
+  // Cloud Relay control plane: stable slug, 5m HMAC lease, heartbeat, offline, mobile host discovery & revocation.
+  async function relayCall(action, data = {}, bearer = '') {
+    const headers = { 'Content-Type': 'application/json' };
+    if (bearer) headers.Authorization = 'Bearer ' + bearer;
+    const response = await fetch(edge, { method: 'POST', headers, body: JSON.stringify({ action, ...data }) });
+    return { status: response.status, body: await response.json() };
+  }
+  const { createHmac } = await import('node:crypto');
+  assert.equal((await relayCall('relay_lease')).status, 401);
+  const lease1 = await relayCall('relay_lease', { label: '我的台式机' }, localState.token);
+  assert.equal(lease1.status, 200);
+  assert.match(lease1.body.slug, /^[a-z0-9]{12}$/);
+  assert.equal(lease1.body.public_url, `https://${lease1.body.slug}.relay.test.local`);
+  assert.equal(lease1.body.tunnel_url, 'wss://relay.test.local/v1/tunnel');
+  assert.equal(lease1.body.region, 'tw-asia-east1');
+  assert.equal(lease1.body.expires_in, 300);
+  assert.equal(lease1.body.renew_after, 150);
+  assert.equal(lease1.body.heartbeat_interval, 60);
+  const [payloadB64, sigB64] = String(lease1.body.lease_token || '').split('.');
+  assert.ok(payloadB64 && sigB64);
+  const expectedSig = createHmac('sha256', relaySecret).update(payloadB64).digest('base64url');
+  assert.equal(sigB64, expectedSig);
+  const leasePayload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+  assert.equal(leasePayload.v, 1);
+  assert.equal(leasePayload.slug, lease1.body.slug);
+  assert.equal(leasePayload.acc, cloudAccount);
+  assert.equal(leasePayload.ins, localState.installation);
+  assert.equal(leasePayload.reg, 'tw-asia-east1');
+  const lease2 = await relayCall('relay_lease', { label: '我的台式机' }, localState.token);
+  assert.equal(lease2.body.slug, lease1.body.slug);
+  const hb = await relayCall('relay_heartbeat', { label: '工作站' }, localState.token);
+  assert.equal(hb.status, 200);
+  assert.equal(hb.body.ok, true);
+  const discovered = await mobile('hosts', {}, standaloneLogin.token);
+  assert.equal(discovered.hosts.length, 1);
+  assert.equal(discovered.hosts[0].public_url, lease1.body.public_url);
+  assert.equal(discovered.hosts[0].label, '工作站');
+  assert.equal(discovered.hosts[0].online, true);
+  const off = await relayCall('relay_offline', {}, localState.token);
+  assert.equal(off.status, 200);
+  assert.equal((await mobile('hosts', {}, standaloneLogin.token)).hosts[0].online, false);
+  // Cross-account isolation & revoked device exclusion.
+  const otherAccInstall = randomUUID();
+  const otherAccRow = (await db.query(
+    "select public.any_cloud_login('supabase', $1, $2, $3) as value",
+    [randomUUID(), otherAccInstall, '他人手机'],
+  )).rows[0].value;
+  assert.deepEqual((await mobile('hosts', {}, otherAccRow.token)).hosts, []);
+  const disposableInstall = randomUUID();
+  const disposableRow = (await db.query(
+    "select public.any_cloud_login('supabase', $1, $2, $3) as value",
+    [linkedUser, disposableInstall, '临时电脑'],
+  )).rows[0].value;
+  const dispLease = await relayCall('relay_lease', { label: '临时电脑' }, disposableRow.token);
+  assert.equal(dispLease.status, 200);
+  assert.equal((await mobile('hosts', {}, standaloneLogin.token)).hosts.length, 2);
+  assert.ok((await mobile('revoke', { id: disposableInstall }, standaloneLogin.token)).ok);
+  assert.equal((await relayCall('relay_lease', {}, disposableRow.token)).status, 401);
+  assert.equal((await relayCall('relay_heartbeat', {}, disposableRow.token)).status, 401);
+  assert.equal((await mobile('hosts', {}, standaloneLogin.token)).hosts.length, 1);
   const otherPhone = { ...standalone, installation: randomUUID(), name: '备用手机' };
   assert.ok((await mobile('email_send', otherPhone)).ok);
   const otherLogin = await mobile('email_verify', { ...otherPhone, code: otp });
