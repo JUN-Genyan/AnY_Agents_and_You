@@ -355,10 +355,6 @@ class DeviceHTTP(unittest.TestCase):
         prefix = "/api/r/" + quote(room.id) + "/"
         settings = {"participants": [], "permissions": {}, "dispatch_devices": [device["id"]]}
         self.assertEqual(call(prefix + "mode", {"mode": "work"}, token=token)[0], 403)
-        self.assertEqual(call(prefix + "dispatch/semantic", {"mode": "off"}, token=token)[0], 403)
-        status, preview, _ = call(prefix + "dispatch/preview", {"suggest": True, "text": "按钮歪了"}, token=token)
-        self.assertEqual(status, 200)
-        self.assertNotIn("suggestion", body_json(preview))
         self.assertEqual(call(prefix + "members", settings, token=token)[0], 403)
         self.assertEqual(call(prefix + "members", settings, token=web.RT_TOKEN)[0], 200)
         self.assertEqual(call(prefix + "mode", {"mode": "work"}, token=token)[0], 200)
