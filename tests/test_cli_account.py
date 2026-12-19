@@ -191,6 +191,42 @@ class TerminalAccountTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_cli_network_status_prints_cloud_relay_state_and_url(self):
+        import io
+        from contextlib import redirect_stdout
+        from types import SimpleNamespace
+        from bridge import cli
+
+        class FakeClient:
+            def __init__(self):
+                self.calls = []
+
+            def call(self, path, data=None):
+                self.calls.append((path, data))
+                net = {
+                    "mode": "cloud_relay",
+                    "preferred_public_base": "https://a7k9m2p4x8q1.35-236-170-212.sslip.io",
+                    "cloud_relay": {
+                        "enabled": True,
+                        "state": "connected",
+                        "public_url": "https://a7k9m2p4x8q1.35-236-170-212.sslip.io",
+                        "slug": "a7k9m2p4x8q1",
+                        "region": "tw-asia-east1",
+                    },
+                }
+                return {"network": net} if data is not None else net
+
+        fake = FakeClient()
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            cli._run_network(fake, SimpleNamespace(network_action="mode", mode="cloud_relay", url="", json=False))
+        out = buf.getvalue()
+        self.assertEqual(fake.calls, [("/api/settings/network", {"mode": "cloud_relay"})])
+        self.assertIn("AnY 加密云中继", out)
+        self.assertIn("已连接", out)
+        self.assertIn("tw-asia-east1", out)
+        self.assertIn("https://a7k9m2p4x8q1.35-236-170-212.sslip.io", out)
+
 
 if __name__ == "__main__":
     unittest.main()

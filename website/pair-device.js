@@ -1,6 +1,6 @@
 (() => {
   const endpoint = document.querySelector('meta[name="any-cloud-endpoint"]').content;
-  const consent = '2026-11-test';
+  let consent = '2026-12-relay';
   const keys = {
     pairing: 'any-pairing-code', oauth: 'any-pairing-oauth',
     token: 'any-mobile-session', installation: 'any-mobile-installation',
@@ -30,6 +30,8 @@
   const workspaceInput = get('workspace-link');
   const accountDevices = get('account-devices');
   const list = get('devices');
+  const cloudHostsBlock = get('cloud-hosts-block');
+  const cloudHostsList = get('cloud-hosts');
   const refresh = get('refresh-devices');
   const name = get('device-name');
   const agreed = get('consent');
@@ -71,6 +73,9 @@
     }
     const caps = await api('capabilities');
     if (caps.error) return showError(caps.error);
+    if (typeof caps.consent_version === 'string' && caps.consent_version) {
+      consent = caps.consent_version;
+    }
     for (const button of methods.querySelectorAll('[data-provider]')) {
       button.hidden = !caps.oauth?.includes(button.dataset.provider);
     }
@@ -78,6 +83,43 @@
     signIn.hidden = !caps.email && !caps.oauth?.length;
     output.textContent = signIn.hidden ? messages.channel_unavailable
       : pairing ? '配对码有效，请选择登录方式。' : '请选择登录方式。';
+  }
+
+  async function loadHosts() {
+    if (!cloudHostsBlock || !cloudHostsList || !token) return;
+    const requestedToken = token;
+    const result = await api('hosts', {}, requestedToken);
+    if (requestedToken !== localStorage.getItem(keys.token)) return;
+    if (result.error === 'signed_out') return;
+    const hosts = Array.isArray(result.hosts) ? result.hosts : [];
+    cloudHostsList.replaceChildren();
+    let count = 0;
+    for (const host of hosts) {
+      const target = workspaceUrl(host && host.public_url);
+      if (!target || target.protocol !== 'https:') continue;
+      count += 1;
+      const item = document.createElement('li');
+      const meta = document.createElement('div');
+      meta.className = 'host-meta';
+      const title = document.createElement('strong');
+      title.textContent = String(host.label || 'AnY 主机');
+      const state = document.createElement('span');
+      state.className = host.online ? 'host-badge is-online' : 'host-badge';
+      state.textContent = host.online ? '在线' : '离线';
+      meta.append(title, state);
+      const link = document.createElement('a');
+      link.className = host.online ? 'host-open primary' : 'host-open';
+      link.href = target.origin + '/';
+      link.rel = 'noreferrer';
+      link.textContent = '进入主机';
+      link.onclick = () => saveOrigins([target.origin, ...savedOrigins().filter(entry => entry !== target.origin)]);
+      item.append(meta, link);
+      cloudHostsList.append(item);
+    }
+    cloudHostsBlock.hidden = count === 0;
+    if (count > 0 && !savedOrigins().length) {
+      get('workspace-link-entry').open = false;
+    }
   }
 
   async function loadDevices() {
@@ -202,6 +244,8 @@
     workspace.removeAttribute('href');
     accountDevices.hidden = true;
     list.replaceChildren();
+    if (cloudHostsBlock) cloudHostsBlock.hidden = true;
+    if (cloudHostsList) cloudHostsList.replaceChildren();
   }
 
   async function finish(result) {
@@ -218,7 +262,7 @@
     showWorkspace();
     accountDevices.hidden = false;
     output.textContent = paired ? '此设备已添加。回到电脑可刷新设备列表。' : '此设备已登录 AnY 云账号。';
-    await loadDevices();
+    await Promise.all([loadDevices(), loadHosts()]);
   }
 
   function enrollment() {
@@ -278,7 +322,7 @@
     })));
   };
 
-  refresh.onclick = () => void run(loadDevices);
+  refresh.onclick = () => void run(() => Promise.all([loadDevices(), loadHosts()]));
   async function leaveAccount(switching) {
     const result = await api('logout', {}, token);
     if (!result.ok && result.error !== 'signed_out') return showError(result.error);
@@ -320,7 +364,7 @@
           output.textContent = '此设备已登录 AnY 云账号。';
           showWorkspace();
           accountDevices.hidden = false;
-          await loadDevices();
+          await Promise.all([loadDevices(), loadHosts()]);
         } else showError(result.error);
         return;
       }

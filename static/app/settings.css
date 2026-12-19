@@ -419,6 +419,59 @@
 .cloud-relay-account-bar strong {
   color: var(--fg);
 }
+.cloud-relay-status-box {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bar);
+}
+.cloud-relay-status-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cloud-relay-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.cloud-relay-pill.is-ok {
+  color: var(--codex, #3d7a4f);
+  background: color-mix(in srgb, var(--codex, #3d7a4f) 14%, transparent);
+}
+.cloud-relay-pill.is-warn {
+  color: #b45309;
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+}
+.cloud-relay-pill.is-err {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.cloud-relay-pill.is-muted {
+  color: var(--mut);
+  background: var(--soft);
+}
+.cloud-relay-url-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.cloud-relay-url-row code {
+  word-break: break-all;
+}
+.cloud-relay-status-actions {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+}
 
 @media (max-width: 680px) {
   #appSettingsModal {

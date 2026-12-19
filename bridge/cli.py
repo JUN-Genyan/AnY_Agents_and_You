@@ -824,6 +824,21 @@ def _run_network(client, args):
     mode = res.get("mode") or "direct"
     print(f"当前网络模式：{mode_labels.get(mode, mode)} ({mode})")
     print(f"统一对外主入口：{res.get('preferred_public_base') or '（无远程入口）'}")
+    relay = res.get("cloud_relay")
+    if isinstance(relay, dict) and (mode == "cloud_relay" or relay.get("public_url")):
+        relay_labels = {
+            "connected": "已连接",
+            "connecting": "连接中",
+            "reconnecting": "重连中",
+            "signed_out": "未登录云账号",
+            "disabled": "未启用",
+            "error": "连接异常",
+        }
+        r_state = relay_labels.get(str(relay.get("state") or ""), str(relay.get("state") or "未启用"))
+        region = f" · 节点 {relay['region']}" if relay.get("region") else ""
+        print(f"云中继状态：{r_state}{region}")
+        if relay.get("public_url"):
+            print(f"云中继地址：{relay['public_url']}")
     if res.get("custom_base_url"):
         print(f"自定义域名：{res['custom_base_url']}")
     if res.get("tailscale_serve_url"):

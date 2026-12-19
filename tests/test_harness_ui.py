@@ -805,6 +805,30 @@ async function runScenario({ protocolEnabled, coldStart, failCapabilities = fals
 })().catch(err => { console.error(err); process.exit(1); });
 ''')
 
+    def test_cloud_relay_network_ui_and_mobile_host_discovery_assets(self):
+        self.run_node(r'''
+const assert = require('assert/strict');
+const fs = require('fs');
+
+const settingsJs = fs.readFileSync('./static/app/settings-center.js', 'utf8');
+assert.ok(!settingsJs.includes('端到端加密'), 'settings-center.js must not claim E2EE');
+assert.match(settingsJs, /scope === 'cloud_relay'/);
+assert.match(settingsJs, /networkCloudRelayStatus/);
+assert.match(settingsJs, /networkRelayReconnectBtn/);
+assert.match(settingsJs, /networkLegacyRelayBanner/);
+assert.match(settingsJs, /\/api\/settings\/network\/relay\/reconnect/);
+
+const pairingJs = fs.readFileSync('./static/app/device-pairing.js', 'utf8');
+assert.match(pairingJs, /network_mode === 'cloud_relay'/);
+
+const pairHtml = fs.readFileSync('./website/pair-device.html', 'utf8');
+assert.match(pairHtml, /id="cloud-hosts"/);
+
+const pairJs = fs.readFileSync('./website/pair-device.js', 'utf8');
+assert.match(pairJs, /api\('hosts'/);
+assert.match(pairJs, /caps\.consent_version/);
+''')
+
 
 if __name__ == '__main__':
     unittest.main()

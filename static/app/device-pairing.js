@@ -115,6 +115,9 @@ async function renderDeviceSetup(w) {
   const custom = document.getElementById('connDeviceCustomBase');
   const hint = document.getElementById('connDeviceBaseHint');
   const options = [];
+  if (w.info && w.info.preferred_public_base && w.info.network_mode === 'cloud_relay') {
+    options.push([w.info.preferred_public_base, 'AnY 加密云中继（当前首选主入口）']);
+  }
   if (w.info && w.info.custom_base_url && w.info.network_mode === 'custom_domain') {
     options.push([w.info.custom_base_url, '自定义域名（当前首选主入口）']);
   }

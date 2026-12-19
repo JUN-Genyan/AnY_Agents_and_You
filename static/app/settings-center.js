@@ -677,9 +677,9 @@ async function bindSettingsTab(tab) {
           },
           modeById.cloud_relay || {
             id: 'cloud_relay',
-            label: 'AnY 加密云中继（即将上线）',
-            desc: '免配置直连，由中继分发无语义短链，端到端加密且不暴露主机名与 IP。',
-            available: false,
+            label: 'AnY 加密云中继',
+            desc: '免配置公网直连：登录云账号自动获得专属 HTTPS 入口，全程 TLS 加密转发且云端不保存任何会话与文件，不暴露设备名与内网 IP。',
+            available: true,
           },
         ];
         const privateKinds = [
@@ -709,9 +709,41 @@ async function bindSettingsTab(tab) {
           + '<label>自定义对外访问根地址<input id="networkCustomUrl" type="url" placeholder="https://any.example.com" value="' + esc(customUrl) + '"' + (local ? '' : ' disabled') + '></label>'
           + '<p class="hint">填写完整根地址后，所有配对二维码和游客邀请链接都会统一走此入口，不会暴露本机设备名和内网 IP。</p>'
           + '</div></div>';
-        const relayAccountHostHtml = local ? '<div id="networkCloudRelayAccountHost"></div>' : '';
+        const relayInfo = net.cloud_relay || {};
+        const relayStateMap = {
+          connected: { text: '已连接', cls: 'is-ok' },
+          connecting: { text: '正在连接…', cls: 'is-warn' },
+          reconnecting: { text: '正在重连…', cls: 'is-warn' },
+          signed_out: { text: '请登录云账号', cls: 'is-muted' },
+          disabled: { text: '未启用', cls: 'is-muted' },
+          error: { text: '连接异常', cls: 'is-err' },
+        };
+        const relayBadge = relayStateMap[relayInfo.state] || relayStateMap.disabled;
+        const relayStatusHtml = local
+          ? '<div id="networkCloudRelayStatus" class="cloud-relay-status-box"' + (curScope === 'cloud_relay' ? '' : ' hidden') + '>'
+            + '<div class="cloud-relay-status-head">'
+            + '<span class="cloud-relay-pill ' + relayBadge.cls + '">' + esc(relayBadge.text) + '</span>'
+            + (relayInfo.region ? '<span class="hint">节点：' + esc(relayInfo.region) + '</span>' : '')
+            + '</div>'
+            + (relayInfo.public_url
+              ? '<div class="cloud-relay-url-row"><code>' + esc(relayInfo.public_url) + '</code>'
+                + '<button type="button" id="networkRelayCopyBtn">复制地址</button></div>'
+              : '<p class="hint" style="margin:6px 0 0">' + (relayInfo.state === 'signed_out' ? '请先登录 AnY 云账号以恢复云中继通道。' : '建立加密隧道后将自动显示专属 HTTPS 地址。') + '</p>')
+            + (relayInfo.last_error ? '<p class="ext-error" style="margin:6px 0 0">最近错误：' + esc(relayInfo.last_error) + '</p>' : '')
+            + '<div class="cloud-relay-status-actions">'
+            + '<button type="button" id="networkRelayReconnectBtn">重新连接中继</button>'
+            + '</div></div>'
+          : '';
+        const legacyBannerHtml = (local && net.legacy_relay_opt_in)
+          ? '<div class="cloud-relay-account-bar" id="networkLegacyRelayBanner">'
+            + '<span>你已登录 AnY 云账号，现在可以一键开启「AnY 加密云中继」，无需配置内网穿透即可在手机端直连本机。</span>'
+            + '<button type="button" class="pri" id="networkEnableRelayBtn">一键开启云中继</button>'
+            + '</div>'
+          : '';
+        const relayAccountHostHtml = local ? '<div id="networkCloudRelayAccountHost"></div>' + relayStatusHtml : '';
         mount.innerHTML = '<div class="settings-group"><h4>远程接入模式</h4>'
           + '<p class="hint">决定其他设备如何访问这台主机，并统一所有二维码、邀请链接与 CLI 的默认主入口。</p>'
+          + legacyBannerHtml
           + (local ? '' : '<p class="hint connection-base-warning">切换网络模式请在运行 AnY 的电脑上进行。</p>')
           + '<div class="network-modes">'
           + scopes.map(s => renderCard('networkScope', s, curScope, '', !(local && s.available))
@@ -723,11 +755,15 @@ async function bindSettingsTab(tab) {
           + '<p id="networkErrorMsg" class="ext-error" role="alert"></p>'
           + '</div>'
           + '<div class="settings-group"><h4>当前生效主入口</h4>'
-          + '<p class="hint">' + (preferred ? '当前统一对外主入口：<code>' + esc(preferred) + '</code>' : (curMode === 'local_only' ? '已开启「仅本机」模式，外部设备无法访问此主机。' : '当前未检测到可用远程地址（仅本机 127.0.0.1 可访问）。')) + '</p>'
+          + '<p class="hint">' + (preferred ? '当前统一对外主入口：<code>' + esc(preferred) + '</code>' : (curMode === 'local_only' ? '已开启「仅本机」模式，外部设备无法访问此主机。' : (curMode === 'cloud_relay' ? '云中继尚未就绪，请先确认已登录云账号并保持网络连接。' : '当前未检测到可用远程地址（仅本机 127.0.0.1 可访问）。'))) + '</p>'
           + (detected.length ? '<div class="network-detected">' + detected.map(line => '<p class="hint">' + line + '</p>').join('') + '</div>' : '')
           + (net.hostname_hint ? '<p class="hint network-privacy-tip">隐私提示：' + esc(net.hostname_hint.message) + '</p>' : '')
           + '<p class="hint">未登录外部访问者仅能看到登录页，无法通过接口获取上述内网 IP 或主机地址。</p>'
           + '</div>';
+        const reloadNetworkSnapshot = () => fetch('/api/settings/network', { cache: 'no-store' })
+          .then(r => r.json().then(d => ({ ok: r.ok, d })))
+          .then(({ ok, d }) => { if (ok && mount.isConnected) renderNetwork(d); })
+          .catch(() => {});
         const syncRelayAccountBar = () => {
           const host = document.getElementById('networkCloudRelayAccountHost');
           if (!host) return;
@@ -738,15 +774,46 @@ async function bindSettingsTab(tab) {
           }
           host.innerHTML = '<div class="cloud-relay-account-bar" id="networkCloudRelayAccountBar">'
             + (cloudStatus.signed_in
-              ? '<span>已登录云账号 <strong>' + esc(cloudStatus.label) + '</strong>，云中继服务端上线后可直接启用。</span>'
+              ? '<span>已登录云账号 <strong>' + esc(cloudStatus.label) + '</strong>，可随时切换并启用 AnY 加密云中继。</span>'
                 + '<button type="button" id="networkOpenCloudAccountBtn">管理云账号</button>'
-              : '<span>云中继将使用 AnY 云账号自动识别并加密连接你的设备。</span>'
+              : '<span>启用云中继需先登录 AnY 云账号，用于识别你的设备并签发临时加密隧道凭证。</span>'
                 + '<button type="button" class="pri" id="networkOpenCloudAccountBtn">登录云账号</button>')
             + '</div>';
           const openCloudFromNetwork = document.getElementById('networkOpenCloudAccountBtn');
           if (openCloudFromNetwork) openCloudFromNetwork.onclick = () => openAppSettings('cloud');
         };
         syncRelayAccountBar();
+        const copyRelayBtn = document.getElementById('networkRelayCopyBtn');
+        if (copyRelayBtn && relayInfo.public_url) {
+          copyRelayBtn.onclick = async () => {
+            try { await navigator.clipboard.writeText(relayInfo.public_url); copyRelayBtn.textContent = '已复制'; setTimeout(() => { if (copyRelayBtn.isConnected) copyRelayBtn.textContent = '复制地址'; }, 1500); } catch (_) {}
+          };
+        }
+        const reconnectBtn = document.getElementById('networkRelayReconnectBtn');
+        if (reconnectBtn) {
+          reconnectBtn.onclick = async () => {
+            reconnectBtn.disabled = true;
+            const [ok, res] = await post('/api/settings/network/relay/reconnect', {});
+            reconnectBtn.disabled = false;
+            if (ok && res && res.network) renderNetwork(res.network);
+            setTimeout(reloadNetworkSnapshot, 1200);
+          };
+        }
+        const enableRelayBtn = document.getElementById('networkEnableRelayBtn');
+        if (enableRelayBtn) {
+          enableRelayBtn.onclick = async () => {
+            enableRelayBtn.disabled = true;
+            const [ok, res] = await post('/api/settings/network', { mode: 'cloud_relay' });
+            enableRelayBtn.disabled = false;
+            if (ok && res && res.network) {
+              renderNetwork(res.network);
+              setTimeout(reloadNetworkSnapshot, 1200);
+            } else {
+              const errEl = document.getElementById('networkErrorMsg');
+              if (errEl) errEl.textContent = (res && res.error) || '开启失败';
+            }
+          };
+        }
         if (typeof root.addEventListener === 'function') {
           if (typeof mount._cloudAccountListener === 'function' && typeof root.removeEventListener === 'function') {
             root.removeEventListener('any:cloud-account-changed', mount._cloudAccountListener);
@@ -759,6 +826,7 @@ async function bindSettingsTab(tab) {
               return;
             }
             syncRelayAccountBar();
+            reloadNetworkSnapshot();
           };
           mount._cloudAccountListener = onCloudAccountChanged;
           root.addEventListener('any:cloud-account-changed', onCloudAccountChanged);
@@ -772,6 +840,8 @@ async function bindSettingsTab(tab) {
           if (panel) panel.hidden = scope !== 'private';
           const customRow = document.getElementById('networkCustomUrlRow');
           if (customRow) customRow.hidden = !(scope === 'private' && subKind === 'custom_domain');
+          const relayBox = document.getElementById('networkCloudRelayStatus');
+          if (relayBox) relayBox.hidden = scope !== 'cloud_relay';
         };
         mount.querySelectorAll('input[name="networkScope"], input[name="networkPrivateKind"]').forEach(radio => {
           radio.onchange = syncNetworkVisibility;
@@ -780,7 +850,9 @@ async function bindSettingsTab(tab) {
         if (saveBtn) saveBtn.onclick = async () => {
           const scope = mount.querySelector('input[name="networkScope"]:checked')?.value || 'private';
           const subKind = mount.querySelector('input[name="networkPrivateKind"]:checked')?.value || 'direct';
-          const picked = scope === 'local_only' ? 'local_only' : (subKind === 'custom_domain' ? 'custom_domain' : 'direct');
+          const picked = scope === 'local_only'
+            ? 'local_only'
+            : (scope === 'cloud_relay' ? 'cloud_relay' : (subKind === 'custom_domain' ? 'custom_domain' : 'direct'));
           const customVal = (document.getElementById('networkCustomUrl')?.value || '').trim();
           const errEl = document.getElementById('networkErrorMsg');
           const stEl = document.getElementById('networkStatusMsg');
@@ -803,7 +875,10 @@ async function bindSettingsTab(tab) {
           const nextSt = document.getElementById('networkStatusMsg');
           if (nextSt) nextSt.textContent = picked === 'local_only'
             ? '已切换为「仅本机」模式，远程访问已立即关闭。'
-            : res.network?.preferred_public_base ? '已保存主机入口，请在另一台设备上验证可达性。' : '已保存，暂未检测到可用入口。请检查网络后重新保存。';
+            : picked === 'cloud_relay'
+              ? (res.network?.preferred_public_base ? '已开启 AnY 加密云中继，手机端登录同一云账号即可一键发现此主机。' : '已开启 AnY 加密云中继，正在建立加密隧道…')
+              : res.network?.preferred_public_base ? '已保存主机入口，请在另一台设备上验证可达性。' : '已保存，暂未检测到可用入口。请检查网络后重新保存。';
+          if (picked === 'cloud_relay') setTimeout(reloadNetworkSnapshot, 1200);
         };
       };
       fetch('/api/settings/network', { cache: 'no-store' })

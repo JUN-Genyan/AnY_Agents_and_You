@@ -822,6 +822,20 @@ async def _run_network_command(self: "AnYTerminal"):
             f"网络模式：{res.get('mode') or 'direct'}",
             f"首选主入口：{res.get('preferred_public_base') or '（仅本机）'}",
         ]
+        relay = res.get("cloud_relay")
+        if isinstance(relay, dict) and (res.get("mode") == "cloud_relay" or relay.get("public_url")):
+            relay_state = {
+                "connected": "已连接",
+                "connecting": "连接中",
+                "reconnecting": "重连中",
+                "signed_out": "未登录云账号",
+                "disabled": "未启用",
+                "error": "连接异常",
+            }.get(str(relay.get("state") or ""), str(relay.get("state") or "未启用"))
+            region = f"（{relay['region']}）" if relay.get("region") else ""
+            lines.append(f"云中继：{relay_state}{region}")
+            if relay.get("public_url"):
+                lines.append(f"云中继入口：{relay['public_url']}")
         if res.get("lan_url"):
             lines.append(f"局域网：{res['lan_url']}")
         if res.get("tailscale_serve_url"):
