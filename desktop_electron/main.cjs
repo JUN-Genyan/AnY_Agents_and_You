@@ -6,6 +6,13 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createCore, isMsixRuntime, readDistribution } = require('./core.cjs');
+const {
+  AUTH_PROTOCOL,
+  findAuthReturnInArgv,
+  isProtocolReturnEligible,
+  parseAuthReturnUrl,
+  shouldRegisterProtocolAtRuntime,
+} = require('./protocol.cjs');
 
 const scheme = 'any-desktop';
 const origin = `${scheme}://app`;
@@ -47,6 +54,32 @@ let tray = null;
 let boundsSaveTimer = null;
 let workspaceQuery = `?owner_tab=${tab}&native_shell=1`;
 let lastLoadedAssetsDir = '';
+const runtimeDistribution = readDistribution(app);
+const runtimeIsMsix = isMsixRuntime(app, runtimeDistribution);
+const runtimeProtocolPolicy = {
+  isPackaged: app.isPackaged,
+  platform: process.platform,
+  distribution: runtimeDistribution,
+  isMsix: runtimeIsMsix,
+  disableEnv: process.env.ANY_DISABLE_PROTOCOL_REG || '',
+};
+const protocolReturnEnabled = isProtocolReturnEligible(runtimeProtocolPolicy);
+let pendingAuthReturn = findAuthReturnInArgv(process.argv);
+let authReturnReady = false;
+
+function flushPendingAuthReturn() {
+  if (!pendingAuthReturn || !authReturnReady || !window || window.isDestroyed()) return;
+  const payload = pendingAuthReturn;
+  pendingAuthReturn = null;
+  window.webContents.send('desktop:auth-return', payload);
+}
+
+function handleAuthReturn(payload) {
+  if (!payload) return;
+  pendingAuthReturn = payload;
+  showMainWindow({ bringToFront: true });
+  flushPendingAuthReturn();
+}
 
 async function clearRendererCaches() {
   const ses = window?.webContents?.session;
@@ -63,6 +96,7 @@ async function loadWorkspace({ forceClearCache = false } = {}) {
     await clearRendererCaches();
   }
   lastLoadedAssetsDir = currentDir;
+  authReturnReady = false;
   await window.loadURL(origin + '/' + workspaceQuery);
 }
 
@@ -384,10 +418,18 @@ async function saveWindowBounds() {
   }
 }
 
-function showMainWindow() {
+function showMainWindow({ bringToFront = false } = {}) {
   if (!window || window.isDestroyed()) return;
   if (window.isMinimized()) window.restore();
   window.show();
+  if (bringToFront && process.platform === 'win32') {
+    try {
+      window.setAlwaysOnTop(true);
+      window.focus();
+      window.setAlwaysOnTop(false);
+      return;
+    } catch { /* fall back to standard focus */ }
+  }
   window.focus();
 }
 
@@ -574,6 +616,12 @@ function registerIpc() {
     watchUpdateState(state);
   });
   handle('status', () => status);
+  handle('protocol-return-enabled', () => protocolReturnEnabled, '/');
+  ipcMain.on('desktop:auth-return-ready', event => {
+    if (!workspaceEventAllowed(event, '/')) return;
+    authReturnReady = true;
+    flushPendingAuthReturn();
+  });
   handle('core-info', () => ({
     phase: status.phase,
     message: status.message,
@@ -709,12 +757,22 @@ function registerIpc() {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => {
-    showMainWindow();
+  app.on('open-url', (event, rawUrl) => {
+    event.preventDefault();
+    const parsed = parseAuthReturnUrl(rawUrl);
+    if (parsed) handleAuthReturn(parsed);
+  });
+  app.on('second-instance', (_event, argv) => {
+    const parsed = findAuthReturnInArgv(argv);
+    if (parsed) handleAuthReturn(parsed);
+    else showMainWindow();
   });
   app.on('before-quit', () => { forceQuit = true; });
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(async () => {
+    if (shouldRegisterProtocolAtRuntime(runtimeProtocolPolicy)) {
+      try { app.setAsDefaultProtocolClient(AUTH_PROTOCOL); } catch { /* ignore registration errors */ }
+    }
     const profile = session.fromPartition('persist:any-desktop');
     profile.protocol.handle(scheme, serve);
     profile.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));

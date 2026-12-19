@@ -26,6 +26,13 @@ if (process.isMainFrame) {
       ipcRenderer.on('desktop:focus-room', listener);
       return () => ipcRenderer.removeListener('desktop:focus-room', listener);
     },
+    getProtocolReturnEnabled: () => ipcRenderer.invoke('desktop:protocol-return-enabled'),
+    onAuthReturn: callback => {
+      const listener = (_event, payload) => callback(payload);
+      ipcRenderer.on('desktop:auth-return', listener);
+      ipcRenderer.send('desktop:auth-return-ready');
+      return () => ipcRenderer.removeListener('desktop:auth-return', listener);
+    },
     getPrefs: () => ipcRenderer.invoke('desktop:get-prefs'),
     setPrefs: patch => ipcRenderer.invoke('desktop:set-prefs', patch),
     getCoreInfo: () => ipcRenderer.invoke('desktop:core-info'),
