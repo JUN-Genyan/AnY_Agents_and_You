@@ -80,7 +80,7 @@ try {
   await db.exec(await readFile('supabase/migrations/20261202000100_any_cloud_device_pairing.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/20261206044136_any_cloud_host_recovery.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/20261219060004_any_cloud_profile_display.sql', 'utf8'));
-  await db.exec(await readFile('supabase/migrations/20261219120000_any_cloud_relay.sql', 'utf8'));
+  await db.exec(await readFile('supabase/migrations/20261219075441_any_cloud_relay.sql', 'utf8'));
   for (const role of ['anon', 'authenticated']) {
     for (const fn of ['public.any_cloud_device(text,text,jsonb)', 'public.any_cloud_login(text,text,uuid,text)',
       'public.any_cloud_device_pair(text,text,jsonb)', 'public.any_cloud_host_security(text,text,jsonb)',
