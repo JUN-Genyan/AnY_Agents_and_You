@@ -1,28 +1,28 @@
 {
   "app": "AnY",
-  "version": "2.8.90",
-  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.90.exe",
-  "sha256": "70c5987a40c0cdb406827bd00d23d3ec0032e5a150c9e3b3c57d4fee92a43eb2",
-  "size": 157962864,
-  "notes": "强化桌面端与本地核心重连及心跳容错并升级至 ABI 4（壳层改动强制完整安装包升级）；汇总 2.8.89 群聊回复模式、发送预览、接力上限、延迟摘要压缩与论道断点恢复；同步更新 Windows、macOS Python 源码包、MCP 与 CLI 2.8.80（macOS 双架构 DMG 因 Apple Silicon 托管机容量限制暂保留 2.8.89）。升级前请备份数据目录。",
-  "windows_release": "v2.8.90-unsigned-windows",
-  "companion_version": "2.8.90",
-  "macos_version": "2.8.89",
-  "macos_release": "v2.8.89-macos-electron",
-  "runtime_abi": 4,
+  "version": "2.8.91",
+  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.91.exe",
+  "sha256": "e849bf1793753f959367df220ad0fbcee6d5b1f1953aa354067b3f0e9aab8722",
+  "size": 158034323,
+  "notes": "上线桌面云账号登录（Google / Microsoft / GitHub，支持 any:// 协议回跳桌面端）与免配置加密云中继 V1（自动分配公网 HTTPS 入口，手机设备页一键发现主机，HTTPS 强化 __Host-any_device Cookie），修复应用内升级后残留旧热更目录环境变量导致远程扫码 404 的问题，并升级至 ABI 5；全平台同步更新 Windows 安装版/便携版、macOS 双架构 DMG/Python 源码包、成员连接端、MCP 与 CLI 2.8.81。升级前请备份数据目录。",
+  "windows_release": "v2.8.91-unsigned-windows",
+  "companion_version": "2.8.91",
+  "macos_version": "2.8.91",
+  "macos_release": "v2.8.91-macos-electron",
+  "runtime_abi": 5,
   "portable": {
-    "version": "2.8.90",
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.90.exe",
-    "sha256": "f1029879a2ba2c45a2305081d3a9bd4a475ed03803369f4cdc0013d83ef568a2",
-    "size": 16333860
+    "version": "2.8.91",
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.91.exe",
+    "sha256": "5981728183821e4a9c0067ce202f7f6c417b32250af779830ddfe4c092c7e8f3",
+    "size": 16382624
   },
   "bundle": {
-    "version": "2.8.90",
+    "version": "2.8.91",
     "api_revision": 3,
-    "runtime_abi": 4,
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.90.zip",
-    "sha256": "8dd36620a082a1af2084445c7649c864f3218561bd158302402404c3c11a8d07",
-    "size": 1711394,
-    "notes": "共用核心与 CLI 2.8.80 同步更新，适用于 ABI 4 底座（含 2.8.89 群聊派发模式、发送预览、接力上限、延迟摘要压缩与断点恢复）。全屏终端请运行 any update 单独升级。"
+    "runtime_abi": 5,
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.91.zip",
+    "sha256": "f6e8cdbf67180973f659cc411c6c53f284b3543d09fbf1a0fefec01ab4c56b47",
+    "size": 1743425,
+    "notes": "上线云账号 OAuth 登录与免配置云中继 V1，修复升级后热更目录环境变量残留导致远程扫码 404；适用于 ABI 5 底座，与 CLI 2.8.81 同步发布。全屏终端请运行 any update 单独升级。"
   }
 }

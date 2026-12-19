@@ -1,5 +1,5 @@
 {
   "app": "AnY-CLI",
-  "version": "2.8.80",
-  "notes": "与 AnY 2.8.90（ABI 4）同步发布，汇总群聊回复模式、发送前定向与接力管控、延迟摘要压缩、论道断点保护与跨壳同目录复用。"
+  "version": "2.8.81",
+  "notes": "与 AnY 2.8.91（ABI 5）同步发布：新增云账号登录展示与免配置云中继网络模式（any network / 终端 /network），强化 HTTPS __Host-any_device Cookie，并修复应用内升级后热更目录残留导致远程扫码 404 的问题。"
 }
