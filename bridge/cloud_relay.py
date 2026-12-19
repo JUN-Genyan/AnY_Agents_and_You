@@ -187,7 +187,7 @@ def _dial_tcp(target_host: str, target_port: int, scheme: str, timeout: float = 
         try:
             proxy_sock.close()
         except OSError:
-            pass
+            pass  # Expected: proxy socket may already be closed on connect failure.
         raise
 
 
@@ -272,7 +272,7 @@ class _WsClient:
             try:
                 sock.close()
             except OSError:
-                pass
+                pass  # Expected: tunnel socket may already be closed on handshake error.
             raise
 
     def _send_frame(self, opcode: int, payload: bytes) -> None:
@@ -378,16 +378,16 @@ class _WsClient:
         try:
             self._send_frame(0x08, struct.pack("!H", 1000))
         except OSError:
-            pass
+            pass  # Expected: peer socket may already be closed before close frame.
         self.closed = True
         try:
             self.sock.shutdown(socket.SHUT_RDWR)
         except OSError:
-            pass
+            pass  # Expected: peer socket may already be shut down.
         try:
             self.sock.close()
         except OSError:
-            pass
+            pass  # Expected: peer socket may already be closed.
 
 
 def _encode_mux(frame_type: int, stream_id: int, payload: bytes = b"") -> bytes:
@@ -465,11 +465,11 @@ class _LocalStream:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
             except OSError:
-                pass
+                pass  # Expected: local loopback socket may already be shut down.
             try:
                 sock.close()
             except OSError:
-                pass
+                pass  # Expected: local loopback socket may already be closed.
 
     def _send_resp_chunk(self, data: bytes) -> bool:
         offset = 0
@@ -615,7 +615,7 @@ class _LocalStream:
                 try:
                     sock.close()
                 except OSError:
-                    pass
+                    pass  # Expected: local loopback socket already closed on stream exit.
 
     def _pump_chunked(self, sock: socket.socket, buf: bytearray) -> None:
         while not self._cancelled:
@@ -731,7 +731,7 @@ class _RelayTunnel:
                     if target is not None:
                         target.add_window(delta)
         except (EOFError, OSError, ValueError):
-            pass
+            pass  # Expected: tunnel closed cleanly or disconnected mid-frame.
         finally:
             self.close()
 
@@ -744,8 +744,8 @@ def _prewarm_public_url(url: str) -> None:
         req = urllib.request.Request(url.rstrip("/") + "/api/health", method="HEAD")
         with urllib.request.urlopen(req, timeout=15):
             pass
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Cloud relay TLS prewarm skipped: %s", exc)
 
 
 def _maintain_tunnel(
@@ -863,8 +863,8 @@ def _supervisor(local_port: int, stop_event: threading.Event) -> None:
                 try:
                     if cloud_account.is_signed_in():
                         cloud_account.relay_request("relay_offline", {}, timeout=3.0)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Cloud relay offline notify skipped: %s", exc)
 
         if exiting:
             continue

@@ -22,7 +22,7 @@ from uuid import uuid4
 import webbrowser
 from . import common
 
-
+logger = common.get_logger(__name__)
 _LOCK = threading.RLock()
 _ACTION_FIELDS = {
     "capabilities": (), "qr_create": ("consent",), "qr_poll": (),
@@ -73,8 +73,8 @@ def _emit_relay_hook(event: str, info: dict[str, Any] | None = None) -> None:
         return
     try:
         hook(event, dict(info or {}))
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Cloud relay hook failed: %s", exc)
 
 
 def session_consent_version() -> str:
