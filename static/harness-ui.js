@@ -73,6 +73,10 @@ if (typeof document !== 'undefined') {
   mountHostNavigation();
   const openSettingsBtn = document.getElementById('openSettingsBtn');
   if (openSettingsBtn) openSettingsBtn.onclick = () => openAppSettings('general');
+  const navCloudLoginBtn = document.getElementById('navCloudLoginBtn');
+  if (navCloudLoginBtn) navCloudLoginBtn.onclick = () => openAppSettings('cloud');
+  const openCloudAccountBtn = document.getElementById('openCloudAccountBtn');
+  if (openCloudAccountBtn) openCloudAccountBtn.onclick = () => openAppSettings('cloud');
 
   // Lightweight host notification banner when a remote device requests login
   let dismissedPendingIds = new Set();

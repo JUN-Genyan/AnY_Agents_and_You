@@ -639,6 +639,167 @@ assert.match(harnessJs, /私有网络 \/ 自建部署（默认）/);
 assert.ok(!/自动优先使用 Tailscale/.test(harnessJs));
 ''')
 
+    def test_cloud_relay_login_entry_oauth_ui_and_auth_return(self):
+        html = (ROOT / 'index.html').read_text(encoding='utf-8')
+        nav_foot = html[html.index('class="nav-foot"'):html.index('id="navResizer"')]
+        account_menu = html[html.index('id="accountMenu"'):html.index('id="navResizer"')]
+        self.assertIn('id="navCloudLoginBtn"', nav_foot)
+        self.assertIn('id="openCloudAccountBtn"', account_menu)
+        settings_center = (ROOT / 'static' / 'app' / 'settings-center.js').read_text(encoding='utf-8')
+        self.assertIn('cloud-relay-account-bar', settings_center)
+        self.assertIn("openAppSettings('cloud')", settings_center)
+
+        self.run_node(r'''
+const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
+const src = fs.readFileSync('static/cloud-account.js', 'utf8');
+
+async function runScenario({ protocolEnabled, coldStart }) {
+  const calls = [];
+  let authReturnCb = null;
+  const navLoginBtn = { hidden: true, textContent: '' };
+  const openCloudBtn = { hidden: true, textContent: '', querySelector: () => null };
+  const accountName = { textContent: '本机用户', title: '' };
+  const accountAvatar = { textContent: '本' };
+  const dispatched = [];
+  const doc = {
+    getElementById: id => ({
+      navCloudLoginBtn: navLoginBtn,
+      openCloudAccountBtn: openCloudBtn,
+      accountName,
+      accountAvatar,
+    }[id] || null),
+    querySelector: () => null,
+    createElement: () => ({}),
+  };
+  let signedIn = false;
+  let pollCount = 0;
+  const ctx = vm.createContext({
+    document: doc,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    setInterval: () => 1,
+    clearInterval() {},
+    setTimeout: () => 1,
+    clearTimeout() {},
+    Event: class Event { constructor(t) { this.type = t; } },
+    CustomEvent: class CustomEvent { constructor(t, o) { this.type = t; this.detail = o?.detail; } },
+    fetch: async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      calls.push(body);
+      if (body.action === 'capabilities') {
+        return { json: async () => ({ enabled: true, email: true, oauth: ['google', 'azure', 'github'], consent_version: '2026-11-test', signed_in: signedIn }) };
+      }
+      if (body.action === 'oauth_start') {
+        return { json: async () => ({ attempt: 'attempt_id_1234567890' }) };
+      }
+      if (body.action === 'oauth_poll') {
+        pollCount += 1;
+        signedIn = true;
+        return { json: async () => ({ account: 'acc-1', signed_in: true }) };
+      }
+      if (body.action === 'session') {
+        return { json: async () => (signedIn ? { account: 'acc-1', display_name: 'Alice', email: 'alice@example.test' } : { error: 'signed_out' }) };
+      }
+      return { json: async () => ({ ok: true }) };
+    },
+  });
+  ctx.window = ctx;
+  ctx.addEventListener = () => {};
+  ctx.dispatchEvent = ev => dispatched.push(ev.type);
+  ctx.anyDesktop = {
+    kind: 'electron',
+    getProtocolReturnEnabled: async () => protocolEnabled,
+    onAuthReturn: cb => { authReturnCb = cb; return () => {}; },
+  };
+  vm.runInContext(src, ctx);
+  ctx.anyCloudAccount.start({ read: () => 'light', apply() {} });
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  assert.equal(typeof ctx.anyCloudAccount.getStatus, 'function');
+  assert.equal(navLoginBtn.hidden, false);
+  assert.equal(openCloudBtn.hidden, false);
+
+  if (coldStart) {
+    assert.equal(typeof authReturnCb, 'function');
+    await authReturnCb({ attempt: 'cold_attempt_12345678', status: 'ok' });
+    await new Promise(r => setImmediate(r));
+    await new Promise(r => setImmediate(r));
+    const poll = calls.find(c => c.action === 'oauth_poll');
+    assert.ok(poll && poll.attempt === 'cold_attempt_12345678');
+    assert.equal(navLoginBtn.hidden, true);
+    assert.equal(accountName.textContent, 'Alice');
+    assert.equal(accountAvatar.textContent, 'A');
+    const st = ctx.anyCloudAccount.getStatus();
+    assert.equal(st.signed_in, true);
+    assert.equal(st.email, 'alice@example.test');
+    assert.equal(st.display_name, 'Alice');
+    assert.ok(dispatched.includes('any:cloud-account-changed'));
+  } else {
+    let providerClick = null;
+    const checkbox = { checked: true, closest: () => null, focus() {} };
+    const statusEl = { textContent: '' };
+    const cancelBtn = { hidden: true, disabled: true, onclick: null };
+    const emailFields = { disabled: false };
+    const emailForm = { hidden: true, elements: { address: { value: '', focus() {}, reportValidity: () => true }, code: { value: '' } }, querySelector: () => ({ disabled: false, textContent: '', isConnected: true }), isConnected: true };
+    const emailToggle = { setAttribute() {}, onclick: null };
+    const providerBtn = { dataset: { oauthProvider: 'google' }, disabled: false, onclick: null, setAttribute() {}, classList: { toggle() {} } };
+    const box = {
+      querySelectorAll: sel => sel.includes('data-oauth-provider') ? [providerBtn] : [],
+      querySelector: sel => sel === '[data-email-fields]' ? emailFields : sel === '[data-oauth-cancel]' ? cancelBtn : null,
+    };
+    const nameForm = { elements: { name: { value: '' } }, onsubmit: null };
+    const logoutBtn = { onclick: null };
+    const syncBox = { innerHTML: '', querySelector: () => ({ onclick: null }), insertAdjacentHTML() {} };
+    const pane = {
+      isConnected: true,
+      innerHTML: '',
+      closest: () => ({ classList: { contains: () => true } }),
+      querySelector: sel => ({
+        '[data-consent]': checkbox,
+        '[role="status"]': statusEl,
+        '[data-supabase-login]': box,
+        '[data-email-form]': emailForm,
+        '[data-email-toggle]': emailToggle,
+        '[data-oauth-cancel]': cancelBtn,
+        '[data-device-name]': nameForm,
+        '[data-logout]': logoutBtn,
+        '[data-sync]': syncBox,
+      }[sel] || null),
+      querySelectorAll: sel => sel === '[data-oauth-provider]' ? [providerBtn] : [],
+    };
+    await ctx.anyCloudAccount.mount(pane);
+    assert.match(pane.innerHTML, /cloud-oauth-btn/);
+    assert.match(pane.innerHTML, /使用 Google 登录/);
+    assert.match(pane.innerHTML, /使用 Microsoft 登录/);
+    assert.match(pane.innerHTML, /使用 GitHub 登录/);
+    providerClick = providerBtn.onclick;
+    assert.equal(typeof providerClick, 'function');
+    providerClick();
+    await new Promise(r => setImmediate(r));
+    await new Promise(r => setImmediate(r));
+    const startCall = calls.find(c => c.action === 'oauth_start');
+    assert.ok(startCall);
+    assert.equal(startCall.client, protocolEnabled ? 'desktop' : 'web');
+    if (protocolEnabled) {
+      await authReturnCb({ attempt: 'attempt_id_1234567890', status: 'ok' });
+      await new Promise(r => setImmediate(r));
+      await new Promise(r => setImmediate(r));
+      assert.equal(pollCount, 1);
+      assert.equal(navLoginBtn.hidden, true);
+      assert.equal(accountName.textContent, 'Alice');
+      assert.match(pane.innerHTML, /cloud-profile-card/);
+      assert.match(pane.innerHTML, /Alice/);
+      assert.match(pane.innerHTML, /alice@example\.test/);
+    }
+  }
+}
+
+(async () => {
+  await runScenario({ protocolEnabled: true, coldStart: false });
+  await runScenario({ protocolEnabled: false, coldStart: false });
+  await runScenario({ protocolEnabled: true, coldStart: true });
+})().catch(err => { console.error(err); process.exit(1); });
+''')
+
 
 if __name__ == '__main__':
     unittest.main()
