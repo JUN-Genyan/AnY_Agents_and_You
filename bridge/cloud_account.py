@@ -14,7 +14,7 @@ import secrets
 import tempfile
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -59,6 +59,32 @@ class OAuthAttempt:
 
 
 _oauth: OAuthAttempt | None = None
+_relay_hook: Callable[[str, dict[str, Any]], None] | None = None
+
+
+def set_relay_hook(callback: Callable[[str, dict[str, Any]], None] | None) -> None:
+    global _relay_hook
+    _relay_hook = callback
+
+
+def _emit_relay_hook(event: str, info: dict[str, Any] | None = None) -> None:
+    hook = _relay_hook
+    if hook is None:
+        return
+    try:
+        hook(event, dict(info or {}))
+    except Exception:
+        pass
+
+
+def session_consent_version() -> str:
+    try:
+        state = json.loads(_state_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(state, dict) or not state.get("token"):
+        return ""
+    return str(state.get("consent_version") or "")
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -264,18 +290,60 @@ def _handle_oauth(action: str, data: dict[str, Any], url: str, port: int) -> tup
         "action": "oauth_exchange", "code": attempt.code, "verifier": attempt.verifier,
         "consent": attempt.consent, "installation": state["installation"], "name": state["name"],
     }, "")
-    _finish_login(state, url, result)
+    _finish_login(state, url, result, consent=attempt.consent)
     return status, result
 
 
-def _finish_login(state: dict[str, Any], url: str, result: dict[str, Any]) -> None:
+def _finish_login(state: dict[str, Any], url: str, result: dict[str, Any], *, consent: str = "") -> bool:
     global _attempt, _oauth
     token = result.pop("token", None)
     if token and not result.get("error"):
         state.update(token=token, endpoint=url)
+        if consent:
+            state["consent_version"] = consent
+        else:
+            state.pop("consent_version", None)
         _save(state)
         _attempt = _oauth = None
         result["signed_in"] = True
+        return True
+    return False
+
+
+def relay_request(action: str, data: dict[str, Any] | None = None, *, timeout: float | None = None) -> tuple[int, dict[str, Any]]:
+    if action not in ("relay_lease", "relay_heartbeat", "relay_offline"):
+        return 400, {"error": "invalid_request"}
+    url = endpoint()
+    if not url:
+        return 503, {"error": "channel_unavailable"}
+    with _LOCK:
+        state = _state()
+        if state.get("endpoint") != url:
+            return 401, {"error": "signed_out"}
+        token = str(state.get("token") or "")
+        label = str(state.get("name") or "")
+    if not token:
+        return 401, {"error": "signed_out"}
+    payload = dict(data or {})
+    if label and not payload.get("label"):
+        payload["label"] = label
+    payload["action"] = action
+    try:
+        status, result = _call(url, payload, token, timeout=timeout)
+    except (OSError, ValueError, URLError):
+        return 503, {"error": "cloud_unavailable"}
+    expired = False
+    if status == 401:
+        with _LOCK:
+            cur = _state()
+            if str(cur.get("token") or "") == token and cur.get("endpoint") == url:
+                cur.pop("token", None)
+                cur.pop("consent_version", None)
+                _save(cur)
+                expired = True
+    if expired:
+        _emit_relay_hook("expired", {})
+    return status, result
 
 
 def host_request(action, payload, url, *, signed_in, timeout: float | None = None):
@@ -309,8 +377,14 @@ def handle(data: dict[str, Any], *, callback_port: int = 0) -> tuple[int, dict[s
         # rotate the device token out from under a successful response.
         with _LOCK if action in _LOGIN_ACTIONS else nullcontext():
             if action in _OAUTH_ACTIONS:
-                return _handle_oauth(action, data, url, callback_port)
-            return _relay(action, data, url)
+                status, result = _handle_oauth(action, data, url, callback_port)
+                signed_in_event = action == "oauth_poll" and bool(result.get("signed_in"))
+                consent_used = session_consent_version() if signed_in_event else ""
+            else:
+                return _relay(action, data, url)
+        if signed_in_event:
+            _emit_relay_hook("login", {"consent_version": consent_used})
+        return status, result
     except (OSError, ValueError, URLError):
         return 503, {"error": "cloud_unavailable"}
 
@@ -338,7 +412,12 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
             old_token = str(state.get("token") or "")
             attempt = _attempt
             if action == "qr_create":
-                attempt = {"local_id": secrets.token_urlsafe(18), "endpoint": url, "token": old_token}
+                attempt = {
+                    "local_id": secrets.token_urlsafe(18),
+                    "endpoint": url,
+                    "token": old_token,
+                    "consent": str(payload.get("consent") or ""),
+                }
                 _attempt = attempt
             if action == "qr_poll":
                 if (not attempt or attempt["endpoint"] != url or attempt["token"] != old_token
@@ -352,6 +431,8 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
             if action == "session" and not old_token:
                 return 401, {"error": "signed_out"}
         status, result = _call(url, payload, old_token)
+        hook_event = ""
+        hook_info: dict[str, Any] = {}
         with _LOCK:
             state = _state()
             same_session = str(state.get("token") or "") == old_token and state.get("endpoint") == url
@@ -359,7 +440,9 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
                 result.update(enabled=True, signed_in=same_session and bool(old_token), name=state["name"])
             if status == 401 and old_token and same_session:
                 state.pop("token", None)
+                state.pop("consent_version", None)
                 _save(state)
+                hook_event = "expired"
             if action == "qr_create" and not result.get("error"):
                 if attempt is None or attempt is not _attempt or not result.get("id") or not result.get("key"):
                     return 200, {"status": "expired"}
@@ -368,17 +451,24 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
             if action in ("qr_poll", "sms_verify", "email_verify", "host_recovery_login"):
                 if action == "qr_poll" and (attempt is not _attempt or (old_token and not same_session)):
                     return 200, {"status": "expired"}
-                _finish_login(state, url, result)
+                consent_used = str(payload.get("consent") or (attempt.get("consent") if attempt else "") or "")
+                if _finish_login(state, url, result, consent=consent_used):
+                    hook_event = "login"
+                    hook_info = {"consent_version": consent_used}
             else:
                 result.pop("token", None)
             if same_session and result.get("ok"):
                 if action == "logout" or (action == "revoke" and result.get("current")):
                     state.pop("token", None)
+                    state.pop("consent_version", None)
                     _attempt = None
                     _save(state)
+                    hook_event = "logout"
                 if action == "rename":
                     state["name"] = payload["name"]
                     _save(state)
+        if hook_event:
+            _emit_relay_hook(hook_event, hook_info)
         return status, result
     except (OSError, ValueError, URLError):
         return 503, {"error": "cloud_unavailable"}
