@@ -72,20 +72,65 @@ async function auth(action: string, payload: Obj) {
   });
 }
 
+function extractSupabaseProfile(user: unknown): { email: string; display_name: string } {
+  if (!user || typeof user !== "object") return { email: "", display_name: "" };
+  const record = user as Obj;
+  const rawEmail = typeof record.email === "string" ? record.email.trim().toLowerCase() : "";
+  const email = rawEmail.length > 0 && rawEmail.length <= 254 && emailPattern.test(rawEmail) ? rawEmail : "";
+  const meta = record.user_metadata && typeof record.user_metadata === "object" ? (record.user_metadata as Obj) : {};
+  let displayName = "";
+  for (const key of ["full_name", "name", "preferred_username", "user_name"]) {
+    const candidate = typeof meta[key] === "string" ? meta[key].trim() : "";
+    if (candidate) {
+      displayName = candidate.slice(0, 80);
+      break;
+    }
+  }
+  return { email, display_name: displayName };
+}
+
+async function fetchAdminSupabaseProfile(subject: string) {
+  if (!supabase || !service || !uuid.test(subject)) return null;
+  try {
+    const res = await fetch(supabase + "/auth/v1/admin/users/" + encodeURIComponent(subject), {
+      method: "GET", redirect: "error", signal: AbortSignal.timeout(2000),
+      headers: { apikey: service, authorization: "Bearer " + service },
+    });
+    if (!res.ok) return null;
+    const payload = await res.json();
+    const profile = extractSupabaseProfile(payload);
+    return profile.email || profile.display_name ? profile : null;
+  } catch {
+    return null;
+  }
+}
+
 async function enrollSupabaseUser(proof: Response, installation: string, name: string, invalid: string, pairing = "") {
   if (!proof.ok) {
     if (proof.status === 429) return json({ error: "auth_wait" }, 429);
     if (proof.status >= 500) return json({ error: "cloud_unavailable" }, 503);
     return json({ error: invalid }, 400);
   }
-  const subject = (await proof.json()).user?.id;
+  const verified = await proof.json();
+  const subject = verified?.user?.id;
   if (typeof subject !== "string" || !uuid.test(subject)) return json({ error: invalid }, 400);
-  if (pairing) return json(await pair("claim", "", { pairing, subject: subject.toLowerCase(), installation, name }));
+  const profile = extractSupabaseProfile(verified?.user);
   // All linked Supabase identities return the same user UUID. Only Auth's
   // successful verification/exchange response is trusted, never client claims.
-  return json(await rpc("any_cloud_login", {
-    p_provider: "supabase", p_subject: subject.toLowerCase(), p_install: installation, p_label: name,
-  }));
+  const enrolled = pairing
+    ? await pair("claim", "", { pairing, subject: subject.toLowerCase(), installation, name })
+    : await rpc("any_cloud_login", {
+      p_provider: "supabase", p_subject: subject.toLowerCase(), p_install: installation, p_label: name,
+    });
+  if (enrolled && typeof enrolled === "object" && typeof enrolled.token === "string" &&
+      (profile.email || profile.display_name)) {
+    try {
+      await device("profile_update", enrolled.token, profile);
+    } catch {
+      console.warn("Account profile display update unavailable");
+    }
+  }
+  return json(enrolled);
 }
 
 let access: { token: string; expires: number } | undefined;
@@ -328,6 +373,22 @@ async function handle(req: Request) {
   if (result.notify) {
     await notify(result.notify);
     delete result.notify;
+  }
+  if (action === "session" && result && typeof result === "object") {
+    const supabaseSubject = typeof result.supabase_subject === "string" ? result.supabase_subject : "";
+    delete result.supabase_subject;
+    if (!result.error && !result.email && !result.display_name && supabaseSubject) {
+      const backfilled = await fetchAdminSupabaseProfile(supabaseSubject);
+      if (backfilled) {
+        if (backfilled.email) result.email = backfilled.email;
+        if (backfilled.display_name) result.display_name = backfilled.display_name;
+        try {
+          await device("profile_update", token, backfilled);
+        } catch {
+          console.warn("Account profile backfill persistence unavailable");
+        }
+      }
+    }
   }
   if (mobile && action === "session" && !result.error) return json({ ok: true });
   if (action === "session" && result.topic && anon && supabase.startsWith("https://")) {

@@ -78,6 +78,7 @@ try {
   await db.exec(await readFile('supabase/migrations/20261130131514_any_cloud_supabase_identity.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/20261202000100_any_cloud_device_pairing.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/20261206044136_any_cloud_host_recovery.sql', 'utf8'));
+  await db.exec(await readFile('supabase/migrations/20261219000100_any_cloud_profile_display.sql', 'utf8'));
   for (const role of ['anon', 'authenticated']) {
     for (const fn of ['public.any_cloud_device(text,text,jsonb)', 'public.any_cloud_login(text,text,uuid,text)',
       'public.any_cloud_device_pair(text,text,jsonb)', 'public.any_cloud_host_security(text,text,jsonb)']) {
@@ -104,6 +105,14 @@ try {
         grants.set(code, { challenge: url.searchParams.get('code_challenge'), provider });
         redirect.searchParams.set('code', code);
         return res.writeHead(302, { Location: redirect.href }).end();
+      }
+      if (req.method === 'GET' && url.pathname.startsWith('/auth/v1/admin/users/')) {
+        if (req.headers.apikey !== 'local-service' || req.headers.authorization !== 'Bearer local-service') return reply(res, {}, 403);
+        const uid = decodeURIComponent(url.pathname.slice('/auth/v1/admin/users/'.length));
+        if (uid === linkedUser) {
+          return reply(res, { id: linkedUser, email: linkedEmail, user_metadata: { full_name: 'Backfilled User' } });
+        }
+        return reply(res, { error: 'not_found' }, 404);
       }
       const data = await body(req);
       const name = req.url.split('/').at(-1);
@@ -141,7 +150,9 @@ try {
         if (!grant || challengeFor(data.code_verifier) !== grant.challenge) return reply(res, { code: 'bad_code_verifier' }, 400);
         grants.delete(data.auth_code);
         return reply(res, { access_token: 'supabase-access', refresh_token: 'supabase-refresh', user: {
-          id: linkedUser, email: grant.provider + '@different.test', app_metadata: { provider: grant.provider },
+          id: linkedUser, email: grant.provider + '@different.test',
+          user_metadata: { full_name: 'Linked Tester' },
+          app_metadata: { provider: grant.provider },
         } });
       }
       if (req.url === '/realtime/v1/api/broadcast') {
@@ -463,6 +474,15 @@ runpy.run_path('roundtable.py', run_name='__main__')
     assert.ok((await client.call('devices')).devices.some(device => !device.current));
   }
   await oauthLogin(second, 'google');
+  const googleSession = await second.call('session');
+  assert.equal(googleSession.email, 'google@different.test');
+  assert.equal(googleSession.display_name, 'Linked Tester');
+  assert.equal(googleSession.supabase_subject, undefined);
+  await db.query('update any_cloud.accounts set email = null, display_name = null where id = $1', [cloudAccount]);
+  const backfilledSession = await second.call('session');
+  assert.equal(backfilledSession.email, linkedEmail);
+  assert.equal(backfilledSession.display_name, 'Backfilled User');
+  assert.equal(backfilledSession.supabase_subject, undefined);
   await oauthLogin(third, 'azure');
   assert.ok((await third.call('logout')).ok);
   await oauthLogin(third, 'github');
