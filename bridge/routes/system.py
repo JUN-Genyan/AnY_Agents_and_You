@@ -245,6 +245,8 @@ def server_info(self: "Handler", path, qs):
             "tailscale_serve_url": net["tailscale_serve_url"],
             "preferred_public_base": net["preferred_public_base"],
             "network_mode": net["mode"],
+            "cloud_relay": net.get("cloud_relay"),
+            "cloud_relay_ready": bool(net.get("cloud_relay_ready")),
             "device_ttl_seconds": net["device_ttl_seconds"],
             "device_ttl_options": net["device_ttl_options"],
             "custom_base_url": net["custom_base_url"],

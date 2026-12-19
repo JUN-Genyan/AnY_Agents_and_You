@@ -142,10 +142,22 @@ def _client_ip(self: "Handler"):
 
 
 def _network_snapshot(self: "Handler"):
+    from . import cloud_account, cloud_relay
+    signed_in = cloud_account.is_signed_in()
+    cfg = network_settings.load()
+    legacy_opt_in = (
+        signed_in
+        and cfg["mode"] == network_settings.DEFAULT_MODE
+        and not cfg.get("mode_explicit")
+        and cloud_account.session_consent_version() != network_settings.RELAY_CONSENT_VERSION
+    )
     snapshot = network_settings.snapshot(
         lan_url=getattr(self.server, "lan_url", None),
         tailscale_url=getattr(self.server, "tailscale_url", None),
         tailscale_serve_url=getattr(self.server, "tailscale_serve_url", None),
+        relay_status=cloud_relay.status(),
+        cloud_signed_in=signed_in,
+        legacy_relay_opt_in=legacy_opt_in,
     )
 
     snapshot.update(device_ttl_seconds=devices.DEVICE_TTL,
@@ -159,10 +171,13 @@ def _remote_blocked(self: "Handler"):
 
 
 def _default_remote_base(self: "Handler"):
+    from . import cloud_account, cloud_relay
     return network_settings.preferred_public_base(
         lan_url=getattr(self.server, "lan_url", None),
         tailscale_url=getattr(self.server, "tailscale_url", None),
         tailscale_serve_url=getattr(self.server, "tailscale_serve_url", None),
+        relay_url=cloud_relay.public_url(),
+        cloud_signed_in=cloud_account.is_signed_in(),
     )
 
 
@@ -219,7 +234,7 @@ def authorize_write(self: "Handler", path: str) -> bool:
                 "/api/devices/workers/create", "/api/devices/workers/revoke",
                 "/api/agents/guest-runner", "/api/agents/transfer", "/api/agents/accept-transfer",
                 "/api/devices/cloud/bind", "/api/devices/cloud/recover",
-                "/api/discovery/connect", "/api/discovery/prepare", "/api/settings/connection", "/api/settings/network", "/api/settings/app", "/api/settings/app/reset", "/api/data/export",
+                "/api/discovery/connect", "/api/discovery/prepare", "/api/settings/connection", "/api/settings/network", "/api/settings/network/relay/reconnect", "/api/settings/app", "/api/settings/app/reset", "/api/data/export",
                 "/api/contacts/key", "/api/claims/release", "/api/claims/mine"} and not self._is_host_owner():
         self._json(403, {"error": "请在运行 AnY 的电脑上进行此操作"})
         return False

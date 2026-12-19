@@ -392,5 +392,117 @@ class CloudRelayClientTests(unittest.TestCase):
             relay.close()
 
 
+class NetworkSettingsRelayStateTests(unittest.TestCase):
+    def setUp(self):
+        from bridge import network_settings
+        self.ns = network_settings
+        p = Path(DATA) / "network_settings.json"
+        p.unlink(missing_ok=True)
+
+    def test_2a_auto_activate_and_legacy_opt_in_and_logout_rules(self):
+        # 1. Untouched default + new 2026-12-relay consent -> auto-activates cloud_relay (mode_explicit=False)
+        self.assertTrue(self.ns.auto_activate_on_login("2026-12-relay"))
+        cfg = self.ns.load()
+        self.assertEqual(cfg["mode"], "cloud_relay")
+        self.assertFalse(cfg["mode_explicit"])
+
+        # Signing out from auto-activated cloud_relay reverts to direct
+        after_out = self.ns.handle_sign_out()
+        self.assertEqual(after_out["mode"], "direct")
+        self.assertFalse(after_out["mode_explicit"])
+
+        # 2. Review Focus #5: legacy signed-in user (no consent or 2026-11-test) MUST NOT auto-activate
+        self.assertFalse(self.ns.auto_activate_on_login("2026-11-test"))
+        self.assertFalse(self.ns.auto_activate_on_login(""))
+        self.assertEqual(self.ns.load()["mode"], "direct")
+
+        snap_legacy = self.ns.snapshot(
+            lan_url="http://192.168.1.10:8766",
+            cloud_signed_in=True,
+            legacy_relay_opt_in=True,
+        )
+        self.assertTrue(snap_legacy["legacy_relay_opt_in"])
+        self.assertTrue(snap_legacy["cloud_relay_ready"])
+        relay_mode = next(m for m in snap_legacy["modes"] if m["id"] == "cloud_relay")
+        self.assertTrue(relay_mode["available"])
+        self.assertNotIn("端到端加密", relay_mode["desc"])
+        self.assertIn("TLS", relay_mode["desc"])
+
+        # 3. Explicit local_only / custom_domain / direct is never overridden on login
+        self.ns.save(mode="local_only")
+        self.assertFalse(self.ns.auto_activate_on_login("2026-12-relay"))
+        self.assertEqual(self.ns.load()["mode"], "local_only")
+
+        self.ns.save(mode="direct")
+        self.assertTrue(self.ns.load()["mode_explicit"])
+        self.assertFalse(self.ns.auto_activate_on_login("2026-12-relay"))
+        self.assertEqual(self.ns.load()["mode"], "direct")
+
+        # 4. Explicit cloud_relay requires signed-in cloud account; sign-out stays cloud_relay with empty base (no LAN leak)
+        with self.assertRaises(self.ns.NetworkSettingsError):
+            self.ns.save(mode="cloud_relay", cloud_signed_in=False)
+        saved = self.ns.save(mode="cloud_relay", cloud_signed_in=True)
+        self.assertEqual(saved["mode"], "cloud_relay")
+        self.assertTrue(saved["mode_explicit"])
+
+        # Signed in with relay URL -> preferred_public_base uses relay URL
+        self.assertEqual(
+            self.ns.preferred_public_base(
+                lan_url="http://192.168.1.10:8766",
+                relay_url="https://a7k9m2p4x8q1.35-236-170-212.sslip.io",
+                cloud_signed_in=True,
+            ),
+            "https://a7k9m2p4x8q1.35-236-170-212.sslip.io",
+        )
+        # Signed out from explicit cloud_relay -> keeps mode="cloud_relay" and preferred_public_base == ""
+        after_explicit_out = self.ns.handle_sign_out()
+        self.assertEqual(after_explicit_out["mode"], "cloud_relay")
+        self.assertEqual(
+            self.ns.preferred_public_base(
+                lan_url="http://192.168.1.10:8766",
+                relay_url="https://a7k9m2p4x8q1.35-236-170-212.sslip.io",
+                cloud_signed_in=False,
+            ),
+            "",
+        )
+
+    def test_http_network_settings_cloud_relay_and_reconnect_routes(self):
+        srv = web.ExclusiveServer(("127.0.0.1", 0), web.Handler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            def _req(method: str, path: str, data=None):
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                headers = {"X-RT-Token": web.RT_TOKEN, "Content-Type": "application/json"}
+                body = json.dumps(data).encode("utf-8") if data is not None else None
+                conn.request(method, path, body=body, headers=headers)
+                resp = conn.getresponse()
+                raw = resp.read()
+                conn.close()
+                return resp.status, json.loads(raw.decode("utf-8"))
+
+            with patch.object(cloud_account, "is_signed_in", return_value=False):
+                st, payload = _req("POST", "/api/settings/network", {"mode": "cloud_relay"})
+                self.assertEqual(st, 400, payload)
+
+            with patch.object(cloud_account, "is_signed_in", return_value=True), \
+                 patch.object(cloud_relay, "refresh", return_value=None), \
+                 patch.object(cloud_relay, "reconnect", return_value=cloud_relay.status()) as rec_mock:
+                st, payload = _req("POST", "/api/settings/network", {"mode": "cloud_relay"})
+                self.assertEqual(st, 200, payload)
+                self.assertEqual(payload["network"]["mode"], "cloud_relay")
+                st_r, payload_r = _req("POST", "/api/settings/network/relay/reconnect", {})
+                self.assertEqual(st_r, 200, payload_r)
+                rec_mock.assert_called_once()
+                st_i, info = _req("GET", "/api/server/info")
+                self.assertEqual(st_i, 200)
+                self.assertTrue(info["cloud_relay_ready"])
+                self.assertIn("cloud_relay", info)
+                _req("POST", "/api/settings/network", {"mode": "direct"})
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -392,9 +392,22 @@ class RemoteListeners:
 
 
 def _serve_core(srv, url, *, headless):
-    from . import cloud_account, cloud_host, detached_jobs
+    from . import cloud_account, cloud_host, cloud_relay, detached_jobs
     cloud_stop = threading.Event()
+
+    def _on_cloud_event(event: str, info: dict) -> None:
+        if event == "login":
+            network_settings.auto_activate_on_login(str(info.get("consent_version") or ""))
+        elif event in ("logout", "expired"):
+            network_settings.handle_sign_out()
+        listeners = getattr(srv, "remote_listeners", None)
+        if listeners is not None:
+            listeners.refresh()
+        cloud_relay.refresh()
+
+    cloud_account.set_relay_hook(_on_cloud_event)
     common.context_thread(target=cloud_host.monitor, args=(cloud_stop,), daemon=True, name="cloud-host-security").start()
+    cloud_relay.start(srv.server_port, cloud_stop)
     if owner_lifecycle_enabled():
         from .owner_lifecycle import OwnerLifecycle
         drain = os.environ.get("ROUNDTABLE_NATIVE_LAUNCH") == "1"

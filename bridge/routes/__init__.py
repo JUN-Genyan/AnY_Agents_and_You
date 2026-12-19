@@ -65,6 +65,7 @@ POST = {
     "/api/data/export": system.post_data_export,
     "/api/settings/app": system.post_settings_app,
     "/api/settings/network": devices.post_settings_network,
+    "/api/settings/network/relay/reconnect": devices.post_settings_network_relay_reconnect,
     "/api/devices/management-keys": devices.post_devices_management_keys,
     "/api/devices/cloud/bind": devices.post_devices_cloud_bind,
     "/api/devices/cloud/recover": devices.post_devices_cloud_bind,

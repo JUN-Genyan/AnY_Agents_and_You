@@ -13,6 +13,7 @@ LOCK = threading.RLock()
 
 NETWORK_MODES = ("local_only", "direct", "custom_domain", "cloud_relay")
 DEFAULT_MODE = "direct"
+RELAY_CONSENT_VERSION = "2026-12-relay"
 
 _DEFAULT_HOST_RE = re.compile(r"^(laptop|desktop|win|windows|pc|macbook|imac|mbp)-[a-z0-9_-]+$", re.I)
 
@@ -65,24 +66,41 @@ def load() -> dict:
             custom = clean_base_url(raw.get("custom_base_url"))
         except NetworkSettingsError:
             custom = ""
+        mode_explicit_raw = raw.get("mode_explicit")
+        mode_explicit = mode_explicit_raw if isinstance(mode_explicit_raw, bool) else (mode != DEFAULT_MODE)
         return {
             "mode": mode,
             "custom_base_url": custom,
-            "cloud_relay_ready": False,
+            "mode_explicit": mode_explicit,
+            "cloud_relay_ready": True,
         }
 
 
-def save(*, mode: str | None = None, custom_base_url: str | None = None) -> dict:
+def save(
+    *,
+    mode: str | None = None,
+    custom_base_url: str | None = None,
+    mode_explicit: bool = True,
+    cloud_signed_in: bool | None = None,
+) -> dict:
     with LOCK:
         current = load()
         next_mode = current["mode"]
+        next_explicit = bool(current.get("mode_explicit"))
         if mode is not None:
             candidate = str(mode).strip().lower()
             if candidate not in NETWORK_MODES:
                 raise NetworkSettingsError(400, "无效的网络模式，可选：local_only、direct、custom_domain、cloud_relay")
             if candidate == "cloud_relay":
-                raise NetworkSettingsError(400, "AnY 加密云中继尚未开放，当前请先选择「仅本机」或「私有网络 / 自建部署」")
+                if cloud_signed_in is None:
+                    from . import cloud_account
+                    signed_in = cloud_account.is_signed_in()
+                else:
+                    signed_in = bool(cloud_signed_in)
+                if not signed_in:
+                    raise NetworkSettingsError(400, "请先登录 AnY 云账号后再开启云中继")
             next_mode = candidate
+            next_explicit = bool(mode_explicit)
         next_custom = current["custom_base_url"]
         if custom_base_url is not None:
             next_custom = clean_base_url(custom_base_url)
@@ -91,10 +109,32 @@ def save(*, mode: str | None = None, custom_base_url: str | None = None) -> dict
         data = {
             "mode": next_mode,
             "custom_base_url": next_custom,
+            "mode_explicit": next_explicit,
         }
         os.makedirs(common.LOG_DIR, exist_ok=True)
         write_json(_path(), data)
-        return {**data, "cloud_relay_ready": False}
+        return {**data, "cloud_relay_ready": True}
+
+
+def auto_activate_on_login(consent_version: str) -> bool:
+    """Auto-enable cloud_relay only for fresh consent logins when user hasn't locked a mode."""
+    if str(consent_version or "").strip() != RELAY_CONSENT_VERSION:
+        return False
+    with LOCK:
+        current = load()
+        if current["mode"] != DEFAULT_MODE or current["mode_explicit"]:
+            return False
+        save(mode="cloud_relay", mode_explicit=False, cloud_signed_in=True)
+        return True
+
+
+def handle_sign_out() -> dict:
+    """Revert auto-activated cloud_relay back to direct; preserve explicit cloud_relay choice."""
+    with LOCK:
+        current = load()
+        if current["mode"] == "cloud_relay" and not current["mode_explicit"]:
+            return save(mode=DEFAULT_MODE, mode_explicit=False)
+        return current
 
 
 def preferred_public_base(
@@ -102,12 +142,18 @@ def preferred_public_base(
     lan_url: str | None = None,
     tailscale_url: str | None = None,
     tailscale_serve_url: str | None = None,
+    relay_url: str | None = None,
+    cloud_signed_in: bool | None = None,
     settings: dict | None = None,
 ) -> str:
     cfg = settings if isinstance(settings, dict) else load()
     mode = cfg.get("mode") or DEFAULT_MODE
     if mode == "local_only":
         return ""
+    if mode == "cloud_relay":
+        if cloud_signed_in is False:
+            return ""
+        return str(relay_url or "").rstrip("/")
     if mode == "custom_domain" and cfg.get("custom_base_url"):
         return str(cfg["custom_base_url"]).rstrip("/")
     for candidate in (tailscale_serve_url, tailscale_url, lan_url):
@@ -144,23 +190,41 @@ def snapshot(
     lan_url: str | None = None,
     tailscale_url: str | None = None,
     tailscale_serve_url: str | None = None,
+    relay_status: dict | None = None,
+    cloud_signed_in: bool = False,
+    legacy_relay_opt_in: bool = False,
 ) -> dict:
     cfg = load()
+    relay_info = dict(relay_status) if isinstance(relay_status, dict) else {
+        "enabled": False,
+        "state": "signed_out" if not cloud_signed_in else "disabled",
+        "public_url": "",
+        "slug": "",
+        "region": "",
+        "last_error": "",
+        "connected_at": 0,
+    }
+    relay_url = str(relay_info.get("public_url") or "")
     preferred = preferred_public_base(
         lan_url=lan_url,
         tailscale_url=tailscale_url,
         tailscale_serve_url=tailscale_serve_url,
+        relay_url=relay_url,
+        cloud_signed_in=cloud_signed_in,
         settings=cfg,
     )
     return {
         "mode": cfg["mode"],
+        "mode_explicit": bool(cfg.get("mode_explicit")),
         "custom_base_url": cfg["custom_base_url"],
         "preferred_public_base": preferred,
         "lan_url": lan_url,
         "tailscale_url": tailscale_url,
         "tailscale_serve_url": tailscale_serve_url,
         "hostname_hint": hostname_privacy_hint(preferred or tailscale_serve_url or tailscale_url),
-        "cloud_relay_ready": False,
+        "cloud_relay_ready": True,
+        "cloud_relay": relay_info,
+        "legacy_relay_opt_in": bool(legacy_relay_opt_in),
         "modes": [
             {
                 "id": "local_only",
@@ -182,9 +246,9 @@ def snapshot(
             },
             {
                 "id": "cloud_relay",
-                "label": "AnY 加密云中继（即将上线）",
-                "desc": "免配置直连，由中继分发无语义短链，端到端加密且不暴露主机名与 IP。",
-                "available": False,
+                "label": "AnY 加密云中继",
+                "desc": "免配置公网直连：登录云账号自动获得专属 HTTPS 入口，全程 TLS 加密转发且云端不保存任何会话与文件，不暴露设备名与内网 IP。",
+                "available": True,
             },
         ],
     }
