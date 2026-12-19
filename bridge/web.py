@@ -407,7 +407,7 @@ def _serve_core(srv, url, *, headless):
 
     cloud_account.set_relay_hook(_on_cloud_event)
     common.context_thread(target=cloud_host.monitor, args=(cloud_stop,), daemon=True, name="cloud-host-security").start()
-    cloud_relay.start(srv.server_port, cloud_stop)
+    relay_thread = cloud_relay.start(srv.server_port, cloud_stop)
     if owner_lifecycle_enabled():
         from .owner_lifecycle import OwnerLifecycle
         drain = os.environ.get("ROUNDTABLE_NATIVE_LAUNCH") == "1"
@@ -453,6 +453,8 @@ def _serve_core(srv, url, *, headless):
         _stop_runtime()
     finally:
         cloud_stop.set()
+        cloud_relay.refresh()
+        relay_thread.join(timeout=1.5)
         srv.server_close()
         srv.remote_listeners.close()
 

@@ -370,7 +370,7 @@ class CloudRelayClientTests(unittest.TestCase):
                  patch.object(cloud_account, "relay_request", side_effect=fake_relay_request), \
                  patch.object(cloud_relay, "_should_run", return_value=True), \
                  patch.object(cloud_relay, "_prewarm_public_url", return_value=None), \
-                 patch.object(cloud_relay, "_resolve_proxy", return_value=("127.0.0.1", proxy.port, "")):
+                 patch.object(cloud_relay, "_resolve_proxy", return_value=("http", "127.0.0.1", proxy.port, "")):
                 cloud_relay.start(self.local_port, stop)
                 self._wait_connected()
                 self.assertIn(f"127.0.0.1:{relay.public_port}", proxy.connect_targets)
@@ -502,6 +502,42 @@ class NetworkSettingsRelayStateTests(unittest.TestCase):
         finally:
             srv.shutdown()
             srv.server_close()
+
+    def test_security_hardening_crlf_ws_cap_https_proxy_and_sync_clear(self):
+        # Critical #3: CRLF / request-smuggling validation in REQ_HEAD
+        with self.assertRaises(ValueError):
+            cloud_relay._validate_req_head({"method": "GET", "path": "/ok HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\nGET /admin", "headers": []})
+        with self.assertRaises(ValueError):
+            cloud_relay._validate_req_head({"method": "GET\r\n", "path": "/", "headers": []})
+        with self.assertRaises(ValueError):
+            cloud_relay._validate_req_head({"method": "GET", "path": "/", "headers": [["X-Test", "val\r\nHost: 127.0.0.1"]]})
+        with self.assertRaises(ValueError):
+            cloud_relay._validate_req_head({"method": "GET", "path": "/", "headers": [["Bad Header", "val"]]})
+
+        # Important #1: Oversized WS frame (>80KiB) rejected before allocation
+        s1, s2 = socket.socketpair()
+        try:
+            ws_client = cloud_relay._WsClient(s1)
+            # Send a server WS binary frame declaring 200 KiB payload (unmasked)
+            import struct as _st
+            s2.sendall(bytes([0x82, 127]) + _st.pack("!Q", 200 * 1024))
+            with self.assertRaises(ValueError):
+                ws_client.recv_binary()
+        finally:
+            s1.close()
+            s2.close()
+
+        # Important #5: _resolve_proxy returns scheme so https:// proxies are TLS-wrapped
+        with patch.object(cloud_relay.urllib.request, "proxy_bypass", return_value=False), \
+             patch.object(cloud_relay.urllib.request, "getproxies", return_value={"https": "https://user:pw@proxy.example:8443"}):
+            resolved = cloud_relay._resolve_proxy("35-236-170-212.sslip.io", "wss")
+            self.assertEqual(resolved[:3], ("https", "proxy.example", 8443))
+
+        # Important #7: refresh() clears stable URL synchronously when signed out
+        cloud_relay._set_state(public_url="https://a7k9m2p4x8q1.35-236-170-212.sslip.io", slug=SLUG)
+        with patch.object(cloud_account, "is_signed_in", return_value=False):
+            cloud_relay.refresh()
+            self.assertEqual(cloud_relay.status()["public_url"], "")
 
 
 if __name__ == "__main__":

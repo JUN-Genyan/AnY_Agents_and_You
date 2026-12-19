@@ -21,6 +21,9 @@ const STRIP_RESP_HEADERS = new Set([
   'te', 'trailer', 'transfer-encoding', 'upgrade',
 ]);
 
+const HTTP_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const CTRL_CHAR_RE = /[\r\n\x00]/;
+
 const OFFLINE_HTML = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
   + '<title>AnY 主机离线</title>'
   + '<style>body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e6edf3;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px}'
@@ -54,8 +57,10 @@ export function createRelayServer(options) {
   const region = String(options.region || 'tw-asia-east1');
   const maxHosts = Number(options.maxHosts || 500);
   const maxStreamsPerHost = Number(options.maxStreamsPerHost || 64);
+  const maxTotalStreams = Number(options.maxTotalStreams || 1024);
   const maxBodyBytes = Number(options.maxBodyBytes || 64 * 1024 * 1024);
   const maxHeaderBytes = Number(options.maxHeaderBytes || 32 * 1024);
+  const maxUpgradesPerMin = Number(options.maxUpgradesPerMin || 60);
   const graceMs = Number(options.graceMs ?? 5 * 60 * 1000);
   const pingIntervalMs = Number(options.pingIntervalMs ?? 25_000);
   const pingTimeoutMs = Number(options.pingTimeoutMs ?? 60_000);
@@ -69,7 +74,23 @@ export function createRelayServer(options) {
   const tunnels = new Map();
   /** @type {Map<string, number>} */
   const graceUntil = new Map();
+  /** @type {Map<string, number[]>} */
+  const upgradeHits = new Map();
+  let totalStreams = 0;
   const suffix = '.' + baseDomain;
+
+  function checkUpgradeRate(ip) {
+    const now = Date.now();
+    const cutoff = now - 60_000;
+    const list = (upgradeHits.get(ip) || []).filter(ts => ts > cutoff);
+    if (list.length >= maxUpgradesPerMin) {
+      upgradeHits.set(ip, list);
+      return false;
+    }
+    list.push(now);
+    upgradeHits.set(ip, list);
+    return true;
+  }
 
   function parseSlugFromHost(host) {
     const h = normalizeHost(host);
@@ -169,15 +190,21 @@ export function createRelayServer(options) {
     }
 
     handleHttp(req, res, hostHeader) {
-      if (this.closed || this.streams.size >= maxStreamsPerHost) {
+      if (this.closed || this.streams.size >= maxStreamsPerHost || totalStreams >= maxTotalStreams) {
         res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end('{"error":"relay_busy"}');
         return;
       }
 
+      const reqPath = String(req.url || '/');
       const rawHeaders = req.rawHeaders || [];
       const forwardedHeaders = [];
-      let headerBytes = 0;
+      let headerBytes = reqPath.length;
+      if (headerBytes > maxHeaderBytes) {
+        res.writeHead(431, { 'Content-Type': 'application/json' });
+        res.end('{"error":"headers_too_large"}');
+        return;
+      }
       for (let i = 0; i + 1 < rawHeaders.length; i += 2) {
         const key = rawHeaders[i];
         const val = rawHeaders[i + 1];
@@ -198,14 +225,39 @@ export function createRelayServer(options) {
       forwardedHeaders.push(['X-Forwarded-Host', hostHeader]);
       forwardedHeaders.push(['X-Forwarded-For', clientIp]);
 
+      const reqMeta = Buffer.from(JSON.stringify({
+        method: req.method || 'GET',
+        path: reqPath,
+        headers: forwardedHeaders,
+        remote_ip: clientIp,
+        host: hostHeader,
+      }), 'utf8');
+      if (reqMeta.length > MAX_FRAME_PAYLOAD) {
+        res.writeHead(431, { 'Content-Type': 'application/json' });
+        res.end('{"error":"headers_too_large"}');
+        return;
+      }
+
       const streamId = this.nextStreamId++;
+      if (this.nextStreamId > 0xffffffff) this.nextStreamId = 1;
       const self = this;
       const pendingBody = [];
       let sendWindow = INITIAL_WINDOW;
       let reqEnded = false;
+      let reqEndSent = false;
       let reqBytes = 0;
       let respStarted = false;
+      let respStatus = 200;
+      let pendingDrainCredit = 0;
+      let drainPending = false;
       let finished = false;
+
+      function releaseStream() {
+        if (self.streams.delete(streamId)) {
+          totalStreams = Math.max(0, totalStreams - 1);
+        }
+        pendingBody.length = 0;
+      }
 
       const stream = {
         onWindowUpdate(delta) {
@@ -220,65 +272,91 @@ export function createRelayServer(options) {
           } catch {
             return stream.abort(502, 'Invalid upstream head');
           }
-          const status = Number(meta.status) || 502;
+          const status = Number(meta && meta.status);
+          if (!Number.isInteger(status) || status < 200 || status > 599) {
+            return stream.abort(502, 'Invalid upstream status');
+          }
           const pairs = Array.isArray(meta.headers) ? meta.headers : [];
-          respStarted = true;
-          const outHeaders = [];
+          const headerMap = {};
           for (const entry of pairs) {
             if (!Array.isArray(entry) || entry.length !== 2) continue;
             const k = String(entry[0]);
             const v = String(entry[1]);
-            if (STRIP_RESP_HEADERS.has(k.toLowerCase())) continue;
-            outHeaders.push([k, v]);
-          }
-          // Preserve multi-value headers (e.g. multiple Set-Cookie) via Node's array header format.
-          const headerMap = {};
-          for (const [k, v] of outHeaders) {
+            if (!HTTP_TOKEN_RE.test(k) || CTRL_CHAR_RE.test(v)) {
+              return stream.abort(502, 'Invalid upstream header');
+            }
             const lk = k.toLowerCase();
+            if (STRIP_RESP_HEADERS.has(lk)) continue;
             if (lk in headerMap) {
               headerMap[lk] = Array.isArray(headerMap[lk]) ? [...headerMap[lk], v] : [headerMap[lk], v];
             } else {
               headerMap[lk] = v;
             }
           }
-          res.writeHead(status, headerMap);
-          res.flushHeaders?.();
+          respStarted = true;
+          respStatus = status;
+          try {
+            res.writeHead(status, headerMap);
+            res.flushHeaders?.();
+          } catch {
+            stream.abort(502, 'Response write failed');
+          }
         },
         onRespBody(payload) {
-          if (finished || !respStarted) return;
-          if (!payload.length) return;
-          const ok = res.write(payload);
-          const credit = Buffer.allocUnsafe(4);
-          credit.writeUInt32BE(payload.length, 0);
-          if (ok) {
+          if (finished || !respStarted || res.destroyed) return;
+          if (!payload.length || respStatus === 204 || respStatus === 304) return;
+          let ok = false;
+          try {
+            ok = res.write(payload);
+          } catch {
+            stream.abort(502, 'Response stream error');
+            return;
+          }
+          if (ok && !drainPending) {
+            const credit = Buffer.allocUnsafe(4);
+            credit.writeUInt32BE(payload.length, 0);
             self.send(FRAME.WINDOW_UPDATE, streamId, credit);
           } else {
-            res.once('drain', () => {
-              if (!finished) self.send(FRAME.WINDOW_UPDATE, streamId, credit);
-            });
+            pendingDrainCredit += payload.length;
+            if (!drainPending) {
+              drainPending = true;
+              res.once('drain', () => {
+                drainPending = false;
+                if (finished || pendingDrainCredit <= 0) return;
+                const amount = pendingDrainCredit;
+                pendingDrainCredit = 0;
+                const credit = Buffer.allocUnsafe(4);
+                credit.writeUInt32BE(amount >>> 0, 0);
+                self.send(FRAME.WINDOW_UPDATE, streamId, credit);
+              });
+            }
           }
         },
         onRespEnd() {
           if (finished) return;
           finished = true;
-          self.streams.delete(streamId);
-          if (!respStarted) {
-            res.writeHead(502, { 'Content-Type': 'application/json' });
-            res.end('{"error":"empty_upstream_response"}');
-          } else {
-            res.end();
-          }
+          releaseStream();
+          try {
+            if (!respStarted && !res.headersSent) {
+              res.writeHead(502, { 'Content-Type': 'application/json' });
+              res.end('{"error":"empty_upstream_response"}');
+            } else if (!res.destroyed) {
+              res.end();
+            }
+          } catch {}
         },
         abort(code, msg) {
           if (finished) return;
           finished = true;
-          self.streams.delete(streamId);
-          if (!respStarted && !res.headersSent) {
-            res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-            res.end(JSON.stringify({ error: msg }));
-          } else {
-            try { res.destroy(); } catch {}
-          }
+          releaseStream();
+          try {
+            if (!respStarted && !res.headersSent && !res.destroyed) {
+              res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+              res.end(JSON.stringify({ error: msg }));
+            } else if (!res.destroyed) {
+              res.destroy();
+            }
+          } catch {}
         },
       };
 
@@ -293,22 +371,17 @@ export function createRelayServer(options) {
           self.send(FRAME.REQ_BODY, streamId, slice);
         }
         if (!finished && pendingBody.length === 0) {
-          if (reqEnded) {
+          if (reqEnded && !reqEndSent) {
+            reqEndSent = true;
             self.send(FRAME.REQ_END, streamId);
-          } else if (req.isPaused()) {
+          } else if (!reqEnded && req.isPaused()) {
             req.resume();
           }
         }
       }
 
       this.streams.set(streamId, stream);
-      const reqMeta = Buffer.from(JSON.stringify({
-        method: req.method || 'GET',
-        path: req.url || '/',
-        headers: forwardedHeaders,
-        remote_ip: clientIp,
-        host: hostHeader,
-      }), 'utf8');
+      totalStreams += 1;
       this.send(FRAME.REQ_HEAD, streamId, reqMeta);
 
       req.on('data', chunk => {
@@ -331,13 +404,16 @@ export function createRelayServer(options) {
         flushPendingReqBody();
       });
 
-      res.on('close', () => {
+      const onClientAbort = () => {
         if (!finished && !res.writableEnded) {
           finished = true;
-          self.streams.delete(streamId);
+          releaseStream();
           self.send(FRAME.STREAM_RESET, streamId);
         }
-      });
+      };
+      req.on('error', onClientAbort);
+      res.on('error', onClientAbort);
+      res.on('close', onClientAbort);
     }
   }
 
@@ -372,16 +448,24 @@ export function createRelayServer(options) {
   });
 
   publicServer.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => {});
     const host = normalizeHost(req.headers.host);
     const urlPath = String(req.url || '').split('?')[0];
     if (host !== baseDomain || urlPath !== '/v1/tunnel') {
       return rejectUpgrade(socket, 404, 'Not Found');
+    }
+    const peerIp = extractClientIp(req, trustProxy);
+    if (!checkUpgradeRate(peerIp)) {
+      return rejectUpgrade(socket, 429, 'Too Many Requests');
     }
     const auth = String(req.headers.authorization || '');
     const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
     const lease = verifyLease(token, signingSecret);
     if (!lease) {
       return rejectUpgrade(socket, 401, 'Unauthorized');
+    }
+    if (lease.reg !== region) {
+      return rejectUpgrade(socket, 403, 'Forbidden');
     }
     if (!tunnels.has(lease.slug) && tunnels.size >= maxHosts) {
       return rejectUpgrade(socket, 503, 'Service Unavailable');

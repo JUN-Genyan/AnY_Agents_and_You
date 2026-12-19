@@ -7,6 +7,7 @@ import json
 import os
 import queue
 import random
+import re
 import secrets
 import socket
 import ssl
@@ -36,9 +37,14 @@ FRAME_WINDOW_UPDATE = 0x0C
 
 HEADER_STRUCT = struct.Struct("!BII")
 MAX_FRAME_PAYLOAD = 65536
+MAX_WS_MESSAGE = 80 * 1024
 INITIAL_WINDOW = 524288
 WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _BACKOFFS = (1.0, 2.0, 5.0, 10.0, 30.0)
+_METHOD_RE = re.compile(r"^[A-Z]{1,16}$")
+_TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+_PATH_BAD_RE = re.compile(r"[\s\x00-\x1f\x7f]")
+_CTRL_VAL_RE = re.compile(r"[\r\n\x00]")
 
 _LOCK = threading.RLock()
 _WAKE = threading.Event()
@@ -98,6 +104,8 @@ def _should_run() -> bool:
 
 
 def refresh() -> None:
+    if not cloud_account.is_signed_in():
+        _clear_stable_url()
     with _LOCK:
         active = _ACTIVE_CLIENT
     if active is not None and not _should_run():
@@ -115,9 +123,10 @@ def reconnect() -> dict[str, Any]:
     return status()
 
 
-def _resolve_proxy(target_host: str, scheme: str) -> tuple[str, int, str] | None:
-    """Resolve HTTP CONNECT proxy from env vars or OS settings, honoring NO_PROXY."""
-    if target_host in ("127.0.0.1", "localhost", "::1"):
+def _resolve_proxy(target_host: str, scheme: str) -> tuple[str, str, int, str] | None:
+    """Resolve HTTP/HTTPS CONNECT proxy from env vars or OS settings, honoring NO_PROXY."""
+    host_l = target_host.lower()
+    if host_l in ("127.0.0.1", "localhost", "::1") or host_l.startswith("127."):
         return None
     try:
         if urllib.request.proxy_bypass(target_host):
@@ -139,7 +148,7 @@ def _resolve_proxy(target_host: str, scheme: str) -> tuple[str, int, str] | None
     if parsed.username is not None:
         creds = f"{unquote(parsed.username)}:{unquote(parsed.password or '')}".encode("utf-8")
         auth_header = "Basic " + base64.b64encode(creds).decode("ascii")
-    return parsed.hostname, port, auth_header
+    return parsed.scheme, parsed.hostname, port, auth_header
 
 
 def _dial_tcp(target_host: str, target_port: int, scheme: str, timeout: float = 15.0) -> socket.socket:
@@ -149,19 +158,23 @@ def _dial_tcp(target_host: str, target_port: int, scheme: str, timeout: float = 
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         return sock
 
-    proxy_host, proxy_port, auth_header = proxy
-    sock = socket.create_connection((proxy_host, proxy_port), timeout=timeout)
+    proxy_scheme, proxy_host, proxy_port, auth_header = proxy
+    raw_sock = socket.create_connection((proxy_host, proxy_port), timeout=timeout)
+    proxy_sock: socket.socket = raw_sock
     try:
-        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        raw_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        if proxy_scheme == "https":
+            proxy_ctx = ssl.create_default_context()
+            proxy_sock = proxy_ctx.wrap_socket(raw_sock, server_hostname=proxy_host)
         authority = f"[{target_host}]:{target_port}" if ":" in target_host else f"{target_host}:{target_port}"
         lines = [f"CONNECT {authority} HTTP/1.1", f"Host: {authority}"]
         if auth_header:
             lines.append(f"Proxy-Authorization: {auth_header}")
         lines.extend(["", ""])
-        sock.sendall("\r\n".join(lines).encode("latin-1"))
+        proxy_sock.sendall("\r\n".join(lines).encode("latin-1"))
         buf = b""
         while b"\r\n\r\n" not in buf and len(buf) < 16384:
-            chunk = sock.recv(4096)
+            chunk = proxy_sock.recv(4096)
             if not chunk:
                 raise OSError("Proxy closed connection during CONNECT")
             buf += chunk
@@ -169,10 +182,10 @@ def _dial_tcp(target_host: str, target_port: int, scheme: str, timeout: float = 
         parts = status_line.split()
         if len(parts) < 2 or not parts[1].startswith("2"):
             raise OSError(f"Proxy CONNECT rejected: {status_line}")
-        return sock
+        return proxy_sock
     except Exception:
         try:
-            sock.close()
+            proxy_sock.close()
         except OSError:
             pass
         raise
@@ -296,6 +309,7 @@ class _WsClient:
     def recv_binary(self) -> bytes | None:
         frag_opcode = 0
         frag_parts: list[bytes] = []
+        frag_bytes = 0
         while not self.closed:
             head = _recv_exact(self.sock, 2, self._buf)
             b0, b1 = head[0], head[1]
@@ -307,6 +321,12 @@ class _WsClient:
                 length = struct.unpack("!H", _recv_exact(self.sock, 2, self._buf))[0]
             elif length == 127:
                 length = struct.unpack("!Q", _recv_exact(self.sock, 8, self._buf))[0]
+            if opcode >= 0x08 and (not fin or length > 125):
+                self.close()
+                raise ValueError("Invalid WebSocket control frame")
+            if length > MAX_WS_MESSAGE:
+                self.close()
+                raise ValueError("WebSocket frame exceeds max size")
             mask = _recv_exact(self.sock, 4, self._buf) if masked else b""
             payload = _recv_exact(self.sock, length, self._buf) if length else b""
             if masked:
@@ -320,20 +340,36 @@ class _WsClient:
             if opcode == 0x0A:
                 continue
             if opcode == 0x00:
+                if not frag_opcode:
+                    self.close()
+                    raise ValueError("Unexpected continuation frame")
+                frag_bytes += len(payload)
+                if frag_bytes > MAX_WS_MESSAGE:
+                    self.close()
+                    raise ValueError("Fragmented WebSocket message exceeds max size")
                 frag_parts.append(payload)
                 if fin:
                     out = b"".join(frag_parts)
-                    if frag_opcode == 0x02:
-                        return out
+                    op = frag_opcode
                     frag_opcode = 0
                     frag_parts.clear()
+                    frag_bytes = 0
+                    if op == 0x02:
+                        return out
             elif opcode in (0x01, 0x02):
+                if frag_opcode:
+                    self.close()
+                    raise ValueError("Nested fragmented WebSocket message")
                 if fin:
                     if opcode == 0x02:
                         return payload
                 else:
                     frag_opcode = opcode
                     frag_parts = [payload]
+                    frag_bytes = len(payload)
+            else:
+                self.close()
+                raise ValueError(f"Unsupported WebSocket opcode {opcode}")
         return None
 
     def close(self) -> None:
@@ -365,6 +401,29 @@ def _decode_mux(raw: bytes) -> tuple[int, int, bytes]:
     if length > MAX_FRAME_PAYLOAD or len(raw) != HEADER_STRUCT.size + length:
         raise ValueError("Invalid mux frame length")
     return ftype, stream_id, raw[HEADER_STRUCT.size:]
+
+
+def _validate_req_head(meta: dict[str, Any]) -> tuple[str, str, list[tuple[str, str]]]:
+    if not isinstance(meta, dict):
+        raise ValueError("REQ_HEAD must be an object")
+    method = str(meta.get("method") or "GET").upper()
+    if not _METHOD_RE.match(method):
+        raise ValueError("Invalid HTTP method")
+    path = str(meta.get("path") or "/")
+    if not path.startswith("/") or len(path) > 16384 or _PATH_BAD_RE.search(path):
+        raise ValueError("Invalid HTTP path")
+    raw_headers = meta.get("headers") or []
+    if not isinstance(raw_headers, list):
+        raise ValueError("Invalid headers list")
+    clean_headers: list[tuple[str, str]] = []
+    for pair in raw_headers:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ValueError("Invalid header pair")
+        k, v = str(pair[0]), str(pair[1])
+        if not _TOKEN_RE.match(k) or _CTRL_VAL_RE.search(v):
+            raise ValueError("Invalid header name or value")
+        clean_headers.append((k, v))
+    return method, path, clean_headers
 
 
 class _LocalStream:
@@ -437,15 +496,10 @@ class _LocalStream:
             if self._cancelled:
                 return
 
-            method = str(self.meta.get("method") or "GET").upper()
-            path = str(self.meta.get("path") or "/")
-            headers = self.meta.get("headers") or []
+            method, path, clean_headers = _validate_req_head(self.meta)
             has_content_length = False
             req_lines = [f"{method} {path} HTTP/1.1"]
-            for pair in headers:
-                if not isinstance(pair, list) or len(pair) != 2:
-                    continue
-                k, v = str(pair[0]), str(pair[1])
+            for k, v in clean_headers:
                 lk = k.lower()
                 if lk in ("connection", "transfer-encoding"):
                     continue
@@ -649,6 +703,9 @@ class _RelayTunnel:
                     continue
                 elif ftype == FRAME_REQ_HEAD:
                     meta = json.loads(payload.decode("utf-8"))
+                    if not isinstance(meta, dict):
+                        self.send(FRAME_STREAM_RESET, stream_id)
+                        continue
                     created = _LocalStream(self, stream_id, self.local_port, meta)
                     with self._streams_lock:
                         self._streams[stream_id] = created

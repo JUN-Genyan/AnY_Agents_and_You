@@ -12,6 +12,7 @@ EnvironmentFile=/etc/any-relay/env
 ExecStart=/usr/bin/node /opt/any-relay/index.mjs
 Restart=always
 RestartSec=2
+LimitNOFILE=65536
 MemoryMax=512M
 NoNewPrivileges=true
 PrivateTmp=true

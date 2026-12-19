@@ -44,20 +44,29 @@ def _verify_device_token(self: "Handler", token):
 
 
 def _is_shared_suffix_host(raw_host: str) -> bool:
-    host = str(raw_host or "").split(",", 1)[0].strip().lower()
-    if host.startswith("["):
-        host = host.split("]", 1)[0].lstrip("[")
-    else:
-        host = host.split(":", 1)[0]
-    return host in ("sslip.io", "nip.io") or host.endswith(".sslip.io") or host.endswith(".nip.io")
+    for item in str(raw_host or "").split(","):
+        host = item.strip().lower()
+        if not host:
+            continue
+        if host.startswith("["):
+            host = host.split("]", 1)[0].lstrip("[")
+        else:
+            host = host.split(":", 1)[0]
+        host = host.rstrip(".")
+        if host in ("sslip.io", "nip.io") or host.endswith(".sslip.io") or host.endswith(".nip.io"):
+            return True
+    return False
 
 
 def _cookies(self: "Handler"):
     out = {}
-    for part in (self.headers.get("Cookie") or "").split(";"):
-        name, sep, value = part.strip().partition("=")
-        if sep and name and name not in out:
-            out[name] = value
+    headers_list = self.headers.get_all("Cookie") if hasattr(self.headers, "get_all") else None
+    cookie_lines = headers_list if headers_list else ([self.headers.get("Cookie")] if self.headers.get("Cookie") else [])
+    for line in cookie_lines:
+        for part in str(line or "").split(";"):
+            name, sep, value = part.strip().partition("=")
+            if sep and name and name not in out:
+                out[name] = value
     return out
 
 
@@ -71,8 +80,9 @@ def _device_cookie_info(self: "Handler"):
     if self._https():
         token = cookies.get("__Host-any_device") or ""
         if not token:
-            req_host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
-            if not _is_shared_suffix_host(req_host):
+            xfh = self.headers.get("X-Forwarded-Host") or ""
+            hdr_host = self.headers.get("Host") or ""
+            if not _is_shared_suffix_host(xfh) and not _is_shared_suffix_host(hdr_host):
                 token = cookies.get("any_device") or cookies.get("cojam_device") or ""
     else:
         token = cookies.get("any_device") or cookies.get("cojam_device") or ""

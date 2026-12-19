@@ -1046,6 +1046,16 @@ class DeviceHTTP(unittest.TestCase):
         html_tossed = page(headers={**https_headers, "Cookie": f"any_device={token}"})
         self.assertEqual(injected_token(html_tossed), "")
 
+        # Trailing-dot shared suffix or Host/X-Forwarded-Host mismatch must also reject bare any_device
+        html_dot = page(headers={
+            "Host": relay_host + ".",
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-Host": "custom.example.com",
+            "X-Forwarded-For": "203.0.113.5",
+            "Cookie": f"any_device={token}",
+        })
+        self.assertEqual(injected_token(html_dot), "")
+
         # Tossed attacker any_device alongside valid __Host-any_device MUST authenticate with __Host-any_device
         html_ok = page(headers={**https_headers, "Cookie": f"any_device=attacker; __Host-any_device={token}"})
         self.assertEqual(injected_token(html_ok), token)

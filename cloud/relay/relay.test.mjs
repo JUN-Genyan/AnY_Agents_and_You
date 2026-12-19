@@ -391,3 +391,75 @@ test('SSE live flush, STREAM_RESET on browser abort, and >512KiB flow-controlled
   assert.equal(bigRes.status, 200);
   assert.equal(bigRes.body.toString('utf8'), crypto.createHash('sha256').update(bigBody).digest('hex'));
 });
+
+test('security hardening: oversized JSON REQ_HEAD (431), invalid RESP_HEAD (502), region mismatch (403), single REQ_END', async t => {
+  const relay = createRelayServer({
+    baseDomain: BASE_DOMAIN,
+    signingSecret: SECRET,
+    region: 'tw-asia-east1',
+    maxHeaderBytes: 32768,
+  });
+  await relay.listen(0, 0);
+  t.after(() => relay.close());
+
+  const pubPort = relay.publicAddress().port;
+  const now = Math.floor(Date.now() / 1000);
+
+  // Important #6: Wrong region lease rejected
+  const wrongRegLease = signLease({ v: 1, slug: SLUG, acc: 'acc-1', ins: 'ins-1', reg: 'us-east1', exp: now + 300 }, SECRET);
+  await assert.rejects(() => connectWs(pubPort, '/v1/tunnel', { Authorization: `Bearer ${wrongRegLease}` }), /403/);
+
+  const lease = signLease({ v: 1, slug: SLUG, acc: 'acc-1', ins: 'ins-1', reg: 'tw-asia-east1', exp: now + 300 }, SECRET);
+  const ws = await connectWs(pubPort, '/v1/tunnel', { Authorization: `Bearer ${lease}` });
+  t.after(() => ws.close());
+
+  let reqEndCount = 0;
+  let mode = 'bad-status';
+  ws.onMux(frame => {
+    if (frame.type === FRAME.REQ_END) {
+      reqEndCount += 1;
+      if (mode === 'bad-status') {
+        ws.sendMux(FRAME.RESP_HEAD, frame.streamId, Buffer.from(JSON.stringify({ status: 999, headers: [] })));
+      } else if (mode === 'bad-header') {
+        ws.sendMux(FRAME.RESP_HEAD, frame.streamId, Buffer.from(JSON.stringify({ status: 200, headers: [['Bad\r\nName', 'v']] })));
+      } else if (mode === 'late-window') {
+        // Send late WINDOW_UPDATE after REQ_END, then complete response
+        const win = Buffer.alloc(4);
+        win.writeUInt32BE(4096, 0);
+        ws.sendMux(FRAME.WINDOW_UPDATE, frame.streamId, win);
+        setTimeout(() => {
+          ws.sendMux(FRAME.RESP_HEAD, frame.streamId, Buffer.from(JSON.stringify({ status: 200, headers: [['Content-Type', 'text/plain']] })));
+          ws.sendMux(FRAME.RESP_BODY, frame.streamId, Buffer.from('alive'));
+          ws.sendMux(FRAME.RESP_END, frame.streamId);
+        }, 30);
+      }
+    }
+  });
+
+  // Critical #1: JSON-escaped headers expanding > 64KiB must return 431 and NOT crash relay
+  const quoteVal = '"'.repeat(7000);
+  const bigHeadRes = await httpRequest({
+    port: pubPort,
+    host: `${SLUG}.${BASE_DOMAIN}`,
+    path: '/' + 'a'.repeat(4000),
+    headers: { 'X-Pad-1': quoteVal, 'X-Pad-2': quoteVal, 'X-Pad-3': quoteVal, 'X-Pad-4': quoteVal },
+  });
+  assert.equal(bigHeadRes.status, 431);
+
+  // Critical #2: Invalid RESP_HEAD status (999) & header name must return 502 and keep relay alive
+  mode = 'bad-status';
+  const rBadStatus = await httpRequest({ port: pubPort, host: `${SLUG}.${BASE_DOMAIN}`, path: '/bad-status' });
+  assert.equal(rBadStatus.status, 502);
+
+  mode = 'bad-header';
+  const rBadHdr = await httpRequest({ port: pubPort, host: `${SLUG}.${BASE_DOMAIN}`, path: '/bad-header' });
+  assert.equal(rBadHdr.status, 502);
+
+  // Important #3: Late WINDOW_UPDATE must not trigger duplicate REQ_END
+  reqEndCount = 0;
+  mode = 'late-window';
+  const rAlive = await httpRequest({ port: pubPort, host: `${SLUG}.${BASE_DOMAIN}`, path: '/ok' });
+  assert.equal(rAlive.status, 200);
+  assert.equal(rAlive.body.toString('utf8'), 'alive');
+  assert.equal(reqEndCount, 1);
+});
