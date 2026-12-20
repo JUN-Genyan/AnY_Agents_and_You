@@ -642,13 +642,13 @@ if (stage) {
         { duration: 900, easing },
       ),
     );
-    // a soft bloom on each pill as the beads arrive, rather than one hard flash
+    // Light the lettering as each signal arrives.
     for (const [index, node] of [...signalTargets.children].entries()) {
       transitions.push(node.animate(
         [
-          { boxShadow: '0 0 0 0 transparent' },
-          { boxShadow: '0 0 14px 2px currentColor', offset: .4 },
-          { boxShadow: '0 0 0 0 transparent' },
+          { textShadow: '0 1px 3px #12233d' },
+          { textShadow: '0 0 8px currentColor', offset: .4 },
+          { textShadow: '0 1px 3px #12233d' },
         ],
         { duration: 760, delay: 640 + index * 110, easing },
       ));
