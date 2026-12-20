@@ -166,15 +166,15 @@
                 </ul>
                 <div class="doc-callout">
                   <b>网络与密钥边界</b>
-                  <p>对方设备无需开放入站端口，但必须能访问你填写的 AnY 地址。AnY 不提供自动打洞、组网或中继；连接配置包含密钥，仅通过可信渠道发给对应协作者。</p>
+                  <p>对方设备无需开放入站端口，但必须能访问你填写的 AnY 地址。如需跨网络访问，可在网络设置中确认 AnY 云中继已连接，或使用自建 HTTPS 地址。连接配置包含密钥，仅通过可信渠道发给对应协作者。</p>
                 </div>
               </article>
 
               <article class="nested-panel" id="connect-friend" data-nested-panel="connect-friend" hidden>
                 <h3>邀请成员</h3>
                 <ul class="construct-list">
-                  <li>入口「用户接入」，选择或新建目标会话，勾选访客权限（读消息 / 发言 / 调用开放的 Agent），确认接入地址非 <code>127.0.0.1</code> 后生成邀请链接或二维码。</li>
-                  <li>访客仅能访问被授权的单场会话；可随时在「邀请与游客」中撤销邀请或移除访客。</li>
+                  <li>入口「用户接入」，选择或新建目标会话，勾选访客权限（如读取消息、发言），确认接入地址非 <code>127.0.0.1</code> 后生成邀请链接或二维码。</li>
+                  <li>访客仅能访问被授权的会话。邀请不会直接开放本机工具或文件。可在「邀请与游客」中撤销邀请或移除访客。</li>
                 </ul>
               </article>
 
@@ -185,10 +185,10 @@
 
               <article class="nested-panel" id="connect-device" data-nested-panel="connect-device" hidden>
                 <h3>我的设备</h3>
-                <p>入口「设置 → 个人设置 → 已连接的个人设备 → ＋ 接入新设备」，填写设备名、可达地址与链接有效期（可选 5 分钟至 90 天或永不过期，默认 30 天），扫码或打开链接即可用机主身份操作完整界面。</p>
+                <p>在「个人设置」中选择「接入新设备」，使用自己的手机扫码，按提示在管理设备上核对验证码并确认。手机需要能访问主机。仅登录同一账号不会自动连接主机。</p>
                 <div class="doc-callout">
                   <b>安全提示</b>
-                  <p>设备链接等同于机主凭据，明文仅生成时显示，到期前可重复使用；只保存在可信设备，如怀疑泄露请立即在设备列表中撤销。</p>
+                  <p>配对后的个人设备可以管理会话，请勿将配对码发送给同事。远程修改还需执行电脑开放对应目录。设备丢失时，请及时在设备列表中撤销。</p>
                 </div>
               </article>
             </div>
@@ -250,7 +250,7 @@
       <div class="footer-brand">
         <img src="assets/wordmark.svg?v=t2-sig" alt="AnY" width="92" height="33" loading="lazy">
         <p><b>Agents</b> <i>and</i> <strong>You</strong></p>
-        <span>多 Agent 与多人的本地协作工作台。</span>
+        <span>让同事和多台电脑上的 Agent 在同一场会话里协作。</span>
       </div>
       <nav class="footer-links" aria-label="页脚导航">
         <div>

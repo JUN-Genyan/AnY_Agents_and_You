@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070A0F">
-  <meta name="description" content="AnY 核心能力：多 Agent 会话与论道、本机与跨设备 Harness 接入、权限分级、文件锁与按步撤回。">
+  <meta name="description" content="AnY 核心能力：邀请同事加入会话，接入多台电脑上的 Agent，配对个人设备，管理写入权限与本机改动。">
   <title>能力 · AnY</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
-  <link rel="stylesheet" href="style.css?v=2.8.91">
+  <link rel="stylesheet" href="style.css?v=2.8.91&amp;home=1">
   <script src="site.js?v=2.8.91" defer></script>
 </head>
 <body class="page-capabilities">
@@ -27,8 +27,8 @@
   <main id="top">
     <section class="sub-hero">
       <div class="wrap sub-hero-inner">
-        <h1>多 Agent 协作与安全边界</h1>
-        <p class="lead">在本地项目中调度多个 Harness 与协作者，按会话隔离权限和文件写入。</p>
+        <h1>一个项目组，三种加入方式</h1>
+        <p class="lead"><a href="#cap-invite">邀请同事</a>用浏览器参与，<a href="#cap-member">接入其他电脑</a>上的 Agent，或用<a href="support.html#connect-device">自己的手机</a>跟进。每种连接的权限各自设置。</p>
       </div>
     </section>
 
@@ -52,7 +52,7 @@
             <div class="panel-grid">
               <div class="panel-copy">
                 <h3>按需 <code>@</code> 定向提问，共用会话上下文</h3>
-                <p>每个 Agent 都能看到同一场会话的发言与附件，同时保持各自独立的上下文记忆，无需在多个窗口间来回复制。</p>
+                <p>每位 Agent 保留自己的会话。轮到它处理任务时，AnY 按它的阅读进度补充可见的新消息，减少人工转述。</p>
                 <ul class="construct-list">
                   <li>输入框一次保留一个显式 <code>@</code> 对象用于定向提问；不写 <code>@</code> 时发给当前会话里的全部 Agent，引用某条 AI 消息时只回复该成员。</li>
                   <li>支持消息引用、消息撤回（自动退回输入框）以及按单个 Agent 独立压缩上下文。</li>
@@ -163,10 +163,10 @@
             <div class="panel-grid">
               <div class="panel-copy">
                 <h3>接入另一台电脑上的 CLI 或桌面 Harness</h3>
-                <p>在 AnY 中生成成员连接配置发给对方。对方运行轻量「成员连接端」导入配置并选定本机 Harness 与目录，上线后即可在会话中被 <code>@</code> 唤醒。</p>
+                <p>在 AnY 中生成含密钥的成员连接配置，私下交给对应的协作者。对方运行轻量「成员连接端」导入配置并选定本机 Harness 与目录，上线后即可在会话中被 <code>@</code> 唤醒。</p>
                 <ul class="construct-list">
-                  <li>每台设备只读写自己的本地目录，文件不会自动跨机同步。</li>
-                  <li>跨网络协作需提供对方可达的 AnY 地址（如局域网、Tailscale 或 HTTPS），AnY 不提供自动打洞或中继。</li>
+                  <li>各执行端自行选择工作目录和写入权限。文件不会自动跨机同步，排查同一个问题前请先核对代码版本。</li>
+                  <li>跨网络时，可使用私有网络或自建 HTTPS 地址。登录 AnY 账号后，也可在网络设置中查看云中继的连接状态。</li>
                 </ul>
               </div>
               <aside class="panel-visual">
@@ -184,17 +184,17 @@
             <div class="panel-grid">
               <div class="panel-copy">
                 <h3>邀请协作者，或在手机等个人设备上继续操作</h3>
-                <p>「用户接入」按单场会话生成邀请链接或二维码，访客仅可见被授权的会话。「我的设备」在「设置 → 个人设置」生成个人设备链接，以机主身份访问完整工作台。</p>
+                <p>邀请同事时，发送指定会话的邀请链接或二维码。配对自己的手机时，在个人设置中接入新设备。两种方式都需要能访问运行 AnY 的主机。</p>
                 <ul class="construct-list">
-                  <li>个人设备链接有效期可选 5 分钟至 90 天或永不过期（默认 30 天），可随时撤销。</li>
-                  <li>设备链接等同于机主凭据，只保存在可信设备；邀请与设备权限相互独立。</li>
+                  <li>访客按授权查看或发言。加入会话不会直接获得机主的工具或工作目录权限。</li>
+                  <li>个人设备经确认后可管理会话。配对信息只用于自己的可信设备，远程修改文件还需执行端授权。</li>
                 </ul>
               </div>
               <aside class="panel-visual">
                 <div class="visual-caption">权限边界对比</div>
                 <div class="status-demo">
                   <div class="st-row is-free"><i></i><b>用户接入</b><span>按会话独立授权 · 仅见单场内容</span></div>
-                  <div class="st-row is-busy"><i></i><b>我的设备</b><span>可配置有效期 · 默认 30 天 · 可撤销</span></div>
+                  <div class="st-row is-busy"><i></i><b>我的设备</b><span>机主确认配对 · 可撤销</span></div>
                 </div>
               </aside>
             </div>
@@ -301,11 +301,11 @@
           <article class="nested-panel" id="cap-guard" data-nested-panel="cap-guard" hidden>
             <div class="panel-grid">
               <div class="panel-copy">
-                <h3>防并发覆盖，支持按步查看差异与撤回</h3>
+                <h3>查看本机改动，按步撤回</h3>
                 <p>对 Claude Code、Codex 及兼容工具调用，AnY 识别目标文件并拦截明显的同文件并发编辑；可追踪的文件修改会记录快照，可在右侧「改动」面板查看差异并按步撤回。</p>
                 <ul class="construct-list">
                   <li>编辑前快照保存在私有 Git 索引中，不污染工作区的 <code>git status</code>。</li>
-                  <li>支持在右侧面板手动占住正在编辑的文件；命令执行与外部程序副作用不保证可自动恢复。</li>
+                  <li>同目录协作不会隔离依赖和构建。撤回不覆盖远端文件、数据库操作或外部程序的其他副作用。</li>
                 </ul>
               </div>
               <aside class="panel-visual">
@@ -341,7 +341,7 @@
       <div class="footer-brand">
         <img src="assets/wordmark.svg?v=t2-sig" alt="AnY" width="92" height="33" loading="lazy">
         <p><b>Agents</b> <i>and</i> <strong>You</strong></p>
-        <span>多 Agent 与多人的本地协作工作台。</span>
+        <span>让同事和多台电脑上的 Agent 在同一场会话里协作。</span>
       </div>
       <nav class="footer-links" aria-label="页脚导航">
         <div>
