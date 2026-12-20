@@ -25,6 +25,8 @@ if (topbar) {
     '对齐目标', '一起看看', '等等看这里', '按步撤回',
   ];
   const ctx = canvas.getContext('2d');
+  const heroCopy = document.querySelector('.hero-copy');
+  const heroDemo = document.querySelector('.hero-art');
   let drops = [];
   let clusters = [];
   let width = 0;
@@ -37,6 +39,16 @@ if (topbar) {
   try { paused = sessionStorage.getItem('any-signal-paused') === 'yes'; } catch {}
 
   function pickClusters() {
+    // Favor the open gutters so the streams don't compete with the copy.
+    if (heroCopy && heroDemo) {
+      const copy = heroCopy.getBoundingClientRect();
+      const demo = heroDemo.getBoundingClientRect();
+      const gutter = demo.left - copy.right;
+      clusters = gutter > 0
+        ? [copy.left / 2, copy.right + gutter * .28, copy.right + gutter * .72, (demo.right + width) / 2]
+        : [width * .82, width * .94];
+      return;
+    }
     const clusterCount = width < 640 ? 2 : 3;
     clusters = Array.from({ length: clusterCount }, () => (0.1 + Math.random() * 0.8) * width);
   }
@@ -44,7 +56,7 @@ if (topbar) {
   function pickDropX(startY, prewarm, excludeIndex) {
     const pad = 18;
     const usable = Math.max(40, width - pad * 2);
-    const spread = width < 640 ? 64 : 120;
+    const spread = heroCopy ? Math.min(72, width * .08) : (width < 640 ? 64 : 120);
     let chosen = pad + Math.random() * usable;
 
     for (let attempt = 0; attempt < 5; attempt++) {
