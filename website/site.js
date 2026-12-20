@@ -25,8 +25,6 @@ if (topbar) {
     '对齐目标', '一起看看', '等等看这里', '按步撤回',
   ];
   const ctx = canvas.getContext('2d');
-  const heroCopy = document.querySelector('.hero-copy');
-  const heroDemo = document.querySelector('.hero-art');
   let drops = [];
   let clusters = [];
   let width = 0;
@@ -39,16 +37,6 @@ if (topbar) {
   try { paused = sessionStorage.getItem('any-signal-paused') === 'yes'; } catch {}
 
   function pickClusters() {
-    // Favor the open gutters so the streams don't compete with the copy.
-    if (heroCopy && heroDemo) {
-      const copy = heroCopy.getBoundingClientRect();
-      const demo = heroDemo.getBoundingClientRect();
-      const gutter = demo.left - copy.right;
-      clusters = gutter > 0
-        ? [copy.left / 2, copy.right + gutter * .28, copy.right + gutter * .72, (demo.right + width) / 2]
-        : [width * .82, width * .94];
-      return;
-    }
     const clusterCount = width < 640 ? 2 : 3;
     clusters = Array.from({ length: clusterCount }, () => (0.1 + Math.random() * 0.8) * width);
   }
@@ -56,7 +44,7 @@ if (topbar) {
   function pickDropX(startY, prewarm, excludeIndex) {
     const pad = 18;
     const usable = Math.max(40, width - pad * 2);
-    const spread = heroCopy ? Math.min(72, width * .08) : (width < 640 ? 64 : 120);
+    const spread = width < 640 ? 64 : 120;
     let chosen = pad + Math.random() * usable;
 
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -221,49 +209,55 @@ if (topbar) {
 const stage = document.querySelector('[data-stage]');
 if (stage) {
   const scenarios = {
-    work: {
-      mode: 'tree',
-      sources: ['小林 · 浏览器', '你 · 手机'],
-      targets: [{ name: 'Codex', role: 'Windows' }, { name: 'Claude Code', role: 'Mac' }],
-      caption: '两台电脑分别检查同一版本的导出功能。',
-      prompt: '@Codex 给 Excel 增加一个导出选项',
-      messages: [
-        ['小林', '受邀同事', '导出的表格在 Windows 上打开，中文全是乱码。'],
-        ['你', '已配对的手机', '请分别检查两台电脑上的样例，先别改代码。'],
-        ['Codex', 'Windows', '文件是 UTF-8。用 Excel 直接打开会乱码，按 UTF-8 导入就正常。'],
-        ['Claude Code', 'Mac', '这边用 Numbers 打开正常。建议保留原格式，另加 Excel 选项。'],
-      ],
-    },
     discuss: {
       mode: 'tree',
       sources: ['你', '小林', '阿哲'],
-      targets: [{ name: 'Codex' }, { name: 'Claude Code' }],
-      caption: '同事补充使用场景，负责人点名让 Agent 查影响范围。',
-      prompt: '@Claude Code 把两种用法整理到看板',
+      targets: [{ name: 'Harness 1' }, { name: 'Harness 2' }, { name: 'Harness 3' }],
+      caption: '几个人一起提问，几位 Agent 在同一场会话里接上彼此的思路。',
+      active: [],
+      prompt: '@Harness 3 帮忙补充跨设备测试。',
       messages: [
-        ['你', '负责人', '如果把默认格式改成 Excel，谁会受影响？'],
-        ['小林', '运营', '我们每天都用 Excel 看报表。'],
-        ['阿哲', '数据分析', '夜间脚本要读原始 CSV。能保留吗？'],
-        ['你', '负责人', '@Codex 帮我查一下脚本依赖哪些列。'],
+        ['你', '发起讨论', '一起看下登录流程：Harness 1 梳理入口，Harness 2 看哪里能简化。先讨论。'],
+        ['小林', '补充背景', '移动端登录走的还是旧入口，也得一起算进去。'],
+        ['Harness 1', '流程梳理', '登录和设备连接各有一套检查，我把入口整理到了看板。'],
+        ['Harness 2', '方案建议', '可以先把共用校验抽出来，让登录和设备连接各自调用。'],
       ],
     },
     debate: {
       mode: 'debate',
       sources: ['你'],
-      targets: [{ name: 'Codex' }, { name: 'Claude Code' }, { name: 'Gemini CLI' }],
-      caption: '让几位 Agent 轮流评审，最后由你决定改什么。',
-      prompt: '保留 CSV，增加 Excel 选项',
+      targets: [{ name: 'Harness 1' }, { name: 'Harness 2' }, { name: 'Harness 3' }],
+      caption: '议题抛给几位 Agent，来回交锋几轮，再把共识收拢给你。',
+      active: [],
+      prompt: '/debate 选择议题与参与者',
       messages: [
-        ['你', '评审议题', '怎么兼顾运营同事和夜间脚本？'],
-        ['Codex', '第 1 轮', '直接给 CSV 加编码标记，方便 Excel 识别。'],
-        ['Claude Code', '第 2 轮', '老脚本可能把标记读成列名的一部分。建议单独加 Excel 选项。'],
-        ['Gemini CLI', '第 3 轮', '再补一条回归测试，检查默认导出的首列名称不变。'],
+        ['你', '论道议题', '手机和电脑同时在线时，草稿该怎么保存？'],
+        ['Harness 1', '第 1 轮', '把草稿按设备保存，每台设备都可以继续上次的编辑。'],
+        ['Harness 2', '第 2 轮', '同意。还要验证切回原设备时，能找回刚才粘贴的图片。'],
+        ['Harness 3', '第 3 轮', '补一条：两台设备同时编辑时，合并要按时间戳防冲突。'],
+        ['Harness 1', '共识', '草稿按设备保存，图片恢复和合并防冲突都加进回归检查。'],
+      ],
+    },
+    work: {
+      mode: 'fanout',
+      sources: ['你'],
+      targets: [{ name: 'Harness 1', role: '后端' }, { name: 'Harness 2', role: '前端' }, { name: 'Harness 3', role: '对接' }],
+      caption: '按各自擅长分头干活，对接用户的把需求带回来，最后一步由你确认。',
+      active: [],
+      prompt: '确认后继续…',
+      messages: [
+        ['你', '发任务', '分头检查：Harness 1 测安装包启动，Harness 2 核对官网下载，Harness 3 整理内测反馈。'],
+        ['Harness 1', '后端核查', '已装好并启动，可以创建会话，也能正常退出。'],
+        ['Harness 2', '前端核对', '安装版和便携版都能下载，校验值一致。'],
+        ['Harness 3', '对接用户', '内测反馈整理成 3 条需求，已排进下周迭代。'],
+        ['系统', '等待确认', 'Harness 1 请求替换官网首页的工作台截图。'],
       ],
     },
   };
 
   const scenariosButtons = [...stage.querySelectorAll('[data-scenario]')];
   const viewButtons = [...stage.querySelectorAll('[data-stage-view]')];
+  const caps = [...stage.querySelectorAll('[data-agent-cap]')];
   const feed = stage.querySelector('[data-stage-feed]');
   const prompt = stage.querySelector('[data-stage-prompt]');
   const poster = stage.closest('[data-poster]');
@@ -441,23 +435,32 @@ if (stage) {
       wires.push(wireEl(composePath(fwd(trunk)), 'signal-trunk'));
       for (const branch of branches) wires.push(wireEl(composePath(fwd(branch.sec)), 'signal-line'));
 
-      // endpoints are staggered, so the rail zigzags seat to seat instead of
-      // running as one straight vertical line
-      const railSecs = [];
-      for (let i = 0; i < targets.length - 1; i++) {
-        railSecs.push(secLine(targets[i].x, targets[i].y, targets[i + 1].x, targets[i + 1].y));
-      }
-      wires.push(wireEl(composePath(fwd(...railSecs)), 'signal-connector'));
-      for (const target of targets) junctions.push([target.x, target.y]);
+      if (scene.mode === 'debate') {
+        // endpoints are staggered, so the rail zigzags seat to seat instead of
+        // running as one straight vertical line
+        const railSecs = [];
+        for (let i = 0; i < targets.length - 1; i++) {
+          railSecs.push(secLine(targets[i].x, targets[i].y, targets[i + 1].x, targets[i + 1].y));
+        }
+        wires.push(wireEl(composePath(fwd(...railSecs)), 'signal-connector'));
+        for (const target of targets) junctions.push([target.x, target.y]);
 
-      signalGeometry = {
-        mode: 'debate',
-        trunk,
-        branches,
-        railSecs,
-        targets,
-        midIndex: Math.floor((targets.length - 1) / 2),
-      };
+        signalGeometry = {
+          mode: 'debate',
+          trunk,
+          branches,
+          railSecs,
+          targets,
+          midIndex: Math.floor((targets.length - 1) / 2),
+        };
+      } else {
+        signalGeometry = {
+          mode: 'fanout',
+          trunk,
+          branches,
+          roles: targets.map((target, index) => scene.targets[index]?.role),
+        };
+      }
     }
 
     signalWireGroup.replaceChildren(...wires);
@@ -534,6 +537,25 @@ if (stage) {
         delay: volleyEnd + randBetween(520, 760),
         dur: randBetween(950, 1400),
       });
+    } else {
+      // fanout: division of labor - specialists in random order, the liaison reports back
+      const items = shuffled(geo.branches.map((branch, index) => ({ branch, role: geo.roles[index] })));
+      let beadIndex = 0;
+      for (const item of items) {
+        if (beadIndex >= beadCount) break;
+        // occasionally a specialist sits out a round
+        if (item.role !== '对接' && Math.random() < 0.15) continue;
+        const returning = item.role === '对接';
+        const pieces = returning
+          ? [...fwd(geo.trunk, item.branch.sec), { sec: item.branch.sec, rev: true }, { sec: geo.trunk, rev: true }]
+          : fwd(geo.trunk, item.branch.sec);
+        assignments.push({
+          bead: beadIndex++,
+          path: composeRandomPath(pieces),
+          delay: randBetween(0, 520),
+          dur: returning ? randBetween(1800, 2400) : randBetween(900, 1250),
+        });
+      }
     }
     return assignments;
   }
@@ -541,9 +563,12 @@ if (stage) {
   const replay = stage.querySelector('[data-stage-replay]');
   const light = stage.querySelector('.stage-light');
   let transitions = [];
-  const colors = new Map([
-    ['Codex', '#52c7a0'], ['Claude Code', '#ef956f'], ['Gemini CLI', '#78a7ff'],
-  ]);
+  const colors = new Map(caps.map((chip) => [
+    chip.textContent.trim(), chip.style.getPropertyValue('--dot'),
+  ]));
+  colors.set('Harness 1', '#ba6044');
+  colors.set('Harness 2', '#168066');
+  colors.set('Harness 3', '#3468cf');
 
   function renderMessage([name, status, text]) {
     const row = document.createElement('div');
@@ -570,7 +595,7 @@ if (stage) {
   }
 
   function renderScenario(key) {
-    const { messages, prompt: nextPrompt, caption: nextCaption, targets, sources } = scenarios[key];
+    const { active, messages, prompt: nextPrompt, caption: nextCaption, targets, sources } = scenarios[key];
     stage.dataset.scenarioMode = key;
     poster.dataset.scene = key;
     for (const button of scenariosButtons) {
@@ -642,13 +667,13 @@ if (stage) {
         { duration: 900, easing },
       ),
     );
-    // Light the lettering as each signal arrives.
+    // a soft bloom on each pill as the beads arrive, rather than one hard flash
     for (const [index, node] of [...signalTargets.children].entries()) {
       transitions.push(node.animate(
         [
-          { textShadow: '0 1px 3px #12233d' },
-          { textShadow: '0 0 8px currentColor', offset: .4 },
-          { textShadow: '0 1px 3px #12233d' },
+          { boxShadow: '0 0 0 0 transparent' },
+          { boxShadow: '0 0 14px 2px currentColor', offset: .4 },
+          { boxShadow: '0 0 0 0 transparent' },
         ],
         { duration: 760, delay: 640 + index * 110, easing },
       ));
@@ -1081,7 +1106,7 @@ if (docNavLinks.length && 'IntersectionObserver' in window) {
 (() => {
   if (motionPreference.matches) return;
 
-  const revealTargets = [...document.querySelectorAll('.nested-shell, .doc-card, .platform-panels')];
+  const revealTargets = [...document.querySelectorAll('.quick-start, .nested-shell, .doc-card, .platform-panels')];
   if (revealTargets.length && 'IntersectionObserver' in window) {
     const revObserver = new IntersectionObserver(
       (entries, observer) => {

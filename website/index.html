@@ -6,20 +6,15 @@
   <meta name="theme-color" content="#070A0F">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <meta name="description" content="AnY 是开源的跨设备协作工作台。邀请同事从浏览器加入，让不同电脑上的 Codex、Claude Code 等 Agent 分头执行，在同一场会话里看结果。">
-  <meta property="og:title" content="AnY · 同事和 AI 的跨设备项目组">
-  <meta property="og:description" content="同事发来一个问题，两台电脑上的 Agent 各自核查。你在手机上就能看到双方的结果。">
-  <link rel="canonical" href="https://lugen4570-hash.github.io/AnY_Agents_and_You/">
-  <meta property="og:url" content="https://lugen4570-hash.github.io/AnY_Agents_and_You/">
-  <meta property="og:type" content="website">
-  <meta property="og:locale" content="zh_CN">
-  <meta property="og:image:alt" content="AnY 桌面工作台中的项目、会话和协作看板">
+  <meta name="description" content="AnY — 多 Agent 与多人的本地协作工作台。在同一个本地项目里接入 Claude Code、Codex、Gemini CLI、OpenCode、Cursor 等 Harness，与协作者一起讨论和执行任务。">
+  <meta property="og:title" content="AnY · 本地多 Agent 协作工作台">
+  <meta property="og:description" content="在同一个本地项目里接入多个 Agent 与协作者，支持桌面端、终端 CLI 和 MCP。">
   <meta property="og:image" content="https://lugen4570-hash.github.io/AnY_Agents_and_You/assets/workspace.png">
   <meta name="twitter:card" content="summary_large_image">
-  <title>AnY · 多人、多 Agent 跨设备协作工作台</title>
+  <title>AnY — 本地多 Agent 协作工作台</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
-  <link rel="stylesheet" href="style.css?v=2.8.91&amp;home=2">
-  <script src="site.js?v=2.8.91&amp;home=3" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.8.91">
+  <script src="site.js?v=2.8.91" defer></script>
 </head>
 <body class="page-home">
   <header class="topbar">
@@ -38,38 +33,30 @@
 
   <main id="top" tabindex="-1">
     <section class="hero-stage-band" data-poster data-scene="work">
-      <div class="hero wrap" data-enter>
+      <div class="hero wrap">
         <div class="hero-copy">
-          <p class="section-kicker">AnY · 开源协作工作台</p>
-          <h1><span>同事和 AI 的</span><br><span>跨设备项目组</span></h1>
-          <p class="lead">邀请同事从浏览器加入，让不同电脑上的 Codex 和 Claude Code 分头干活。结果回到同一场会话，你用配对的手机也能跟进。</p>
+          <h1><span>和多个 Agent</span><br><span>在本地协作</span></h1>
+          <p class="lead">把 Claude Code、Codex 等 Harness 与协作者放进同一场会话。支持 Windows、macOS、终端 CLI 与 MCP。</p>
           <div class="hero-actions">
-            <a class="button primary mobile-action" href="#demo">看协作示例 <span aria-hidden="true">↓</span></a>
-            <a class="hero-secondary mobile-action" href="download.html">选择下载版本</a>
             <a class="button primary" href="downloads/AnY-Setup-2.8.91.exe" download data-dl-target="win-setup" data-guide-trigger="windows">下载 Windows 版 <span aria-hidden="true">↗</span></a>
-            <a class="hero-secondary" href="download.html#macos">macOS 版 <span aria-hidden="true">↗</span></a>
-            <a class="hero-secondary" href="download.html">更多下载与 CLI <span aria-hidden="true">↗</span></a>
+            <a class="hero-secondary" href="download.html#macos">下载 macOS 版 <span aria-hidden="true">↗</span></a>
+            <a class="hero-secondary" href="download.html">其他平台与 CLI <span aria-hidden="true">↗</span></a>
           </div>
           <dl class="hero-meta">
             <div>
-              <dt>发起项目</dt>
-              <dd>先准备一个已安装、能运行的 <a href="capabilities.html#cap-local">AI 编程工具</a>。AnY 不含模型额度。</dd>
-            </div>
-            <div>
               <dt>受邀加入</dt>
-              <dd>用浏览器打开<a href="support.html#connect-join">会话邀请链接</a>，无需安装。</dd>
+              <dd>直接用浏览器打开邀请链接，或在 AnY 联系人页点「＋ 接入」粘贴加入。</dd>
             </div>
           </dl>
         </div>
 
-        <section class="hero-art" id="demo" tabindex="-1" data-stage aria-label="同事与多台电脑上的 Agent 协作示例">
+        <section class="hero-art" data-stage aria-label="多 Agent 协作界面示例">
           <div class="stage-optics" aria-hidden="true">
             <div class="stage-light"></div>
           </div>
           <div class="signal-map" aria-hidden="true">
             <div class="signal-sources" data-signal-sources>
-              <span class="signal-node">小林 · 浏览器</span>
-              <span class="signal-node">你 · 手机</span>
+              <span class="signal-node">你</span>
             </div>
             <svg data-signal-svg aria-hidden="true">
               <defs>
@@ -94,12 +81,12 @@
             </svg>
             <div class="signal-targets" data-signal-targets>
               <span class="signal-node">Codex</span>
-              <span class="signal-node">Claude Code</span>
+              <span class="signal-node">Claude</span>
             </div>
           </div>
           <article class="stage-window">
             <div class="stage-top">
-              <div class="stage-title">项目组示例</div>
+              <div class="stage-title">AnY 会话演示</div>
               <div class="stage-tabs" role="group" aria-label="演示控制">
                 <button type="button" aria-pressed="true" data-stage-view="desktop">桌面</button>
                 <button type="button" aria-pressed="false" data-stage-view="terminal">终端</button>
@@ -109,19 +96,25 @@
 
             <div class="stage-controls">
               <div class="stage-tabs scenario-tabs" role="group" aria-label="协作模式">
-                <button type="button" aria-pressed="true" data-scenario="work">跨机排查</button>
-                <button type="button" aria-pressed="false" data-scenario="discuss">同事反馈</button>
-                <button type="button" aria-pressed="false" data-scenario="debate">方案评审</button>
+                <button type="button" aria-pressed="false" data-scenario="discuss">多方讨论</button>
+                <button type="button" aria-pressed="false" data-scenario="debate">轮流论道</button>
+                <button type="button" aria-pressed="true" data-scenario="work">干活接力</button>
+              </div>
+              <div class="stage-caps" aria-label="演示成员">
+                <span class="cap-chip is-active" data-agent-cap="antigravity" style="--dot:#8056dd"><i aria-hidden="true"></i>Antigravity</span>
+                <span class="cap-chip is-active" data-agent-cap="codex" style="--dot:#168066"><i aria-hidden="true"></i>Codex</span>
+                <span class="cap-chip is-active" data-agent-cap="claude" style="--dot:#ba6044"><i aria-hidden="true"></i>Claude</span>
+                <span class="cap-chip is-active" data-agent-cap="kimi" style="--dot:#3468cf"><i aria-hidden="true"></i>Kimi CLI</span>
               </div>
             </div>
 
-            <div class="stage-description" data-poster-caption>两台电脑分别检查同一版本的导出功能。</div>
+            <div class="stage-description" data-poster-caption>多位 Agent 并行核查，关键操作由你确认。</div>
             <div class="stage-feed" data-stage-feed aria-live="polite">
-              <noscript><p>小林报告导出的表格乱码。你让 Windows 上的 Codex 和 Mac 上的 Claude Code 分头核对，再从手机上查看两份结果。</p></noscript>
+              <noscript><p>一场会话可以在桌面和终端同时打开，成员、发言与看板由同一后台同步。</p></noscript>
             </div>
 
             <div class="stage-input">
-              <span data-stage-prompt>@Codex 给 Excel 增加一个导出选项</span>
+              <span data-stage-prompt>确认后继续…</span>
               <i aria-hidden="true">↑</i>
             </div>
           </article>
@@ -130,36 +123,29 @@
     </section>
     <section class="wrap quick-start" id="start" aria-labelledby="start-title">
       <div class="start-heading">
-        <p class="section-kicker">从一台电脑开始</p>
-        <h2 id="start-title">接入 Agent，邀请同事</h2>
-        <p>在「联系人」里点「＋ 接入」，选择本机工具，新建会话。桌面和终端共用会话与看板，谁来做、做到哪一步，大家都能跟进。</p>
+        <p class="section-kicker">桌面工作台</p>
+        <h2 id="start-title">本地工作台</h2>
+        <p>项目、会话、权限与改动记录都留在本地，桌面端与终端共用同一个后台。</p>
       </div>
       <figure class="workspace-frame">
         <div class="frame-bar" aria-hidden="true"><span><i></i><i></i><i></i></span><span>AnY · 团队协作看板</span></div>
-        <a href="assets/workspace.png" aria-label="查看桌面工作台大图">
-          <img class="workspace-preview" src="assets/workspace.png?v=t2-gui3" width="1440" height="940" loading="lazy"
+        <img class="workspace-preview" src="assets/workspace.png?v=t2-gui3" width="1440" height="940" loading="lazy"
           alt="AnY 桌面实景，左栏为项目和会话与联系人，中间为协作消息与输入栏，右侧为会议详情与看板">
-        </a>
       </figure>
       <ol class="start-links">
-        <li><a href="capabilities.html#cap-invite">
-          <strong><em>01</em>邀请同事加入会话 <span aria-hidden="true">↗</span></strong>
-          <span>发会话链接，按需开放阅读或发言权限。个人设备的配对码只留给自己。</span>
+        <li><a href="support.html#install">
+          <strong><em>01</em>安装客户端或 CLI <span aria-hidden="true">↗</span></strong>
+          <span>Windows、macOS 安装包与一行命令终端版。</span>
         </a></li>
-        <li><a href="capabilities.html#cap-member">
-          <strong><em>02</em>接入另一台电脑 <span aria-hidden="true">↗</span></strong>
-          <span>网络可达时，成员连接端让另一台电脑在自己的目录里执行任务。文件不会自动同步。</span>
+        <li><a href="capabilities.html#cap-local">
+          <strong><em>02</em>接入已有 Harness <span aria-hidden="true">↗</span></strong>
+          <span>支持本机 CLI、ACP、桌面 MCP 与跨设备成员。</span>
         </a></li>
-        <li><a href="capabilities.html#cap-guard">
-          <strong><em>03</em>看清改了哪些文件 <span aria-hidden="true">↗</span></strong>
-          <span>先讨论，再授权修改。支持的本机工具可拦截同文件并发编辑，已记录的改动可按步撤回。</span>
+        <li><a href="capabilities.html#workspace">
+          <strong><em>03</em>模式与安全边界 <span aria-hidden="true">↗</span></strong>
+          <span>讨论与干活模式、文件锁与按步撤回。</span>
         </a></li>
       </ol>
-      <div class="start-actions">
-        <a class="button primary" href="download.html">下载 AnY <span aria-hidden="true">↗</span></a>
-        <a class="hero-secondary" href="support.html#install">安装指南</a>
-        <a class="hero-secondary" href="https://github.com/lugen4570-hash/AnY_Agents_and_You">GitHub 源码 ↗</a>
-      </div>
     </section>
 
     <dialog class="install-guide-dialog" data-install-guide aria-labelledby="installGuideTitle">
@@ -185,7 +171,7 @@
       <div class="footer-brand">
         <img src="assets/wordmark.svg?v=t2-sig" alt="AnY" width="92" height="33" loading="lazy">
         <p><b>Agents</b> <i>and</i> <strong>You</strong></p>
-        <span>让同事和多台电脑上的 Agent 在同一场会话里协作。</span>
+        <span>多 Agent 与多人的本地协作工作台。</span>
       </div>
       <nav class="footer-links" aria-label="页脚导航">
         <div>
