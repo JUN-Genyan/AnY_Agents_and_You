@@ -787,7 +787,7 @@ runpy.run_path('roundtable.py', run_name='__main__')
       const hostToken = await phone.evaluate(() => localStorage.getItem('any_owner_device_token'));
       assert.ok(hostToken);
       await phone.goto(pairPage);
-      const workspaceLink = phone.getByRole('link', { name: '进入会议室' });
+      const workspaceLink = phone.getByRole('link', { name: '打开最近的主机' });
       await workspaceLink.waitFor();
       assert.equal(await workspaceLink.getAttribute('href'), phoneBase + '/');
       assert.equal(await phone.evaluate(() => localStorage.getItem('any-mobile-workspace-origin')), phoneBase);
