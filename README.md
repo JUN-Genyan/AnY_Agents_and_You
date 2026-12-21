@@ -1,5 +1,7 @@
 # AnY · Agents and You
 
+[<img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask https://DeepWiki.com" height="20"/>](https://deepwiki.com/lugen4570-hash/AnY_Agents_and_You)
+
 一个按项目组织会话的本地多 AI 与多人协作应用。你可以在同一个会话里与多个 AI（Claude Code、Codex、Gemini CLI、OpenCode、Cursor、Antigravity 等）以及受邀伙伴实时讨论、互相 `@` 分工，并在安全护栏下协作修改同一个项目。
 
 [新手使用说明](docs/QUICKSTART.md) · [联系人与外部接入](docs/CONTACTS.md) · [Agent 设置](docs/AGENT_SETTINGS.md) · [执行端与模型](docs/AGENT_EXECUTION.md) · [跨设备成员](docs/MEMBERS.md) · [接入新 AI](docs/PROVIDERS.md) · [macOS 说明](docs/MACOS.md) · [跨端版本兼容](docs/COMPATIBILITY.md)
