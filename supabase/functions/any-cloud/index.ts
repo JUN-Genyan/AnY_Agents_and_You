@@ -40,7 +40,7 @@ const pairCode = /^[a-f\d-]{72}$/i;
 const mobileEnrollment = new Set(["oauth_start", "oauth_exchange", "email_send", "email_verify"]);
 const mobileActions = new Set(["pair_check", "pair_oauth_start", "pair_oauth_exchange",
   "pair_email_send", "pair_email_verify", "pair_capabilities", "pair_session", "pair_logout",
-  "pair_devices", "pair_rename", "pair_revoke", "pair_hosts"]);
+  "pair_devices", "pair_rename", "pair_revoke", "pair_revoke_send", "pair_hosts"]);
 const encoder = new TextEncoder();
 const secret = () => crypto.randomUUID() + crypto.randomUUID();
 const json = (data: unknown, status = 200) => Response.json(data, {
@@ -129,6 +129,41 @@ async function fetchAdminSupabaseProfile(subject: string) {
   } catch {
     return null;
   }
+}
+
+async function revokeDevice(action: string, token: string, data: Obj) {
+  if (!token) return json({ error: "signed_out" }, 401);
+  if (!supabaseAuth) return json({ error: "reauth_unavailable" }, 400);
+  const id = field(data, "id");
+  if (!uuid.test(id)) return json({ error: "invalid_request" }, 400);
+  const code = field(data, "code");
+  if (action === "revoke" && !/^\d{6,10}$/.test(code)) {
+    return json({ error: "reauth_required" }, 403);
+  }
+  const check = (subject: string | null) => rpc("any_cloud_revoke_device", {
+    p_token: token, p_id: id, p_subject: subject,
+  });
+  const target = await check(null);
+  if (target.error) return json(target, target.error === "signed_out" ? 401 : 400);
+  const profile = await fetchAdminSupabaseProfile(target.subject);
+  if (!profile?.email) return json({ error: "reauth_unavailable" }, 400);
+  if (action === "revoke_send") {
+    const sent = await auth("otp", { email: profile.email, create_user: false });
+    if (sent.status === 429) return json({ error: "auth_wait" }, 429);
+    return sent.ok ? json({ ok: true }) : json({ error: "email_failed" }, 502);
+  }
+  const proof = await auth("verify", { type: "email", email: profile.email, token: code });
+  if (proof.status === 429) return json({ error: "auth_wait" }, 429);
+  if (proof.status >= 500) return json({ error: "cloud_unavailable" }, 503);
+  if (!proof.ok) return json({ error: "invalid_code" }, 400);
+  const subject = (await proof.json())?.user?.id;
+  if (typeof subject !== "string" || subject.toLowerCase() !== target.subject) {
+    return json({ error: "invalid_code" }, 400);
+  }
+  const result = await check(subject.toLowerCase());
+  if (result.error) return json(result, result.error === "signed_out" ? 401 : 400);
+  if (result.notify) await notify(result.notify);
+  return json({ ok: result.ok === true });
 }
 
 async function enrollSupabaseUser(proof: Response, installation: string, name: string, invalid: string, pairing = "") {
@@ -280,6 +315,7 @@ async function handle(req: Request) {
   const fixture = allowed && env("ANY_TEST_FIXTURES") === "1";
   if (action === "capabilities") {
     return json({ wechat: allowed && wechat, sms: allowed && sms, email: supabaseAuth,
+      device_reauth: supabaseAuth,
       oauth: supabaseAuth ? oauthProviders : [], pairing: Boolean(supabaseAuth && pairPage),
       relay: relayEnabled, relay_regions: relayEnabled ? [relayRegion] : [],
       test: !official, consent_version: consentVersion });
@@ -424,7 +460,8 @@ async function handle(req: Request) {
       p_provider: "phone-test", p_subject: proof.user.id, p_install: installation, p_label: name,
     }));
   }
-  if (!["session", "devices", "rename", "revoke", "logout", "preferences", "sync"].includes(action)) {
+  if (action === "revoke_send" || action === "revoke") return await revokeDevice(action, token, data);
+  if (!["session", "devices", "rename", "logout", "preferences", "sync"].includes(action)) {
     return json({ error: "channel_unavailable" }, 400);
   }
   if (!token) return json({ error: "signed_out" }, 401);

@@ -67,6 +67,7 @@ function reply(res, payload, code = 200) {
 const queries = {
   any_cloud_login: ['p_provider', 'p_subject', 'p_install', 'p_label'],
   any_cloud_device: ['p_action', 'p_token', 'p_data'],
+  any_cloud_revoke_device: ['p_token', 'p_id', 'p_subject'],
   any_cloud_device_pair: ['p_action', 'p_token', 'p_data'],
   any_cloud_host_security: ['p_action', 'p_token', 'p_data'],
   any_cloud_relay: ['p_action', 'p_token', 'p_data'],
@@ -81,10 +82,11 @@ try {
   await db.exec(await readFile('supabase/migrations/20261206044136_any_cloud_host_recovery.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/20261219060004_any_cloud_profile_display.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/20261219075441_any_cloud_relay.sql', 'utf8'));
+  await db.exec(await readFile('supabase/migrations/20261221092451_any_cloud_device_reauth.sql', 'utf8'));
   for (const role of ['anon', 'authenticated']) {
     for (const fn of ['public.any_cloud_device(text,text,jsonb)', 'public.any_cloud_login(text,text,uuid,text)',
       'public.any_cloud_device_pair(text,text,jsonb)', 'public.any_cloud_host_security(text,text,jsonb)',
-      'public.any_cloud_relay(text,text,jsonb)']) {
+      'public.any_cloud_relay(text,text,jsonb)', 'public.any_cloud_revoke_device(text,uuid,text)']) {
       assert.equal((await db.query('select has_function_privilege($1, $2, \'execute\') as allowed', [role, fn])).rows[0].allowed, false);
     }
   }
@@ -293,9 +295,10 @@ runpy.run_path('roundtable.py', run_name='__main__')
 
   const otherDevice = devices.devices.find(row => !row.current).id;
   const targetSession = await second.call('session');
-  assert.ok((await third.call('revoke', { id: otherDevice })).ok);
+  assert.equal((await third.call('revoke_send', { id: otherDevice })).error, 'device_unavailable');
   assert.equal((await second.call('session')).account, a.account);
-  assert.ok((await first.call('revoke', { id: otherDevice })).ok);
+  assert.equal((await first.call('revoke_send', { id: otherDevice })).error, 'reauth_unavailable');
+  assert.ok((await second.call('logout')).ok);
   assert.equal(notifications.at(-1).topic, targetSession.topic);
   assert.equal((await second.call('session')).error, 'signed_out');
   assert.equal((await second.call('capabilities')).signed_in, false);
@@ -412,7 +415,11 @@ runpy.run_path('roundtable.py', run_name='__main__')
   assert.deepEqual(await mobile('session', {}, mobileLogin.token), { ok: true });
   assert.equal((await fetch(first.base + '/api/rooms', { headers: { 'X-RT-Token': mobileLogin.token } })).status, 403);
   assert.equal((await first.call('devices')).devices.find(row => row.id === phoneInstall).name, '测试手机');
-  assert.ok((await first.call('revoke', { id: phoneInstall })).ok);
+  assert.equal((await first.call('revoke', { id: phoneInstall })).error, 'reauth_required');
+  assert.ok((await first.call('revoke_send', { id: phoneInstall })).ok);
+  assert.equal((await first.call('revoke', { id: phoneInstall, code: '99999999' })).error, 'invalid_code');
+  assert.deepEqual(await mobile('session', {}, mobileLogin.token), { ok: true });
+  assert.ok((await first.call('revoke', { id: phoneInstall, code: otp })).ok);
   assert.equal((await mobile('session', {}, mobileLogin.token)).error, 'signed_out');
   assert.equal((await first.call('session')).account, cloudAccount);
 
@@ -482,7 +489,9 @@ runpy.run_path('roundtable.py', run_name='__main__')
   const dispLease = await relayCall('relay_lease', { label: '临时电脑' }, disposableRow.token);
   assert.equal(dispLease.status, 200);
   assert.equal((await mobile('hosts', {}, standaloneLogin.token)).hosts.length, 2);
-  assert.ok((await mobile('revoke', { id: disposableInstall }, standaloneLogin.token)).ok);
+  assert.equal((await mobile('revoke', { id: disposableInstall }, standaloneLogin.token)).error, 'reauth_required');
+  assert.ok((await mobile('revoke_send', { id: disposableInstall }, standaloneLogin.token)).ok);
+  assert.ok((await mobile('revoke', { id: disposableInstall, code: otp }, standaloneLogin.token)).ok);
   assert.equal((await relayCall('relay_lease', {}, disposableRow.token)).status, 401);
   assert.equal((await relayCall('relay_heartbeat', {}, disposableRow.token)).status, 401);
   assert.equal((await mobile('hosts', {}, standaloneLogin.token)).hosts.length, 1);
@@ -490,7 +499,9 @@ runpy.run_path('roundtable.py', run_name='__main__')
   assert.ok((await mobile('email_send', otherPhone)).ok);
   const otherLogin = await mobile('email_verify', { ...otherPhone, code: otp });
   assert.equal(otherLogin.account, cloudAccount);
-  assert.ok((await mobile('revoke', { id: otherPhone.installation }, standaloneLogin.token)).ok);
+  assert.equal((await mobile('revoke', { id: otherPhone.installation, code: otp }, standaloneLogin.token)).error, 'invalid_code');
+  assert.ok((await mobile('revoke_send', { id: otherPhone.installation }, standaloneLogin.token)).ok);
+  assert.ok((await mobile('revoke', { id: otherPhone.installation, code: otp }, standaloneLogin.token)).ok);
   assert.equal((await mobile('session', {}, otherLogin.token)).error, 'signed_out');
   assert.deepEqual(await mobile('session', {}, standaloneLogin.token), { ok: true });
   assert.ok((await mobile('logout', {}, standaloneLogin.token)).ok);
@@ -558,7 +569,8 @@ runpy.run_path('roundtable.py', run_name='__main__')
   assert.ok((await third.call('logout')).ok);
   await oauthLogin(third, 'github');
   const thirdDevice = (await third.call('devices')).devices.find(row => row.current).id;
-  assert.ok((await first.call('revoke', { id: thirdDevice })).ok);
+  assert.ok((await first.call('revoke_send', { id: thirdDevice })).ok);
+  assert.ok((await first.call('revoke', { id: thirdDevice, code: otp })).ok);
   assert.equal((await third.call('preferences')).error, 'signed_out');
   assert.equal((await fetch(third.base + '/api/rooms', { headers: { 'X-RT-Token': third.token } })).status, 200);
   const unlinkedEmail = { ...consent, email: 'unlinked@example.test' };
@@ -672,6 +684,12 @@ runpy.run_path('roundtable.py', run_name='__main__')
     try {
       const pages = await Promise.all([browser.newPage(), browser.newPage()]);
       const [pageA, pageB] = pages;
+      async function verifyDeviceRevocation(page) {
+        const dialog = page.getByRole('dialog').filter({ has: page.locator('.any-dialog-btns') });
+        await dialog.getByRole('button', { name: '发送验证码', exact: true }).click();
+        await dialog.locator('.any-dialog-input').fill(otp);
+        await dialog.getByRole('button', { name: '验证并下线', exact: true }).click();
+      }
       const apiPath = '**/api/cloud/account';
       for (const [index, page] of pages.entries()) {
         await page.goto([first, second][index].base);
@@ -689,7 +707,7 @@ runpy.run_path('roundtable.py', run_name='__main__')
       const phone = await phoneContext.newPage();
       await phone.goto(pairLink);
       await phone.getByText('配对码有效，请选择登录方式。').waitFor();
-      assert.equal(await phone.getByRole('heading', { name: '会议室', exact: true }).isVisible(), false);
+      assert.equal(await phone.getByRole('heading', { name: '我的主机', exact: true }).isVisible(), false);
       assert.equal(new URL(phone.url()).hash, '');
       await phone.locator('#consent').check();
       await phone.getByLabel('设备名称', { exact: true }).fill('浏览器联调手机');
@@ -705,7 +723,7 @@ runpy.run_path('roundtable.py', run_name='__main__')
       await pairingTab.goto(anotherPair.href);
       await pairingTab.getByText('当前浏览器已有账号登录。切换账号后可继续扫码。').waitFor();
       assert.equal(await pairingTab.getByText('浏览器联调手机（当前设备）', { exact: true }).isVisible(), false);
-      assert.equal(await pairingTab.getByRole('heading', { name: '会议室', exact: true }).isVisible(), false);
+      assert.equal(await pairingTab.getByRole('heading', { name: '我的主机', exact: true }).isVisible(), false);
       await pairingTab.close();
       const newRoom = await (await fetch(first.base + '/api/rooms/new', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RT-Token': first.token },
@@ -723,14 +741,16 @@ runpy.run_path('roundtable.py', run_name='__main__')
       phone.on('request', request => {
         if (new URL(request.url()).pathname === '/api/devices/restore') restoreRequests.push(request);
       });
-      await phone.getByRole('heading', { name: '会议室', exact: true }).waitFor();
+      await phone.getByRole('heading', { name: '我的主机', exact: true }).waitFor();
+      assert.equal(await phone.getByLabel('连接链接').isVisible(), false);
+      await phone.getByText('使用连接链接', { exact: true }).click();
       await phone.getByLabel('连接链接').fill(first.base + '/unrelated');
-      await phone.getByRole('button', { name: '进入会议室' }).click();
+      await phone.getByRole('button', { name: '打开链接' }).click();
       assert.equal(await phone.getByLabel('连接链接').evaluate(input => input.validity.customError), true);
       await phone.getByLabel('连接链接').fill(hostLink.url);
       await Promise.all([
         phone.waitForURL(url => url.origin === phoneBase && url.pathname === '/enroll'),
-        phone.getByRole('button', { name: '进入会议室' }).click(),
+        phone.getByRole('button', { name: '打开链接' }).click(),
       ]);
       assert.match(await phone.locator('#address').textContent(), /目标主机/);
       assert.equal(restoreRequests.length, 0);
@@ -785,10 +805,13 @@ runpy.run_path('roundtable.py', run_name='__main__')
       await phone.goto(pairPage);
       await phone.getByText('使用其他连接链接', { exact: true }).click();
       await phone.getByLabel('连接链接').fill(roomInvite.url);
-      await phone.getByRole('button', { name: '进入会议室' }).click();
-      await phone.waitForURL(url => url.origin === phoneBase && url.searchParams.get('r') === newRoom.id);
+      await phone.getByRole('button', { name: '打开链接' }).click();
+      await phone.waitForURL(url => url.origin === phoneBase && url.pathname === '/join');
+      await phone.locator('#nameConfirm').click();
+      await phone.locator('#guestShell #title').filter({ hasText: '手机账号入口联调会议室' }).waitFor();
+      await phone.locator('#feedState').filter({ hasText: '暂无可见消息' }).waitFor();
       await pageA.getByRole('button', { name: '下线 浏览器联调手机' }).click();
-      await pageA.getByRole('button', { name: '确认下线', exact: true }).click();
+      await verifyDeviceRevocation(pageA);
       await pageA.getByText('设备已下线。').waitFor();
       assert.equal((await fetch(first.base + '/api/devices/restore', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -800,7 +823,7 @@ runpy.run_path('roundtable.py', run_name='__main__')
       await phone.getByRole('button', { name: '使用 GitHub 登录' }).click();
       await phone.getByText('此设备已登录 AnY 云账号。').waitFor();
       await phone.getByRole('heading', { name: '我的设备' }).waitFor();
-      await phone.getByText('手机浏览器（当前设备）', { exact: true }).waitFor();
+      await phone.getByText('浏览器（当前设备）', { exact: true }).waitFor();
       const previousDeviceNames = await phone.locator('#devices span').allTextContents();
       assert.ok(previousDeviceNames.length > 1);
       const otherTab = await phoneContext.newPage();
@@ -844,7 +867,7 @@ runpy.run_path('roundtable.py', run_name='__main__')
       assert.equal((await first.call('preferences')).preferences.theme, 'dark');
       await pageA.locator('[data-settings-tab="cloud"]').click();
       await pageA.locator('[data-devices] button').click();
-      await pageA.getByRole('button', { name: '确认下线', exact: true }).click();
+      await verifyDeviceRevocation(pageA);
       await pageA.getByText('设备已下线。').waitFor({ state: 'visible' });
       await pageB.evaluate(() => window.dispatchEvent(new Event('online')));
       await pageB.getByText('此设备的云账号已退出，可以继续使用本地功能。').waitFor({ state: 'visible' });

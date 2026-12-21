@@ -516,6 +516,7 @@ async function bindSettingsTab(tab) {
     const listEl = document.getElementById('personalDeviceList');
     const pendingEl = document.getElementById('personalPendingRequests');
     if (listEl && typeof fetch === 'function') {
+      let readingDevices;
       const paintPersonal = data => {
         if (typeof renderPendingLoginRequests === 'function' && pendingEl && pendingEl.isConnected) {
           renderPendingLoginRequests(pendingEl, data.pending_requests || [], {
@@ -532,11 +533,16 @@ async function bindSettingsTab(tab) {
         }
       };
       const loadPersonalDevices = async (force) => {
-        try {
-          if (!force && personalDevicesCache && Date.now() - personalDevicesCacheAt < 15000) {
-            paintPersonal(personalDevicesCache);
-            return;
-          }
+        if (readingDevices) {
+          await readingDevices;
+          if (!force || !listEl.isConnected) return;
+          if (readingDevices) return readingDevices;
+        }
+        if (!force && personalDevicesCache && Date.now() - personalDevicesCacheAt < 15000) {
+          paintPersonal(personalDevicesCache);
+          return;
+        }
+        readingDevices = (async () => {
           const response = await fetch('/api/devices', { cache: 'no-store' });
           const data = await response.json();
           if (!listEl.isConnected) return;
@@ -544,14 +550,29 @@ async function bindSettingsTab(tab) {
           personalDevicesCache = data;
           personalDevicesCacheAt = Date.now();
           paintPersonal(data);
-        } catch (error) {
-          if (listEl.isConnected) AnyDOM.error(listEl, error.message || '读取设备失败');
-        }
+        })().catch(() => {
+          if (!listEl.isConnected) return;
+          const retry = document.createElement('button');
+          retry.type = 'button';
+          retry.textContent = '重试读取设备';
+          retry.onclick = async () => {
+            retry.disabled = true;
+            await loadPersonalDevices(true);
+          };
+          const message = document.createElement('p');
+          message.className = 'hint';
+          message.setAttribute('role', 'status');
+          message.textContent = '暂时无法读取设备列表。';
+          if (personalDevicesCache) paintPersonal(personalDevicesCache);
+          else listEl.replaceChildren();
+          listEl.append(message, retry);
+        }).finally(() => { readingDevices = null; });
+        return readingDevices;
       };
       loadPersonalDevices(true);
       if (pendingEl) {
         pendingEl.refreshRequests = rows => {
-          if (!pendingEl.contains(document.activeElement) &&
+          if (!readingDevices && !pendingEl.contains(document.activeElement) &&
               JSON.stringify(rows) !== JSON.stringify(personalDevicesCache?.pending_requests || [])) {
             return loadPersonalDevices(true);
           }
@@ -639,10 +660,22 @@ async function bindSettingsTab(tab) {
             }, 2000);
           };
         };
-        fetch('/api/settings/network', {cache:'no-store'}).then(async r => {
-          if (!r.ok) throw Error();
-          showQuickCard(await r.json());
-        }).catch(() => { personalQuickCard.textContent = '无法读取网络设置，请重新打开我的设备。'; });
+        const loadQuickCard = async () => {
+          personalQuickCard.textContent = '正在读取扫码连接设置…';
+          try {
+            const response = await fetch('/api/settings/network', {cache:'no-store'});
+            if (!response.ok) throw Error();
+            showQuickCard(await response.json());
+          } catch {
+            if (!personalQuickCard.isConnected) return;
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.textContent = '重试读取连接设置';
+            retry.onclick = loadQuickCard;
+            personalQuickCard.replaceChildren('暂时无法读取扫码连接设置。 ', retry);
+          }
+        };
+        loadQuickCard();
       }
     }
   } else if (tab === 'network') {

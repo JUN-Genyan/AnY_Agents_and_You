@@ -17,6 +17,10 @@
     auth_wait: '请求过于频繁，请稍后再试。',
     channel_unavailable: '设备配对暂未开放，请稍后再试。',
     cloud_unavailable: '暂时无法连接 AnY，请检查网络后重试。',
+    reauth_required: '请先获取账号邮箱验证码。',
+    reauth_unavailable: '此账号暂时无法通过邮箱验证，未下线设备。',
+    device_unavailable: '目标设备已下线，或已不在设备列表中。',
+    signed_out: '当前设备已退出云账号，请重新登录。',
   };
   const get = id => document.getElementById(id);
   const output = get('status');
@@ -37,6 +41,13 @@
   const name = get('device-name');
   const agreed = get('consent');
   const email = get('email');
+  const revokeDialog = get('revoke-dialog');
+  const revokeCode = get('revoke-code');
+  const revokeSend = get('revoke-send');
+  const revokeSubmit = get('revoke-submit');
+  const revokeStatus = get('revoke-status');
+  const revokeCancel = get('revoke-cancel');
+  let revokeAttempt = null;
   const pairingFromLink = new URLSearchParams(location.hash.slice(1)).get('pairing');
   const callback = new URLSearchParams(location.search);
   history.replaceState(null, '', location.pathname);
@@ -154,17 +165,67 @@
         button.type = 'button';
         button.textContent = '下线';
         button.setAttribute('aria-label', '下线 ' + device.name);
-        button.onclick = () => void run(async () => {
-          const removed = await api('revoke', { id: device.id }, token);
-          if (!removed.ok) return showError(removed.error);
-          output.textContent = '设备已下线。';
-          await loadDevices();
-        });
+        button.onclick = () => {
+          revokeAttempt = { id: device.id, token };
+          get('revoke-target').textContent = device.name;
+          revokeStatus.textContent = '';
+          revokeCode.value = '';
+          revokeSend.disabled = false;
+          revokeSubmit.disabled = true;
+          revokeDialog.showModal();
+        };
         item.append(button);
       }
       list.append(item);
     }
   }
+
+  revokeDialog.onclose = () => {
+    revokeAttempt = null;
+    revokeCode.value = '';
+  };
+  revokeDialog.oncancel = event => {
+    if (revokeCancel.disabled) event.preventDefault();
+  };
+  revokeCancel.onclick = () => revokeDialog.close();
+  revokeSend.onclick = async () => {
+    const attempt = revokeAttempt;
+    if (!attempt) return;
+    revokeSend.disabled = true;
+    revokeSubmit.disabled = true;
+    revokeStatus.textContent = '正在发送验证码…';
+    const result = await api('revoke_send', { id: attempt.id }, attempt.token);
+    if (revokeAttempt !== attempt || !revokeDialog.open) return;
+    revokeSend.disabled = false;
+    if (!result.ok) {
+      revokeStatus.textContent = messages[result.error] || '暂时无法发送验证邮件。';
+      return;
+    }
+    revokeSubmit.disabled = false;
+    revokeStatus.textContent = '验证码已发送，请查收邮件。';
+    revokeCode.focus();
+  };
+  get('revoke-form').onsubmit = async event => {
+    event.preventDefault();
+    const attempt = revokeAttempt;
+    if (!attempt || revokeSubmit.disabled || attempt.token !== localStorage.getItem(keys.token)) return;
+    revokeSubmit.disabled = true;
+    revokeSend.disabled = true;
+    revokeCancel.disabled = true;
+    revokeStatus.textContent = '正在验证并下线设备…';
+    const result = await api('revoke', { id: attempt.id, code: revokeCode.value }, attempt.token);
+    revokeCancel.disabled = false;
+    if (revokeAttempt !== attempt || !revokeDialog.open) return;
+    if (!result.ok) {
+      revokeStatus.textContent = messages[result.error] || '下线失败，请稍后重试。';
+      revokeSubmit.disabled = false;
+      revokeSend.disabled = false;
+      return;
+    }
+    revokeDialog.close();
+    output.textContent = '设备已下线。';
+    await loadDevices();
+  };
 
   function workspaceUrl(value) {
     try {
@@ -248,6 +309,7 @@
   }
 
   function hideSession() {
+    if (revokeDialog.open) revokeDialog.close();
     sessionActions.hidden = true;
     accountRooms.hidden = true;
     workspaceInput.value = '';

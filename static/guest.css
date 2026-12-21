@@ -179,9 +179,7 @@ main{
 main h2{font-size:24px;font-weight:700;letter-spacing:-.5px;margin:0}
 #status{color:var(--muted);font-size:12px;margin:8px 0 0;padding-bottom:14px;border-bottom:1px solid var(--line)}
 #feed{flex:1;overflow:auto;overflow-wrap:anywhere;padding:20px 0}
-#feed:empty{display:grid;place-content:center;text-align:center}
-#feed:empty::before{content:'选择一个会话';font-size:22px;font-weight:700;color:var(--ink)}
-#feed:empty::after{content:'从左侧选择一场受邀会话，加入讨论。';font-size:13px;color:var(--muted);margin-top:8px}
+#feedState:not([hidden]){display:grid;place-content:center;text-align:center;min-height:100%;padding:16px;color:var(--muted)}
 .msg{padding:14px 16px;background:var(--paper);border:1px solid var(--line);border-radius:4px 12px 12px 4px;margin-bottom:14px}
 .msg[data-role="human"]{border-inline-start:3px solid var(--accent)}
 .msg[data-role="ai"]{border-inline-start:3px solid var(--ai-edge)}

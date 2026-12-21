@@ -7,7 +7,7 @@ from datetime import datetime
 
 from rich.text import Text
 from textual import on, work
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, OptionList, Select, Static
 from textual.widgets.option_list import Option
@@ -52,6 +52,40 @@ def account_label(state: str, caps=None) -> str:
         if label:
             return f"AnY 账号 · {label}"
     return ACCOUNT_LABELS.get(state, ACCOUNT_LABELS["unavailable"])
+
+
+class DeviceVerificationScreen(ModalScreen):
+    BINDINGS = [("escape", "cancel", "取消")]
+    DEFAULT_CSS = """
+    DeviceVerificationScreen { align: center middle; }
+    DeviceVerificationScreen > Vertical {
+        width: 56; max-width: 94%; height: auto; padding: 1 2;
+        background: $surface; border: solid $panel;
+    }
+    DeviceVerificationScreen Horizontal { height: auto; }
+    """
+
+    def compose(self):
+        with Vertical():
+            yield Static("验证码已发送到账号邮箱。")
+            yield Input(placeholder="邮箱验证码", password=True, max_length=10, id="revoke-code")
+            with Horizontal():
+                yield Button("验证并下线", id="revoke-confirm", variant="error")
+                yield Button("取消", id="revoke-cancel")
+
+    def on_mount(self):
+        self.query_one("#revoke-code", Input).focus()
+
+    @on(Input.Submitted, "#revoke-code")
+    @on(Button.Pressed, "#revoke-confirm")
+    def confirm(self):
+        code = self.query_one("#revoke-code", Input).value.strip()
+        if code:
+            self.dismiss(code)
+
+    @on(Button.Pressed, "#revoke-cancel")
+    def action_cancel(self):
+        self.dismiss(None)
 
 
 class AccountScreen(ModalScreen):
@@ -245,12 +279,13 @@ class AccountScreen(ModalScreen):
             self.app.push_screen(ConfirmModal("设备详情", name + "\n\n此设备仅可查看。", confirm_label="知道了"))
             return
         title, effect = (("撤销主机访问", "该设备将断开与本主机的连接，云登录仍有效。")
-                         if kind == "host" else ("下线云账号", "该设备需要重新登录云账号，已有主机授权仍有效。"))
+                         if kind == "host" else ("下线云账号", "验证账号邮箱后，该设备需要重新登录云账号，已有主机授权仍有效。"))
         def confirmed(ok):
             if ok:
                 self.revoke(kind, device_id)
         dialog = ConfirmModal(title, f"{target_label(self.client)}\n\n{name}\n\n{effect}",
-                              confirm_label=title, danger=True, default_cancel=True)
+                              confirm_label=title if kind == "host" else "发送验证码",
+                              danger=True, default_cancel=True)
         self.app.push_screen(dialog, confirmed)
 
     @work(group="account-revoke")
@@ -264,7 +299,15 @@ class AccountScreen(ModalScreen):
                 await asyncio.to_thread(self.client.call, "/api/devices/revoke", {"id": device_id})
                 self.feedback("主机访问已撤销。")
             else:
-                result = await account_request(self.client, "revoke", id=device_id)
+                sent = await account_request(self.client, "revoke_send", id=device_id)
+                if not sent.get("ok"):
+                    raise CliError(ERRORS.get(sent.get("error"), "暂时无法发送验证邮件。"))
+                if self.cancelled:
+                    return
+                code = await self.app.push_screen_wait(DeviceVerificationScreen())
+                if not code or self.cancelled:
+                    return
+                result = await account_request(self.client, "revoke", id=device_id, code=code)
                 if result.get("error"):
                     raise CliError(ERRORS["signed_out"])
                 self.feedback("此设备的云账号已下线。")

@@ -20,8 +20,8 @@
     </div>
 
     <div class="gate-tabs" role="tablist" aria-label="选择登录方式">
-      <button type="button" role="tab" id="tabDevice" aria-selected="true" aria-controls="panelDevice">设备用户登录</button>
-      <button type="button" role="tab" id="tabGuest" aria-selected="false" aria-controls="panelGuest">游客登录</button>
+      <button type="button" role="tab" id="tabDevice" aria-selected="true" aria-controls="panelDevice">连接我的主机</button>
+      <button type="button" role="tab" id="tabGuest" aria-selected="false" aria-controls="panelGuest">使用邀请加入</button>
     </div>
 
     <div id="panelDevice" class="gate-panel" role="tabpanel" aria-labelledby="tabDevice">
@@ -88,7 +88,7 @@
   <main>
     <h2 id="title">选择一个会话</h2>
     <p id="status">请从左侧选择一场受邀会话。</p>
-    <div id="feed" aria-live="polite"></div>
+    <div id="feed" aria-live="polite"><div id="feedState" role="status">从左侧选择一场受邀会话。</div></div>
     <div id="workRequestWrap" class="work-request-bar" hidden>
       <label class="work-request-label">
         <input id="requestWork" type="checkbox">
@@ -269,19 +269,27 @@ function invalidateGuest(){
   if(busy){pendingPoll=true;return}
   poll();
 }
+function showFeedState(message){
+  el('feedState').textContent=message;
+  el('feedState').hidden=!message;
+}
 function clear(){
   guestStream?.close();guestStream=null;pendingPoll=false;
   generation++;rid='';since=0;historyFrom=null;permission=false;canTrigger=false;
-  el('feed').replaceChildren();el('text').value='';el('text').disabled=el('submit').disabled=true;
+  el('feed').replaceChildren(el('feedState'));el('text').value='';el('text').disabled=el('submit').disabled=true;
+  showFeedState('从左侧选择一场受邀会话。');
   el('title').textContent='选择一个会话';
   syncWorkRequestBar();
 }
 function openRoom(room){clear();rid=room.id;
+  showFeedState('正在加载会话消息…');
   const current=generation;
   if(typeof ReadableStream!=='undefined')import('/static/app/events.js').then(({subscribe})=>{
     if(current===generation&&rid&&token)guestStream=subscribe({room:rid,token,notify:invalidateGuest,fallback:()=>refresh()});
   }).catch(()=>{});
-  save(KEYS.room,rid);el('title').textContent=room.title;poll();refresh()}
+  save(KEYS.room,rid);el('title').textContent=room.title;
+  el('status').textContent='已进入受邀会话';
+  invalidateGuest();refresh()}
 async function refresh(){
   if(!token)return;
   const gen=generation;
@@ -301,8 +309,13 @@ async function refresh(){
     const wanted=presetRoom&&j.rooms.find(r=>r.id===presetRoom);presetRoom='';
     if(wanted){openRoom(wanted);return}
     if(first&&!rid&&j.rooms.length===1){openRoom(j.rooms[0]);return}
-    if(rid&&!j.rooms.some(r=>r.id===rid)){clear();el('status').textContent='此会话的访问权限已撤销'}
-    else if(!rid)el('status').textContent=j.rooms.length?'请从左侧选择一场受邀会话开始交流':'还没有受邀的会话，请联系房主。';
+    if(rid&&!j.rooms.some(r=>r.id===rid)){
+      clear();el('status').textContent='此会话的访问权限已撤销';
+      showFeedState('可从左侧打开其他受邀会话。');
+    }else if(!rid){
+      el('status').textContent=j.rooms.length?'请选择要打开的会话':'当前没有受邀的会话';
+      showFeedState(j.rooms.length?'从左侧选择一场受邀会话。':'请向房主索取邀请链接。');
+    }
     showError('');
   }catch(e){
     autoOpen=false;
@@ -311,7 +324,7 @@ async function refresh(){
       showError('身份暂时无法验证或已被撤销，请检查连接或联系房主。');
       return;
     }
-    clear();el('list').replaceChildren();showError(e.message);
+    showError(e.message);
   }
 }
 function showRecalls(ids){
@@ -409,7 +422,12 @@ async function poll(){
     pollFailCount=0;
     const feedEl=el('feed');
     const atBottom=feedEl.scrollHeight-feedEl.scrollTop-feedEl.clientHeight<64;
-    if(historyFrom!==null&&j.history_from!==historyFrom){since=0;historyFrom=j.history_from;feedEl.replaceChildren();return}
+    if(historyFrom!==null&&j.history_from!==historyFrom){
+      since=0;historyFrom=j.history_from??null;
+      feedEl.replaceChildren(el('feedState'));showFeedState('正在按最新权限加载消息…');
+      pendingPoll=true;
+      return;
+    }
     historyFrom=j.history_from??null;
     let sawAiReply=false;
     for(const m of j.messages){
@@ -437,6 +455,9 @@ async function poll(){
       }
       feedEl.append(box);
     }
+    const hasMessages=feedEl.children.length>1;
+    const historyRestricted=Number(historyFrom)>0;
+    showFeedState(hasMessages?'':historyRestricted?'暂无可见消息。加入前的消息可能受房主设置限制。':'暂无可见消息。');
     if(sawAiReply)waitingReplyUntil=0;
     showRecalls(j.recalled);
     if(j.messages.length&&atBottom)feedEl.scrollTop=feedEl.scrollHeight;
@@ -452,8 +473,13 @@ async function poll(){
     if(el('roomError').textContent.startsWith('网络波动'))el('roomError').textContent='';
   }catch(e){
     if(gen===generation){
-      if(e.status===401||e.status===403||e.status===404){clear();showError(e.message)}
-      else{pollFailCount++;if(pollFailCount>=2)showError('网络波动，暂时无法刷新消息，正在自动重试…')}
+      if(e.status===401||e.status===403||e.status===404){
+        clear();el('status').textContent='无法打开此会话';
+        showFeedState('请检查邀请是否仍然有效，或联系房主。');showError(e.message);
+      }else{
+        if(el('feed').children.length<2)showFeedState('暂时无法加载消息，正在重试…');
+        pollFailCount++;if(pollFailCount>=2)showError('网络波动，暂时无法刷新消息，正在自动重试…');
+      }
     }
   }finally{
     busy=false;
@@ -588,9 +614,9 @@ setInterval(()=>{if(token)request('/api/external/hello',{client:'AnY 游客'}).c
     }catch(e){return false}
   }
 (async()=>{
-  if(await restoreOwnDevice())return;
-  token=saved(KEYS.token);
   const hash=new URLSearchParams(location.hash.slice(1)),invite=hash.get('invite')||'',initialKey=hash.get('key')||'';
+  if(!invite&&!initialKey&&await restoreOwnDevice())return;
+  token=saved(KEYS.token);
   if(invite){
     switchGateTab('guest');
     history.replaceState(null,'',location.pathname+location.search);

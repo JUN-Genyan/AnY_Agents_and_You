@@ -30,7 +30,7 @@ _ACTION_FIELDS = {
     "email_send": ("email", "consent"), "email_verify": ("email", "code", "consent"),
     "oauth_start": (), "oauth_poll": (), "oauth_cancel": (),
     "sms_bind": ("phone", "code", "consent"), "session": (), "devices": (),
-    "rename": ("name",), "revoke": ("id",), "logout": (), "preferences": (),
+    "rename": ("name",), "revoke_send": ("id",), "revoke": ("id", "code"), "logout": (), "preferences": (),
     "sync": ("version", "preferences"), "pair_create": (),
     "host_recovery_send": ("email", "consent"),
     "host_recovery_login": ("email", "code", "consent", "recovery", "new_approval", "new_recovery"),

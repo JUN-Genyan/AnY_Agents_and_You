@@ -2,6 +2,7 @@
 
 from argparse import Namespace
 from contextlib import contextmanager
+from getpass import getpass
 import json
 from secrets import token_urlsafe
 import sys
@@ -27,6 +28,9 @@ ERRORS = {
     "oauth_expired": "浏览器授权已超时，请重新登录。",
     "oauth_failed": "浏览器授权失败，请重新登录。",
     "pair_account_unsupported": "请先使用 Google、Microsoft、GitHub 或邮箱登录，再添加设备。",
+    "reauth_required": "下线设备前，请先获取账号邮箱验证码。",
+    "reauth_unavailable": "此账号暂时无法通过邮箱验证，未下线设备。",
+    "device_unavailable": "目标设备已下线，或已不在设备列表中。",
     "signed_out": "当前未登录，请运行 any login。",
     "channel_unavailable": "当前后台未开放这个账号功能。",
 }
@@ -200,7 +204,16 @@ def run_account(client: LocalClient, args: Namespace) -> int:
         if action == "rename":
             result = cloud(client, action, name=args.name)
         elif action == "revoke":
-            result = cloud(client, action, id=args.id)
+            if not sys.stdin.isatty():
+                raise CliError("下线设备需要在交互终端完成邮箱验证。")
+            sent = cloud(client, "revoke_send", id=args.id)
+            if not sent.get("ok"):
+                raise CliError(ERRORS.get(sent.get("error"), "暂时无法发送验证邮件。"))
+            code = getpass("验证码已发送到账号邮箱。输入验证码确认下线，直接回车取消：").strip()
+            if not code:
+                print("已取消下线。")
+                return 0
+            result = cloud(client, action, id=args.id, code=code)
         else:
             result = cloud(client, "pair_create" if action == "pair" else action)
         if result.get("error") == "signed_out" and action != "logout":
@@ -231,4 +244,4 @@ def run_account(client: LocalClient, args: Namespace) -> int:
             print({"logout": "已退出云账号。", "rename": "设备名称已保存。", "revoke": "设备已下线。"}[action])
         return 0
     except EOFError:
-        raise CliError("输入结束，未完成登录。") from None
+        raise CliError("输入结束，操作已取消。") from None

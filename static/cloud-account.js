@@ -24,6 +24,9 @@
     invalid_callback: '无法验证浏览器授权结果，请重新发起登录。',
     channel_unavailable: '该登录通道暂未开放。',
     pair_account_unsupported: '请使用 Google、Microsoft、GitHub 或邮箱登录后，再添加设备。',
+    reauth_required: '请先获取账号邮箱验证码。',
+    reauth_unavailable: '此账号暂时无法通过邮箱验证，未下线设备。',
+    device_unavailable: '目标设备已下线，或已不在设备列表中。',
     invalid_request: '请核对填写的内容。',
     cloud_unavailable: '暂时无法连接云服务，稍后会重试。',
   };
@@ -605,18 +608,24 @@
         remove.textContent = '下线';
         remove.setAttribute('aria-label', '下线 ' + row.name);
         remove.onclick = async () => {
-          const ok = typeof window.uiConfirm === 'function'
-            ? await window.uiConfirm('下线设备「' + row.name + '」后，该设备需要重新登录云账号才能继续同步偏好。确定下线？', { title: '下线云账号设备', confirmText: '确认下线', danger: true })
-            : true;
-          if (!ok) return;
           remove.disabled = true;
-          const result = await api('revoke', { id: row.id });
-          if (result.ok) {
+          try {
+            const ok = await window.uiConfirm('验证码将发送到账号邮箱。通过验证后，设备「' + row.name + '」需要重新登录云账号。', {
+              title: '下线云账号设备', confirmText: '发送验证码', danger: true,
+            });
+            if (!ok) return;
+            const sent = await api('revoke_send', { id: row.id });
+            if (!sent.ok) return say(messages[sent.error] || '暂时无法发送验证邮件。');
+            const code = await window.uiPrompt('请输入账号邮箱中的验证码。', {
+              title: '验证并下线「' + row.name + '」', confirmText: '验证并下线',
+            });
+            if (typeof code !== 'string') return;
+            const result = await api('revoke', { id: row.id, code: code.trim() });
+            if (!result.ok) return say(messages[result.error] || '下线失败。');
             await showDevices(true);
             say('设备已下线。');
-          } else {
+          } finally {
             remove.disabled = false;
-            say(messages[result.error] || '下线失败。');
           }
         };
         item.append(remove);
