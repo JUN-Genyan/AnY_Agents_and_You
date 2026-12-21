@@ -52,6 +52,17 @@ def _min_targets_met(state):
     return rounds >= int(state.get("min_rounds") or 0) and not _needs_more_effective(state)
 
 
+def _finish_candidate(state, rounds, require_substantive):
+    return (not require_substantive) and int(rounds) + 1 >= int(state.get("min_rounds") or 0)
+
+
+def _with_ceiling(state, text):
+    maximum = state.get("max_rounds")
+    if maximum is None:
+        return text
+    return text + "本场最多进行 %d 轮，达到上限后无论是否仍有分歧都会总结。" % maximum
+
+
 def _new_checkpoint(stage, round_idx):
     return {
         "stage": stage,
@@ -247,6 +258,8 @@ def start(room, data, device=""):
         from . import conn_settings
         _defs = conn_settings.effective()
         minimum, maximum = _defs.get("debate_min_rounds", 0), _defs.get("debate_max_rounds")
+        if maximum == 0:
+            maximum = None
     if not isinstance(topic, str) or not topic.strip() or len(topic.encode("utf-8")) > MAX_ANN:
         raise ValueError("请填写议题，长度不能超过 16 KB")
     if type(minimum) is not int or minimum < 0 or (maximum is not None and (type(maximum) is not int or maximum < minimum)):
@@ -398,13 +411,13 @@ def finish(room):
 
 
 _PROBE_FOLLOWUP = (
-    "当前尚未达到最少有效讨论轮数，暂不允许跳过或提前结束。"
+    "本场论道仍处于强制深挖阶段，暂不允许跳过或提前结束。"
     "即便你大致赞同当前方向，也请从最刁钻的边界条件、反例、隐含假设漏洞或潜在失败场景中找至少一点给出具体补充或质疑。"
     "需要查证可使用只读工具。"
 )
 
 
-def _blind_turn_prompt(state, rounds, require_substantive=False):
+def _blind_turn_prompt(state, rounds, require_substantive=False, finish_candidate=False):
     head = (
         "【论道第 %d 轮（基于用户反馈独立表态）】议题：%s\n用户最新反馈：%s\n请结合用户最新反馈，独立说明你的立场和依据（本轮其他成员的观点将在全员完成后一并公开）。"
         % (rounds + 1, state["topic"], state["feedback"])
@@ -413,42 +426,54 @@ def _blind_turn_prompt(state, rounds, require_substantive=False):
         % (rounds + 1, state["topic"])
     )
     if require_substantive:
-        eff = int(state.get("effective_rounds") or 0)
-        target = int(state.get("min_effective_rounds") or 0)
-        return (
+        return _with_ceiling(
+            state,
             head
-            + "当前尚未达到最少有效讨论轮数（当前有效 %d/%d 轮），本轮禁止跳过或提前结束。"
-            "即便你认同大方向，也必须从边界条件、反例、隐含假设、失败风险或替代方案中找至少一个刁钻点展开补充或质疑。需要查证可使用只读工具。"
-            % (eff, target)
+            + "本轮处于强制深挖阶段，禁止跳过或提前结束。"
+            "即便你认同大方向，也必须从边界条件、反例、隐含假设、失败风险或替代方案中找至少一个刁钻点展开补充或质疑。需要查证可使用只读工具。",
         )
-    return (
+    if not finish_candidate:
+        return _with_ceiling(
+            state,
+            head
+            + "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言；跳过只表示你本轮无补充，不会让论道收尾。本轮暂不接受提前收尾请求，即使你认为已经可以总结，也请继续讨论或跳过。需要查证可使用只读工具。"
+            % PASS,
+        )
+    return _with_ceiling(
+        state,
         head
-        + "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言。"
+        + "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言；若全员都没有新增异议，本场可能进入总结。"
         "如果已经可以给出最终回答，在末尾另起一行写 %s。需要查证可使用只读工具。"
-        % (PASS, READY)
+        % (PASS, READY),
     )
 
 
-def _round_turn_prompt(state, rounds, require_substantive=False):
+def _round_turn_prompt(state, rounds, require_substantive=False, finish_candidate=False):
     head = "【论道第 %d 轮】议题：%s\n请针对已出现的观点提出反驳、补充或修正。" % (rounds + 1, state["topic"])
     if require_substantive:
-        eff = int(state.get("effective_rounds") or 0)
-        target = int(state.get("min_effective_rounds") or 0)
-        return (
+        return _with_ceiling(
+            state,
             head
-            + "当前尚未达到最少有效讨论轮数（当前有效 %d/%d 轮），本轮禁止跳过或提前结束。"
-            "即便没有明显异议，也必须从边界条件、反例、隐含假设、失败风险或替代路径中找至少一个刁钻点进行补充分析。需要查证可使用只读工具。"
-            % (eff, target)
+            + "本轮处于强制深挖阶段，禁止跳过或提前结束。"
+            "即便没有明显异议，也必须从边界条件、反例、隐含假设、失败风险或替代路径中找至少一个刁钻点进行补充分析。需要查证可使用只读工具。",
         )
-    return (
+    if not finish_candidate:
+        return _with_ceiling(
+            state,
+            head
+            + "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言；跳过只表示你本轮无补充，不会让论道收尾。本轮暂不接受提前收尾请求，即使你认为已经可以总结，也请继续讨论或跳过。需要查证可使用只读工具。"
+            % PASS,
+        )
+    return _with_ceiling(
+        state,
         head
-        + "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言（后续若再有异议仍可发言）。"
+        + "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言；若全员都没有新增异议，本场可能进入总结。"
         "如果已经可以给出最终回答，在末尾另起一行写 %s。需要查证可使用只读工具。"
-        % (PASS, READY)
+        % (PASS, READY),
     )
 
 
-def _publish_blind_results(room, participants, results, posts, rounds, require_substantive=False, already_published=()):
+def _publish_blind_results(room, participants, results, posts, rounds, require_substantive=False, already_published=(), allow_finish=False):
     """Publish every unpublished blind-round reply and return (ready, has_substantive)."""
     ready = True
     has_substantive = False
@@ -459,7 +484,7 @@ def _publish_blind_results(room, participants, results, posts, rounds, require_s
             continue
         if ai not in pub_set:
             if res["skipped"]:
-                note = "未提出新补充，跳过发言" if require_substantive else "无异议，跳过发言"
+                note = "未提出新补充，跳过发言" if require_substantive else "无异议，跳过发言" if allow_finish else "无补充，跳过发言"
                 room.system_note("%s 第 %d 轮%s" % (ai, rounds + 1, note))
             else:
                 for text, attachments in posts.get(ai, ()):
@@ -468,7 +493,7 @@ def _publish_blind_results(room, participants, results, posts, rounds, require_s
                                  duration=res.get("duration"))
         if not res["skipped"]:
             has_substantive = True
-        ready = ready and (res["ready"] or res["skipped"]) and not require_substantive
+        ready = ready and (res["ready"] or res["skipped"]) and not require_substantive and allow_finish
     return ready, has_substantive
 
 
@@ -612,7 +637,14 @@ def run(room):
                 if isinstance(cp, dict) and cp.get("stage") == "summarizing":
                     break
                 rounds = state["completed_rounds"]
-                if rounds == state["max_rounds"] or (state["finish_requested"] and _min_targets_met(state)):
+                if rounds == state["max_rounds"]:
+                    if state["max_rounds"] == 0:
+                        room.system_note("最多轮数为 0，直接由总结人作答")
+                    else:
+                        room.system_note("已达到最多轮数，进入论道总结")
+                    break
+                if state["finish_requested"] and _min_targets_met(state):
+                    room.system_note("已按你的收尾请求进入论道总结")
                     break
                 if isinstance(cp, dict) and cp.get("round") == rounds and cp.get("stage") in ("blind", "round"):
                     is_blind = cp["stage"] == "blind"
@@ -620,6 +652,7 @@ def run(room):
                     is_blind = bool(state.get("blind_first", True)) and rounds == int(state.get("phase_start_round", 0))
                     cp = None
                 require_substantive = _needs_more_effective(state)
+                finish_candidate = _finish_candidate(state, rounds, require_substantive)
             ready = True
             round_substantive = False
             if is_blind:
@@ -641,7 +674,8 @@ def run(room):
                     room.save_meta()
                 failed_errors = {}
                 if pending_ais:
-                    turn = _blind_turn_prompt(state, rounds, require_substantive=require_substantive)
+                    turn = _blind_turn_prompt(state, rounds, require_substantive=require_substantive,
+                                              finish_candidate=finish_candidate)
                     failed_errors = _run_blind_workers(room, pending_ais, cp, turn, require_substantive, dispatch)
                 with room.lock:
                     room.state.pop("debate_blind_posts", None)
@@ -672,6 +706,7 @@ def run(room):
                         rounds,
                         require_substantive=require_substantive,
                         already_published=cp.get("published_agents"),
+                        allow_finish=finish_candidate,
                     )
                     pub = list(cp.get("published_agents") or ())
                     for ai in participants:
@@ -689,10 +724,11 @@ def run(room):
                     else:
                         cp["failed_agents"] = []
                     done_set = set(cp["done"])
-                    ready = bool(cp.get("ready", True))
+                    ready = bool(cp.get("ready", True)) and finish_candidate
                     round_substantive = bool(cp.get("substantive", False))
                     room.save_meta()
-                turn = _round_turn_prompt(state, rounds, require_substantive=require_substantive)
+                turn = _round_turn_prompt(state, rounds, require_substantive=require_substantive,
+                                          finish_candidate=finish_candidate)
                 for ai in participants:
                     if ai in done_set:
                         continue
@@ -734,11 +770,11 @@ def run(room):
                             return
                         _, is_ready, is_skipped = parse_turn(reply)
                     if is_skipped:
-                        note = "未提出新补充，跳过发言" if require_substantive else "无异议，跳过发言"
+                        note = "未提出新补充，跳过发言" if require_substantive else "无异议，跳过发言" if finish_candidate else "无补充，跳过发言"
                         room.system_note("%s 第 %d 轮%s" % (ai, rounds + 1, note))
                     else:
                         round_substantive = True
-                    ready = ready and (is_ready or is_skipped) and not require_substantive
+                    ready = ready and (is_ready or is_skipped) and not require_substantive and finish_candidate
                     with room.lock:
                         if ai not in cp["done"]:
                             cp["done"].append(ai)
@@ -751,12 +787,12 @@ def run(room):
                 if round_substantive:
                     state["effective_rounds"] = int(state.get("effective_rounds") or 0) + 1
                 elif _needs_more_effective(state):
-                    room.system_note("第 %d 轮全员跳过，未计入有效讨论轮数（当前有效 %d/%d 轮）" % (
-                        state["completed_rounds"], int(state.get("effective_rounds") or 0), int(state["min_effective_rounds"])))
+                    room.system_note("第 %d 轮全员跳过，未计入有效讨论轮数；本场仍处强制深挖阶段" % state["completed_rounds"])
                 state["checkpoint"] = None
                 state["last_error"] = None
                 room.save_meta()
                 if ready and _min_targets_met(state):
+                    room.system_note("本轮全员可总结或无新增异议，进入论道总结")
                     break
         with room.lock:
             if room.state["debate_cancelled"]:

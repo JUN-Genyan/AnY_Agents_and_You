@@ -42,7 +42,7 @@ LABELS = {
     "standby_max": "待命最长时长（分钟）",
     "idle_reap": "常驻进程空闲回收（分钟）",
     "debate_min_rounds": "论道默认最少轮数",
-    "debate_max_rounds": "论道默认最多轮数",
+    "debate_max_rounds": "论道默认最多轮数（0 不限）",
 }
 DEFAULTS = {k: v[0] for k, v in FIELDS.items()}
 

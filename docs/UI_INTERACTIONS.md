@@ -17,7 +17,7 @@
 - 新建会话 `POST /api/rooms/new` 支持 `permissions`，格式与现有成员接口一致。权限从通用默认、联系人默认到本次勾选依次覆盖。切换模式的聊天记录只记模式，实时权限看会话 `state.permissions`。开启或关闭干活权限会留下系统记录。
 - 改名用 `POST /api/r/{id}/rename`，提交 `{title}`，沿用原会话 ID。接续报错时，CLI 和 ACP 保留原绑定。确认重开可调用 `POST /api/r/{id}/session/reset`，提交 `{ai}`，下次 @ 该成员时新开。旧 ID 留在会话清理记录里。
 - `POST /api/trash/purge` 支持 `{id}` 清理单场会话，空对象清空回收站。`cleanup` 逐项返回 `room`、`ai`、`session`、`status` 和 `message`。状态有 `deleted`、`missing`、`shared`、`manual` 和 `failed`。Antigravity 的会话由用户在 Agent 端手动清理。
-- `POST /api/r/{id}/debate/start` 使用 `{topic, participants, min_rounds, max_rounds, moderator}`。`max_rounds: null` 表示不限，`0–0` 直接由主持 Agent 给出最终回答。`POST /api/r/{id}/debate/finish` 请求完成当前轮并在达到下限后总结。会话状态中的 `debate` 提供已完成轮数、正在发言的成员和运行状态。发言的 `origin` 是 `debate`，最终回答是 `debate-summary`。
+- `POST /api/r/{id}/debate/start` 使用 `{topic, participants, min_rounds, min_effective_rounds, max_rounds, moderator, blind_first}`。`min_rounds` 是系统侧最低进行次数，`min_effective_rounds` 是防止过早拟合后集体跳过的质量门槛，至少一名成员有实质发言才计入有效轮；两者都不向 Agent 透露数值。质量门槛未达标时提示词要求继续提出实质反驳或边界点；收尾信号只在本轮完成后可能达到总轮数门槛、且质量门槛已经开放的轮次提供，提前出现的收尾标记会被忽略。收尾开放轮中全员 `【可总结】` 或 `【跳过】` 会进入总结。`max_rounds` 是唯一可能告知 Agent 的轮数预算，`null` 表示不限，`0–0` 直接由主持 Agent 给出最终回答；连接设置中的默认最多轮数用 `0` 表示不限。`POST /api/r/{id}/debate/finish` 请求完成当前轮并在达到下限后总结。会话状态中的 `debate` 提供已完成轮数、正在发言的成员和运行状态。发言的 `origin` 是 `debate`，最终回答是 `debate-summary`。
 
 ## 全 Agent 真实模型与思考强度索引对齐（2026-11-18 · 2.8.5）
 

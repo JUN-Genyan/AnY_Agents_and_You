@@ -591,6 +591,7 @@ class DebateForm(ModalScreen):
                 value=True,
                 id="debate-blind",
             )
+            yield Label("最少轮数是最低进行次数；最少有效轮用于防止过早拟合后集体跳过，至少一人有实质发言才计入。门槛数值不会告知 Agent，达标后才开放共识收尾。")
             yield Label("参辩成员 · 空格切换")
             included = set(self.previous["participants"] if resume else self.members)
             moderator = (self.previous or {}).get("moderator")

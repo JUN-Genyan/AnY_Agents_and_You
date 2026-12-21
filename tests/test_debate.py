@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import test_multiroom as support
 
-from bridge import debate
+from bridge import conn_settings, debate
 
 
 class DebateTests(unittest.TestCase):
@@ -41,6 +41,7 @@ class DebateTests(unittest.TestCase):
         self.assertEqual(self.state()["completed_rounds"], 0)
         self.assertEqual(self.state()["status"], "completed")
         self.assertEqual(self.room.messages[-1]["origin"], "debate-summary")
+        self.assertTrue(any("最多轮数为 0，直接由总结人作答" in m["text"] for m in self.room.messages if m["speaker"] == "系统"))
 
     def test_agreement_waits_for_minimum_and_turns_are_read_only(self):
         self.room.set_mode("work")
@@ -211,6 +212,7 @@ class DebateTests(unittest.TestCase):
             self.assertTrue(support.idle(self.room))
         self.assertEqual(self.state()["completed_rounds"], 1)
         self.assertEqual(self.state()["status"], "completed")
+        self.assertTrue(any("已按你的收尾请求进入论道总结" in m["text"] for m in self.room.messages if m["speaker"] == "系统"))
 
     def test_maximum_stops_debate_without_agreement(self):
         def disagree(ai, prompt, sid, images, mode, room):
@@ -224,6 +226,7 @@ class DebateTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 3)
         self.assertEqual(self.state()["completed_rounds"], 1)
         self.assertEqual(self.state()["status"], "completed")
+        self.assertTrue(any("已达到最多轮数，进入论道总结" in m["text"] for m in self.room.messages if m["speaker"] == "系统"))
 
     def test_blind_round_exposes_blind_done_and_blind_pending_in_state(self):
         codex_done, release_claude = threading.Event(), threading.Event()
@@ -631,6 +634,79 @@ class DebateTests(unittest.TestCase):
             self.assertEqual(payload["debate"]["min_effective_rounds"], 2)
             self.assertTrue(support.idle(self.room))
         self.assertEqual(self.state()["effective_rounds"], 2)
+
+    def test_finish_marker_is_hidden_until_round_that_can_reach_minimum(self):
+        with patch.object(support.R, "ai_caller", self.reply):
+            self.assertEqual(self.start(min_rounds=3, max_rounds=None, blind_first=False)[0], 200)
+            self.assertTrue(support.idle(self.room))
+
+        self.assertEqual(self.state()["completed_rounds"], 3)
+        round_prompts = [p for _, p, _ in self.calls if "【论道第" in p]
+        r1_r2 = [p for p in round_prompts if "【论道第 1 轮】" in p or "【论道第 2 轮】" in p]
+        r3 = [p for p in round_prompts if "【论道第 3 轮】" in p]
+        self.assertEqual(len(r1_r2), 4)
+        self.assertEqual(len(r3), 2)
+        self.assertTrue(all(debate.PASS in p for p in r1_r2))
+        self.assertTrue(all(debate.READY not in p for p in r1_r2))
+        self.assertTrue(all("不会让论道收尾" in p for p in r1_r2))
+        self.assertTrue(all(debate.READY in p for p in r3))
+        self.assertTrue(all("本场最多进行" not in p for p in round_prompts))
+
+    def test_effective_gate_hides_progress_and_then_allows_normal_skip(self):
+        counts = {"codex": 0, "claude": 0}
+
+        def caller(ai, prompt, sid, images, mode, room):
+            with self.calls_lock:
+                self.calls.append((ai, prompt, mode))
+                counts[ai] += 1
+                n = counts[ai]
+            if "【论道最终回答】" in prompt:
+                return True, "门槛测试总结", sid or f"{ai}-s", []
+            if n == 1:
+                return True, f"{ai} 首轮实质补充", sid or f"{ai}-s", []
+            return True, debate.PASS, sid or f"{ai}-s", []
+
+        with patch.object(support.R, "ai_caller", caller):
+            self.assertEqual(self.start(min_rounds=3, max_rounds=None, min_effective_rounds=1, blind_first=False)[0], 200)
+            self.assertTrue(support.idle(self.room))
+
+        st = self.state()
+        self.assertEqual(st["completed_rounds"], 3)
+        self.assertEqual(st["effective_rounds"], 1)
+        round_prompts = [p for _, p, _ in self.calls if "【论道第" in p]
+        r1 = [p for p in round_prompts if "【论道第 1 轮】" in p]
+        r2 = [p for p in round_prompts if "【论道第 2 轮】" in p]
+        r3 = [p for p in round_prompts if "【论道第 3 轮】" in p]
+        self.assertTrue(r1 and all("强制深挖阶段" in p for p in r1))
+        self.assertTrue(all(debate.PASS not in p and debate.READY not in p for p in r1))
+        self.assertTrue(all("当前有效" not in p and "最少有效" not in p for p in r1))
+        self.assertTrue(r2 and all(debate.PASS in p and debate.READY not in p for p in r2))
+        self.assertTrue(all("不会让论道收尾" in p for p in r2))
+        self.assertTrue(r3 and all(debate.PASS in p and debate.READY in p for p in r3))
+        sys_texts = [m["text"] for m in self.room.messages if m["speaker"] == "系统"]
+        self.assertTrue(all("当前有效" not in text for text in sys_texts))
+        self.assertTrue(any("第 2 轮无补充，跳过发言" in text for text in sys_texts))
+        self.assertTrue(any("第 3 轮无异议，跳过发言" in text for text in sys_texts))
+        self.assertTrue(any("本轮全员可总结或无新增异议，进入论道总结" in text for text in sys_texts))
+
+    def test_finite_maximum_is_the_only_round_budget_told_to_agents(self):
+        with patch.object(support.R, "ai_caller", self.reply):
+            self.assertEqual(self.start(min_rounds=1, max_rounds=4, blind_first=False)[0], 200)
+            self.assertTrue(support.idle(self.room))
+        round_prompts = [p for _, p, _ in self.calls if "【论道第" in p]
+        self.assertTrue(round_prompts)
+        self.assertTrue(all("本场最多进行 4 轮" in p for p in round_prompts))
+        self.assertTrue(all("最少轮数" not in p and "最少有效轮数" not in p for p in round_prompts))
+
+    def test_global_zero_maximum_means_unlimited_default(self):
+        with patch.object(conn_settings, "effective", return_value={"debate_min_rounds": 1, "debate_max_rounds": 0}), \
+             patch.object(support.R, "ai_caller", self.reply):
+            self.assertEqual(self.start()[0], 200)
+            self.assertTrue(support.idle(self.room))
+        st = self.state()
+        self.assertIsNone(st["max_rounds"])
+        self.assertEqual(st["completed_rounds"], 1)
+        self.assertEqual(st["status"], "completed")
 
 
 if __name__ == "__main__":
