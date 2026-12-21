@@ -1,6 +1,7 @@
 """Recovery and portability invariants for the per-room SQLite repository."""
 import io
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -157,7 +158,12 @@ with repo.transaction() as db:
         top = self.root / "gone"
         index = Path(workspace.snapshot_index(str(top)))
         index.touch()
-        Path(str(index) + ".repo").write_text(str(top), encoding="utf-8")
+        marker = Path(str(index) + ".repo")
+        marker.write_text(str(top), encoding="utf-8")
+        # Windows can round fresh filesystem timestamps ahead of time.time().
+        expired = time.time() - 60
+        for path in (index, marker):
+            os.utime(path, (expired, expired))
         workspace.collect_snapshot_indexes(grace=0)
         self.assertFalse(index.exists())
 

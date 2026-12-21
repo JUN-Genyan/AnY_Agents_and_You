@@ -1,5 +1,5 @@
 {
   "app": "AnY-CLI",
-  "version": "2.8.81",
-  "notes": "与 AnY 2.8.91（ABI 5）同步发布：新增云账号登录展示与免配置云中继网络模式（any network / 终端 /network），强化 HTTPS __Host-any_device Cookie，并修复应用内升级后热更目录残留导致远程扫码 404 的问题。"
+  "version": "2.8.83",
+  "notes": "与 AnY 2.8.93 同步。F4 和 any account revoke 可通过账号绑定邮箱验证码下线其他云设备。"
 }
