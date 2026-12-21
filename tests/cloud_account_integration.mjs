@@ -71,6 +71,7 @@ const queries = {
   any_cloud_device_pair: ['p_action', 'p_token', 'p_data'],
   any_cloud_host_security: ['p_action', 'p_token', 'p_data'],
   any_cloud_relay: ['p_action', 'p_token', 'p_data'],
+  any_cloud_cli_login: ['p_action', 'p_data'],
   any_cloud_qr: ['p_action', 'p_data'],
   any_cloud_sms_reserve: ['p_phone'],
 };
@@ -83,10 +84,11 @@ try {
   await db.exec(await readFile('supabase/migrations/20261219060004_any_cloud_profile_display.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/20261219075441_any_cloud_relay.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/20261221092451_any_cloud_device_reauth.sql', 'utf8'));
+  await db.exec(await readFile('supabase/migrations/20261221150404_any_cli_login_and_device_verification.sql', 'utf8'));
   for (const role of ['anon', 'authenticated']) {
     for (const fn of ['public.any_cloud_device(text,text,jsonb)', 'public.any_cloud_login(text,text,uuid,text)',
       'public.any_cloud_device_pair(text,text,jsonb)', 'public.any_cloud_host_security(text,text,jsonb)',
-      'public.any_cloud_relay(text,text,jsonb)', 'public.any_cloud_revoke_device(text,uuid,text)']) {
+      'public.any_cloud_cli_login(text,jsonb)', 'public.any_cloud_relay(text,text,jsonb)', 'public.any_cloud_revoke_device(text,uuid,text)']) {
       assert.equal((await db.query('select has_function_privilege($1, $2, \'execute\') as allowed', [role, fn])).rows[0].allowed, false);
     }
   }
@@ -500,6 +502,10 @@ runpy.run_path('roundtable.py', run_name='__main__')
   const otherLogin = await mobile('email_verify', { ...otherPhone, code: otp });
   assert.equal(otherLogin.account, cloudAccount);
   assert.equal((await mobile('revoke', { id: otherPhone.installation, code: otp }, standaloneLogin.token)).error, 'invalid_code');
+  assert.equal((await mobile('revoke_prepare', { id: otherPhone.installation }, standaloneLogin.token)).verified, true);
+  assert.equal(mail.has(linkedEmail), false);
+  await db.exec("update any_cloud.devices set verified_until = now() - interval '1 minute'");
+  assert.equal((await mobile('revoke', { id: otherPhone.installation }, standaloneLogin.token)).error, 'reauth_required');
   assert.ok((await mobile('revoke_send', { id: otherPhone.installation }, standaloneLogin.token)).ok);
   assert.ok((await mobile('revoke', { id: otherPhone.installation, code: otp }, standaloneLogin.token)).ok);
   assert.equal((await mobile('session', {}, otherLogin.token)).error, 'signed_out');
@@ -642,15 +648,19 @@ runpy.run_path('roundtable.py', run_name='__main__')
   console.log('Host recovery E2E passed: separate approval, account isolation, cross-host revocation and local freeze');
 
   const cliBackend = await client('terminal');
+  let terminalOutput = '';
   function any(...args) {
     const terminal = spawn(process.env.ANY_CLOUD_TEST_PYTHON || 'python', [
       '-m', 'bridge.cli', '--port', new URL(cliBackend.base).port, ...args,
     ], { env: { ...process.env, PYTHONIOENCODING: 'utf-8', ROUNDTABLE_LOG_DIR: cliBackend.dataDir,
       ANY_TEST_CLOUD_URL: edge, ANY_TEST_CLOUD_KEY: testKey, ROUNDTABLE_NO_BROWSER: '1' } });
     const output = [], errors = [];
-    terminal.stdout.on('data', chunk => output.push(chunk));
+    terminal.stdout.on('data', chunk => {
+      terminalOutput += chunk.toString();
+      output.push(chunk);
+    });
     terminal.stderr.on('data', chunk => errors.push(chunk));
-    terminal.stdin.end(args[0] === 'login' ? 'y\n' : '');
+    terminal.stdin.end();
     return new Promise((resolve, reject) => {
       terminal.on('error', reject);
       terminal.on('close', code => {
@@ -660,10 +670,33 @@ runpy.run_path('roundtable.py', run_name='__main__')
     });
   }
   const terminalLogin = any('login', '--provider', 'github');
-  await Promise.race([browserUrl(cliBackend).then(async authorize => {
-    const response = await fetch(await grant(authorize));
-    assert.equal(response.status, 200);
-  }), terminalLogin]);
+  for (let retries = 0; retries < 100 && !terminalOutput.includes('设备码'); retries++) await delay(100);
+  const user_code = terminalOutput.match(/[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}/)?.[0].replaceAll('-', '');
+  assert.ok(user_code && terminalOutput.includes(pairPage + '#cli'));
+  const info = await mobile('cli_check', { user_code });
+  assert.equal(info.provider, 'github');
+  assert.equal(info.key, undefined);
+  if (process.env.ANY_CLOUD_TEST_CHROME) {
+    const { chromium } = await import(pathToFileURL(resolve(modules, 'playwright-core/index.mjs')).href);
+    const browser = await chromium.launch({ executablePath: process.env.ANY_CLOUD_TEST_CHROME });
+    try {
+      const page = await browser.newPage();
+      await page.goto(pairPage + '#cli');
+      await page.locator('#cli-code').fill(user_code);
+      await page.getByRole('button', { name: '核对设备' }).click();
+      await page.locator('#cli-authorize').click();
+      await page.getByText('已提交授权，请回到终端查看登录结果。').waitFor();
+      assert.equal(await page.evaluate(() => localStorage.getItem('any-mobile-session')), null);
+    } finally {
+      await browser.close();
+    }
+  } else {
+    const start = await mobile('oauth_start', { ...consent, provider: info.provider,
+      redirect_to: pairPage, code_challenge: info.challenge });
+    const code = new URL(await grant(start.authorize)).searchParams.get('code');
+    assert.ok((await mobile('cli_complete', { user_code, code })).ok);
+  }
+  assert.equal((await mobile('cli_complete', { user_code, code: randomUUID() })).error, 'oauth_expired');
   assert.match(await terminalLogin, /已登录 AnY 云账号/);
   assert.equal((await cliBackend.call('session')).account, cloudAccount);
   await any('account', 'rename', '终端测试设备');
@@ -682,11 +715,13 @@ runpy.run_path('roundtable.py', run_name='__main__')
       args: ['--host-resolver-rules=MAP any-host.test 127.0.0.1', '--no-proxy-server'],
     });
     try {
+      await db.exec("update any_cloud.devices set verified_until = now() - interval '1 minute'");
       const pages = await Promise.all([browser.newPage(), browser.newPage()]);
       const [pageA, pageB] = pages;
-      async function verifyDeviceRevocation(page) {
+      async function verifyDeviceRevocation(page, verified = false) {
         const dialog = page.getByRole('alertdialog');
-        await dialog.getByRole('button', { name: '发送验证码', exact: true }).click();
+        await dialog.getByRole('button', { name: '确认下线', exact: true }).click();
+        if (verified) return;
         await dialog.locator('.any-dialog-input').fill(otp);
         await dialog.getByRole('button', { name: '验证并下线', exact: true }).click();
       }
@@ -700,7 +735,9 @@ runpy.run_path('roundtable.py', run_name='__main__')
         await page.getByText('已恢复云端偏好。').waitFor({ state: 'visible' });
         assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
       }
-      await pageA.getByRole('button', { name: '添加设备' }).click();
+      assert.equal(await pageA.locator('[data-devices]').count(), 0);
+      await pageA.locator('[data-manage-logins]').click();
+      await pageA.getByRole('button', { name: '添加登录设备' }).click();
       await pageA.locator('[aria-label="账号设备配对二维码"] canvas').waitFor({ state: 'attached' });
       const pairLink = await pageA.getByLabel('账号设备配对链接').inputValue();
       const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -713,7 +750,7 @@ runpy.run_path('roundtable.py', run_name='__main__')
       await phone.getByLabel('设备名称', { exact: true }).fill('浏览器联调手机');
       await phone.getByRole('button', { name: '使用 GitHub 登录' }).click();
       await phone.getByText('此设备已添加。回到电脑可刷新设备列表。').waitFor();
-      await phone.getByRole('heading', { name: '我的设备' }).waitFor();
+      await phone.getByRole('heading', { name: '账号登录设备' }).waitFor();
       await phone.getByText('浏览器联调手机（当前设备）', { exact: true }).waitFor();
       await pageA.getByRole('button', { name: '刷新设备列表' }).click();
       await pageA.getByText('浏览器联调手机', { exact: true }).waitFor();
@@ -822,13 +859,13 @@ runpy.run_path('roundtable.py', run_name='__main__')
       await phone.locator('#consent').check();
       await phone.getByRole('button', { name: '使用 GitHub 登录' }).click();
       await phone.getByText('此设备已登录 AnY 云账号。').waitFor();
-      await phone.getByRole('heading', { name: '我的设备' }).waitFor();
+      await phone.getByRole('heading', { name: '账号登录设备' }).waitFor();
       await phone.getByText('浏览器（当前设备）', { exact: true }).waitFor();
       const previousDeviceNames = await phone.locator('#devices span').allTextContents();
       assert.ok(previousDeviceNames.length > 1);
       const otherTab = await phoneContext.newPage();
       await otherTab.goto(pairPage);
-      await otherTab.getByRole('heading', { name: '我的设备' }).waitFor();
+      await otherTab.getByRole('heading', { name: '账号登录设备' }).waitFor();
       await phone.getByRole('button', { name: '切换账号' }).click();
       await phone.getByText('请选择要登录的账号。').waitFor();
       await otherTab.getByText('请选择登录方式。', { exact: true }).waitFor();
@@ -866,8 +903,9 @@ runpy.run_path('roundtable.py', run_name='__main__')
       await pageB.getByText('偏好已同步。').waitFor({ state: 'visible' });
       assert.equal((await first.call('preferences')).preferences.theme, 'dark');
       await pageA.locator('[data-settings-tab="cloud"]').click();
+      await pageA.locator('[data-manage-logins]').click();
       await pageA.locator('[data-devices] button').click();
-      await verifyDeviceRevocation(pageA);
+      await verifyDeviceRevocation(pageA, true);
       await pageA.getByText('设备已下线。').waitFor({ state: 'visible' });
       await pageB.evaluate(() => window.dispatchEvent(new Event('online')));
       await pageB.getByText('此设备的云账号已退出，可以继续使用本地功能。').waitFor({ state: 'visible' });
@@ -888,7 +926,9 @@ runpy.run_path('roundtable.py', run_name='__main__')
       const authorize = await browserUrl(second, previous);
       assert.equal(authorize.searchParams.get('provider'), 'github');
       assert.equal((await fetch(await grant(authorize))).status, 200);
+      await pageB.locator('[data-manage-logins]').click();
       await pageB.getByText('已登录 2 / 3 台设备').waitFor({ state: 'visible' });
+      await pageB.locator('[data-settings-tab="cloud"]').click();
       await pageB.getByRole('button', { name: '退出云账号' }).click();
       await pageB.getByRole('button', { name: '邮箱验证码' }).click();
       await pageB.locator('[data-consent]').check();
@@ -901,6 +941,7 @@ runpy.run_path('roundtable.py', run_name='__main__')
       await pageB.getByText('验证码有误或已过期，请核对后再试。').waitFor({ state: 'visible' });
       await pageB.locator('[name="code"]').fill(otp);
       await pageB.locator('[data-email-form] [type="submit"]').click();
+      await pageB.locator('[data-manage-logins]').click();
       await pageB.getByText('已登录 1 / 3 台设备').waitFor({ state: 'visible' });
       console.log('Browser E2E passed: mobile workspace entry, room invite, account switching and tab isolation, device revocation, preferences, OAuth and email');
     } finally {

@@ -133,6 +133,27 @@ async function run() {
       })`);
     assert.notEqual(sandbox[0], 200);
     assert.equal(sandbox[1], 'undefined');
+    // Lose three Chromium renewals while the authenticated loopback server is healthy.
+    const { net } = require('electron');
+    const originalFetch = net.fetch;
+    let missed = 0;
+    try {
+      net.fetch = (url, options) => {
+        if (String(url).endsWith('/api/ui/session')) {
+          missed++;
+          return Promise.reject(Error('simulated network queue timeout'));
+        }
+        return originalFetch.call(net, url, options);
+      };
+      await evaluate("openAppSettings('personal'); window.unsavedFixture = 'draft'");
+      await until(() => missed >= 3);
+      await delay(750);
+      assert.equal(await evaluate("window.unsavedFixture"), 'draft');
+      assert.equal(await evaluate("document.querySelector('#appSettingsModal')?.dataset.activeTab"), 'personal');
+      await evaluate("document.getElementById('settingsCloseBtn').click()");
+    } finally {
+      net.fetch = originalFetch;
+    }
     assert.equal(await evaluate(`fetch('/api/server/exit', {method:'POST', body:'{}'}).then(r=>r.status)`), 200);
     await until(() => window.webContents.getURL().endsWith('/startup.html'));
     await loaded();

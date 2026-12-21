@@ -1,12 +1,15 @@
 """Session, account and collaboration dialogs."""
+import asyncio
 import json
+from threading import Event
+from urllib.parse import quote, urlsplit
 import logging
 import os
 import secrets
 from typing import Any
 
 from rich.text import Text
-from textual import on
+from textual import on, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -735,12 +738,18 @@ class HostPicker(ModalScreen[str]):
     #host-picker { width: 78; max-width: 96%; height: 18; max-height: 96%;
                    border: round #9f7523; background: $surface; padding: 0 1; }
     #host-options { height: 1fr; }
+    #host-link { height: 3; }
+    #host-progress { height: auto; color: $warning; }
     """
 
-    def __init__(self, current, hosts):
+    def __init__(self, current, hosts, client=None, link=""):
         super().__init__()
         self.current = current
         self.hosts = hosts
+        self.client = client
+        self.link = link
+        self.cancelled = Event()
+        self.busy = False
         self.names = ["local"] + [row["alias"] for row in hosts["hosts"]]
 
     def compose(self):
@@ -750,13 +759,205 @@ class HostPicker(ModalScreen[str]):
             for row in self.hosts["hosts"]:
                 options.append(Option(Text(plain(row["alias"] + " · " + row["base"]))))
             yield OptionList(*options, id="host-options")
-            yield Static("Enter 切换并设为默认 · Esc 返回 · 用 any connect 添加主机")
+            yield Input(self.link, placeholder="粘贴主机地址、配对链接或会议邀请", id="host-link")
+            yield Static("", id="host-progress", markup=False)
+            yield Static("Enter 切换主机 · Tab 输入链接 · Esc 返回")
 
-    @on(OptionList.OptionSelected)
+    def on_mount(self):
+        if self.link:
+            self.query_one("#host-link").focus()
+        if self.client and not getattr(self.client, "base", ""):
+            self.discover()
+
+    def status(self, text):
+        if self.is_mounted and not self.cancelled.is_set():
+            self.query_one("#host-progress", Static).update(plain(text))
+
+    @work
+    async def discover(self):
+        from .terminal_account import account_request
+        try:
+            result = await account_request(self.client, "hosts")
+            if not self.is_mounted or self.cancelled.is_set() or self.busy:
+                return
+            known = {row["base"].rstrip("/") for row in self.hosts["hosts"]}
+            options = self.query_one("#host-options", OptionList)
+            for host in result.get("hosts", []):
+                url = host["public_url"].rstrip("/")
+                if host.get("current") or url in known or not url.startswith("https://"):
+                    continue
+                state = "申请连接" if host["online"] else "离线"
+                options.add_option(Option(Text(plain(f"{host['label']} · {url} · {state}")),
+                                          disabled=not host["online"]))
+                self.names.append(url)
+        except CliError:
+            if not self.busy:
+                self.status("查找账号主机失败，仍可输入主机地址。")
+
+    @on(OptionList.OptionSelected, "#host-options")
     def selected(self, event):
-        self.dismiss(self.names[event.option_index])
+        name = self.names[event.option_index]
+        if event.option_index > len(self.hosts["hosts"]):
+            self.query_one("#host-link", Input).value = name
+            self.query_one("#host-link").focus()
+            self.status("按 Enter 向这台主机申请访问。")
+        else:
+            self.dismiss(name)
+
+    @on(Input.Submitted, "#host-link")
+    @work
+    async def connect(self, event):
+        from .cli_remote import connect_host, join_guest
+        if self.busy or not event.value.strip():
+            return
+        self.busy = True
+        event.input.disabled = True
+        self.query_one("#host-options").disabled = True
+        self.status("正在连接…")
+        try:
+            loop = asyncio.get_running_loop()
+            if urlsplit(event.value.strip()).path == "/join":
+                joined = await asyncio.to_thread(join_guest, event.value)
+                if self.cancelled.is_set():
+                    return
+                self.app.push_screen(GuestRoom(joined.get("room")))
+                event.input.clear()
+                self.status("已加入会议。按 Esc 返回原工作区。")
+            else:
+                result = await asyncio.to_thread(connect_host, event.value, cancelled=self.cancelled,
+                                                 progress=lambda msg: loop.call_soon_threadsafe(self.status, msg))
+                if not self.cancelled.is_set():
+                    self.dismiss(result["alias"])
+        except (CliError, OSError, ValueError) as error:
+            self.status(str(error))
+        finally:
+            self.busy = False
+            if self.is_mounted and not self.cancelled.is_set():
+                self.query_one("#host-options").disabled = False
+                event.input.disabled = False
 
     def action_cancel(self):
+        self.cancelled.set()
+        self.dismiss()
+
+
+class GuestRoom(ModalScreen):
+    BINDINGS = [("escape", "back", "返回")]
+    DEFAULT_CSS = """
+    GuestRoom { align: center middle; }
+    #guest-room { width: 94%; height: 92%; border: round $primary; padding: 0 1; background: $surface; }
+    #guest-options { height: auto; max-height: 5; }
+    #guest-feed { height: 1fr; }
+    """
+
+    def __init__(self, room):
+        from .cli_remote import active_guest_client
+        super().__init__()
+        self.client, _ = active_guest_client()
+        self.room = room
+        self.reading = False
+        self.cursor = 0
+        self.history_from = None
+        self.messages = {}
+
+    def compose(self):
+        with Vertical(id="guest-room"):
+            yield Static("受邀会话 · " + plain(self.client.base), markup=False)
+            yield OptionList(id="guest-options", compact=True)
+            with VerticalScroll(id="guest-feed"):
+                yield Static("", id="guest-history", markup=False)
+            yield Static("正在读取会话…", id="guest-status", markup=False)
+            yield Input(placeholder="输入消息，Enter 发送", id="guest-send", disabled=True)
+
+    @work
+    async def on_mount(self):
+        try:
+            data = await asyncio.to_thread(self.client.call, "/api/external/rooms")
+            rooms = data.get("rooms", [])
+            if not rooms:
+                raise CliError("当前邀请没有可访问的会话。")
+            choices = self.query_one("#guest-options", OptionList)
+            for row in rooms:
+                choices.add_option(Option(Text(plain(row.get("title") or row["id"])), id=row["id"]))
+            choices.highlighted = next((i for i, row in enumerate(rooms) if row["id"] == self.room), 0)
+            self.room = rooms[choices.highlighted]["id"]
+            self.set_interval(4, self.read_messages)
+            await self.read_messages()
+        except CliError as error:
+            self.query_one("#guest-status", Static).update(plain(error))
+
+    @on(OptionList.OptionSelected, "#guest-options")
+    def choose(self, event):
+        if self.room == event.option.id:
+            return
+        self.room = event.option.id
+        self.cursor = 0
+        self.history_from = None
+        self.messages.clear()
+        self.query_one("#guest-send", Input).clear()
+        self.query_one("#guest-send").disabled = True
+        self.query_one("#guest-history", Static).update("")
+        self.read_now()
+
+    @work
+    async def read_now(self):
+        await self.read_messages()
+
+    async def read_messages(self):
+        if self.reading:
+            return
+        self.reading = True
+        room = self.room
+        status = self.query_one("#guest-status", Static)
+        send = self.query_one("#guest-send", Input)
+        try:
+            path = f"/api/external/messages?since={self.cursor}&room=" + quote(room, safe="")
+            data = await asyncio.to_thread(self.client.call, path)
+            if room != self.room or not self.is_mounted:
+                return
+            if self.cursor and self.history_from != data.get("history_from"):
+                self.cursor = 0
+                self.messages.clear()
+                self.query_one("#guest-history", Static).update("")
+                self.read_now()
+                return
+            self.history_from = data.get("history_from")
+            self.cursor = data.get("next", 0)
+            for row in data.get("messages", []):
+                if not row.get("recalled"):
+                    self.messages[row.get("id")] = plain(row.get("speaker", "") + "  " + row.get("text", ""))
+            for recalled in data.get("recalled", []):
+                self.messages.pop(recalled, None)
+            text = "\n".join(self.messages.values())
+            feed = self.query_one("#guest-feed", VerticalScroll)
+            follow = feed.is_vertical_scroll_end
+            self.query_one("#guest-history", Static).update(text or "暂无可见消息，历史范围由邀请人设置。")
+            if follow:
+                feed.scroll_end(animate=False)
+            send.disabled = not data.get("permissions", {}).get("post")
+            status.update("只读 · Esc 返回" if send.disabled else "可发言 · Tab 切换 · Esc 返回")
+        except CliError as error:
+            if room == self.room and self.is_mounted:
+                status.update(plain(error))
+                self.cursor = 0
+                self.messages.clear()
+                send.disabled = True
+                self.query_one("#guest-history", Static).update("")
+        finally:
+            self.reading = False
+
+    @on(Input.Submitted, "#guest-send")
+    async def send_message(self, event):
+        if not event.value.strip() or event.input.disabled:
+            return
+        try:
+            await asyncio.to_thread(self.client.call, "/api/post", {"room": self.room, "text": event.value})
+            event.input.clear()
+            await self.read_messages()
+        except CliError as error:
+            self.query_one("#guest-status", Static).update(plain(error))
+
+    def action_back(self):
         self.dismiss()
 
 

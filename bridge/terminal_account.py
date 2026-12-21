@@ -9,12 +9,12 @@ from rich.text import Text
 from textual import on, work
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Checkbox, Input, OptionList, Select, Static
+from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from .terminal_input import plain
 from .cli import CliError, target_label
-from .cli_account import ERRORS, account_display_label, available_providers, cloud
+from .cli_account import ERRORS, account_display_label, available_providers, cloud, device_instructions
 
 
 async def account_request(local_client, action, /, **data):
@@ -100,6 +100,7 @@ class AccountScreen(ModalScreen):
     #account-dialog Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1; }
     #account-tabs Button { background: $surface; color: $text-muted; }
     #account-tabs Button.active, #account-tabs Button:focus { background: $primary 22%; color: $text; }
+    #account-provider { height: auto; max-height: 5; border: none; padding: 0; }
     #account-feedback { height: auto; color: $warning; }
     #account-device-list { margin: 1 0; }
     #account-revoke-list, #account-revoke-list:focus { border: none; background: $surface;
@@ -118,26 +119,21 @@ class AccountScreen(ModalScreen):
         self.busy = False
         self.cancelled = False
         self.pending_email = ""
+        self.provider = ""
         self.group = "overview"
         self.targets: list[tuple[str, str, str, bool]] = []
 
     def compose(self):
-        base = f"http://127.0.0.1:{self.client.port}/static"
-        terms = Text("用户协议", style=f"underline link {base}/cloud-terms.html")
-        terms.append(" · ")
-        terms.append("隐私政策", style=f"underline link {base}/cloud-privacy.html")
         with VerticalScroll(id="account-dialog"):
             yield Static(ACCOUNT_LABELS["loading"], id="account-heading", markup=False)
             yield Static(target_label(self.client), id="account-host", markup=False)
             with Horizontal(id="account-tabs"):
                 yield Button("账号", id="account-overview", compact=True)
-                yield Button("主机授权", id="account-devices", compact=True)
-                yield Button("云登录", id="account-cloud", compact=True)
-            yield Select([], prompt="选择登录方式", id="account-provider")
-            yield Static(terms, id="account-terms")
-            yield Checkbox("我已阅读并同意用户协议和隐私政策", id="account-consent")
+                yield Button("本机访问", id="account-devices", compact=True)
+                yield Button("账号登录设备", id="account-cloud", compact=True)
+            yield OptionList(id="account-provider", compact=True)
             yield Input(placeholder="邮箱", id="account-email")
-            yield Input(placeholder="邮箱验证码（明文输入）", password=False, id="account-code")
+            yield Input(placeholder="邮箱验证码", password=False, id="account-code")
             yield Static("", id="account-feedback", markup=False)
             yield Static("", id="account-device-list", markup=False)
             yield OptionList(id="account-revoke-list", compact=True)
@@ -159,7 +155,7 @@ class AccountScreen(ModalScreen):
         self.change_group(1)
 
     def change_group(self, direction):
-        if isinstance(self.focused, (Input, Select)) or self.pending_email:
+        if isinstance(self.focused, Input) or self.pending_email:
             return
         groups = ["overview", "host"] + (["cloud"] if self.account_status == "signed_in" else [])
         self.select_group(groups[(groups.index(self.group) + direction) % len(groups)])
@@ -185,8 +181,7 @@ class AccountScreen(ModalScreen):
         self.query_one("#account-feedback", Static).update(message)
 
     def update_controls(self):
-        provider = self.query_one(Select)
-        email = provider.value == "email"
+        email = self.provider == "email"
         overview = self.group == "overview"
         for tab, key in (("overview", "overview"), ("devices", "host"), ("cloud", "cloud")):
             button = self.query_one("#account-" + tab, Button)
@@ -200,7 +195,7 @@ class AccountScreen(ModalScreen):
             else "← → 切换    ↑↓ 选设备    Enter 详情    Esc 关闭")
         show_login = overview and self.account_status == "signed_out" and bool(available_providers(self.caps))
         self.query_one("#account-heading", Static).update(account_label(self.account_status, self.caps))
-        for widget in self.query("#account-provider, #account-terms, #account-consent, #account-login"):
+        for widget in self.query("#account-provider, #account-login"):
             widget.display = show_login
             widget.disabled = self.busy or bool(self.pending_email)
         self.query_one("#account-email", Input).display = show_login and email
@@ -208,7 +203,8 @@ class AccountScreen(ModalScreen):
         self.query_one("#account-email", Input).disabled = self.busy or bool(self.pending_email)
         self.query_one("#account-code", Input).disabled = self.busy
         login = self.query_one("#account-login", Button)
-        login.disabled = self.busy or provider.value is Select.BLANK
+        login.display = show_login and email
+        login.disabled = self.busy
         login.label = "验证并登录" if self.pending_email else "发送验证码" if email else "登录"
         logout = self.query_one("#account-logout", Button)
         logout.display = overview and self.account_status == "signed_in"
@@ -216,7 +212,7 @@ class AccountScreen(ModalScreen):
         if overview and self.account_status == "signed_in" and not self.logout_requested:
             self.query_one("#account-device-list").display = True
             self.query_one("#account-device-list", Static).update(
-                "主机授权    哪些设备可以访问这台主机\n\n云登录      哪些设备登录了你的 AnY 账号")
+                "本机访问      哪些设备可以访问这台主机\n\n账号登录设备  在哪里登录了 AnY 账号")
 
     @work(exclusive=True, group="account-devices")
     async def show_devices(self):
@@ -279,12 +275,12 @@ class AccountScreen(ModalScreen):
             self.app.push_screen(ConfirmModal("设备详情", name + "\n\n此设备仅可查看。", confirm_label="知道了"))
             return
         title, effect = (("撤销主机访问", "该设备将断开与本主机的连接，云登录仍有效。")
-                         if kind == "host" else ("下线云账号", "验证账号邮箱后，该设备需要重新登录云账号，已有主机授权仍有效。"))
+                         if kind == "host" else ("下线云账号", "该设备需重新登录。主机访问权限另行管理。首次操作将发送邮箱验证码，10 分钟内可免重复验证。"))
         def confirmed(ok):
             if ok:
                 self.revoke(kind, device_id)
         dialog = ConfirmModal(title, f"{target_label(self.client)}\n\n{name}\n\n{effect}",
-                              confirm_label=title if kind == "host" else "发送验证码",
+                              confirm_label=title,
                               danger=True, default_cancel=True)
         self.app.push_screen(dialog, confirmed)
 
@@ -299,14 +295,16 @@ class AccountScreen(ModalScreen):
                 await asyncio.to_thread(self.client.call, "/api/devices/revoke", {"id": device_id})
                 self.feedback("主机访问已撤销。")
             else:
-                sent = await account_request(self.client, "revoke_send", id=device_id)
+                sent = await account_request(self.client, "revoke_prepare", id=device_id)
                 if not sent.get("ok"):
                     raise CliError(ERRORS.get(sent.get("error"), "暂时无法发送验证邮件。"))
                 if self.cancelled:
                     return
-                code = await self.app.push_screen_wait(DeviceVerificationScreen())
-                if not code or self.cancelled:
-                    return
+                code = ""
+                if not sent.get("verified"):
+                    code = await self.app.push_screen_wait(DeviceVerificationScreen())
+                    if not code or self.cancelled:
+                        return
                 result = await account_request(self.client, "revoke", id=device_id, code=code)
                 if result.get("error"):
                     raise CliError(ERRORS["signed_out"])
@@ -318,16 +316,26 @@ class AccountScreen(ModalScreen):
             if not self.cancelled:
                 self.show_devices()
 
-    @on(Select.Changed, "#account-provider")
-    def provider_changed(self):
+    @on(OptionList.OptionSelected, "#account-provider")
+    def provider_selected(self, event):
+        if self.busy or self.pending_email:
+            return
+        self.provider = event.option.id
         self.update_controls()
+        if self.provider == "email":
+            self.query_one("#account-email", Input).focus()
+        else:
+            self.submit_login()
 
     @work
     async def load_account(self):
         try:
             self.account_status, self.caps = await account_state(self.client)
             providers = available_providers(self.caps)
-            self.query_one(Select).set_options([(label, key) for key, label in providers.items()])
+            choices = self.query_one("#account-provider", OptionList)
+            for key, label in providers.items():
+                title = label if key == "email" else label + "  ·  在其他设备授权"
+                choices.add_option(Option(title, id=key))
             self.update_controls()
             if self.account_status == "remote":
                 self.select_group("host")
@@ -338,7 +346,7 @@ class AccountScreen(ModalScreen):
             elif self.account_status == "signed_in":
                 self.query_one("#account-overview").focus()
             elif providers and self.account_status == "signed_out":
-                self.query_one(Select).focus()
+                choices.focus()
             elif self.account_status == "signed_out":
                 self.feedback(ERRORS["channel_unavailable"])
         except CliError as error:
@@ -358,11 +366,8 @@ class AccountScreen(ModalScreen):
     @on(Input.Submitted, "#account-code")
     @on(Input.Submitted, "#account-email")
     def submit_login(self):
-        provider = self.query_one(Select).value
-        if self.busy or not isinstance(provider, str):
-            return
-        if not self.query_one(Checkbox).value:
-            self.feedback("请先阅读并同意用户协议和隐私政策。")
+        provider = self.provider
+        if self.busy or not provider:
             return
         self.busy = True
         self.update_controls()
@@ -401,8 +406,7 @@ class AccountScreen(ModalScreen):
                 with suppress(CliError):
                     self.account_status, self.caps = await account_state(self.client)
                 self.pending_email = ""
-                self.query_one(Checkbox).value = False
-                self.query_one(Select).clear()
+                self.provider = ""
                 self.query_one("#account-email", Input).clear()
                 self.query_one("#account-code", Input).clear()
                 self.feedback("已登录 AnY 账号。")
@@ -432,7 +436,7 @@ class AccountScreen(ModalScreen):
                 raise CliError("请输入邮箱验证码。")
             code.clear()
             return await account_request(
-                self.client, "email_verify", consent=consent, email=self.pending_email, code=value,
+                self.client, "email_verify", client="cli", consent=consent, email=self.pending_email, code=value,
             )
         email = self.query_one("#account-email", Input).value.strip()
         if not email:
@@ -446,13 +450,13 @@ class AccountScreen(ModalScreen):
         start = await account_request(
             self.client, "oauth_start",
             provider="azure" if provider == "microsoft" else provider,
-            consent=consent, client="cli",
+            consent=consent, client="cli", device_flow=True,
         )
         attempt = start.get("attempt")
         if not attempt:
             raise CliError("无法发起浏览器授权。")
         if not self.cancelled:
-            self.feedback("请在系统浏览器中完成授权。关闭窗口可取消等待。")
+            self.feedback(device_instructions(start) + "  Esc 取消")
         clock = asyncio.get_running_loop().time
         deadline = clock() + 300
         try:
@@ -460,7 +464,7 @@ class AccountScreen(ModalScreen):
                 result = await account_request(self.client, "oauth_poll", attempt=attempt)
                 if result.get("status") != "pending":
                     return result
-                await asyncio.sleep(1)
+                await asyncio.sleep(3)
             if not self.cancelled:
                 raise CliError(ERRORS["oauth_expired"])
         finally:

@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -525,17 +526,38 @@ function createCore(app) {
     await connect();
   }
 
+  // The renderer and Chromium fetch share a per-origin socket pool. A full
+  // queue must not evict a healthy workspace. Probe only the pinned loopback
+  // port, with the same authenticated lease and no redirects or proxy.
+  function confirmLease(tab) {
+    const body = JSON.stringify({ tab, action: 'open', instance: tab });
+    return new Promise((resolve, reject) => {
+      const req = http.request({
+        hostname: '127.0.0.1', port, path: '/api/ui/session', method: 'POST',
+        agent: false, signal: AbortSignal.timeout(4000),
+        headers: { 'X-RT-Token': token, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+      }, response => {
+        response.resume();
+        if (response.statusCode === 200) resolve();
+        else reject(Error('HTTP ' + response.statusCode));
+      });
+      req.on('error', reject);
+      req.end(body);
+    });
+  }
+
   async function lease(tab, action) {
     const response = await request('/api/ui/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tab, action, instance: tab }),
     });
+    await response.arrayBuffer();
     if (!response.ok) throw Error('无法连接本机核心，请重试。');
   }
 
   return {
-    connect, lease, request, restartForBundleUpdate,
+    connect, lease, confirmLease, request, restartForBundleUpdate,
     activeAssetsDir: () => currentBundle.assetsDir,
     get origin() { return origin; },
     get port() { return port; },

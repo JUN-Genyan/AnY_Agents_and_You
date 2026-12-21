@@ -109,6 +109,13 @@ def parse_guest_target(raw: str) -> dict:
         raise CliError("请输入完整的邀请链接（例如 https://host/join#invite=inv_...）") from error
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise CliError("请输入包含主机地址的完整邀请链接（例如 https://host/join#invite=inv_...）")
+    try:
+        _ = parsed.port
+    except ValueError as error:
+        raise CliError("邀请链接的主机端口无效") from error
+    if (parsed.username is not None or parsed.password is not None or parsed.query or parsed.path != "/join"
+            or not re.fullmatch(r"(?:invite|key)=[\w.-]+", parsed.fragment, re.ASCII)):
+        raise CliError("请使用完整的 /join 会议邀请链接")
     base = f"{parsed.scheme}://{parsed.netloc}"
     frag = parse_qs(parsed.fragment)
     invite = (frag.get("invite") or [""])[0].strip()
@@ -319,7 +326,14 @@ def resolve_remote_client(host_arg: str = "") -> RemoteClient | None:
     return RemoteClient(entry["base"], entry["token"], alias=alias)
 
 
-def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval: float = 1.5, max_wait: int = 300) -> dict:
+def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval: float = 1.5,
+                 max_wait: int = 300, progress=None, cancelled=None) -> dict:
+    def report(message):
+        if progress:
+            progress(message)
+        else:
+            print(message, file=sys.stderr, flush=True)
+
     parsed = parse_connect_target(target)
     base = parsed["base"]
     clean_label = (label or "").strip() or default_cli_device_label()
@@ -342,12 +356,10 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
         if body.get("pending"):
             check = str(body.get("check") or "")
             pretty = f"{check[:3]} {check[3:]}" if len(check) == 6 else check
-            print(f"已向主机 {base} 提交配对请求。", file=sys.stderr)
-            print(f"请在主机端输入 6 位验证码：{pretty}", file=sys.stderr)
-            print(f"主机终端运行 any device approve {parsed['code'].partition('.')[0]} <6位验证码>", file=sys.stderr)
-            print("等待主机批准中…", file=sys.stderr, flush=True)
+            report(f"请在 {base} 的「我的设备」核对 {pretty}，等待主机批准…\n"
+                   f"或在主机运行 any device approve {parsed['code'].partition('.')[0]} {check}")
             deadline = min(time.time() + max_wait, float(body.get("expires") or (time.time() + max_wait)))
-            device_info = _wait_for_approval(base, token, deadline, poll_interval)
+            device_info = _wait_for_approval(base, token, deadline, poll_interval, cancelled)
         else:
             device_info = body.get("device") or {}
     else:
@@ -358,13 +370,15 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
         token = str(body.get("token") or "")
         check = str(body.get("check") or "")
         pretty = f"{check[:3]} {check[3:]}" if len(check) == 6 else check
-        print(f"已向主机 {base} 发起设备用户登录请求（设备名：{clean_label}）。", file=sys.stderr)
-        print(f"请在主机端输入 6 位验证码：{pretty}", file=sys.stderr)
-        print("（桌面端「我的设备」弹窗，或主机终端运行 any device approve " + check + "）", file=sys.stderr)
-        print("等待主机批准中…", file=sys.stderr, flush=True)
+        report(f"请在 {base} 的「我的设备」核对 {pretty}，等待主机批准…\n"
+               f"或在主机运行 any device approve {check}")
         deadline = min(time.time() + max_wait, float(body.get("expires") or (time.time() + max_wait)))
-        device_info = _wait_for_approval(base, token, deadline, poll_interval)
+        device_info = _wait_for_approval(base, token, deadline, poll_interval, cancelled)
 
+    if cancelled and cancelled.is_set():
+        raise CliError("已取消连接。")
+    if not token:
+        raise CliError("主机未返回设备凭证，请检查地址或重新配对。")
     store = _read_store(_hosts_path(), {"default": "", "hosts": {}})
     hosts = _hosts_map(store)
     chosen_alias = (alias or "").strip() or _make_alias(parsed["hostname"], hosts)
@@ -387,9 +401,12 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
     }
 
 
-def _wait_for_approval(base: str, token: str, deadline: float, poll_interval: float) -> dict:
+def _wait_for_approval(base: str, token: str, deadline: float, poll_interval: float, cancelled=None) -> dict:
     while time.time() < deadline:
-        time.sleep(poll_interval)
+        if cancelled is None:
+            time.sleep(poll_interval)
+        elif cancelled.wait(poll_interval):
+            raise CliError("已取消连接。")
         status, body = _http_json(base, "/api/devices/restore", {"token": token})
         if status == 200:
             return (body or {}).get("device") or {}

@@ -30,7 +30,7 @@ _ACTION_FIELDS = {
     "email_send": ("email", "consent"), "email_verify": ("email", "code", "consent"),
     "oauth_start": (), "oauth_poll": (), "oauth_cancel": (),
     "sms_bind": ("phone", "code", "consent"), "session": (), "devices": (),
-    "rename": ("name",), "revoke_send": ("id",), "revoke": ("id", "code"), "logout": (), "preferences": (),
+    "rename": ("name",), "hosts": (), "revoke_prepare": ("id",), "revoke_send": ("id",), "revoke": ("id", "code"), "logout": (), "preferences": (),
     "sync": ("version", "preferences"), "pair_create": (),
     "host_recovery_send": ("email", "consent"),
     "host_recovery_login": ("email", "code", "consent", "recovery", "new_approval", "new_recovery"),
@@ -56,6 +56,7 @@ class OAuthAttempt:
     code: str = ""
     error: str = ""
     callback_at: float = 0.0
+    poll_key: str = ""
 
 
 _oauth: OAuthAttempt | None = None
@@ -249,6 +250,19 @@ def _handle_oauth(action: str, data: dict[str, Any], url: str, port: int) -> tup
                                consent, secrets.token_urlsafe(48), time.monotonic() + 300,
                                provider=provider, client=client_kind)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(attempt.verifier.encode()).digest()).decode().rstrip("=")
+        if client_kind == "cli" and data.get("device_flow"):
+            status, result = _call(url, {
+                "action": "cli_create", "provider": provider, "consent": consent,
+                "installation": state["installation"], "name": state["name"], "code_challenge": challenge,
+            }, "")
+            if result.get("error"):
+                return status, {"error": result["error"]}
+            attempt.poll_key = result.get("key", "")
+            if not attempt.poll_key or not result.get("url") or not result.get("user_code"):
+                return 502, {"error": "cloud_unavailable"}
+            _oauth = attempt
+            _attempt = None
+            return 200, {"attempt": attempt.id, "url": result["url"], "user_code": result["user_code"]}
         status, result = _call(url, {
             "action": "oauth_start", "provider": provider, "consent": consent,
             "redirect_to": f"http://127.0.0.1:{port}{OAUTH_CALLBACK}{attempt.nonce}",
@@ -277,7 +291,14 @@ def _handle_oauth(action: str, data: dict[str, Any], url: str, port: int) -> tup
         return 200, {"error": "oauth_expired"}
     if action == "oauth_cancel":
         _oauth = None
+        if attempt.poll_key:
+            _call(url, {"action": "cli_cancel", "key": attempt.poll_key}, "")
         return 200, {"ok": True}
+    if attempt.poll_key and attempt.expires > time.monotonic():
+        status, result = _call(url, {"action": "cli_poll", "key": attempt.poll_key}, "")
+        if result.get("error"):
+            return status, {"error": result["error"]}
+        attempt.code = result.get("code", "")
     if not attempt.error and not attempt.code and attempt.expires > time.monotonic():
         return 200, {"status": "pending"}
     _oauth = None
@@ -377,9 +398,10 @@ def handle(data: dict[str, Any], *, callback_port: int = 0) -> tuple[int, dict[s
         # rotate the device token out from under a successful response.
         with _LOCK if action in _LOGIN_ACTIONS else nullcontext():
             if action in _OAUTH_ACTIONS:
+                device_flow = bool(_oauth and _oauth.poll_key)
                 status, result = _handle_oauth(action, data, url, callback_port)
                 signed_in_event = action == "oauth_poll" and bool(result.get("signed_in"))
-                consent_used = session_consent_version() if signed_in_event else ""
+                consent_used = session_consent_version() if signed_in_event and not device_flow else ""
             else:
                 return _relay(action, data, url)
         if signed_in_event:
@@ -436,6 +458,9 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
         with _LOCK:
             state = _state()
             same_session = str(state.get("token") or "") == old_token and state.get("endpoint") == url
+            if action == "hosts" and status == 200:
+                for host in result.get("hosts", []):
+                    host["current"] = host.get("id") == state["installation"]
             if action == "capabilities" and status == 200:
                 result.update(enabled=True, signed_in=same_session and bool(old_token), name=state["name"])
             if status == 401 and old_token and same_session:
@@ -454,7 +479,9 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
                 consent_used = str(payload.get("consent") or (attempt.get("consent") if attempt else "") or "")
                 if _finish_login(state, url, result, consent=consent_used):
                     hook_event = "login"
-                    hook_info = {"consent_version": consent_used}
+                    # Terminal sign-in does not opt into changing network exposure.
+                    cli_email = action == "email_verify" and data.get("client") == "cli"
+                    hook_info = {"consent_version": "" if cli_email else consent_used}
             else:
                 result.pop("token", None)
             if same_session and result.get("ok"):

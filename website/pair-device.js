@@ -48,6 +48,7 @@
   const revokeStatus = get('revoke-status');
   const revokeCancel = get('revoke-cancel');
   let revokeAttempt = null;
+  const cliLogin = location.hash === '#cli';
   const pairingFromLink = new URLSearchParams(location.hash.slice(1)).get('pairing');
   const callback = new URLSearchParams(location.search);
   history.replaceState(null, '', location.pathname);
@@ -170,6 +171,11 @@
           get('revoke-target').textContent = device.name;
           revokeStatus.textContent = '';
           revokeCode.value = '';
+          revokeCode.hidden = true;
+          revokeCode.required = false;
+          get('revoke-form').querySelector('label').hidden = true;
+          revokeSubmit.hidden = true;
+          revokeSend.textContent = '确认下线';
           revokeSend.disabled = false;
           revokeSubmit.disabled = true;
           revokeDialog.showModal();
@@ -193,14 +199,24 @@
     if (!attempt) return;
     revokeSend.disabled = true;
     revokeSubmit.disabled = true;
-    revokeStatus.textContent = '正在发送验证码…';
-    const result = await api('revoke_send', { id: attempt.id }, attempt.token);
+    revokeStatus.textContent = '正在检查验证状态…';
+    const result = await api('revoke_prepare', { id: attempt.id }, attempt.token);
     if (revokeAttempt !== attempt || !revokeDialog.open) return;
     revokeSend.disabled = false;
     if (!result.ok) {
       revokeStatus.textContent = messages[result.error] || '暂时无法发送验证邮件。';
       return;
     }
+    if (result.verified) {
+      revokeSubmit.disabled = false;
+      get('revoke-form').requestSubmit();
+      return;
+    }
+    revokeCode.required = true;
+    revokeCode.hidden = false;
+    get('revoke-form').querySelector('label').hidden = false;
+    revokeSend.textContent = '重新发送';
+    revokeSubmit.hidden = false;
     revokeSubmit.disabled = false;
     revokeStatus.textContent = '验证码已发送，请查收邮件。';
     revokeCode.focus();
@@ -416,7 +432,61 @@
     location.reload();
   });
 
+  function startCliLogin() {
+    get('account-intro').textContent = '授权 AnY 命令行登录';
+    output.textContent = '请输入自己终端显示的设备码。';
+    const form = get('cli-form');
+    const confirm = get('cli-confirm');
+    const submit = form.querySelector('button');
+    get('cli-login').hidden = false;
+    get('cli-back').onclick = () => {
+      confirm.hidden = true;
+      form.hidden = false;
+      get('cli-code').focus();
+    };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const user_code = get('cli-code').value.toUpperCase().replace(/[-\s]/g, '');
+      if (!/^[0-9A-F]{12}$/.test(user_code)) {
+        output.textContent = '请核对 12 位设备码。';
+        return;
+      }
+      submit.disabled = true;
+      const device = await api('cli_check', { user_code });
+      submit.disabled = false;
+      if (!device.challenge) {
+        output.textContent = messages[device.error] || '设备码无效或已过期，请在终端重新登录。';
+        return;
+      }
+      form.hidden = true;
+      confirm.hidden = false;
+      output.textContent = '请核对设备名称和登录方式。';
+      get('cli-device').textContent = device.name + ' · ' +
+        ({ google: 'Google', azure: 'Microsoft', github: 'GitHub' })[device.provider];
+      get('cli-authorize').onclick = () => run(async () => {
+        const auth = await api('oauth_start', {
+          provider: device.provider, code_challenge: device.challenge,
+          consent, redirect_to: location.origin + location.pathname,
+        });
+        if (!auth.authorize) return showError(auth.error);
+        sessionStorage.setItem('any-cli-approval', user_code);
+        location.assign(auth.authorize);
+      });
+    };
+  }
+
   void run(async () => {
+    const pending = sessionStorage.getItem('any-cli-approval');
+    sessionStorage.removeItem('any-cli-approval');
+    if (cliLogin) return startCliLogin();
+    if (pending && (callback.has('code') || callback.has('error'))) {
+      get('account-intro').textContent = 'AnY 命令行登录';
+      const result = callback.has('code') && await api('cli_complete', {
+        user_code: pending, code: callback.get('code'),
+      });
+      output.textContent = result?.ok ? '已提交授权，请回到终端查看登录结果。' : '授权未完成，请在终端重新登录。';
+      return;
+    }
     installation = localStorage.getItem(keys.installation) || crypto.randomUUID();
     localStorage.setItem(keys.installation, installation);
     token = localStorage.getItem(keys.token);

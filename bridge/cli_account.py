@@ -82,19 +82,27 @@ def login_lease(client: LocalClient):
             pass
 
 
+def device_instructions(start):
+    code = start.get("user_code", "")
+    if not start.get("url") or len(code) != 12:
+        raise CliError("当前后台尚不支持跨设备登录，请升级后台或使用邮箱验证码。")
+    return (f"在手机或电脑上打开\n{start['url']}\n"
+            f"输入设备码  {code[:4]}-{code[4:8]}-{code[8:]}  · 5 分钟有效\n等待授权…")
+
+
 def oauth_login(client: LocalClient, provider: str, consent: str):
-    start = cloud(client, "oauth_start", provider=provider, consent=consent, client="cli")
+    start = cloud(client, "oauth_start", provider=provider, consent=consent, client="cli", device_flow=True)
     attempt = start.get("attempt")
     if not attempt:
         raise CliError("无法发起浏览器授权。")
-    print("请在系统浏览器中完成授权，按 Ctrl+C 可取消。", flush=True)
+    print(device_instructions(start) + "  Ctrl+C 取消", flush=True)
     deadline = monotonic() + 300
     try:
         while monotonic() < deadline:
             result = cloud(client, "oauth_poll", attempt=attempt)
             if result.get("status") != "pending":
                 return result
-            sleep(1)
+            sleep(3)
         raise CliError(ERRORS["oauth_expired"])
     finally:
         try:
@@ -152,18 +160,14 @@ def login(client: LocalClient, provider: str | None) -> int:
         provider = choices.get(choice)
         if not provider:
             raise CliError("请选择列表中的登录方式。")
-    base = f"http://127.0.0.1:{client.port}/static"
-    print(f"用户协议 {base}/cloud-terms.html\n隐私政策 {base}/cloud-privacy.html")
-    if input("阅读并同意后输入 y 继续：").strip().lower() != "y":
-        return 1
     consent = caps.get("consent_version")
     if provider == "email":
         if not sys.stdin.isatty():
             raise CliError("请在交互终端中输入邮箱和验证码。")
         email = input("邮箱：").strip()
         cloud(client, "email_send", consent=consent, email=email)
-        code = input("邮箱验证码（明文输入）：").strip()
-        result = cloud(client, "email_verify", consent=consent, email=email, code=code)
+        code = getpass("邮箱验证码：").strip()
+        result = cloud(client, "email_verify", client="cli", consent=consent, email=email, code=code)
     else:
         result = oauth_login(client, "azure" if provider == "microsoft" else provider, consent)
     if not result.get("signed_in"):
@@ -206,13 +210,18 @@ def run_account(client: LocalClient, args: Namespace) -> int:
         elif action == "revoke":
             if not sys.stdin.isatty():
                 raise CliError("下线设备需要在交互终端完成邮箱验证。")
-            sent = cloud(client, "revoke_send", id=args.id)
-            if not sent.get("ok"):
-                raise CliError(ERRORS.get(sent.get("error"), "暂时无法发送验证邮件。"))
-            code = getpass("验证码已发送到账号邮箱。输入验证码确认下线，直接回车取消：").strip()
-            if not code:
+            if input(f"退出设备 {args.id} 的账号登录？主机访问权限另行管理。[y/N] ").strip().lower() != "y":
                 print("已取消下线。")
                 return 0
+            sent = cloud(client, "revoke_prepare", id=args.id)
+            if not sent.get("ok"):
+                raise CliError(ERRORS.get(sent.get("error"), "暂时无法发送验证邮件。"))
+            code = ""
+            if not sent.get("verified"):
+                code = getpass("输入邮箱验证码，10 分钟内免重复验证。回车取消：").strip()
+                if not code:
+                    print("已取消下线。")
+                    return 0
             result = cloud(client, action, id=args.id, code=code)
         else:
             result = cloud(client, "pair_create" if action == "pair" else action)

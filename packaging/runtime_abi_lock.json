@@ -1,8 +1,8 @@
 {
   "files": {
     "bridge_boot.py": "cd25d6cf24cd6dc3df61bb9af9d44327fb6d1e45feb608afbd7e644d6573d73b",
-    "desktop_electron/core.cjs": "9132c5e2949d3b33485f4a9f206fb76aed313e108c68cf24787417ce567e19cc",
-    "desktop_electron/main.cjs": "7b341641c074858291b05f13793b98e2eedd98057de8e1a145ff1f24b9153b4f",
+    "desktop_electron/core.cjs": "d44c935156db8986f876642058744c5b51ebf5dc7b61981a1c42a0de9f9de28e",
+    "desktop_electron/main.cjs": "84c734e196bf2a2a2c5fe664d2a2d635f1da20f1ecdeba12262bc64eb684e5fb",
     "desktop_electron/package-desktop.cjs": "a6686b86707fd87431c6e2a587547a6080fa7d1e22217aa154c99b1a7d36c45c",
     "desktop_electron/preload.cjs": "466832125787da9feb5eddaf7a3f3167866274cf737454f1b2af21abf639ec1a",
     "desktop_electron/protocol.cjs": "ee989ce4eb2727aed0f721deefce6567cae1e492fdb2b4d924287e8843407632",
@@ -14,5 +14,5 @@
     "desktop_electron/startup-fallback.html": "ca6b898ba3a8b2023e692ed183bf90b4529f86bc2fe26632139acc828398d8c9",
     "roundtable.py": "250fdbcacee4e51494f46ce5faabb1825f0743458a86481d0da2505e84d87ada"
   },
-  "runtime_abi": 5
+  "runtime_abi": 6
 }

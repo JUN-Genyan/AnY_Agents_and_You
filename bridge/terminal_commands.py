@@ -432,6 +432,10 @@ def send_message(self: "AnYTerminal", event):
         self.composer.set_text("")
         self.open_account(logout=command == "logout")
         return
+    if command == "join" or (command == "connect" and argument.startswith(("http://", "https://"))):
+        self.composer.set_text("")
+        self.action_hosts(link=argument.strip(), focus_link=True)
+        return
     if command == "connect":
         parts = argument.split()
         if not parts:
@@ -462,7 +466,17 @@ def send_message(self: "AnYTerminal", event):
         return
     if command == "network":
         self.composer.set_text("")
-        self._run_network_command()
+        mode = argument.strip()
+        if not mode:
+            self._run_network_command()
+        elif mode in ("local_only", "direct", "cloud_relay"):
+            def change_network(ok):
+                if ok:
+                    self._run_network_command(mode)
+            self.push_screen(ConfirmModal("切换网络访问", f"{target_label(self.client)} → {mode}",
+                                         default_cancel=True), change_network)
+        else:
+            self.notify("用法 /network [local_only|direct|cloud_relay]", severity="warning")
         return
     if command == "update":
         sub = argument.strip().lower()
@@ -713,13 +727,16 @@ async def _run_diff(self: "AnYTerminal", argument: str):
         self.notify(plain(error), severity="error", markup=False)
 
 
-def action_hosts(self: "AnYTerminal"):
+def action_hosts(self: "AnYTerminal", link="", focus_link=False):
     from .cli_remote import list_hosts
     if not self.switching_host:
         def selected(name):
             if name:
                 self._switch_host(name)
-        self.push_screen(HostPicker(target_label(self.client), list_hosts()), selected)
+        picker = HostPicker(target_label(self.client), list_hosts(), self.client, link)
+        self.push_screen(picker, selected)
+        if focus_link:
+            self.call_after_refresh(lambda: picker.query_one("#host-link").focus())
 
 
 @work(group="switch-host")
@@ -815,8 +832,10 @@ async def _run_device_command(self: "AnYTerminal", argument: str):
 
 
 @work(group="network-cmd")
-async def _run_network_command(self: "AnYTerminal"):
+async def _run_network_command(self: "AnYTerminal", mode=""):
     try:
+        if mode:
+            await self.request("/api/settings/network", {"mode": mode})
         res = await self.request("/api/settings/network")
         lines = [
             f"网络模式：{res.get('mode') or 'direct'}",

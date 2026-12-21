@@ -37,7 +37,7 @@ class Backend:
                 return {"account": "test"}
             if data["action"] == "devices":
                 return {"devices": [{"name": "Phone", "id": "same"}]}
-            if data["action"] == "revoke_send":
+            if data["action"] == "revoke_prepare":
                 self.verifications.append(data["id"])
                 return {"ok": True}
             if data["action"] == "revoke":
@@ -89,6 +89,55 @@ class HostSwitchTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, ANY_CLI_HOME=home):
             cli_remote._write_store(cli_remote._hosts_path(), {"hosts": {"studio": {"base": "https://example.test", "token": "fixture"}}})
+            asyncio.run(run())
+
+    def test_f6_connect_and_guest_room(self):
+        from bridge.terminal import AnYTerminal
+        from bridge.terminal_modals import GuestRoom
+        from bridge import cli_remote
+
+        class Guest:
+            base = "https://example.test"
+
+            def call(self, path, data=None):
+                if path == "/api/external/rooms":
+                    return {"rooms": [{"id": "room1", "title": "受邀测试"}]}
+                if path == "/api/post":
+                    self.sent = data
+                    return {"ok": True}
+                return {"messages": [{"text": "hello", "speaker": "host"}], "permissions": {"post": True}}
+
+        async def run():
+            guest = Guest()
+            app = AnYTerminal(Backend())
+            app.animation_level = "none"
+            async with app.run_test(size=(90, 28)) as pilot:
+                await pilot.press("f6")
+                link = app.screen.query_one("#host-link")
+                link.value = "https://example.test/join#invite=test"
+                link.focus()
+                with patch.object(cli_remote, "join_guest", return_value={"room": "room1"}), \
+                     patch.object(cli_remote, "active_guest_client", return_value=(guest, {})):
+                    await pilot.press("enter")
+                    await self.wait(pilot, lambda: isinstance(app.screen, GuestRoom))
+                    send = app.screen.query_one("#guest-send")
+                    await self.wait(pilot, lambda: not send.disabled)
+                    send.focus()
+                    send.value = "text"
+                    await pilot.press("enter")
+                    await self.wait(pilot, lambda: not send.value)
+                    self.assertEqual(guest.sent, {"room": "room1", "text": "text"})
+                    await pilot.press("escape")
+                link.focus()
+                link.value = "https://example.test"
+                with patch.object(cli_remote, "connect_host", return_value={"alias": "office"}) as connect, \
+                     patch.object(app, "_switch_host") as switch:
+                    await pilot.press("enter")
+                    await self.wait(pilot, lambda: switch.called)
+                    self.assertEqual(connect.call_args.args[0], "https://example.test")
+                    switch.assert_called_once_with("office")
+
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, ANY_CLI_HOME=home):
             asyncio.run(run())
 
     def test_f4_scopes_and_confirmation(self):

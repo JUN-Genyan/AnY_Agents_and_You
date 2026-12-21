@@ -40,7 +40,8 @@ const pairCode = /^[a-f\d-]{72}$/i;
 const mobileEnrollment = new Set(["oauth_start", "oauth_exchange", "email_send", "email_verify"]);
 const mobileActions = new Set(["pair_check", "pair_oauth_start", "pair_oauth_exchange",
   "pair_email_send", "pair_email_verify", "pair_capabilities", "pair_session", "pair_logout",
-  "pair_devices", "pair_rename", "pair_revoke", "pair_revoke_send", "pair_hosts"]);
+  "pair_devices", "pair_rename", "pair_revoke", "pair_revoke_send", "pair_revoke_prepare", "pair_hosts",
+  "pair_cli_check", "pair_cli_complete"]);
 const encoder = new TextEncoder();
 const secret = () => crypto.randomUUID() + crypto.randomUUID();
 const json = (data: unknown, status = 200) => Response.json(data, {
@@ -137,17 +138,19 @@ async function revokeDevice(action: string, token: string, data: Obj) {
   const id = field(data, "id");
   if (!uuid.test(id)) return json({ error: "invalid_request" }, 400);
   const code = field(data, "code");
-  if (action === "revoke" && !/^\d{6,10}$/.test(code)) {
+  if (action === "revoke" && code && !/^\d{6,10}$/.test(code)) {
     return json({ error: "reauth_required" }, 403);
   }
   const check = (subject: string | null) => rpc("any_cloud_revoke_device", {
     p_token: token, p_id: id, p_subject: subject,
   });
+  if (action === "revoke" && !code) return finishRevoke(await check(""));
   const target = await check(null);
   if (target.error) return json(target, target.error === "signed_out" ? 401 : 400);
+  if (action === "revoke_prepare" && target.verified) return json({ ok: true, verified: true });
   const profile = await fetchAdminSupabaseProfile(target.subject);
   if (!profile?.email) return json({ error: "reauth_unavailable" }, 400);
-  if (action === "revoke_send") {
+  if (action !== "revoke") {
     const sent = await auth("otp", { email: profile.email, create_user: false });
     if (sent.status === 429) return json({ error: "auth_wait" }, 429);
     return sent.ok ? json({ ok: true }) : json({ error: "email_failed" }, 502);
@@ -160,7 +163,10 @@ async function revokeDevice(action: string, token: string, data: Obj) {
   if (typeof subject !== "string" || subject.toLowerCase() !== target.subject) {
     return json({ error: "invalid_code" }, 400);
   }
-  const result = await check(subject.toLowerCase());
+  return finishRevoke(await check(subject.toLowerCase()));
+}
+
+async function finishRevoke(result: { error?: string; notify?: string; ok?: boolean }) {
   if (result.error) return json(result, result.error === "signed_out" ? 401 : 400);
   if (result.notify) await notify(result.notify);
   return json({ ok: result.ok === true });
@@ -359,6 +365,33 @@ async function handle(req: Request) {
     const result = await rpc("any_cloud_host_security", { p_action: action.slice(5), p_token: token, p_data: data });
     return json(result, result.error === "signed_out" ? 401 : result.error ? 403 : 200);
   }
+  if (supabaseAuth && pairPage && action.startsWith("cli_")) {
+    const operation = action.slice(4);
+    const cli = (payload: Obj) => rpc("any_cloud_cli_login", { p_action: operation, p_data: payload });
+    if (!mobile && operation === "create" && enrollment) {
+      const provider = field(data, "provider");
+      const challenge = field(data, "code_challenge");
+      if (!oauthProviders.includes(provider) || !/^[\w-]{43}$/.test(challenge)) {
+        return json({ error: "invalid_request" }, 400);
+      }
+      const key = secret();
+      const user_code = crypto.randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase();
+      const result = await cli({ user_code, key, provider, name, challenge });
+      if (!result.ok) return json({ error: "cloud_unavailable" }, 503);
+      return json({ url: pairPage.href + "#cli", user_code, key });
+    }
+    if (!mobile && ["poll", "cancel"].includes(operation)) {
+      const key = field(data, "key");
+      if (pairCode.test(key)) return json(await cli({ key }));
+    }
+    const user_code = field(data, "user_code");
+    if (mobile && /^[A-F0-9]{12}$/.test(user_code)) {
+      if (operation === "check") return json(await cli({ user_code }));
+      const code = field(data, "code");
+      if (operation === "complete" && uuid.test(code)) return json(await cli({ user_code, code }));
+    }
+    return json({ error: "invalid_request" }, 400);
+  }
   if (action === "pair_create" && supabaseAuth && pairPage) {
     if (!token) return json({ error: "signed_out" }, 401);
     const pairing = secret();
@@ -460,7 +493,7 @@ async function handle(req: Request) {
       p_provider: "phone-test", p_subject: proof.user.id, p_install: installation, p_label: name,
     }));
   }
-  if (action === "revoke_send" || action === "revoke") return await revokeDevice(action, token, data);
+  if (["revoke_send", "revoke_prepare", "revoke"].includes(action)) return await revokeDevice(action, token, data);
   if (!["session", "devices", "rename", "logout", "preferences", "sync"].includes(action)) {
     return json({ error: "channel_unavailable" }, 400);
   }

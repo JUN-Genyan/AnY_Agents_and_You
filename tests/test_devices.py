@@ -59,6 +59,13 @@ def injected_token(html):
 
 
 class DeviceCredentials(unittest.TestCase):
+    def test_owner_lease_during_agent_discovery(self):
+        request = urllib.request.Request(BASE + "/api/ui/session",
+                                         data=b'{"tab":"desktop-lease-1234","action":"open"}',
+                                         headers={"X-RT-Token": web.RT_TOKEN, "Content-Type": "application/json"})
+        with registry._locker(), urllib.request.urlopen(request, timeout=2) as response:
+            self.assertTrue(json.load(response)["ok"])
+
     def test_agent_handover_preserves_identity_and_requires_target_host(self):
         with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as target:
             with patch.object(devices, "LOG_DIR", target):

@@ -109,7 +109,9 @@ class BoundedServer(ThreadingHTTPServer):
                 return
             request, client_address = item
             try:
-                with common.use_context(self.context):
+                # Agent discovery holds the registry lock while inspecting installed
+                # tools. Lease renewal and port discovery must not queue behind it.
+                with common.use_context(self.context, ensure_registry=False):
                     self.process_request_thread(request, client_address)
             except Exception:
                 self.handle_error(request, client_address)

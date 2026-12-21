@@ -610,13 +610,13 @@
         remove.onclick = async () => {
           remove.disabled = true;
           try {
-            const ok = await window.uiConfirm('验证码将发送到账号邮箱。通过验证后，设备「' + row.name + '」需要重新登录云账号。', {
-              title: '下线云账号设备', confirmText: '发送验证码', danger: true,
+            const ok = await window.uiConfirm('首次下线需要邮箱验证，10 分钟内可免重复验证。设备「' + row.name + '」需要重新登录云账号。', {
+              title: '下线云账号设备', confirmText: '确认下线', danger: true,
             });
             if (!ok) return;
-            const sent = await api('revoke_send', { id: row.id });
+            const sent = await api('revoke_prepare', { id: row.id });
             if (!sent.ok) return say(messages[sent.error] || '暂时无法发送验证邮件。');
-            const code = await window.uiPrompt('请输入账号邮箱中的验证码。', {
+            const code = sent.verified ? '' : await window.uiPrompt('请输入账号邮箱中的验证码。', {
               title: '验证并下线「' + row.name + '」', confirmText: '验证并下线',
             });
             if (typeof code !== 'string') return;
@@ -705,6 +705,31 @@
       pane.innerHTML = '<section class="settings-group"><p class="hint">云账号暂未开放。你可以直接使用本地协作。</p></section>';
       return;
     }
+    if (pane.id === 'settingsLoginDevices') {
+      if (!session) {
+        pane.innerHTML = '<section class="settings-group"><p>登录后可查看在哪些设备上使用了 AnY 账号。</p>'
+          + '<button type="button" data-login>登录 AnY 账号</button><p role="status"></p></section>';
+        pane.querySelector('[data-login]').onclick = () => window.openAppSettings('cloud');
+        say(signedOutMessage);
+        return;
+      }
+      pane.innerHTML = '<section class="settings-group"><h4>账号登录设备</h4>'
+        + '<p class="hint">退出账号会停止这台设备的同步。若要断开它与本机的连接，请在「本机访问」中撤销授权。</p><p data-device-limit></p>'
+        + (caps.pairing ? '<div class="cloud-actions"><button type="button" data-pair-create>添加登录设备</button>'
+          + '<button type="button" data-refresh-devices>刷新设备列表</button></div><div class="cloud-pairing" data-pair-output></div>' : '')
+        + '<form class="cloud-actions" data-device-name><label>此设备名称<input name="name" maxlength="60" required></label>'
+        + '<button type="submit">保存名称</button></form><ul class="cloud-devices" data-devices></ul><p class="hint" role="status"></p></section>';
+      const nameForm = pane.querySelector('[data-device-name]');
+      nameForm.onsubmit = async event => {
+        event.preventDefault();
+        const result = await api('rename', { name: nameForm.elements.name.value });
+        if (result.ok) await showDevices(true);
+        if (result.error !== 'signed_out') say(result.ok ? '设备名称已保存。' : messages[result.error] || '名称未保存。');
+      };
+      bindDevicePairing();
+      void showDevices();
+      return;
+    }
     if (session) {
       const displayLabel = accountDisplayLabel();
       const secondaryEmail = accountSecondaryEmail();
@@ -715,34 +740,22 @@
         + '<div class="cloud-profile-meta">'
         + '<div class="cloud-profile-name">' + escapeHtml(displayLabel) + '</div>'
         + (secondaryEmail ? '<div class="cloud-profile-sub">' + escapeHtml(secondaryEmail) + '</div>' : '')
-        + '<span class="cloud-profile-badge">已就绪 · 设备管理 · 偏好同步 · 云中继身份</span>'
+        + '<span class="cloud-profile-badge">已登录</span>'
         + '</div></section>'
-        + '<section class="settings-group"><h4>云账号同步设备</h4><p class="hint">仅用于多设备登录同一云账号与同步偏好；如需用手机远程访问本机工作区，请前往「设置 → 我的设备」生成主机链接。</p><p class="hint" data-device-limit></p>'
-        + (caps.pairing ? '<div class="cloud-actions"><button type="button" data-pair-create>添加设备</button>'
-          + '<button type="button" data-refresh-devices>刷新设备列表</button></div><div class="cloud-pairing" data-pair-output></div>' : '')
-        + '<form class="cloud-actions" data-device-name><label>此设备名称<input name="name" maxlength="60" required></label>'
-        + '<button type="submit">保存名称</button></form><ul class="cloud-devices" data-devices></ul></section>'
+        + '<section class="settings-group"><button type="button" data-manage-logins>管理账号登录设备</button></section>'
         + '<section class="settings-group"><h4>偏好同步</h4><p class="hint">同步外观主题与界面语言。云端已有偏好时，本机将采用云端设置。</p>'
         + '<div data-sync></div></section>'
         + (!caps.email && caps.sms && !session.phone_bound ? '<details class="settings-group"><summary>绑定手机号</summary>'
           + consent + '<form class="cloud-actions" data-sms-form></form></details>' : '')
         + '<button type="button" data-logout>退出云账号</button><p class="hint" role="status"></p>';
-      const nameForm = pane.querySelector('[data-device-name]');
-      nameForm.onsubmit = async event => {
-        event.preventDefault();
-        const result = await api('rename', { name: nameForm.elements.name.value });
-        if (result.ok) await showDevices(true);
-        if (result.error !== 'signed_out') say(result.ok ? '设备名称已保存。' : messages[result.error] || '名称未保存。');
-      };
+      pane.querySelector('[data-manage-logins]').onclick = () => window.openAppSettings('personal', 'logins');
       pane.querySelector('[data-logout]').onclick = async () => {
         const result = await api('logout');
         if (result.ok) signedOut('已退出云账号。');
         else if (result.error !== 'signed_out') say(messages[result.error] || '暂时无法退出，请重试。');
       };
       if (!caps.email && caps.sms && !session.phone_bound) showCodeForm('sms', true);
-      bindDevicePairing();
       showSyncControls();
-      void showDevices();
       say(status);
       return;
     }
@@ -836,6 +849,7 @@
 
   window.anyCloudAccount = {
     mount,
+    listHosts: () => api('hosts'),
     getStatus,
     setPreference: enqueue,
     start(integration) {

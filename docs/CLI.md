@@ -1,6 +1,6 @@
 # AnY 终端客户端（CLI）
 
-> 完整网页版交互式 CLI 文档（含搜索、一键复制、全部 66 条斜杠命令与示例）
+> 完整网页版交互式 CLI 文档（含搜索、一键复制、全部 67 条斜杠命令与示例）
 > **https://lugen4570-hash.github.io/AnY_Agents_and_You/cli.html**
 
 ## 安装与启动
@@ -30,6 +30,10 @@ python -m pip install -e ".[cli]"
 
 ## 云账号与同账号设备
 
+无图形界面的服务器可直接输入 `/login` 或运行 `any login`。用方向键选择账号服务，按 Enter 后在手机或另一台电脑打开终端显示的网址，输入设备码并核对终端名称。授权后终端自动登录。设备码 5 分钟有效。也可选「邮箱验证码」直接在终端完成。首次下线其他设备需验证邮箱，同一登录会话验证后 10 分钟内只需逐台确认。
+
+按 F6 可选择已保存主机、查找同账号在线主机，或按 Tab 粘贴主机地址、配对链接、会议邀请。主机审批码由目标电脑核对。受邀会议使用邀请授予的读写权限。输入 `/join` 可直接聚焦链接输入框。`/network cloud_relay` 经确认后开启中继。
+
 全屏终端右下角显示账号状态；按 `F4` 或使用 `/account`、`/login`、`/logout` 操作。平时使用本机项目和会议室免登录。
 
 | 命令 | 用途 |
@@ -47,7 +51,7 @@ python -m pip install -e ".[cli]"
 | 命令 | 用途 |
 | --- | --- |
 | `any network status` | 查看当前网络模式与首选主入口地址 |
-| `any network mode <local_only\|direct\|custom_domain>` | 切换仅本机 / 私有网络自动直连 / 自定义域名与反代 |
+| `any network mode <local_only\|direct\|custom_domain\|cloud_relay>` | 切换仅本机 / 私有网络自动直连 / 自定义域名与反代 / 云中继 |
 | `any network set-url https://...` | 保存自定义对外域名并切为 `custom_domain` 模式 |
 | `any device list` / `any device pending [--json]` | 列出已配对设备与执行设备 / 查看待审批登录请求 |
 | `any status [--json]` | 当前主机、网络、云登录、设备、成员与任务概览 |
@@ -62,6 +66,7 @@ python -m pip install -e ".[cli]"
 | `any device pause` / `resume` / `workspace` | 暂停/恢复远程派活或按会话开放/收回远程干活目录权限 |
 | `any device worker-create` / `worker-revoke` | 创建或撤销外部 Agent 执行设备凭证 |
 | `any device agent-transfer` / `agent-accept` | 跨电脑迁移执行实例与 Agent 交接数据 |
+| `any hosts discover [--json]` | 查找同账号的其他云中继主机及在线状态 |
 | `any connect <主机地址或配对链接>` | 以设备用户身份连接并保存远程 AnY 主机 |
 | `any hosts list` / `any hosts use <别名\|local>` / `any hosts remove <别名>` | 查看、切换或移除已保存的远程主机 |
 | `any use <别名\|local>` | 快速切换默认目标主机 |

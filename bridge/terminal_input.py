@@ -116,7 +116,8 @@ COMMANDS = {
     "settings": Command("查看或修改本机应用设置", "[list|get 字段|set 字段 值]", optional=True),
     "hosts": Command("选择并切换主机，成功后设为默认（F6）", "[别名|local]", optional=True),
     "device": Command("查看或审批设备用户登录请求", "[pending|approve [ID] 6位码|reject ID]", optional=True),
-    "network": Command("查看当前网络接入模式与主入口"),
+    "network": Command("查看或切换网络接入模式", "[local_only|direct|cloud_relay]", optional=True),
+    "join": Command("连接主机或加入受邀会议（F6）", "[主机地址或邀请链接]", optional=True),
     "login": Command("登录 AnY 账号"),
     "logout": Command("退出 AnY 账号"),
     "update": Command("检查或更新 AnY CLI 终端版", "[check|install]", optional=True),
@@ -206,7 +207,7 @@ class Completion:
     cursor: int | None = None
 
 
-HOME_TOOLS = ("update", "account", "device", "network", "settings", "hosts", "agents", "contact-add",
+HOME_TOOLS = ("update", "account", "device", "network", "settings", "hosts", "join", "agents", "contact-add",
               "scan", "connect", "theme", "trash", "login", "logout")
 HOME_COMMANDS = ("new", "resume", "project", *HOME_TOOLS, "help", "quit")
 FREQUENT = ("new", "resume", "model", "mode", "board", "todo", "invite", "debate", "help")

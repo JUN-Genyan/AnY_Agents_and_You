@@ -145,10 +145,22 @@ function tick() {
   if (heartbeat || closing || updating) return;
   heartbeat = core.lease(tab, 'open').then(() => {
     heartbeatMisses = 0;
-  }).catch(async () => {
+  }).catch(async error => {
     if (closing || updating) return;
     heartbeatMisses += 1;
     if (heartbeatMisses < 3) return;
+    try {
+      await core.confirmLease(tab);
+      heartbeatMisses = 0;
+      return;
+    } catch (probe) {
+      if (closing || updating) return;
+      // Allow a busy backend to recover within its 60-second owner lease.
+      if (probe.name === 'AbortError' && heartbeatMisses < 6) return;
+      await logStartupError(Error('Lease failed: ' + error.name + ', loopback: ' +
+        (probe.code || probe.message) + ', misses: ' + heartbeatMisses));
+    }
+    if (closing || updating) return;
     clearInterval(heartbeatTimer);
     rememberWorkspace();
     const message = '与本机核心的连接中断，正在重新连接…';

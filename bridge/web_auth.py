@@ -177,7 +177,7 @@ def _network_snapshot(self: "Handler"):
 
 
 def _remote_blocked(self: "Handler"):
-    return network_settings.load()["mode"] == "local_only" and not self._is_local_owner()
+    return not self._is_local_owner() and network_settings.load()["mode"] == "local_only"
 
 
 def _default_remote_base(self: "Handler"):

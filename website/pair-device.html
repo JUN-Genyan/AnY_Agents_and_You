@@ -8,8 +8,8 @@
   <meta name="any-cloud-endpoint" content="https://vyqpldzqagrcmcebrlye.supabase.co/functions/v1/any-cloud">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://vyqpldzqagrcmcebrlye.supabase.co; base-uri 'none'; form-action 'none'">
   <title>AnY 账号</title>
-  <link rel="stylesheet" href="pair-device.css?v=2.8.93">
-  <script src="pair-device.js?v=2.8.93" defer></script>
+  <link rel="stylesheet" href="pair-device.css?v=2.8.94">
+  <script src="pair-device.js?v=2.8.94" defer></script>
 </head>
 <body>
   <main>
@@ -17,6 +17,20 @@
     <h1>AnY 账号</h1>
     <p class="intro" id="account-intro">登录后可查找自己的 AnY 主机和管理账号设备。</p>
     <p id="status" role="status">正在加载账号…</p>
+    <section id="cli-login" hidden>
+      <form id="cli-form">
+        <label for="cli-code">终端设备码</label>
+        <input id="cli-code" required autocomplete="off" autocapitalize="characters" maxlength="16" placeholder="XXXX-XXXX-XXXX">
+        <button type="submit" class="primary">核对设备</button>
+      </form>
+      <div id="cli-confirm" hidden>
+        <p id="cli-device"></p>
+        <p>只授权自己正在使用的终端。请勿输入他人发来的设备码。</p>
+        <p class="policies">继续即同意<a href="cloud-terms.html" target="_blank" rel="noopener">云账号协议</a>和<a href="cloud-privacy.html" target="_blank" rel="noopener">隐私政策</a></p>
+        <button type="button" class="primary" id="cli-authorize">确认授权</button>
+        <button type="button" id="cli-back">重新输入</button>
+      </div>
+    </section>
     <section id="sign-in" aria-label="登录 AnY" hidden>
       <label for="device-name">设备名称</label>
       <input id="device-name" value="浏览器" maxlength="60" required>
@@ -67,7 +81,7 @@
       </details>
     </section>
     <section id="account-devices" hidden>
-      <h2>我的设备</h2>
+      <h2>账号登录设备</h2>
       <ul id="devices"></ul>
       <button type="button" id="refresh-devices">刷新设备列表</button>
     </section>
@@ -78,9 +92,9 @@
     <dialog id="revoke-dialog" aria-labelledby="revoke-title">
       <h2 id="revoke-title">验证后下线设备</h2>
       <p id="revoke-target"></p>
-      <p>验证码会发送到此 AnY 账号的邮箱。下线后，该设备需要重新登录云账号。</p>
+      <p>下线后该设备需重新登录。主机访问权限另行管理。首次操作需要邮箱验证，10 分钟内可免重复验证。</p>
       <form id="revoke-form">
-        <button type="button" id="revoke-send">发送验证码</button>
+        <button type="button" id="revoke-send">继续</button>
         <label for="revoke-code">下线验证码</label>
         <input id="revoke-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required>
         <button type="submit" class="primary" id="revoke-submit" disabled>验证并下线</button>

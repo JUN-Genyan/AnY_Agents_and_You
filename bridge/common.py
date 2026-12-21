@@ -73,11 +73,12 @@ def app_context() -> AppContext:
 
 
 @contextmanager
-def use_context(context: AppContext) -> Iterator[AppContext]:
+def use_context(context: AppContext, *, ensure_registry: bool = True) -> Iterator[AppContext]:
     token = _context.set(context)
     try:
-        from . import registry
-        registry.ensure()
+        if ensure_registry:
+            from . import registry
+            registry.ensure()
         yield context
     finally:
         _context.reset(token)

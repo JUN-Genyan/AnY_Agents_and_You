@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070A0F">
-  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、66 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
+  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、67 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
   <title>CLI 终端使用文档 · AnY</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
   <link rel="stylesheet" href="style.css?v=2.8.93">
@@ -292,11 +292,12 @@ any --help</code></pre>
                   <tr data-doc-row><td><code>/undone 编号</code></td><td><code>/取消完成</code></td><td>取消看板待办的完成状态</td></tr>
                   <tr data-doc-row><td><code>/board-del 编号</code></td><td><code>/删看板</code></td><td>删除指定编号的看板条目</td></tr>
                   <tr data-doc-row><td><code>/account</code></td><td><code>/账号</code></td><td>查看当前后台 AnY 云账号状态</td></tr>
-                  <tr data-doc-row><td><code>/login</code> / <code>/logout</code></td><td><code>/登录</code> / <code>/退出账号</code></td><td>登录或退出云账号</td></tr>
+                  <tr data-doc-row><td><code>/login</code> / <code>/logout</code></td><td><code>/登录</code> / <code>/退出账号</code></td><td>选择 Google、Microsoft、GitHub 或邮箱验证码。无浏览器时，在手机或电脑打开终端显示的网址，输入 5 分钟内有效的设备码完成授权。</td></tr>
                   <tr data-doc-row><td><code>/settings [list|get 字段|set 字段 值]</code></td><td>主机设置</td><td>查看或保存与桌面共用的应用设置，仅限本机</td></tr>
+                  <tr data-doc-row><td><code>/join [链接]</code></td><td>加入主机或会议</td><td>粘贴配对链接、主机地址或受邀会议链接，也可在 F6 主机列表中添加</td></tr>
                   <tr data-doc-row><td><code>/hosts [别名|local]</code></td><td>主机列表</td><td>F6 选择或输入别名，验证成功后立即切换并设为默认，失败保留原会话</td></tr>
                   <tr data-doc-row><td><code>/device [pending|approve [ID] 6位码|reject ID]</code></td><td><code>/设备</code></td><td>查看或审批个人设备的登录请求</td></tr>
-                  <tr data-doc-row><td><code>/network</code></td><td><code>/网络</code></td><td>查看当前主机网络访问模式与首选主入口</td></tr>
+                  <tr data-doc-row><td><code>/network</code></td><td><code>/网络</code></td><td>查看网络入口。使用 <code>/network cloud_relay</code> 启用云中继</td></tr>
                   <tr data-doc-row><td><code>/theme [dark|light|ansi]</code></td><td><code>/主题</code></td><td>切换终端界面配色主题</td></tr>
                   <tr data-doc-row><td><code>/update [check|install]</code></td><td><code>/更新</code></td><td>检查或独立安装 AnY CLI 新版本</td></tr>
                   <tr data-doc-row><td><code>/help</code></td><td><code>/帮助</code></td><td>打开终端内快捷键与命令速查弹窗</td></tr>
@@ -349,7 +350,7 @@ any --help</code></pre>
                 <thead><tr><th>命令</th><th>说明与常用参数</th></tr></thead>
                 <tbody>
                   <tr data-doc-row><td><code>any network status</code></td><td>查看当前网络模式（仅本机 / 私有网络自动直连 / 自定义域名与反代）与推荐主入口地址</td></tr>
-                  <tr data-doc-row><td><code>any network mode &lt;local_only|direct|custom_domain&gt;</code></td><td>切换主机网络访问模式</td></tr>
+                  <tr data-doc-row><td><code>any network mode &lt;local_only|direct|custom_domain|cloud_relay&gt;</code></td><td>切换主机网络访问模式</td></tr>
                   <tr data-doc-row><td><code>any network set-url https://...</code></td><td>保存自定义对外访问域名并切换为 <code>custom_domain</code> 模式</td></tr>
                   <tr data-doc-row><td><code>any status [--json]</code></td><td>查看当前主机、网络、授权设备、成员和任务</td></tr>
                   <tr data-doc-row><td><code>any settings list</code> / <code>get 字段</code> / <code>set 字段 值</code></td><td>在主机上查看或修改桌面共用设置，可加 <code>--json</code></td></tr>
@@ -375,6 +376,7 @@ any --help</code></pre>
                 <thead><tr><th>命令</th><th>说明与常用参数</th></tr></thead>
                 <tbody>
                   <tr data-doc-row><td><code>any connect &lt;主机地址或配对链接&gt;</code></td><td>以设备用户身份连接并保存远程 AnY 主机凭证</td></tr>
+                  <tr data-doc-row><td><code>any hosts discover [--json]</code></td><td>查找同账号的其他云中继主机，使用 any connect 申请访问</td></tr>
                   <tr data-doc-row><td><code>any hosts list</code> / <code>any hosts use &lt;别名|local&gt;</code> / <code>any hosts remove &lt;别名&gt;</code></td><td>管理已保存的远程主机列表与默认连接目标</td></tr>
                   <tr data-doc-row><td><code>any use &lt;别名|local&gt;</code></td><td>快速切换默认目标主机（快捷等同于 <code>any hosts use</code>）</td></tr>
                   <tr data-doc-row><td><code>any join &lt;邀请链接&gt;</code> / <code>any leave</code></td><td>以游客身份加入远程 AnY 邀请会话 / 退出并清除本地游客凭证</td></tr>

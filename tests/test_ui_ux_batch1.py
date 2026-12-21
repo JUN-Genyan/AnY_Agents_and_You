@@ -456,7 +456,7 @@ class TerminalBatch1Tests(unittest.TestCase):
             app.animation_level = "none"
             async with app.run_test(size=(110, 32)) as pilot:
                 for _ in range(30):
-                    if app.state.get("title") == "测试房" and any("/messages?" in p for p, _ in backend.calls):
+                    if app.state.get("title") == "测试房" and app.query_one("#live-preview", Static).display:
                         break
                     await pilot.pause(0.05)
 

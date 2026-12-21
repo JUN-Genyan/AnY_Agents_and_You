@@ -394,12 +394,12 @@ def _add_device_commands(commands):
     recover = actions.add_parser("cloud-recover", help="经云账号撤销所有旧主机访问凭证")
     recover.add_argument("--email", help="设备名额已用完时，用原云账号的邮箱验证码恢复")
 
-    net = commands.add_parser("network", help="查看或切换主机网络访问模式（仅本机 / 私有网络自动直连 / 自定义域名）")
+    net = commands.add_parser("network", help="查看或切换主机网络访问模式（仅本机 / 私有网络自动直连 / 自定义域名 / 云中继）")
     net_actions = net.add_subparsers(dest="network_action")
     net_status = net_actions.add_parser("status", help="查看当前网络模式与首选主入口")
     net_status.add_argument("--json", action="store_true", help="以 JSON 输出结果")
     net_mode = net_actions.add_parser("mode", help="切换网络模式")
-    net_mode.add_argument("mode", choices=("local_only", "direct", "custom_domain"), help="目标网络模式")
+    net_mode.add_argument("mode", choices=("local_only", "direct", "custom_domain", "cloud_relay"), help="目标网络模式")
     net_mode.add_argument("--url", default="", help="当 mode 为 custom_domain 时填写自定义对外域名或反代地址")
     net_mode.add_argument("--json", action="store_true", help="以 JSON 输出结果")
     net_url = net_actions.add_parser("set-url", help="保存自定义对外域名或反代地址并切换为 custom_domain 模式")
@@ -415,6 +415,8 @@ def _add_device_commands(commands):
 
     hosts = commands.add_parser("hosts", help="查看、切换或移除已连接的远程 AnY 主机")
     host_actions = hosts.add_subparsers(dest="hosts_action")
+    discover = host_actions.add_parser("discover", help="查找同账号的云中继主机")
+    discover.add_argument("--json", action="store_true", help="以 JSON 输出结果")
     host_list = host_actions.add_parser("list", help="列出所有已保存的远程主机")
     host_list.add_argument("--json", action="store_true", help="以 JSON 输出结果")
     host_use = host_actions.add_parser("use", help="切换默认目标主机（填 local 切回本机）")
@@ -969,6 +971,24 @@ def main(argv=None):
             return 0
         if args.command == "hosts":
             act = getattr(args, "hosts_action", None) or "list"
+            if act == "discover":
+                from .cli_account import cloud
+                from .cli_autostart import ensure_backend
+                result = cloud(LocalClient(ensure_backend(args.port)), "hosts")
+                if result.get("error"):
+                    raise CliError("请先在本机运行 any login。")
+                rows = [row for row in result.get("hosts", []) if not row.get("current")]
+                if args.json:
+                    print(json.dumps({"hosts": rows}, ensure_ascii=False))
+                    return 0
+                if not rows:
+                    print("暂无其他主机。在另一台电脑运行 any network mode cloud_relay，或使用 any connect 连接主机地址。")
+                    return 0
+                for row in rows:
+                    status = "在线" if row["online"] else "离线"
+                    print(f"{row['label']} · {status}  {row['public_url']}")
+                print("使用 any connect <在线主机地址> 申请访问。")
+                return 0
             if act == "use":
                 res = cli_remote.use_host(args.alias)
                 print(json.dumps(res, ensure_ascii=False))

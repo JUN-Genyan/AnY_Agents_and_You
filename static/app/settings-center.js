@@ -488,6 +488,19 @@ async function bindSettingsTab(tab) {
   } else if (tab === 'hosts') {
     bindHostCenter(body);
   } else if (tab === 'personal') {
+    const views = document.getElementById('deviceViews');
+    if (views) {
+      const logins = document.getElementById('settingsLoginDevices');
+      const access = document.getElementById('settingsAccessDevices');
+      views.querySelectorAll('button').forEach(button => {
+        button.onclick = () => {
+          views.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+          logins.hidden = button.dataset.view !== 'logins';
+          access.hidden = !logins.hidden;
+          if (!logins.hidden) root.anyCloudAccount?.mount(logins);
+        };
+      });
+    }
     const personalQuickCard = document.getElementById('personalQuickQrMount');
     const devices = document.getElementById('settingsPersonalDevices');
     if (devices) devices.onclick = () => {
@@ -1172,6 +1185,8 @@ function hostCenterHtml() {
     + '<label>主机备注（可选）<input id="hostNickname" maxlength="40" autocomplete="off" placeholder="例如 工作电脑"></label>'
     + '<div class="host-actions"><button type="submit" class="pri">打开主机</button><button type="button" id="hostJoin">加入会议室</button></div>'
     + '<p id="hostError" role="alert"></p></form></section>'
+    + '<section class="settings-group" id="accountHosts" hidden><div class="ext-toolbar"><h4>账号下的其他主机</h4>'
+    + '<button type="button" id="findHosts">刷新</button></div><div id="foundHosts" aria-live="polite"></div></section>'
     + '<section class="settings-group"><h4>最近使用的主机</h4><div id="hostHistory"></div>'
     + '<p class="hint">仅在当前工作台记住地址和备注。移除记录不会撤销授权，也不会退出云账号。</p></section>';
 }
@@ -1221,6 +1236,32 @@ function bindHostCenter(body) {
     });
   }
   draw();
+  const findHosts = async () => {
+    const rows = get('foundHosts');
+    const refresh = get('findHosts');
+    refresh.disabled = true;
+    rows.textContent = '正在查找主机…';
+    const result = await root.anyCloudAccount.listHosts();
+    if (!rows.isConnected) return;
+    refresh.disabled = false;
+    rows.replaceChildren();
+    if (result.error) {
+      rows.textContent = result.error === 'signed_out' ? '请先登录 AnY 账号。' : '查找失败，请刷新重试。';
+      return;
+    }
+    for (const host of result.hosts || []) {
+      const link = workspaceTarget(host.public_url);
+      if (host.current || !link || link.protocol !== 'https:' || link.href !== link.origin + '/') continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.disabled = !host.online;
+      button.textContent = host.label + ' · ' + link.host + (host.online ? ' · 连接' : ' · 离线');
+      button.onclick = () => launch(link, host.label);
+      rows.append(button);
+    }
+    if (!rows.children.length) rows.textContent = '没有发现其他主机。可在另一台电脑的「网络与访问」开启云中继，或直接粘贴连接链接。';
+  };
+  get('findHosts').onclick = findHosts;
   get('hostConnect').onsubmit = event => {
     event.preventDefault();
     launch(workspaceTarget(address.value.trim()), nickname.value.trim());
@@ -1244,6 +1285,10 @@ function bindHostCenter(body) {
   connectionGet('/api/devices').then(([ok, data]) => {
     if (!facts.isConnected) return;
     if (!ok) throw Error();
+    if (data.local_workspace && data.cloud_signed_in && root.anyCloudAccount?.listHosts) {
+      get('accountHosts').hidden = false;
+      void findHosts();
+    }
     const net = data.network || {};
     const count = (data.pending_requests || []).length;
     const current = (data.devices || []).find(row => row.current);
@@ -1313,7 +1358,7 @@ function mountHostNavigation() {
   });
 }
 
-function openAppSettings(tab) {
+function openAppSettings(tab, deviceView) {
   cleanupGuideInstance();
   settingsTab = tab || settingsTab || 'general';
   const headings = {
@@ -1339,7 +1384,10 @@ function openAppSettings(tab) {
     : settingsTab === 'execution' ? renderAppSettingsTab('execution')
     : settingsTab === 'desktop' ? renderDesktopTab()
     : settingsTab === 'hosts' ? hostCenterHtml()
-    : settingsTab === 'personal' ? '<div id="personalQuickQrMount" class="settings-group"></div><div id="personalPendingRequests" hidden></div><div class="settings-group"><div class="ext-toolbar"><div><h4>已连接这台主机的设备</h4><p class="hint" style="margin:0">扫码连接或经主机批准后，设备会持久记住身份，关闭网页重开可直接进入。</p></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">高级配对 / 审批</button></div></div><div id="personalDeviceList"><p class="hint">正在读取已连接设备…</p></div></div>'
+    : settingsTab === 'personal' ? (isLocalWorkspace()
+      ? '<div class="settings-segmented" id="deviceViews"><button type="button" data-view="access" aria-pressed="true">本机访问</button>'
+        + '<button type="button" data-view="logins" aria-pressed="false">账号登录设备</button></div>' : '')
+      + '<div id="settingsLoginDevices" hidden></div><div id="settingsAccessDevices">' + '<div id="personalQuickQrMount" class="settings-group"></div><div id="personalPendingRequests" hidden></div><div class="settings-group"><div class="ext-toolbar"><div><h4>获准访问本机的设备</h4><p class="hint" style="margin:0">撤销后该设备将无法访问本机。账号登录状态单独管理。</p></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">高级配对 / 审批</button></div></div><div id="personalDeviceList"><p class="hint">正在读取已连接设备…</p></div></div>' + '</div>'
     : settingsTab === 'network' ? '<div id="settingsNetworkMount"><p class="hint">正在读取网络与访问配置…</p></div>'
     : settingsTab === 'cloud' ? '<div id="settingsCloudMount"><p class="hint">正在加载云账号…</p></div><div id="settingsRecoveryMount" class="settings-group"></div>'
     : settingsTab === 'agents' ? renderAgentsTab()
@@ -1357,7 +1405,7 @@ function openAppSettings(tab) {
   if (section) section.onchange = () => openAppSettings(section.value);
   const search = document.getElementById('settingsSearch');
   if (search) search.oninput = () => {
-    const keywords = {hosts:'电脑 远程 主机 切换 加入 邀请 连接', personal:'手机 扫码 二维码 配对 审批 授权', network:'远程 地址 局域网 域名', cloud:'登录 同步 恢复',
+    const keywords = {hosts:'电脑 远程 主机 切换 加入 邀请 连接', personal:'账号 登录 下线 本机 访问 手机 扫码 二维码 配对 审批 授权', network:'远程 地址 局域网 域名', cloud:'登录 同步 恢复',
       execution:'默认目录 工作目录 审批 文件保护 确认', behavior:'邀请 语言', general:'语言 主题', desktop:'托盘 启动',
       agents:'成员 模型 心跳', extensions:'技能 插件 mcp', about:'版本 更新', privacy:'回收站 导出'};
     const term = search.value.trim().toLowerCase();
@@ -1379,6 +1427,9 @@ function openAppSettings(tab) {
   const current = mbox.querySelector?.('[data-settings-tab][aria-selected="true"]');
   current?.scrollIntoView?.({block:'nearest'});
   bindSettingsTab(settingsTab);
+  if (settingsTab === 'personal' && deviceView === 'logins') {
+    document.querySelector('#deviceViews [data-view="logins"]')?.click();
+  }
 }
 
 

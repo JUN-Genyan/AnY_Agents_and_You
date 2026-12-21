@@ -37,7 +37,7 @@ class CliAccountTests(unittest.TestCase):
     def test_oauth_uses_existing_backend_and_reports_verified_result(self):
         self.client.call.side_effect = [
             {"ok": True}, {"enabled": True, "oauth": ["azure"], "consent_version": "fixture"},
-            {"attempt": "local-attempt"}, {"status": "pending"}, {"signed_in": True},
+            {"attempt": "local-attempt", "url": "https://example.test/#cli", "user_code": "0123456789AB"}, {"status": "pending"}, {"signed_in": True},
             {"error": "oauth_expired"}, {"ok": True},
         ]
         with patch("builtins.input", return_value="y"), patch("bridge.cli_account.sleep"):
@@ -45,32 +45,29 @@ class CliAccountTests(unittest.TestCase):
         self.assertEqual((code, errors), (0, ""))
         self.assertIn("已登录 AnY 云账号", output)
         self.assertNotIn("local-attempt", output)
+        self.assertIn("0123-4567-89AB", output)
         self.ensure.assert_called_once_with(8765)
         self.client.call.assert_any_call("/api/cloud/account", {
-            "action": "oauth_start", "provider": "azure", "consent": "fixture", "client": "cli",
+            "action": "oauth_start", "provider": "azure", "consent": "fixture", "client": "cli", "device_flow": True,
         })
         lease = self.client.call.call_args_list[0].args[1]
         self.assertEqual(lease["action"], "open")
         self.assertEqual(self.client.call.call_args_list[-1], call("/api/ui/session", {**lease, "action": "close"}))
 
-    def test_email_verification_hides_code_and_requires_consent(self):
+    def test_email_verification_hides_code(self):
         self.client.call.side_effect = [
             {"ok": True}, {"enabled": True, "email": True, "consent_version": "fixture"},
             {"ok": True}, {"signed_in": True}, {"ok": True},
         ]
-        with (patch("builtins.input", side_effect=["y", "a@example.test", "12345678"]),
+        with (patch("builtins.input", side_effect=["a@example.test"]),
+              patch("bridge.cli_account.getpass", return_value="12345678"),
               patch("bridge.cli_account.sys.stdin.isatty", return_value=True)):
             code, output, errors = self.run_any("login", "--provider", "email")
         self.assertEqual((code, errors), (0, ""))
         self.assertNotIn("12345678", output)
         self.client.call.assert_any_call("/api/cloud/account", {
-            "action": "email_verify", "consent": "fixture", "email": "a@example.test", "code": "12345678",
+            "action": "email_verify", "client": "cli", "consent": "fixture", "email": "a@example.test", "code": "12345678",
         })
-        self.client.call.reset_mock()
-        self.client.call.side_effect = [{"ok": True}, {"enabled": True, "email": True}, {"ok": True}]
-        with patch("builtins.input", return_value="n"):
-            self.assertEqual(self.run_any("login", "--provider", "email")[0], 1)
-        self.assertEqual(self.client.call.call_args_list[1], call("/api/cloud/account", {"action": "capabilities"}))
 
     def test_devices_and_idempotent_logout(self):
         devices = {"devices": [{"id": "fixture", "name": "开发电脑"}], "limit": 3}
@@ -104,7 +101,7 @@ class CliAccountTests(unittest.TestCase):
 @unittest.skipUnless(importlib.util.find_spec("textual"), "install the CLI extra")
 class TerminalAccountTests(unittest.TestCase):
     def test_home_status_and_meeting_slash_commands_share_the_backend(self):
-        from textual.widgets import Button, Checkbox, Input, Select
+        from textual.widgets import Button, Input, OptionList
 
         from bridge.terminal import AnYTerminal
         from bridge.terminal_account import AccountScreen
@@ -164,10 +161,10 @@ class TerminalAccountTests(unittest.TestCase):
                     await wait_for(lambda: isinstance(app.screen, AccountScreen))
                     screen = app.screen
                     if command == "login":
-                        provider = screen.query_one(Select)
+                        provider = screen.query_one("#account-provider", OptionList)
                         await wait_for(lambda provider=provider: provider.display)
-                        provider.value = "email"
-                        screen.query_one(Checkbox).value = True
+                        provider.focus()
+                        await pilot.press("end", "enter")
                         screen.query_one("#account-email", Input).value = "self@example.test"
                         await wait_for(lambda screen=screen: not screen.query_one("#account-login").disabled)
                         screen.query_one("#account-email", Input).focus()
