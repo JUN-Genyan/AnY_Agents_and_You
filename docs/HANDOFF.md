@@ -1,5 +1,9 @@
 # AnY 交接摘要
 
+## 登录与连接体验排查计划（待执行）
+
+见[首次使用、登录与连接实测计划](ACCOUNT_CONNECTION_UX_PLAN.md)。官网撤掉「登录 AnY 账号」入口，网页登录归网页便携版。先从干净环境记录实际路径，再分端复测主机发现、设备授权与下线、受邀加入、消息可见性和桌面重连。本次仅记录计划，尚未调整官网或客户端。
+
 ## AnY 2.8.91 / CLI 2.8.81 · 桌面云账号登录、免配置云中继 V1、热更升级残留修复与全平台同步发布（2026-12-19）
 
 [发布源码 5105dd1](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/5105dd1c8b6f1b4222a6d7447f49525c7d02b664) · [官网清单 1bd22b8](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/1bd22b826f5903c44c09e5cac64a284dacdfdbd9) · [云账号说明](CLOUD_ACCOUNT.md) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
