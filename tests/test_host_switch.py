@@ -16,6 +16,7 @@ class Backend:
 
     def __init__(self):
         self.revoked = []
+        self.verifications = []
 
     def call(self, path, data=None):
         if path == "/api/rooms":
@@ -36,8 +37,14 @@ class Backend:
                 return {"account": "test"}
             if data["action"] == "devices":
                 return {"devices": [{"name": "Phone", "id": "same"}]}
+            if data["action"] == "revoke_send":
+                self.verifications.append(data["id"])
+                return {"ok": True}
             if data["action"] == "revoke":
+                if data.get("code") != "12345678":
+                    return {"error": "invalid_code"}
                 self.revoked.append(("cloud", data["id"]))
+                return {"ok": True}
         return {}
 
 
@@ -86,6 +93,7 @@ class HostSwitchTests(unittest.TestCase):
 
     def test_f4_scopes_and_confirmation(self):
         from bridge.terminal import AnYTerminal, ConfirmModal
+        from bridge.terminal_account import DeviceVerificationScreen
 
         async def run():
             backend = Backend()
@@ -109,6 +117,14 @@ class HostSwitchTests(unittest.TestCase):
                 await pilot.press("right")
                 await self.wait(pilot, lambda: len(panel.targets) == 1 and panel.targets[0][0] == "cloud")
                 await pilot.press("enter", "y")
+                await self.wait(pilot, lambda: isinstance(app.screen, DeviceVerificationScreen))
+                self.assertEqual(backend.verifications, ["same"])
+                self.assertEqual(backend.revoked, [("host", "same")])
+                await pilot.press("escape")
+                await self.wait(pilot, lambda: not panel.busy and len(panel.targets) == 1)
+                await pilot.press("enter", "y")
+                await self.wait(pilot, lambda: isinstance(app.screen, DeviceVerificationScreen))
+                await pilot.press(*"12345678", "enter")
                 await self.wait(pilot, lambda: len(backend.revoked) == 2)
                 self.assertEqual(backend.revoked[1], ("cloud", "same"))
 

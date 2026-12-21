@@ -685,7 +685,7 @@ runpy.run_path('roundtable.py', run_name='__main__')
       const pages = await Promise.all([browser.newPage(), browser.newPage()]);
       const [pageA, pageB] = pages;
       async function verifyDeviceRevocation(page) {
-        const dialog = page.getByRole('dialog').filter({ has: page.locator('.any-dialog-btns') });
+        const dialog = page.getByRole('alertdialog');
         await dialog.getByRole('button', { name: '发送验证码', exact: true }).click();
         await dialog.locator('.any-dialog-input').fill(otp);
         await dialog.getByRole('button', { name: '验证并下线', exact: true }).click();
