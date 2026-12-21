@@ -1103,56 +1103,10 @@ if (docNavLinks.length && 'IntersectionObserver' in window) {
   for (const sec of secTargets) navObserver.observe(sec);
 }
 
-const promoVideo = document.querySelector('[data-promo-video]');
-const promoChapterBtns = [...document.querySelectorAll('[data-promo-chapter]')];
-if (promoVideo && promoChapterBtns.length) {
-  let pendingSeek = null;
-  let ignoreSyncUntil = 0;
-
-  const setActiveChapter = (activeBtn) => {
-    for (const btn of promoChapterBtns) {
-      const active = btn === activeBtn;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    }
-  };
-  const syncChapterFromTime = () => {
-    if (promoVideo.seeking || Date.now() < ignoreSyncUntil) return;
-    const t = Number(promoVideo.currentTime) || 0;
-    let chosen = promoChapterBtns[0];
-    for (const btn of promoChapterBtns) {
-      const seek = Number(btn.dataset.seek || 0);
-      if (t + 0.08 >= seek) chosen = btn;
-    }
-    setActiveChapter(chosen);
-  };
-  for (const btn of promoChapterBtns) {
-    btn.addEventListener('click', () => {
-      const seek = Number(btn.dataset.seek || 0);
-      setActiveChapter(btn);
-      ignoreSyncUntil = Date.now() + 700;
-      if (promoVideo.readyState >= 1) {
-        promoVideo.currentTime = seek;
-      } else {
-        pendingSeek = seek;
-      }
-      promoVideo.play().catch(() => {});
-    });
-  }
-  promoVideo.addEventListener('loadedmetadata', () => {
-    if (pendingSeek === null) return;
-    const target = pendingSeek;
-    pendingSeek = null;
-    promoVideo.currentTime = target;
-  });
-  promoVideo.addEventListener('timeupdate', syncChapterFromTime);
-  promoVideo.addEventListener('seeked', syncChapterFromTime);
-}
-
 (() => {
   if (motionPreference.matches) return;
 
-  const revealTargets = [...document.querySelectorAll('.promo-showcase, .quick-start, .nested-shell, .doc-card, .platform-panels')];
+  const revealTargets = [...document.querySelectorAll('.quick-start, .nested-shell, .doc-card, .platform-panels')];
   if (revealTargets.length && 'IntersectionObserver' in window) {
     const revObserver = new IntersectionObserver(
       (entries, observer) => {
