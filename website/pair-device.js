@@ -30,8 +30,9 @@
   const workspaceInput = get('workspace-link');
   const accountDevices = get('account-devices');
   const list = get('devices');
-  const cloudHostsBlock = get('cloud-hosts-block');
   const cloudHostsList = get('cloud-hosts');
+  const hostsStatus = get('cloud-hosts-status');
+  const refreshHosts = get('refresh-hosts');
   const refresh = get('refresh-devices');
   const name = get('device-name');
   const agreed = get('consent');
@@ -86,18 +87,25 @@
   }
 
   async function loadHosts() {
-    if (!cloudHostsBlock || !cloudHostsList || !token) return;
+    if (!token || refreshHosts.disabled) return;
     const requestedToken = token;
-    const result = await api('hosts', {}, requestedToken);
+    refreshHosts.disabled = true;
+    hostsStatus.textContent = '正在查找同账号的主机…';
+    let result;
+    try { result = await api('hosts', {}, requestedToken); }
+    finally { refreshHosts.disabled = false; }
     if (requestedToken !== localStorage.getItem(keys.token)) return;
     if (result.error === 'signed_out') return;
-    const hosts = Array.isArray(result.hosts) ? result.hosts : [];
+    if (!Array.isArray(result.hosts)) {
+      hostsStatus.textContent = '暂时无法查询主机，请检查网络后重新查找。';
+      return;
+    }
     cloudHostsList.replaceChildren();
-    let count = 0;
-    for (const host of hosts) {
+    let online = false;
+    for (const host of result.hosts) {
       const target = workspaceUrl(host && host.public_url);
       if (!target || target.protocol !== 'https:') continue;
-      count += 1;
+      online ||= Boolean(host.online);
       const item = document.createElement('li');
       const meta = document.createElement('div');
       meta.className = 'host-meta';
@@ -107,19 +115,23 @@
       state.className = host.online ? 'host-badge is-online' : 'host-badge';
       state.textContent = host.online ? '在线' : '离线';
       meta.append(title, state);
-      const link = document.createElement('a');
-      link.className = host.online ? 'host-open primary' : 'host-open';
-      link.href = target.origin + '/';
-      link.rel = 'noreferrer';
-      link.textContent = '进入主机';
-      link.onclick = () => saveOrigins([target.origin, ...savedOrigins().filter(entry => entry !== target.origin)]);
-      item.append(meta, link);
+      item.append(meta);
+      if (host.online) {
+        const link = document.createElement('a');
+        link.className = 'host-open primary';
+        link.href = target.origin + '/';
+        link.rel = 'noreferrer';
+        link.textContent = '进入主机';
+        link.onclick = () => saveOrigins([target.origin, ...savedOrigins().filter(entry => entry !== target.origin)]);
+        item.append(link);
+      }
       cloudHostsList.append(item);
     }
-    cloudHostsBlock.hidden = count === 0;
-    if (count > 0 && !savedOrigins().length) {
-      get('workspace-link-entry').open = false;
-    }
+    hostsStatus.textContent = online
+      ? '选择在线主机。首次连接时需要在主机上确认授权。'
+      : cloudHostsList.childElementCount
+        ? '主机当前离线。请打开主机上的 AnY，然后重新查找。'
+        : '暂无通过云中继连接的主机。请确认电脑端登录了同一账号并已开启云中继。';
   }
 
   async function loadDevices() {
@@ -206,7 +218,6 @@
     workspace.hidden = !saved;
     if (saved) workspace.href = saved.href;
     else workspace.removeAttribute('href');
-    get('workspace-link-entry').open = !saved;
     get('workspace-link-summary').textContent = saved ? '使用其他连接链接' : '使用连接链接';
     accountRooms.hidden = false;
   }
@@ -244,8 +255,8 @@
     workspace.removeAttribute('href');
     accountDevices.hidden = true;
     list.replaceChildren();
-    if (cloudHostsBlock) cloudHostsBlock.hidden = true;
-    if (cloudHostsList) cloudHostsList.replaceChildren();
+    cloudHostsList.replaceChildren();
+    hostsStatus.textContent = '';
   }
 
   async function finish(result) {
@@ -322,7 +333,8 @@
     })));
   };
 
-  refresh.onclick = () => void run(() => Promise.all([loadDevices(), loadHosts()]));
+  refresh.onclick = () => void run(loadDevices);
+  refreshHosts.onclick = () => void loadHosts();
   async function leaveAccount(switching) {
     const result = await api('logout', {}, token);
     if (!result.ok && result.error !== 'signed_out') return showError(result.error);

@@ -9,17 +9,17 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://vyqpldzqagrcmcebrlye.supabase.co; base-uri 'none'; form-action 'none'">
   <title>AnY 账号</title>
   <link rel="stylesheet" href="pair-device.css?v=2.8.91">
-  <script src="pair-device.js?v=2.8.91" defer></script>
+  <script src="pair-device.js?v=2.8.91.1" defer></script>
 </head>
 <body>
   <main>
     <p class="brand">AnY</p>
     <h1>AnY 账号</h1>
-    <p class="intro" id="account-intro">登录后可以进入会议室和管理设备。</p>
+    <p class="intro" id="account-intro">登录后可查找自己的 AnY 主机和管理账号设备。</p>
     <p id="status" role="status">正在加载账号…</p>
     <section id="sign-in" aria-label="登录 AnY" hidden>
       <label for="device-name">设备名称</label>
-      <input id="device-name" value="手机浏览器" maxlength="60" required>
+      <input id="device-name" value="浏览器" maxlength="60" required>
       <label class="consent"><input id="consent" type="checkbox" required>
         <span>我已阅读并同意云账号测试协议和隐私政策。</span>
       </label>
@@ -44,12 +44,13 @@
       </fieldset>
     </section>
     <section id="account-rooms" hidden>
-      <h2>会议室</h2>
-      <div id="cloud-hosts-block" hidden>
-        <p class="intro">通过 AnY 加密云中继在线的电脑主机（首次进入仍需在电脑端确认一次授权）：</p>
+      <h2>我的主机</h2>
+      <div id="cloud-hosts-block">
+        <p class="intro" id="cloud-hosts-status" role="status"></p>
         <ul id="cloud-hosts"></ul>
+        <button type="button" id="refresh-hosts">重新查找主机</button>
       </div>
-      <a class="room-entry primary" id="open-workspace" rel="noreferrer" hidden>进入会议室</a>
+      <a class="room-entry primary" id="open-workspace" rel="noreferrer" hidden>打开最近的主机</a>
       <details id="recent-workspaces" hidden>
         <summary>最近使用的主机</summary>
         <ul id="workspace-history"></ul>
@@ -57,11 +58,11 @@
       </details>
       <details id="workspace-link-entry">
         <summary id="workspace-link-summary">使用连接链接</summary>
-        <p class="intro" id="workspace-link-help">登录云账号后仍需主机授权。在电脑 AnY 的「设置 → 我的设备」生成链接，也可粘贴主机地址申请连接或使用会议室邀请。</p>
+        <p class="intro" id="workspace-link-help">可粘贴主机地址，或使用电脑端「设置 → 我的设备」生成的连接链接。收到会议室邀请时，直接打开邀请即可加入。</p>
         <form id="workspace-link-form">
           <label for="workspace-link">连接链接</label>
           <input id="workspace-link" type="url" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="workspace-link-help">
-          <button type="submit" class="primary">进入会议室</button>
+          <button type="submit" class="primary">打开链接</button>
         </form>
       </details>
     </section>
