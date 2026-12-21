@@ -750,7 +750,9 @@ async function runScenario({ protocolEnabled, coldStart, failCapabilities = fals
       querySelectorAll: sel => sel.includes('data-oauth-provider') ? [providerBtn] : [],
       querySelector: sel => sel === '[data-email-fields]' ? emailFields : sel === '[data-oauth-cancel]' ? cancelBtn : null,
     };
-    const nameForm = { elements: { name: { value: '' } }, onsubmit: null };
+    const manageLogins = { onclick: null };
+    let destination;
+    ctx.openAppSettings = (...args) => { destination = args; };
     const logoutBtn = { onclick: null };
     const syncBox = { innerHTML: '', querySelector: () => ({ onclick: null }), insertAdjacentHTML() {} };
     const pane = {
@@ -764,7 +766,7 @@ async function runScenario({ protocolEnabled, coldStart, failCapabilities = fals
         '[data-email-form]': emailForm,
         '[data-email-toggle]': emailToggle,
         '[data-oauth-cancel]': cancelBtn,
-        '[data-device-name]': nameForm,
+        '[data-manage-logins]': manageLogins,
         '[data-logout]': logoutBtn,
         '[data-sync]': syncBox,
       }[sel] || null),
@@ -791,6 +793,10 @@ async function runScenario({ protocolEnabled, coldStart, failCapabilities = fals
       assert.equal(navLoginBtn.hidden, true);
       assert.equal(accountName.textContent, 'Alice');
       assert.match(pane.innerHTML, /cloud-profile-card/);
+      assert.match(pane.innerHTML, /data-manage-logins/);
+      assert.doesNotMatch(pane.innerHTML, /data-device-name/);
+      manageLogins.onclick();
+      assert.deepEqual(destination, ['personal', 'logins']);
       assert.match(pane.innerHTML, /Alice/);
       assert.match(pane.innerHTML, /alice@example\.test/);
     }
