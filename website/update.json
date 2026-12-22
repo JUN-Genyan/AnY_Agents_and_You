@@ -1,28 +1,28 @@
 {
   "app": "AnY",
-  "version": "2.8.98",
-  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.98.exe",
-  "sha256": "f4a909e12f64011717b4fc49f1058a77788be86d651c5c6777b85f8d6daacb59",
-  "size": 158655212,
-  "notes": "CLI 全屏终端全面改为上下左右键盘交互：/settings、/account、/network、/workspace、/theme、/friends、/perm、/done、/trash、/scan、/routing、/semantic、/branch、/check、/arch 等支持直接方向键选择、开关与修改，会话内可直接搜索全局命令并补齐常用别名。Windows、macOS 双架构、成员连接端、MCP 与 CLI 2.8.88 同步更新。",
-  "windows_release": "v2.8.98-unsigned-windows",
-  "companion_version": "2.8.98",
-  "macos_version": "2.8.98",
-  "macos_release": "v2.8.98-macos-electron",
+  "version": "2.8.99",
+  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.99.exe",
+  "sha256": "082299bbd5c748f454ce038b1ce6a758e3a1aedd07e53c8a0e86e1227da7fd13",
+  "size": 158657484,
+  "notes": "修复 Windows 更新器权限锁死问题：应用热更与 CLI 更新不再用 mkdtemp 创建 owner-only 目录，改为继承父目录 ACL，避免管理员权限更新后普通终端运行 any 报 Access is denied；清理旧版本目录时跳过暂不可访问的路径。全平台同步发布：Windows 安装版/便携版/热更包、macOS Apple 芯片与 Intel、CLI 四平台。",
+  "windows_release": "v2.8.99-unsigned-windows",
+  "companion_version": "2.8.99",
+  "macos_version": "2.8.99",
+  "macos_release": "v2.8.99-macos-electron",
   "runtime_abi": 6,
   "portable": {
-    "version": "2.8.98",
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.98.exe",
-    "sha256": "df9fc27254c523ba9a53a04f7a88434a64a79d55ffe2212c1a78db51a8a5bc28",
-    "size": 16818708
+    "version": "2.8.99",
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.99.exe",
+    "sha256": "c4c95db3a258bc85edd98d06c8afd2d9e7400082a75284bcbe0826b7953df132",
+    "size": 16818508
   },
   "bundle": {
-    "version": "2.8.98",
+    "version": "2.8.99",
     "api_revision": 3,
     "runtime_abi": 6,
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.98.zip",
-    "sha256": "939c3850bc8c80aef65e0a0f0f9a6bfb2c41264c83adfa2ad707ff1c15ea7c9b",
-    "size": 2103933,
-    "notes": "适用于 ABI 6。终端可通过 any update 更新到 CLI 2.8.88。"
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.99.zip",
+    "sha256": "1d015e8ab99a06a9fb627ea0dcd4e1d58a0bb0a5c8a3e290495c9149466369d6",
+    "size": 2105170,
+    "notes": "适用于 ABI 6。终端可通过 any update 更新到 CLI 2.8.89。"
   }
 }

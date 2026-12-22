@@ -1,5 +1,5 @@
 {
   "app": "AnY-CLI",
-  "version": "2.8.88",
-  "notes": "全屏终端管理与协作命令全面升级为方向键交互弹窗（/settings、/account、/network、/workspace、/theme、/friends、/perm、/done、/trash、/scan、/routing、/semantic、/branch、/check、/arch 等），支持会话内直接补全全局命令与单复数别名。"
+  "version": "2.8.89",
+  "notes": "修复 Windows 更新器权限锁死问题：CLI 版本目录不再用 mkdtemp 创建 owner-only DACL，改为继承父目录 ACL，避免提权更新后普通终端 any 命令 Access is denied；清理旧版本目录时跳过暂不可访问的路径。"
 }
