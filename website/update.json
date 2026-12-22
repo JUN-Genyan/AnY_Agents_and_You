@@ -1,28 +1,28 @@
 {
   "app": "AnY",
-  "version": "2.8.94",
-  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.94.exe",
-  "sha256": "a1b1cc17eb96879c1c30d293c77767e4595073d3d5a00d730197b9d35ba7cadb",
-  "size": 158048019,
-  "notes": "减少桌面误判断线。我的设备集中管理主机访问和账号登录，下线复验可在同一会话内使用 10 分钟。新增终端设备码登录和同账号主机发现。旧 ABI 版本请使用完整安装包。",
-  "windows_release": "v2.8.94-unsigned-windows",
-  "companion_version": "2.8.94",
-  "macos_version": "2.8.94",
-  "macos_release": "v2.8.94-macos-electron",
+  "version": "2.8.96",
+  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.96.exe",
+  "sha256": "3cc334f97a786116a8efd65c8312fd8c0e788a0326b6135c4fee3a8a2d21881b",
+  "size": 158599530,
+  "notes": "新增工程空间画布和智能群聊协作：离线扫描项目架构、编辑模块和声明连线，支持任务接力、串行分支、增量复核和本地话题选人。Windows、macOS 双架构、成员连接端、MCP 与 CLI 2.8.86 同步更新。",
+  "windows_release": "v2.8.96-unsigned-windows",
+  "companion_version": "2.8.96",
+  "macos_version": "2.8.96",
+  "macos_release": "v2.8.96-macos-electron",
   "runtime_abi": 6,
   "portable": {
-    "version": "2.8.94",
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.94.exe",
-    "sha256": "1d50ad60bdf00a15dcf0096b568d2c38f5e19bcc832e0c7a1c2af562d83d8d6c",
-    "size": 16392017
+    "version": "2.8.96",
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.96.exe",
+    "sha256": "7c2fca4becc140c65bf7f4d5e63030953e1d4c84a39c7104ef620afb1c68230e",
+    "size": 16790583
   },
   "bundle": {
-    "version": "2.8.94",
+    "version": "2.8.96",
     "api_revision": 3,
     "runtime_abi": 6,
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.94.zip",
-    "sha256": "e8f152b806be395d9c1d3427f229c4386a1605a6d1b89ab048a9924a4508aad5",
-    "size": 1753404,
-    "notes": "适用于 ABI 6。终端可通过 any update 更新到 CLI 2.8.84。"
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.96.zip",
+    "sha256": "ca5625718c8694a22406a192a5164e21c7413ae45479a3d04b5ab659508565fd",
+    "size": 2047913,
+    "notes": "适用于 ABI 6。终端可通过 any update 更新到 CLI 2.8.86。"
   }
 }
