@@ -1,12 +1,77 @@
 # AnY 交接摘要
 
-## 进行中 · AnY 2.8.96 / CLI 2.8.86 · 智能群聊、工程空间与跨设备能力整合
+## AnY 2.8.96 / CLI 2.8.86 · 智能群聊 V2/V3、工程空间与跨设备能力整合发布（2026-12-22）
 
-本轮把 `origin/main` 2.8.95 的跨设备会话、设备中心、好友定向邀请和外部 Agent 接入，与本地智能群聊 V2/V3、工程空间画布整合到同一发布线。工程空间覆盖离线扫描、拓扑和反向透视、分组/拆分/移动、声明连线、撤销重做以及 `.any/arch.json` 无损落盘；智能群聊覆盖任务接力、定向等待、串行任务分支、增量复核和本地话题选人。合并后另外修复了 mypy 类型收窄、CLI 文档命令数、工程空间写操作键名和 Windows 中文环境 CLI 安装器兼容，并校正 `arch` 命令文档。
+[整合提交 f99c555](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/f99c5557d2bd4f05bb258d6042ae7a95daad4ada) · [版本与发布标签 69553e7](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/69553e74cc760e51ab5f2e273439738d449294db) · [Windows 构建源 e70207e](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/e70207e8026462db2f2a14cc47a800b1b3ab10d1) · [官网清单 d8aee7b](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/d8aee7bbf6f1d763b6315e3a3dfdf4ec457923c2) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
 
-- 本地验证：`python tests/run_all.py` 共 935 项、3 项跳过、0 个失败模块；`tests/test_cli_installer_and_website.py` 在校正文档后 8/8 通过。`ruff`、`mypy bridge bridge_boot.py`（111 个源文件）、46 个发布关键 JS/CJS 语法检查、`bundle-hot-restart.cjs`、`protocol-return.cjs`、云中继 Node 测试（4/4）、版本与 ABI 检查、空白差异检查均通过。
-- 未完成/受限：本机没有 `deno` 与 PGlite 依赖，`tests/cloud_account_integration.mjs` 未运行。线上 `any-cloud` `capabilities` 响应仍没有 `workspace_access` 字段，说明 `20261222120000` / `20261222130000` 迁移和新版 Edge Function 尚未部署到生产；没有 Supabase 生产凭证，跨设备会话、好友定向邀请等云端能力不能视为已上线。本地工程空间与智能群聊不依赖这项云服务。
-- 当前状态：源码合并和版本递增已准备提交，正式发布流水线仍在执行；本节将在构建、Release、官网和线上核验完成后改成最终记录。
+本轮把 `origin/main` 2.8.95 的跨设备会话、设备中心、好友定向邀请和外部 Agent 接入，与本地智能群聊 V2/V3、工程空间画布整合到同一发布线并正式发布。工程空间覆盖离线扫描、拓扑和反向透视、分组/拆分/移动、声明连线、撤销重做以及 `.any/arch.json` 无损落盘；桌面画布、HTTP API、CLI `any arch` 和交互终端 `/arch` 均已接入。智能群聊覆盖任务接力、定向等待、串行任务分支、增量复核、语义选人建议和本地话题选人。合并后另外修复了 mypy 类型收窄、工程空间写操作键名、CLI 文档命令数和 Windows 中文环境 CLI 安装器兼容。
+
+### 验证与发布
+
+- **本地与源码验证**：`python tests/run_all.py` 共 935 项、3 项跳过、0 个失败模块；`tests/test_cli_installer_and_website.py` 8/8 通过。`ruff`、`mypy bridge bridge_boot.py`（111 个源文件）、46 个发布关键 JS/CJS 语法检查、`bundle-hot-restart.cjs`、`protocol-return.cjs`、云中继 Node 测试（4/4）、版本与 ABI 检查、空白差异检查均通过。`tests/test_workspace_directory.py` 为核对一次 CI 抖动另连续运行 5 次，全部通过。
+- **产品 CI**：[50995645202](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50995645202) 第二次尝试四平台全绿（Windows、Ubuntu、macOS Apple 芯片、macOS Intel）。首轮 Ubuntu 曾在跨设备发送去重时序用例失败，重跑通过；官网清单提交对应的 [CI 50998190353](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50998190353) 第二次尝试同样四平台全绿；首轮 macOS Intel 命中既有 `test_owner_lifecycle` 0.15 秒宽限抖动。
+- **CLI 验证**：[50995223071](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50995223071)（`cli-v2.8.86`）第二次尝试四平台全绿，含 Ubuntu Docker 隔离测试、Windows、macOS Apple 芯片与 Intel；首轮 macOS Intel 为既有终端键盘焦点时序抖动。CLI 归档解压后实测 `python3 -m bridge.cli --version` 输出 `AnY CLI 2.8.86`。
+- **Windows**：[构建 50995673989](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50995673989) 与 [未签名发布 50997503729](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50997503729)（[v2.8.96-unsigned-windows](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.96-unsigned-windows)）成功。构建报告确认托管 Python、Electron 窗口烟测、安装数据保留、Python 回归、运行中安装/卸载保护、静态检查、未签名安装烟测和 `2.8.94 → 2.8.96` 覆盖升级数据保留均通过；MSIX 已构建并做运行烟测，但未提交 Microsoft Store。Windows 仍为未签名发布。
+- **macOS**：[双架构构建 50995833095](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50995833095) 与 [Electron 发布 50996997760](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50996997760)（[v2.8.96-macos-electron](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.96-macos-electron)）成功，`arm64` 与 `x86_64` 的 DMG / ZIP 均已构建、签名校验、安装烟测并发布；沿用现有临时签名渠道，未公证。
+- **热更与配套包**：[业务包 50995202797](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50995202797)（[v2.8.96-bundle](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.96-bundle)）和 [macOS Python/MCP 配套包 50996498528](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50996498528)（[v2.8.96](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.96)）成功。Windows 构建产出的 `AnY-App-2.8.96.zip` 与独立业务包 Release 哈希一致。
+- **Linux 渠道**：本项目当前 Linux 发行渠道为 CLI/源码，无单独 Linux 桌面安装包；Ubuntu 产品 CI 与 CLI Docker 隔离测试均已通过。
+- **官网与线上核验**：[Pages 部署 50998190378](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50998190378) 成功。部署流水线在线上完整下载并校验两个 macOS DMG、Windows 安装版/便携版、CLI 归档、热更包、MCP 和 macOS Python 包的尺寸与 SHA-256，并解压 CLI 验证版本。随后本机又独立回读 `update.json`、`cli/current.json`、`macos-update-arm64.json`、`macos-update-x86_64.json`、`macos-update.json`、`downloads/manifest.json`、`index.html`、`download.html`、`cli.html`、`support.html`、`pair-device.html`、云端隐私与条款页；完整下载并核验 CLI、热更包、MCP、macOS Python 包，且核验安装版、便携版与两个 DMG 的线上 `HEAD Content-Length`。
+
+### 官网下载核验（AnY 2.8.96 / CLI 2.8.86 / ABI 6）
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-Setup-2.8.96.exe` | 158599530 | `3cc334f97a786116a8efd65c8312fd8c0e788a0326b6135c4fee3a8a2d21881b` |
+| `AnY-Portable-2.8.96.exe` | 16790583 | `7c2fca4becc140c65bf7f4d5e63030953e1d4c84a39c7104ef620afb1c68230e` |
+| `AnY-App-2.8.96.zip` | 2047913 | `ca5625718c8694a22406a192a5164e21c7413ae45479a3d04b5ab659508565fd` |
+| `any-cli-69553e74cc760e51ab5f2e273439738d449294db.tar.gz` | 1346703 | `1e3f035cd300ad41a840fbf46e4d7f1b491b2b10fced56565f86e33918a04933` |
+| `AnY-macOS-arm64.dmg` | 138991522 | `56dfc7a069d25a60e745447ec9a22d708b6685d1949debe43cf4166e987f466d` |
+| `AnY-macOS-x86_64.dmg` | 145808837 | `441d6b59cd91e58e964cac2453993b86155a1a009a2921e8033e113f7a09282b` |
+| `AnY-macOS-Python.zip` | 3242561 | `8eec315513d5013301ea871c9ae5a251f06466735f7389d8c2e84fed9fcc5539` |
+| `AnY-MCP.zip` | 29720 | `39e283a1a97cec4a665cf6edf4e47de53173c4ff7780a99c578a33c94eddaf8f` |
+
+<details>
+<summary>GitHub Release 附件核验</summary>
+
+[v2.8.96-unsigned-windows](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.96-unsigned-windows)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.96-win64.zip` | 16536898 | `f5c6211c5acf44376760f31a3e7c0cf53757c1f96a0a43ce8761c84325f9327d` |
+| `AnY-App-2.8.96.zip` | 2047913 | `ca5625718c8694a22406a192a5164e21c7413ae45479a3d04b5ab659508565fd` |
+| `AnY-Desktop-2.8.96-win64.zip` | 176810088 | `d3078728b4247e95b082f42048c85997e338a132b78283c7fabeb931b4597afd` |
+| `AnY-Member-2.8.96.zip` | 628025 | `d39658d2eba24e122b66b7d5a9cfda953914b7c31bf3fc25312856ad22db4bf8` |
+| `AnY-Portable-2.8.96.exe` | 16790583 | `7c2fca4becc140c65bf7f4d5e63030953e1d4c84a39c7104ef620afb1c68230e` |
+| `AnY-Setup-2.8.96.exe` | 158599530 | `3cc334f97a786116a8efd65c8312fd8c0e788a0326b6135c4fee3a8a2d21881b` |
+
+[v2.8.96-macos-electron](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.96-macos-electron)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-2.8.96-macOS-arm64.dmg` | 138991522 | `56dfc7a069d25a60e745447ec9a22d708b6685d1949debe43cf4166e987f466d` |
+| `AnY-2.8.96-macOS-arm64.zip` | 134314980 | `17450a8209ae569ac5595c75742944db2cb96fc3768f6e69d0fef0d85fba6cfd` |
+| `AnY-2.8.96-macOS-x86_64.dmg` | 145808837 | `441d6b59cd91e58e964cac2453993b86155a1a009a2921e8033e113f7a09282b` |
+| `AnY-2.8.96-macOS-x86_64.zip` | 141079674 | `b42f347311cb905f1d0dc1fa63aac901a6b19a4f790dcd24aa5efa675966b610` |
+| `AnY-2.8.96-macOS-Python.zip` | 3242561 | `8eec315513d5013301ea871c9ae5a251f06466735f7389d8c2e84fed9fcc5539` |
+
+[v2.8.96](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.96)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `AnY-MCP-2.8.96.zip` | 29720 | `39e283a1a97cec4a665cf6edf4e47de53173c4ff7780a99c578a33c94eddaf8f` |
+| `AnY-2.8.96-macOS-Python.zip` | 3242561 | `8eec315513d5013301ea871c9ae5a251f06466735f7389d8c2e84fed9fcc5539` |
+
+</details>
+
+### 版本溯源说明
+
+发布标签指向 `69553e7`；Windows 正式构建使用其后一个提交 `e70207e`。两者唯一差异是删除 `tests/test_arch_store.py` 中一个未使用 import，产品源码一致；两边产出的热更包哈希同为 `ca5625718c8694a22406a192a5164e21c7413ae45479a3d04b5ab659508565fd`。官网清单提交 `d8aee7b` 只改 9 个网站文件，不改产品源码。
+
+### 未完成和限制
+
+- **生产云后端仍是阻塞项**：2026-12-22 实测 `https://vyqpldzqagrcmcebrlye.supabase.co/functions/v1/any-cloud` 的 `capabilities` 响应没有 `workspace_access` 字段，`workspace_hosts` 返回 `channel_unavailable`。这说明含 `workspace_*` / `social_*` 的新版 Edge Function 尚未部署到生产；`20261222120000` / `20261222130000` 迁移是否已手工应用无法在当前权限下确认，应按未完成处理。没有 Supabase 生产凭证和本机 `deno`，因此同账号跨设备会话、好友定向邀请等云端能力不能视为已上线；本地工程空间与智能群聊不依赖这项云服务。
+- 本机没有 `deno` 与 PGlite 依赖，`tests/cloud_account_integration.mjs` 本轮未运行。真实邮箱投递、第三方 OAuth、实体手机跨网和真实桌面手动验收仍未做。
+- Windows 安装包未签名，macOS 安装包未公证，MSIX 未提交 Microsoft Store；这些延续现有发布渠道，不是本轮新增回归。
 
 ## AnY 2.8.94 / CLI 2.8.84 · 桌面重连、我的设备与终端登录
 
