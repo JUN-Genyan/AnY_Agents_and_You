@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """Tests for AnY Engineering Space four-layer storage and untrusted input sanitization."""
-import json
 import os
 import sqlite3
 import sys
