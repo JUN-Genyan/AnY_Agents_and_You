@@ -79,5 +79,5 @@ jobs:
             jq -e --arg file "$file" --arg digest "sha256:$hash" --argjson size "$(stat -c %s "$file")" \
               'any(.assets[]; .name == $file and .digest == $digest and .size == $size)' <<<"$draft"
           done
-          gh release edit "$TAG" --draft=false --latest=false
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" -F draft=false -F prerelease=true -f make_latest=false
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE"
