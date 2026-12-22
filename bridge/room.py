@@ -3,7 +3,7 @@
 
 同一个 Room 里的规矩跟原来一样：
 1. 用户发言叫起来的 AI 并行回答（每个 AI 一个线程）；AI 之间的对话进这个 Room 自己的串行队列。
-2. 同一个 AI 永远串行（它在这场会议里只有一个会话）：每个 AI 一把锁，无论来源都排队等它自己。
+2. 同一个 AI 永远串行，任务分支只在空闲时切换。每个 AI 一把锁，无论来源都排队等它自己。
 3. 增量在拿到锁之后才取快照，所以排着队的那段时间里新来的消息也会带上。
 
 Room 组合各领域方法。目录、回收站、持久化与租约由 room_store 负责。"""
@@ -36,6 +36,7 @@ from . import (
     execution,
     model_catalog,
     registry,
+    task_waits,
 )
 from . import workspace as ws
 from .common import (
@@ -451,8 +452,9 @@ class Room:
         if self.recalled:
             self._apply_recalls()
         self.turn_failures = {}
+        self.task_messages: dict[int, list[int]] = {}
         for message in self.messages:
-            self._update_turn_failure(message)
+            self._index_turn(message)
         self.pending: list[tuple[str, str, int | None, access.DispatchContext]] = []
         self.turn_sources: dict[str, int | None] = {}
         self.turn_dispatch: dict[str, access.DispatchContext] = {}
@@ -551,6 +553,8 @@ class Room:
     def session_name(self):
         """AI 那边的会话名带 [AnY] 标注，在各 Harness 原生会话列表里能一眼区分；AnY 自身列表仍显示原始标题。"""
         raw = (self.meta.get("title") or "").strip()
+        if branch := self.meta.get("branches", {}).get(self.meta.get("branch_id")):
+            raw = raw[:30] + " · " + branch["name"]
         if not raw:
             return f"{self.ANY_SESSION_PREFIX}会议"
         if raw.startswith(self.ANY_SESSION_PREFIX):
@@ -578,8 +582,11 @@ class Room:
             if not self.closed:
                 signature = self._acl_signature()
                 if signature != self._stream_acl:
+                    from . import task_branches
+                    task_branches.invalidate(self.meta, permissions=True)
                     self.meta["perm_rev"] = self.meta.get("perm_rev", 0) + 1
                     self.meta.pop("compact_checkpoints", None)
+                    self.meta.pop("task_waits", None)
                 self.store.save(self.meta)
                 self.events.change(self.id, revoke="room" if signature != self._stream_acl else "")
                 self._stream_acl = signature
@@ -606,19 +613,33 @@ class Room:
             self.events.change(self.id, revoke="room")
             guard.release_room(self.id)
 
-    def _update_turn_failure(self, message):
+    def _index_turn(self, message):
+        source = message.get("source_message")
+        if message.get("step") is not None:
+            source = self.meta.get("steps", {}).get(str(message["step"]), {}).get("task_id", source)
+        if type(source) is int:
+            self.task_messages.setdefault(source, []).append(message["id"])
+        if message.get("branch_id", "") == self.meta.get("branch_id", ""):
+            self._index_failure(message)
+
+    def _index_failure(self, message):
         failure = message.get("failure")
         if failure:
             self.turn_failures[failure["ai"]] = message
         elif message.get("origin") != "external":
             self.turn_failures.pop(message.get("retry_ai", message["speaker"]), None)
 
-    def add_message(self, speaker, text, attachments=None, to_user=False, quiet=False, step=None, not_for=None, origin=None, reply_to=None, progress=None, duration=None, source=None, failure=None, retry_ai=None, approval=None, dispatch_device="", shared_with=None, receipt=None):
+    def add_message(self, speaker, text, attachments=None, to_user=False, quiet=False, step=None, not_for=None, origin=None, reply_to=None, progress=None, duration=None, source=None, failure=None, retry_ai=None, approval=None, dispatch_device="", shared_with=None, receipt=None, execution_id="", waits=None, commit_meta=False):
         now = datetime.now()
         with self.lock:
             m = {"id": len(self.messages), "speaker": speaker, "text": text, "time": now.strftime("%H:%M:%S")}
+            if self.meta.get("branch_id"):
+                m["branch_id"] = self.meta["branch_id"]
+                m["branch_name"] = self.meta["branches"][m["branch_id"]]["name"]
             if source is not None:
                 m["source_message"] = source
+            if execution_id:
+                m["execution_id"] = execution_id
             if dispatch_device:
                 m["dispatch_device"] = dispatch_device
             if receipt:
@@ -652,9 +673,14 @@ class Room:
                     reply_to = {"id": reply_to["id"], "speaker": reply_to["speaker"], "text": "消息已撤回"}
                 m["reply_to"] = reply_to
             if not self.closed:
-                self.store.append(m, self.meta if step is not None else None)
+                # Commit a one-shot wait and its message/receipt in the same transaction.
+                if waits is not None:
+                    self.store.append(m, dict(self.meta, task_waits=waits))
+                    self.meta["task_waits"] = waits
+                else:
+                    self.store.append(m, self.meta if step is not None or commit_meta else None)
             self.messages.append(m)
-            self._update_turn_failure(m)
+            self._index_turn(m)
             self.touched = time.time()
             if not self.closed:
                 self.events.change(self.id, "msg")
@@ -665,7 +691,7 @@ class Room:
     def _apply_recalls(self):
         for index, message in enumerate(self.messages):
             if message["id"] in self.recalled:
-                self.messages[index] = {**{k: message[k] for k in ("id", "speaker", "time", "origin", "source_message") if k in message},
+                self.messages[index] = {**{k: message[k] for k in ("id", "speaker", "time", "origin", "source_message", "branch_id") if k in message},
                                         "text": "消息已撤回", "recalled": True}
             elif (reply := message.get("reply_to")) and reply["id"] in self.recalled:
                 self.messages[index] = {**message, "reply_to": {
@@ -687,17 +713,25 @@ class Room:
             self.events.change(self.id, "msg")
             self.recall_order = order
             self.recalled.update(newly_recalled)
+            self.state.pop("semantic_cache", None)
             self._apply_recalls()
             checkpoints = self.meta.get("compact_checkpoints", {})
             stale = [a for a, cp in checkpoints.items() if isinstance(cp, dict) and mid <= cp.get("upto", -1)]
             for a in stale:
                 del checkpoints[a]
-            if stale:
+            if stale or self.meta.get("task_waits") or self.meta.get("branch_slots"):
+                from . import task_branches
+                task_branches.invalidate(self.meta, permissions=False)
+                task_waits.clear(self)
                 self.save_meta()
-            queued = {job[0] for job in self.pending if job[2] == mid}
-            self.pending[:] = [job for job in self.pending if job[2] != mid]
-            self._retain_queued_replies(lambda job: job[2] != mid)
-            running = [ai for ai, source in self.turn_sources.items() if source == mid]
+            def keep(job):
+                return job[2] != mid and not job[3].depends_on(mid)
+
+            queued = {job[0] for job in self.pending if not keep(job)}
+            self.pending[:] = [job for job in self.pending if keep(job)]
+            self._retain_queued_replies(keep)
+            running = [ai for ai, source in self.turn_sources.items()
+                       if source == mid or (ai in self.turn_dispatch and self.turn_dispatch[ai].depends_on(mid))]
             self.interrupting.update(running)
         result = {"ok": True, "draft": draft, "recalled": newly_recalled,
                   "stopped": sorted(queued.union(running))}

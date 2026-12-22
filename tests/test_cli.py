@@ -45,6 +45,41 @@ class CojamCliTest(unittest.TestCase):
                               cwd=ROOT, input=stdin, capture_output=True, text=True, encoding="utf-8",
                               env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=10)
 
+    def test_semantic_config_preview_and_disable(self):
+        meeting = room.rooms.create("CLI semantic", wd=DATA.name, participants=["codex", "claude"])
+
+        def run(*args):
+            result = self.command(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+        task = ("task", meeting.id, "semantic")
+        self.assertEqual(run(*task)["mode"], "off")
+        self.assertEqual(run(*task, "suggest", "ui=claude", "backend=codex")["owners"]["ui"], "claude")
+        preview = run("send", meeting.id, "--preview", "数据库连接缓慢")
+        self.assertEqual(preview["suggestion"]["target"], "codex")
+        self.assertCountEqual(preview["targets"], ["codex", "claude"])
+        self.assertEqual(len(meeting.messages), 0)
+        self.assertNotEqual(self.command(*task, "suggest", "ui=codex", "ui=claude").returncode, 0)
+        self.assertEqual(run(*task, "off")["owners"], {})
+
+    def test_task_branch_create_send_and_merge(self):
+        meeting = room.rooms.create("CLI branch", wd=DATA.name, participants=[])
+
+        def run(*args):
+            result = self.command(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+        branch = run("task", meeting.id, "branch", "create", "Linux")["active"]
+        self.assertTrue(branch)
+        run("send", meeting.id, "分支消息", "--silent", "--branch", branch)
+        self.assertEqual(meeting.messages[-1]["branch_id"], branch)
+        self.assertEqual(self.command("task", meeting.id, "branch", "merge", "误操作").returncode, 1)
+        result = run("task", meeting.id, "branch", "merge", "已核对", "--branch", branch)
+        self.assertEqual(result["active"], "")
+        self.assertIn("已核对", meeting.messages[-1]["text"])
+
     def test_send_request_id_survives_command_retry(self):
         meeting = room.rooms.create("CLI retry", wd=DATA.name, participants=[])
         for _ in range(2):
@@ -575,6 +610,11 @@ class CojamCliTest(unittest.TestCase):
                     self.assertEqual(app.message_action("reject", "codex", "/reject codex"),
                                      ("turn/approval", {"id": "appr-1", "decision": "deny"}))
                     self.assertEqual(app.message_action("wrapup", "", "/wrapup"), ("wrapup", {}))
+                    self.assertEqual(app.message_action("semantic", "suggest ui=claude", "/semantic suggest ui=claude"),
+                                     ("dispatch/semantic", {"mode": "suggest", "owners": {"ui": "claude"}}))
+                    action, data = app.message_action("preview", "按钮歪了", "/preview 按钮歪了")
+                    self.assertEqual(action, "dispatch/preview")
+                    self.assertTrue(data["suggest"])
                     app.action_approve_pending()
                     submit.assert_called_once_with(room_path(app.room, "turn/approval"),
                                                    {"id": "appr-1", "decision": "allow"})

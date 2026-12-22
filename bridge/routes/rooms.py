@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, unquote
 from .. import access, app_settings, common, debate, devices, execution, model_catalog, projects, registry
 from .. import room as R
 from .. import group_dispatch as group
+from .. import group_semantic
 from ..common import MAX_ANN, MAX_UPLOAD
 from ..guard import USER, guard
 
@@ -24,7 +25,7 @@ def _room_post(self: "Handler", r, act, qs):
         return self._json(403, {"error": "请在运行 AnY 的电脑上管理执行环境"})
     if act in {"members", "participants", "participants/compare", "invite", "contact/revoke", "guest/discussion/revoke"} and not self._can_manage_collaboration():
         return self._json(403, {"error": "请使用有管理权限的个人设备管理本会话成员"})
-    if act in ('send', 'dispatch/send', 'dispatch/approve', 'turn/retry', 'compact', 'wrapup', 'debate/start', 'debate/continue', 'debate/resume'):
+    if act in ('send', 'dispatch/send', 'dispatch/approve', 'dispatch/takeover', 'turn/retry', 'compact', 'wrapup', 'debate/start', 'debate/continue', 'debate/resume'):
         from .. import updater
         if updater.status().get('state') in ('installing', 'restarting'):
             return self._json(409, {"error": "AnY 正在更新，请重新打开后再操作"})
@@ -76,11 +77,48 @@ def _room_post(self: "Handler", r, act, qs):
     if act == "open":   # 页面打开了这场会议：记成"最近打开的"（外部程序不指定会议时发到这里）
         R.set_last(r.id)
         return self._json(200, {"ok": True})
-    if act in ("dispatch/preview", "dispatch/settings", "dispatch/approve"):
+    if act == "dispatch/check":
+        from .. import task_checks
+        if not self._is_host_owner():
+            return self._json(403, {"error": "请在运行 AnY 的电脑上核对本地文件"})
+        try:
+            return self._json(200, task_checks.check(r, data))
+        except ValueError as exc:
+            return self._json(400, {"error": str(exc)})
+    if act == "dispatch/branch":
+        from .. import task_branches
+        if not self._can_manage_collaboration() or not can_dispatch:
+            return self._json(403, {"error": "需要会话管理和派活权限"})
+        try:
+            if data.get("op") == "list":
+                with r.lock:
+                    return self._json(200, task_branches.view(r))
+            return self._json(200, task_branches.change(r, data))
+        except ValueError as exc:
+            return self._json(409, {"error": str(exc)})
+    if act == "dispatch/handoff":
+        from .. import task_handoff
+        if not self._can_manage_collaboration() or not can_dispatch:
+            return self._json(403, {"error": "需要会话管理和派活权限"})
+        with r.lock:
+            try:
+                return self._json(200, task_handoff.project(r, data.get("source"), data.get("target")))
+            except ValueError as exc:
+                return self._json(400, {"error": str(exc)})
+    if act in ("dispatch/preview", "dispatch/settings", "dispatch/approve", "dispatch/takeover", "dispatch/semantic"):
         if not can_dispatch and act != "dispatch/preview":
             return self._json(403, {"error": "当前设备无派活权限"})
         with r.lock:
             try:
+                if act == "dispatch/semantic":
+                    if not self._can_manage_collaboration():
+                        return self._json(403, {"error": "需要管理权限"})
+                    if "mode" in data:
+                        try:
+                            group_semantic.configure(r, data)
+                        except OSError:
+                            return self._json(500, {"error": "无法保存话题分工，请检查数据目录"})
+                    return self._json(200, group_semantic.view(r))
                 if act == "dispatch/settings":
                     if device and not self._can_manage_collaboration():
                         return self._json(403, {"error": "需要管理权限"})
@@ -88,10 +126,17 @@ def _room_post(self: "Handler", r, act, qs):
                 if act == "dispatch/approve":
                     group.approve(r, data, device)
                     return self._json(200, {"ok": True})
+                if act == "dispatch/takeover":
+                    group.takeover(r, data, device)
+                    return self._json(200, {"ok": True})
                 reply = r.make_reply(data.get("reply_to")) if data.get("reply_to") is not None else None
                 plan = group.plan(r, str(data.get("text", "")), reply, data.get("targets"), data.get("relay_targets"))
                 if not can_dispatch or r.state.get("debate_active"):
                     plan.update(targets=[], relay=[], chosen_count=0)
+                elif (data.get("suggest") is True and r.meta.get("semantic_routing", {}).get("mode") == "suggest"
+                      and data.get("targets") is None and data.get("reply_to") is None
+                      and not data.get("attachments") and data.get("relay_targets") is None):
+                    plan["suggestion"] = group_semantic.evaluate(r, plan, str(data.get("text", "")).strip(), device)
                 return self._json(200, plan)
             except ValueError as exc:
                 return self._json(400, {"error": str(exc)})

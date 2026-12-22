@@ -139,7 +139,8 @@ function add(m,existing){
   if(cls==='ai')d.style.setProperty('--c',agentColor(m.speaker));
   else d.style.removeProperty('--c');
   if(cls==='ai'||cls==='human')d.dataset.l=agentLetter(m.speaker);
-  const tag=m.origin==='debate-summary'?'<span class="tag debate-summary">论道总结</span>':m.to_user?'<span class="tag">→ 用户</span>':'';
+  const tag=(m.branch_name?'<span class="tag">'+esc(m.branch_name)+'</span>':'')+
+    (m.origin==='debate-summary'?'<span class="tag debate-summary">论道总结</span>':m.to_user?'<span class="tag">→ 用户</span>':'');
   const share=canShareRoomResult(m)?'<button type="button" class="share-result">确认分享</button>':'';
   const actions=m.recalled?'':'<span class="message-actions"><button type="button" class="mc" title="复制消息文字">复制</button><button type="button" class="rp" title="选中文字可引用片段">引用</button>'+(cls==='me'?'<button type="button" class="recall">撤回</button>':'')+share+'</span>';
   const who=cls==='sys'?'':'<div class="who"><span class="nm">'+esc(speaker?.label||m.speaker)+'</span>'+(cls==='ai'?'<span class="speaker-kind">AI</span>':cls==='human'?'<span class="speaker-kind">成员</span>':'')+'<span class="tm">'+esc(m.time)+'</span>'+tag+actions+'</div>';
@@ -659,37 +660,55 @@ feed.addEventListener('scroll',()=>{hideMenu();updateSelectionTools()});
 addEventListener('resize',()=>{hideMenu();updateSelectionTools()});
 fileEl.onchange=()=>{const fs=[...fileEl.files],rid=filePickerRoom||RID;filePickerRoom=null;fileEl.value='';fs.forEach(f=>upload(f,rid))};
 let routeTimer,routeKey='',routePlan=null;
+function routingApprovals(){
+  return Object.values(S.ais||{}).map(a=>a.approval?.id).filter(Boolean);
+}
 function routingKey(){
-  return JSON.stringify([RID,ta.value.trim(),quote?.id,getDraft(RID).targets,S.reply_policy,S.preview_rev,S.debate?.status,S.participants,S.execution&&Object.values(S.execution).map(e=>[e.endpoint,e.version])]);
+  return JSON.stringify([RID,ta.value.trim(),quote?.id,getDraft(RID).targets,S.reply_policy,S.semantic_routing?.revision,S.preview_rev,S.task_branches,S.mode,S.task_waits,routingApprovals(),S.debate?.status,S.participants,S.execution&&Object.values(S.execution).map(e=>[e.endpoint,e.version,e.online])]);
 }
-function displayPlan(plan){
-  const names=plan.targets.join('、');
-  const button=document.getElementById('replyTargets');
-  button.textContent=names?'预计唤醒 '+names:'仅记录 · 不唤醒';
-  button.title='调整本次接收者与群聊设置';
-}
-// Only send known mentions to the room for live previews. Keep unfinished prose on this device.
+// Send only known mentions and exact, allowlisted replies. Keep unfinished prose on this device.
 function previewMentions(){
   const known=new Set([...(S.agents||[]).map(a=>a.id),...(S.participants||[]),'用户','user']);
   const text=ta.value.replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm,' ').replace(/(`+)([^\n]*?)\1/g,' ');
   const tokens=text.match(/(?<![A-Za-z0-9._%+-])@(?:用户|[A-Za-z0-9_]+(?:[-.][A-Za-z0-9_]+)*)(?![A-Za-z0-9_]|[-/.][A-Za-z0-9_])/gi)||[];
-  return tokens.filter(t=>known.has(t.slice(1).toLowerCase())).join(' ');
+  const mentions=tokens.filter(t=>known.has(t.slice(1).toLowerCase())).join(' ');
+  const short=ta.value.trim().match(/^(?:(@[^\s]+)\s+)?(可以|好的|同意|确认|继续|测试通过了?|测试失败了?)[。！!]*$/);
+  if(short&&(S.task_waits?.length||routingApprovals().length)&&(short[1]||'')===mentions)return (mentions+' '+short[2]).trim();
+  return mentions;
 }
 async function getPlan(key){
   const [ok,p]=await post(api('dispatch/preview'),{text:previewMentions(),reply_to:quote?.id,targets:getDraft(RID).targets});
   if(!RID||key!==routingKey())return null;
   if(!ok)throw new Error(p.error||'暂时无法预览');
-  routeKey=key;routePlan=p;displayPlan(p);return p;
+  routeKey=key;routePlan=p;
+  if(p.refresh_after_ms)setTimeout(()=>{
+    if(routePlan===p&&RID&&key===routingKey()){routePlan=null;refreshRouting()}
+  },p.refresh_after_ms);
+  return p;
 }
 function refreshRouting(){
-  const box=document.getElementById('routing');
-  if(!box||typeof S==='undefined')return;
-  box.hidden=!RID||!S?.reply_policy||S.meeting!==RID;
-  if(box.hidden)return;
-  const rid=RID,button=document.getElementById('replyTargets');
-  button.onclick=editRouting;
-  const requests=document.getElementById('relayRequests');
+  const button=document.getElementById('replyTargets'),requests=document.getElementById('relayRequests');
+  if(!button||!requests||typeof S==='undefined')return;
+  button.hidden=!RID||!S?.reply_policy||S.meeting!==RID;
+  requests.hidden=true;
+  if(button.hidden)return;
   requests.replaceChildren();
+  const rid=RID,targets=getDraft(rid).targets;
+  button.textContent=targets===undefined?'回复设置':targets.length?'本条已指定回复':'本条仅记录';
+  button.onclick=editRouting;
+  for(const req of S.takeovers||[]){
+    const b=document.createElement('button');
+    b.type='button';b.className='composer-chip';
+    b.textContent=req.lead+' 未完成 #'+req.source+' · 让本机 '+req.target+' 接替';
+    b.onclick=async()=>{
+      if(rid!==RID)return;
+      b.disabled=true;
+      const [ok,j]=await post(api('dispatch/takeover'),req);
+      if(!ok)await uiAlert(j.error||'接替失败');
+      poll();
+    };
+    requests.append(b);
+  }
   for(const req of S.relay_requests||[]){
     const b=document.createElement('button');
     b.type='button';b.className='composer-chip';
@@ -703,11 +722,50 @@ function refreshRouting(){
     };
     requests.append(b);
   }
+  requests.hidden=!requests.childElementCount;
   const key=routingKey();
-  if(key===routeKey&&routePlan){displayPlan(routePlan);return}
-  button.textContent='正在确认接收者…';
+  if(key===routeKey&&routePlan)return;
   clearTimeout(routeTimer);
-  routeTimer=setTimeout(()=>{if(RID&&key===routingKey())getPlan(key).catch(()=>{button.textContent='无法预览 · 点击重试'})},180);
+  routeTimer=setTimeout(()=>{if(RID&&key===routingKey())getPlan(key).catch(()=>{})},180);
+}
+function semanticSettings(profile,ids,label){
+  if(!profile)return '';
+  const stats=profile.stats;
+  return '<details><summary>本地话题选人</summary>'+
+    '<p class="hint">仅用于自由群聊中的讨论。只分析当前消息，不调用厂商模型，不自动改派。更改设置后重新统计。</p>'+
+    '<label>选人方式<select name="semanticMode">'+[['off','关闭'],['shadow','仅对比已发送的消息'],['suggest','发送前可查看建议']].map(([value,name])=>
+      '<option value="'+value+'" '+(profile.mode===value?'selected':'')+'>'+name+'</option>').join('')+'</select></label>'+
+    Object.entries(profile.topics).map(([topic,name])=>'<label>'+esc(name)+'<select name="topic-'+esc(topic)+'"><option value="">不指定</option>'+
+      ids.map(a=>'<option value="'+esc(a)+'" '+(profile.owners[topic]===a?'selected':'')+'>'+label(a)+'</option>').join('')+'</select></label>').join('')+
+    '<p class="hint">已对比 '+stats.evaluated+' 条，有建议 '+stats.suggested+' 条，与手选一致 '+stats.agreed+'/'+stats.manual+' 条。</p>'+
+    '<button type="button" id="saveSemantic">保存话题分工</button></details>';
+}
+async function suggestRecipients(form,key){
+  const button=form.querySelector('#suggestRecipients'),note=form.querySelector('#semanticNote');
+  if(!button||key!==routingKey()||pend.length||quote||getDraft(RID).targets!==undefined)return;
+  const boxes=Array.from(form.querySelectorAll('input[name=target]'));
+  const changed=()=>boxes.some(b=>b.checked!==b.defaultChecked);
+  if(changed()){note.textContent='已手动勾选，保留你的选择。';return}
+  button.disabled=true;
+  try{
+    const [ok,p]=await post(api('dispatch/preview'),{text:ta.value.trim(),suggest:true});
+    if(!form.isConnected)return;
+    if(changed()){note.textContent='已手动勾选，保留你的选择。';return}
+    if(key!==routingKey()||pend.length||quote||getDraft(RID).targets!==undefined||
+       ok&&(p.preview_rev!==S.preview_rev||p.branch_rev!==(S.task_branches?.revision||0)||
+           p.suggestion&&p.suggestion.revision!==S.semantic_routing.revision)){
+      note.textContent='草稿或房间已变化，请重新打开接收者设置。';return;
+    }
+    if(!ok)throw new Error(p.error||'暂时无法提供建议');
+    const s=p.suggestion;
+    if(!s?.target||!p.targets.includes(s.target)){
+      note.textContent='没有明确人选，保留原选择。';return;
+    }
+    if(!boxes.some(b=>b.value===s.target))return;
+    for(const b of boxes)b.checked=b.value===s.target;
+    note.textContent=s.topic+' · 建议只叫 '+s.target+'。点击“应用本次选择”后生效。';
+  }catch(e){note.textContent=e.message}
+  finally{button.disabled=false}
 }
 async function editRouting(){
   const rid=RID,key=routingKey();
@@ -716,28 +774,105 @@ async function editRouting(){
   if(!p||rid!==RID)return;
   const ids=S.participants.filter(a=>S.members?.[a]?.transport!=='human');
   const label=a=>esc(a)+(S.execution?.[a]?.endpoint==='member'?' · 远端额度':'');
-  showModal('<form id="routingForm"><h3>这次叫谁</h3><div class="perm-grid">'+ids.map(a=>
+  const profile=S.semantic_routing;
+  const suggest=profile?.mode==='suggest'&&p.policy.mode==='free'&&S.mode==='discuss'&&
+    !quote&&!pend.length&&getDraft(RID).targets===undefined&&ta.value.trim()&&p.targets.length>1;
+  showModal('<form id="routingForm"><h3>本条消息由谁回复</h3>'+
+    '<p class="hint">勾选发送后要请来回复的 AI。手动选择会覆盖本条消息里的 @ 点名，发送后恢复按会话规则选人。聊天记录仍按会话权限可见。</p>'+
+    (p.wait_hint?'<p class="hint">'+esc(p.wait_hint)+'</p>':p.backup?'<p class="hint">主答离线，已预选本机替补 '+label(p.backup)+'。</p>':'')+
+    '<div class="perm-grid">'+ids.map(a=>
     '<label class="contact-pick"><input type="checkbox" name="target" value="'+esc(a)+'" '+(p.targets.includes(a)?'checked':'')+'>'+label(a)+'</label>').join('')+
-    '</div><p class="hint">不勾选则只记录。其他成员仍可按权限补看。</p>'+
-    '<div class="btns"><button type="button" id="resetRouting">恢复自动选择</button><button class="pri">应用本次选择</button></div>'+
-    '<h3>房间默认设置</h3><label>回复方式<select name="mode"><option value="free">自由群聊</option><option value="lead">主答协作</option><option value="named">严格点名</option></select></label>'+
-    '<label>主答<select name="lead">'+ids.filter(a=>S.execution?.[a]?.endpoint!=='member').map(a=>'<option value="'+esc(a)+'">'+label(a)+'</option>').join('')+'</select></label>'+
-    '<label>每条消息最多自动接力几次<input type="number" name="limit" min="0" max="12" value="'+Number(p.policy.limit)+'"></label>'+
-    '<div class="btns"><button type="button" data-modal-close>取消</button><button type="button" id="savePolicy">保存默认设置</button></div></form>');
+    '</div><p class="hint">全部取消勾选后，这条消息只记入聊天，AI 不会回复。</p>'+
+    (suggest?'<button type="button" id="suggestRecipients">按话题建议人选</button><p class="hint" id="semanticNote" role="status">点击后将当前草稿交给房间主机分析，不发送给成员。</p>':'')+
+    '<div class="btns"><button type="button" id="openReplyPolicy">会话默认规则</button><button type="button" id="resetRouting">按会话规则选人</button><button class="pri">应用本次选择</button></div></form>');
   const form=document.getElementById('routingForm');
-  form.elements.mode.value=p.policy.mode;
-  if(p.policy.lead)form.elements.lead.value=p.policy.lead;
+  if(suggest)document.getElementById('suggestRecipients').onclick=()=>suggestRecipients(form,key);
   const apply=targets=>{
     if(rid!==RID)return;
     getDraft(rid).targets=targets;saveDraft();hideModal();refreshRouting();
   };
-  form.onsubmit=e=>{e.preventDefault();apply(new FormData(form).getAll('target'))};
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(key!==routingKey()){hideModal();refreshRouting();uiAlert('草稿或房间已变化，请重新确认回复成员。');return}
+    apply(new FormData(form).getAll('target'));
+  };
   document.getElementById('resetRouting').onclick=()=>apply(undefined);
-  document.getElementById('savePolicy').onclick=async()=>{
+  document.getElementById('openReplyPolicy').onclick=()=>{if(rid===RID)editReplyPolicy(rid)};
+}
+function editReplyPolicy(rid){
+  const policy=S.reply_policy,profile=S.semantic_routing;
+  const ids=S.participants.filter(a=>S.members?.[a]?.transport!=='human'&&S.execution?.[a]?.endpoint!=='member');
+  const label=esc;
+  const backups=ids.filter(a=>S.execution?.[a]?.endpoint==='cli');
+  showModal('<form id="replyPolicyForm"><h3>会话默认回复规则</h3>'+
+    '<p class="hint">决定未点名时通常由谁回复。你仍可用 @ 点名，或在「回复设置」里只调整当前这条消息。</p>'+
+    '<label>默认回复方式<select name="mode"><option value="free">自由群聊 · 请本机 AI 一起回复</option><option value="lead">主答协作 · 请指定 AI 主答</option><option value="named">严格点名 · 未点名时只记录</option></select></label>'+
+    '<label>主答<select name="lead">'+ids.filter(a=>S.execution?.[a]?.endpoint!=='member').map(a=>'<option value="'+esc(a)+'">'+label(a)+'</option>').join('')+'</select></label>'+
+    '<details><summary>讨论时允许本机替补</summary><p class="hint">仅限主答协作。主答持续离线时按顺序选一位，使用替补额度。点名和干活不自动替换。</p>'+
+    [0,1,2].map(i=>'<label>替补 '+(i+1)+'<select name="backup"><option value="">无</option>'+backups.map(a=>'<option value="'+esc(a)+'" '+(policy.backups?.[i]===a?'selected':'')+'>'+label(a)+'</option>').join('')+'</select></label>').join('')+'</details>'+
+    semanticSettings(profile,ids,label)+
+    (S.task_branches?'<button type="button" id="manageTasks">任务分支与复核</button>':'')+
+    '<label>每条消息最多自动接力几次<input type="number" name="limit" required min="0" max="12" value="'+Number(policy.limit)+'"></label>'+
+    '<p class="hint">接力指回复中的 AI 再请其他 AI 参与。填 0 会关闭自动接力。</p>'+
+    '<div class="btns"><button type="button" id="backToReplyTargets">返回本条设置</button><button class="pri">保存默认规则</button></div></form>');
+  const form=document.getElementById('replyPolicyForm');
+  if(profile)document.getElementById('saveSemantic').onclick=async()=>{
     if(rid!==RID)return;
-    const [ok,j]=await post(api('dispatch/settings'),{mode:form.elements.mode.value,lead:form.elements.lead.value,limit:Number(form.elements.limit.value)});
+    const mode=form.elements.semanticMode.value,owners={};
+    for(const topic of Object.keys(profile.topics)){
+      const ai=form.elements['topic-'+topic].value;
+      if(ai&&mode!=='off')owners[topic]=ai;
+    }
+    const [ok,j]=await post(api('dispatch/semantic'),{mode,owners,revision:profile.revision});
     if(!ok){await uiAlert(j.error);return}
-    if(rid===RID){S.reply_policy=j;apply(undefined);poll()}
+    if(rid===RID){S.semantic_routing=j;hideModal();refreshRouting();poll()}
+  };
+  form.elements.mode.value=policy.mode;
+  if(S.task_branches)document.getElementById('manageTasks').onclick=()=>{if(rid===RID)editTasks(rid)};
+  if(policy.lead)form.elements.lead.value=policy.lead;
+  document.getElementById('backToReplyTargets').onclick=()=>{if(rid===RID)editRouting()};
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(rid!==RID)return;
+    const mode=form.elements.mode.value;
+    const backups=mode==='lead'?new FormData(form).getAll('backup').filter(Boolean):[];
+    const [ok,j]=await post(api('dispatch/settings'),{mode,lead:form.elements.lead.value,backups,limit:Number(form.elements.limit.value)});
+    if(!ok){await uiAlert(j.error);return}
+    if(rid===RID){S.reply_policy=j;hideModal();refreshRouting();poll()}
+  };
+}
+function editTasks(rid){
+  const {active,revision,items}=S.task_branches;
+  const choices=[{id:'',name:'主线'},...items];
+  const title=choices.find(b=>b.id===active)?.name||'主线';
+  showModal('<form id="taskForm"><h3>当前任务 · '+esc(title)+'</h3>'+
+    '<p class="hint">切换会影响整个房间。仅本机成员可在分支中工作。消息记录、看板和文件仍共享。合并会关闭分支，将确认结论发到主线。</p>'+
+    (items.length?'<label>切换到<select name="target">'+choices.filter(b=>b.id!==active).map(b=>'<option value="'+esc(b.id)+'">'+esc(b.name)+'</option>').join('')+'</select></label><button type="button" data-task="switch">切换任务</button>':'')+
+    '<label>新任务名称<input name="taskName" maxlength="60"></label><button type="button" data-task="create">创建并切换</button>'+
+    (active?'<label>向主线公开的结论<textarea name="conclusion" maxlength="2000"></textarea></label><button type="button" data-task="merge">合并并关闭分支</button>':'')+
+    '<h3>本机增量复核</h3><p class="hint">先自行验证，再登记通过的项目。只比对申报的文件、根目录常见依赖锁和环境，不会执行命令。</p>'+
+    '<label>复核项名称<input name="checkName" maxlength="80"></label><label>测试命令、工具版本和构建参数<input name="environment" maxlength="2048"></label>'+
+    '<label>相关文件（每行一个相对路径，含公共依赖）<textarea name="files"></textarea></label>'+
+    '<div class="btns"><button type="button" data-check="list">查看基准</button><button type="button" data-check="record">确认通过并登记</button><button type="button" data-check="compare">比对当前条件</button></div>'+
+    '<pre role="status"></pre><div class="btns"><button type="button" data-modal-close>关闭</button></div></form>');
+  const form=document.getElementById('taskForm'),result=form.querySelector('pre');
+  form.onsubmit=e=>e.preventDefault();
+  form.onclick=async e=>{
+    const b=e.target.closest('button'),op=b?.dataset.task||b?.dataset.check;
+    if(!op||rid!==RID)return;
+    const fields=Object.fromEntries(new FormData(form));
+    const branch=!!b.dataset.task;
+    const body=branch?{op,active,revision,target:fields.target,name:fields.taskName,conclusion:fields.conclusion}:
+      {op,branch_id:active,name:fields.checkName.trim(),environment:fields.environment,confirmed:op==='record',files:fields.files.split(/\r?\n/).map(f=>f.trim()).filter(Boolean)};
+    b.disabled=true;
+    try{
+      const [ok,j]=await post(api(branch?'dispatch/branch':'dispatch/check'),body);
+      if(rid!==RID||!form.isConnected)return;
+      if(!ok){result.textContent=j.error||'操作失败';return}
+      if(branch){
+        S.task_branches=j;delete getDraft(rid).targets;saveDraft();hideModal();refreshRouting();poll();
+      }else result.textContent=j.message||j.items.map(x=>x.name+(x.status==='recheck'?' · 待复核\n':' · 曾验证通过\n')+x.files.join('\n')).join('\n\n')||'当前任务尚无基准';
+    }catch(err){result.textContent=err.message}finally{b.disabled=false}
   };
 }
 ta.addEventListener('input',refreshRouting);
@@ -769,26 +904,49 @@ async function send(){
   saveDraft();sendingRooms.add(rid);
   try{
     const body={text,attachments:atts.map(a=>({path:a.path,kind:a.kind}))};
+    if(typeof S!=='undefined'&&S?.task_branches?.revision){
+      body.branch_id=S.task_branches.active;body.branch_rev=S.task_branches.revision;
+    }
     if(qm){body.reply_to=qm.id;if(qm.part)body.reply_part=qm.part}
     const pending=getDraft(rid);
+    // A lost HTTP response can outlive a one-shot wait. Retry the original
+    // scoped request so its receipt wins before any new routing decision.
+    const prior=pending.sendAttempt;
+    const waitInput=JSON.stringify([body,pending.targets]);
     let revision;
-    if(typeof S!=='undefined'&&S?.reply_policy&&(!/^\/compact(?:\s|$)/i.test(text)||pending.targets!==undefined)){
+    if(prior?.waitInput===waitInput){
+      Object.assign(body,JSON.parse(prior.payload));
+      revision=prior.revision;
+    }else if(typeof S!=='undefined'&&S?.reply_policy&&(!/^\/compact(?:\s|$)/i.test(text)||pending.targets!==undefined)){
       const key=routingKey();
       const plan=key===routeKey?routePlan:await getPlan(key);
       if(!plan||rid!==RID||original!==ta.value)return;
+      if((plan.branch_id||'')!==(body.branch_id||'')||(plan.branch_rev||0)!==(body.branch_rev||0))throw new Error('当前任务已变化，请刷新后确认再发送');
+      if(plan.wait_hint)throw new Error(plan.wait_hint);
       body.targets=plan.targets;body.relay_targets=plan.relay;revision=plan.preview_rev;
+      if(plan.wait_message_id!==undefined)body.wait_message_id=plan.wait_message_id;
       body.auto_preview=pending.targets===undefined;
     }
     const payload=JSON.stringify(body);
     if(pending.sendAttempt?.payload!==payload){
       const id=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
       pending.sendAttempt={payload,id};
+      if(body.wait_message_id!=null||body.branch_rev||body.auto_preview&&S?.reply_policy?.backups?.length){
+        pending.sendAttempt.waitInput=waitInput;
+        pending.sendAttempt.revision=revision;
+      }
       persistDraft(rid,pending);
     }
     body.request_id=pending.sendAttempt.id;
     if(revision!==undefined)body.preview_rev=revision;
     const r=await fetch(api(body.targets?'dispatch/send':'send'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!r.ok){if(r.status===409){routeKey='';routePlan=null;refreshRouting()}throw new Error((await r.json()).error||'发送失败')}
+    if(!r.ok){
+      if(r.status===409){
+        delete pending.sendAttempt;persistDraft(rid,pending);
+        routeKey='';routePlan=null;refreshRouting();
+      }
+      throw new Error((await r.json()).error||'发送失败');
+    }
     delete pending.sendAttempt;
     delete pending.targets;
     if(rid===RID)saveDraft();

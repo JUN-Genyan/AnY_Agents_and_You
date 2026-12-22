@@ -145,6 +145,7 @@ class AnYTerminal(App):
     _run_device_command = terminal_commands._run_device_command
     _run_network_command = terminal_commands._run_network_command
     _run_trash = terminal_commands._run_trash
+    _run_arch = terminal_commands._run_arch
     _run_claim = terminal_commands._run_claim
     _run_unclaim = terminal_commands._run_unclaim
     _confirm_archive = terminal_commands._confirm_archive

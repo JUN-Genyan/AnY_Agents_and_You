@@ -389,7 +389,7 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
             + '</div>'
           : s === 1
           ? '<div class="gd-msg is-me is-enter"><b>' + t('你', 'You') + '</b><span><mark class="gd-mention">@codex</mark> ' + t('帮我核查 login.py 的边界条件', 'Check edge cases in login.py') + '</span></div>'
-            + '<div class="gd-route-bar is-enter">' + t('将发送给：仅 Codex（其余成员保持安静）', 'Routing to: Codex only (others stay idle)') + '</div>'
+            + '<div class="gd-route-bar is-enter">' + t('本条消息请 Codex 回复', 'Codex is asked to reply to this message') + '</div>'
           : s === 2
           ? '<div class="gd-msg is-ai is-enter" style="--dot:#ba6044"><b>Claude</b><span>' + t('架构视角：建议把鉴权抽成独立中间件。', 'Architecture: extract auth middleware.') + '</span></div>'
             + '<div class="gd-msg is-ai is-enter" style="--dot:#168066"><b>Codex</b><span>' + t('实现视角：发现 2 处空 token 未拦截，可补单测。', 'Code: found 2 missing empty-token checks.') + '</span></div>'

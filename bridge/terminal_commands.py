@@ -12,7 +12,9 @@ from textual.widgets import Button, OptionList, Static
 
 from . import cli_updater
 from .cli import (
+    TASK_ACTIONS,
     CliError,
+    task_action,
     approve_device,
     external_contact,
     pending_line,
@@ -349,6 +351,9 @@ def argument_values(self: "AnYTerminal", command, args, index, participants):
     if command == "connect" and index == 1:
         return {"cli": "原生命令行", "acp": "Agent Client Protocol"}, ""
     if index == 0:
+        if command == "semantic":
+            return {"status": "查看分工和对比结果", "off": "关闭并清空分工",
+                    "shadow": "仅对比已发消息", "suggest": "发送前可查看建议"}, " "
         if command == "settings":
             return {"list": "查看所有设置", "get": "查看字段", "set": "修改字段"}, " "
         if command == "board":
@@ -482,6 +487,10 @@ def send_message(self: "AnYTerminal", event):
     if command == "trash":
         self.composer.set_text("")
         self._run_trash(argument.strip())
+        return
+    if command == "arch":
+        self.composer.set_text("")
+        self._run_arch(argument.strip())
         return
     if not self.room:
         self.notify("请先选择或创建会话。", severity="warning")
@@ -830,7 +839,6 @@ async def _run_network_command(self: "AnYTerminal"):
                 "reconnecting": "重连中",
                 "signed_out": "未登录云账号",
                 "disabled": "未启用",
-                "error": "连接异常",
             }.get(str(relay.get("state") or ""), str(relay.get("state") or "未启用"))
             region = f"（{relay['region']}）" if relay.get("region") else ""
             lines.append(f"云中继：{relay_state}{region}")
@@ -872,6 +880,147 @@ async def _run_trash(self: "AnYTerminal", argument: str):
         for row in trash[:20]:
             lines.append(f"  · {row.get('id')}  ·  {row.get('title') or '未命名'}")
         self.show_result("回收站", "\n".join(lines))
+    except CliError as error:
+        self.notify(plain(error), severity="error", markup=False)
+
+
+@work(group="arch")
+async def _run_arch(self: "AnYTerminal", argument: str):
+    parts = argument.split(maxsplit=1) if argument else []
+    sub = (parts[0].lower() if parts else "tree")
+    rest = parts[1].strip() if len(parts) > 1 else ""
+    project = (self.state or {}).get("project") or ""
+    workdir = (self.state or {}).get("workdir") or ""
+    try:
+        from urllib.parse import quote
+
+        async def _write_env() -> dict[str, Any]:
+            qs_parts = [f"project={quote(project, safe='')}", f"workdir={quote(workdir, safe='')}"]
+            snap = await self.request("/api/arch/graph?" + "&".join(qs_parts))
+            return {
+                "project": project,
+                "workdir": workdir,
+                "workspace_id": snap.get("workspace_id") or "",
+                "workspace_epoch": snap.get("workspace_epoch"),
+                "base_revision": snap.get("revision"),
+                "request_id": f"tui-{secrets.token_hex(8)}",
+            }
+
+        if sub == "scan":
+            res = await self.request("/api/arch/scan", {"project": project, "workdir": workdir, "force": rest == "force"})
+            s = res.get("summary") or {}
+            msg = f"工程空间扫描完成：共 {s.get('total_files', 0)} 文件（未跟踪 {s.get('untracked_files', 0)}），规模 {res.get('scale_tier')}，耗时 {s.get('scan_ms', 0)}ms"
+            self.show_result("工程空间 · 扫描", msg)
+            return
+        if sub == "tree":
+            qs = [f"project={quote(project, safe='')}", f"workdir={quote(workdir, safe='')}"]
+            if rest:
+                qs.append(f"parent={quote(rest, safe='')}")
+            res = await self.request("/api/arch/graph?" + "&".join(qs))
+            crumbs = " / ".join(["顶层", *(c["title"] for c in (res.get("breadcrumbs") or []))])
+            lines = [f"路径：{crumbs} · Epoch E{res.get('workspace_epoch')} · R{res.get('revision')}"]
+            for n in (res.get("nodes") or [])[:40]:
+                hub = " [Hub]" if n.get("is_shared_hub") else ""
+                lines.append(f"  · {n['id']}  [{n['kind']}]  {n['title']}{hub}  ({n['structure_state']}/{n['impl_state']}, 入{n.get('visible_in_degree',0)}/出{n.get('visible_out_degree',0)})")
+            if not res.get("nodes"):
+                lines.append("  （当前层级暂无节点，可用 /arch create <名称> 新建规划模块）")
+            self.show_result("工程空间 · 拓扑", "\n".join(lines))
+            return
+        if sub == "reverse":
+            if not rest:
+                self.notify("用法 /arch reverse <节点ID>", severity="warning")
+                return
+            qs = f"id={quote(rest, safe='')}&project={quote(project, safe='')}&workdir={quote(workdir, safe='')}"
+            res = await self.request("/api/arch/reverse?" + qs)
+            focus = res.get("focus") or {}
+            lines = [f"反向透视：{focus.get('title')} ({focus.get('id')}) · 影响域 {', '.join(res.get('impacted_domains') or []) or '无'}"]
+            lines.append(f"被谁依赖 ({res.get('incoming_count', 0)}):")
+            for r in (res.get("incoming") or [])[:20]:
+                lines.append(f"  ← {r['title']} ({r['domain']}, 权重 {r['weight']})")
+            lines.append(f"依赖了谁 ({res.get('outgoing_count', 0)}):")
+            for r in (res.get("outgoing") or [])[:20]:
+                lines.append(f"  → {r['title']} ({r['domain']}, 权重 {r['weight']})")
+            self.show_result("工程空间 · 反向透视", "\n".join(lines))
+            return
+        if sub == "create":
+            if not rest:
+                self.notify("用法 /arch create <模块名称>", severity="warning")
+                return
+            env = await _write_env()
+            res = await self.request("/api/arch/edit", {
+                **env,
+                "action": "create_node",
+                "title": rest,
+                "kind": "module",
+                "structure_state": "planned",
+                "impl_state": "missing",
+            })
+            node = res.get("node") or {}
+            self.show_result("工程空间 · 新建", f"已创建规划模块：{node.get('title')} ({node.get('id')}) · R{res.get('revision')}")
+            return
+        if sub == "group":
+            toks = rest.split()
+            if len(toks) < 3:
+                self.notify("用法 /arch group <新容器名称> <节点1> <节点2> [...]", severity="warning")
+                return
+            env = await _write_env()
+            res = await self.request("/api/arch/edit", {**env, "action": "group", "title": toks[0], "node_ids": toks[1:]})
+            self.show_result("工程空间 · 组合", f"已组合为 {res.get('group', {}).get('title')} ({res.get('group', {}).get('id')}) · R{res.get('revision')}")
+            return
+        if sub == "split":
+            toks = rest.split()
+            if len(toks) < 3:
+                self.notify("用法 /arch split <源容器ID> <新名称> <子节点1> [...]", severity="warning")
+                return
+            env = await _write_env()
+            res = await self.request("/api/arch/edit", {**env, "action": "split", "id": toks[0], "new_title": toks[1], "move_ids": toks[2:]})
+            self.show_result("工程空间 · 拆分", f"已拆出 {res.get('new_container', {}).get('title')} ({res.get('new_container', {}).get('id')}) · R{res.get('revision')}")
+            return
+        if sub == "ungroup":
+            if not rest:
+                self.notify("用法 /arch ungroup <容器ID>", severity="warning")
+                return
+            env = await _write_env()
+            res = await self.request("/api/arch/edit", {**env, "action": "ungroup", "id": rest})
+            self.show_result("工程空间 · 拆散", f"已拆散容器 {rest}（恢复 {len(res.get('rewired_edges') or [])} 条连线，保留 {len(res.get('pending_edges') or [])} 条待重连边）")
+            return
+        if sub == "move":
+            toks = rest.split()
+            if not toks:
+                self.notify("用法 /arch move <节点ID> [目标父节点ID]", severity="warning")
+                return
+            env = await _write_env()
+            res = await self.request("/api/arch/edit", {**env, "action": "move", "id": toks[0], "parent_id": toks[1] if len(toks) > 1 else None})
+            self.show_result("工程空间 · 移动", f"已移动节点 {toks[0]} · R{res.get('revision')}")
+            return
+        if sub == "connect":
+            toks = rest.split(maxsplit=2)
+            if len(toks) < 2:
+                self.notify("用法 /arch connect <源节点ID> <目标节点ID> [说明]", severity="warning")
+                return
+            env = await _write_env()
+            res = await self.request("/api/arch/edit", {**env, "action": "connect", "source": toks[0], "target": toks[1], "label": toks[2] if len(toks) > 2 else ""})
+            self.show_result("工程空间 · 连线", f"已创建声明连线 {res.get('edge', {}).get('id')} · R{res.get('revision')}")
+            return
+        if sub == "disconnect":
+            if not rest:
+                self.notify("用法 /arch disconnect <边ID>", severity="warning")
+                return
+            env = await _write_env()
+            res = await self.request("/api/arch/edit", {**env, "action": "disconnect", "edge_id": rest})
+            self.show_result("工程空间 · 删除连线", f"已移除声明边 {rest} · R{res.get('revision')}")
+            return
+        if sub in ("undo", "redo"):
+            env = await _write_env()
+            res = await self.request("/api/arch/edit", {**env, "action": sub})
+            self.show_result("工程空间", f"已{'撤销' if sub == 'undo' else '重做'}：{res.get('restored_label') or ''} · R{res.get('revision')}")
+            return
+        if sub == "commit":
+            env = await _write_env()
+            res = await self.request("/api/arch/commit", env)
+            self.show_result("工程空间 · 落盘", f"已提交至 {res.get('arch_file')}（{res.get('module_count')} 个模块，{res.get('edge_count')} 条声明连线，保留 {res.get('rules_count', 0)} 条规则）")
+            return
+        self.notify("用法 /arch [scan|tree|reverse|create|group|split|ungroup|move|connect|disconnect|undo|redo|commit]", severity="warning")
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -1006,6 +1155,8 @@ def _show_permissions(self: "AnYTerminal", target: str = ""):
 def show_status(self: "AnYTerminal"):
     if self.room:
         self.set_details(True)
+        for req in self.state.get("takeovers", []):
+            self.write(f"{req['lead']} 未完成任务 #{req['source']}，让本机替补接手请用 /takeover {req['failure_id']} {req['target']}", MINT)
         for req in self.state.get("relay_requests", []):
             self.write(f"{req['caller']} 邀请 {req['target']}，允许一次请用 /relay {req['source']} {req['target']}", MINT)
         for c in (self.state.get("debate") or {}).get("candidates", []):
@@ -1288,9 +1439,8 @@ def open_model_picker(self: "AnYTerminal", member):
 
 
 def message_action(self: "AnYTerminal", command, argument, value):
-    if command == "routing":
-        mode, _, lead = argument.strip().partition(" ")
-        return "dispatch/settings", {"mode": mode, "lead": lead.strip().lstrip("@")}
+    if command in TASK_ACTIONS:
+        return task_action(command, argument, self.state.get("task_branches", {}))
     if command == "relay":
         mid, _, target = argument.partition(" ")
         if not mid.isdecimal() or not target:
@@ -1429,8 +1579,12 @@ def message_action(self: "AnYTerminal", command, argument, value):
             raise CliError("用法 /board-del 条目编号")
         return "board", {"op": "del", "id": int(argument)}
     payload: dict[str, Any] = {"text": value}
+    branch = self.state.get("task_branches") or {}
+    if branch.get("revision"):
+        payload.update(branch_id=branch["active"], branch_rev=branch["revision"])
     if command == "preview":
         payload["text"] = argument
+        payload["suggest"] = True
     if command in ("silent", "to"):
         names, _, text = argument.partition(" ") if command == "to" else ("", "", argument)
         if not text.strip() or (command == "to" and not names):
@@ -1465,7 +1619,12 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
         else:
             result = await self.request(path, data)
         if path.endswith("/dispatch/preview"):
-            self.write("预计唤醒 " + ("、".join(result["targets"]) or "无人，仅记录"), MINT)
+            self.write(result.get("wait_hint") or ("主答离线，本机替补 " if result.get("backup") else "预计唤醒 ") +
+                       ("、".join(result["targets"]) or "无人，仅记录"), MINT)
+            if suggestion := result.get("suggestion"):
+                ai = suggestion["target"]
+                self.write(f"本地建议 · {suggestion['topic']} · 可用 /to {ai} 消息 只叫这位成员" if ai else
+                           "暂无明确人选，沿用房间规则。", MINT)
             return
         if clear_pending_send:
             self._send_attempts.pop(path, None)
@@ -1485,7 +1644,25 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
                     self.composer.set_text(restored_text)
                 elif room != self.room and not (self.drafts.get(room) or "").strip():
                     self.drafts[room] = restored_text
-        if project_created:
+        if path.endswith("/dispatch/semantic"):
+            stats = result["stats"]
+            mode = {"off": "关闭", "shadow": "仅对比", "suggest": "发送前建议"}[result["mode"]]
+            topics = " · ".join(f"{k} {label} {result['owners'].get(k, '未指定')}" for k, label in result["topics"].items())
+            self.write(f"话题选人 · {mode} · 仅自由讨论 · 不自动改派\n{topics}\n"
+                       f"本轮设置下已对比 {stats['evaluated']} 条，建议 {stats['suggested']} 条，"
+                       f"与手选一致 {stats['agreed']}/{stats['manual']}，额外模型调用 0 次", MINT)
+        elif path.endswith("/dispatch/branch"):
+            rows = ["当前分支 " + (result["active"] or "主线")]
+            rows.extend(f"{b['name']} · {b['id']}" for b in result["items"])
+            self.write("\n".join(rows), MINT)
+            if room == self.room:
+                self.state["task_branches"] = result
+        elif path.endswith("/dispatch/check"):
+            self.write(result.get("message") or "\n".join(
+                f"{x['name']} · {'待复核' if x['status'] == 'recheck' else '曾验证通过'} · {', '.join(x['files'])}"
+                for x in result.get("items", []))
+                or "当前任务尚无基准", MINT)
+        elif project_created:
             project = result["project"]
             self.render_rooms(await self.request("/api/rooms"))
             self.open_room_form(project["id"])

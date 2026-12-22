@@ -3,7 +3,7 @@ import math
 import time
 from typing import TYPE_CHECKING
 
-from . import access, agents, common, debate, devices, execution, registry
+from . import access, agents, common, debate, devices, execution, group_semantic, registry, task_waits
 from . import workspace as ws
 from .common import get_logger, is_archived
 from .guard import guard
@@ -32,6 +32,7 @@ def api_state(self: "Room"):
     from . import room as api
     from .members import broker
     from . import group_dispatch as group
+    from . import task_branches
     gi = ws.git_info(self.workdir())   # 锁外跑 git
     with self.lock:
         cps = self.meta.get("compact_checkpoints") or {}
@@ -78,6 +79,11 @@ def api_state(self: "Room"):
                 "mode": self.mode(),
                 "preview_rev": self.meta.get("perm_rev", 0),
                 "reply_policy": group.settings(self), "relay_requests": group.invitations(self),
+                "semantic_routing": group_semantic.view(self),
+                "takeovers": group.takeovers(self),
+                "task_branches": task_branches.view(self),
+                "task_waits": [{k: w[k] for k in ("ai", "kind", "peer", "message_id", "source", "expires")}
+                               for w in task_waits.current(self)],
                 "last_stop": {ai: {k: row[k] for k in ("execution", "result", "usage_status")}
                               for ai, row in self.meta.get("last_stop", {}).items() if ai in self.ais},
                 "debate": debate.snapshot(self),

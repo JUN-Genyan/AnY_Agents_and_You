@@ -171,6 +171,7 @@ def spawn_job(
         "id": job_id,
         "execution_id": execution_id,
         "room_id": room.id,
+        "branch_id": room.meta.get("branch_id", ""),
         "room_dir": room.dir,
         "ai": ai,
         "mode": mode,
@@ -322,7 +323,10 @@ def _cancel_jobs(jdir: str, targets: list[str] | None, source: int | None) -> in
         if wanted is not None and data.get("ai") not in wanted:
             continue
         if source is not None and data.get("source_message") != source:
-            continue
+            dispatch = data.get("dispatch")
+            if not isinstance(dispatch, dict) or not any(dispatch.get(k) == source for k in
+                    ("parent_message_id", "retry_message_id", "wait_message_id", "wait_source")):
+                continue
         pid = int(data.get("pid") or 0)
         write_json(path + ".cancel", True)
         if pid:
@@ -359,13 +363,15 @@ def has_active_jobs(room: Any) -> bool:
 
 def _authorized_dispatch(room, data):
     from . import devices
+    if data.get("branch_id", "") != room.meta.get("branch_id", ""):
+        return None
     mode = data.get("mode") or room.mode()
     try:
         context = (access.DispatchContext.restore(data["dispatch"]) if data.get("dispatch")
                    else room.dispatch_context(data.get("source_message"), mode))
     except (KeyError, TypeError, ValueError):
         return None
-    if context is None or access.can_dispatch(room, context, data.get("ai") or ""):
+    if context is None or context.recalled(room.recalled) or access.can_dispatch(room, context, data.get("ai") or ""):
         return None
     if mode == "work":
         path = room.workdir()
@@ -414,11 +420,13 @@ def _apply_result(room: Any, data: dict[str, Any], was_stopped: bool) -> bool:
     t1 = float(data.get("finished_at") or time.time())
     source = data.get("source_message")
     job_id = str(data.get("id") or "")
+    execution_id = data.get("execution_id") or ""
     receipt = ("detached:" + job_id, job_id) if job_id else None
 
     def save_step():
         if pre_tree is not None:
-            return room.record_step(ai, pre_tree, edits, t0, t1, raw_snapshot=raw_snapshot, job_id=job_id)
+            return room.record_step(ai, pre_tree, edits, t0, t1, raw_snapshot=raw_snapshot, job_id=job_id,
+                                    execution_id=execution_id)
         return None
 
     if receipt:
@@ -469,7 +477,8 @@ def _apply_result(room: Any, data: dict[str, Any], was_stopped: bool) -> bool:
                 room.meta["ctx"][ai] = ctx
             room.save_meta()
             room.state["chain"] += 1
-        room.handle_message(ai, out, source=source, dispatch=context, receipt=receipt)
+        save_step()
+        room.handle_message(ai, out, source=source, dispatch=context, receipt=receipt, execution_id=execution_id)
     else:
         if new_sid and new_sid != data.get("sid"):
             with room.lock:
@@ -479,7 +488,8 @@ def _apply_result(room: Any, data: dict[str, Any], was_stopped: bool) -> bool:
         if was_stopped:
             room.add_message("系统", out or ("%s 被你打断了" % ai), receipt=receipt)
         else:
-            room.add_turn_failure(ai, out or ("%s 后台任务失败" % ai), mode, source, step, receipt=receipt)
+            room.add_turn_failure(ai, out or ("%s 后台任务失败" % ai), mode, source, step, receipt=receipt,
+                                  dispatch=context, execution_id=execution_id)
         return True
 
     if receipt:
@@ -487,7 +497,6 @@ def _apply_result(room: Any, data: dict[str, Any], was_stopped: bool) -> bool:
             if receipt[0] not in room.send_receipts and not room.closed:
                 room.store.receipt(*receipt)
                 room.send_receipts[receipt[0]] = (receipt[1], None)
-    save_step()
     return True
 
 
@@ -592,7 +601,7 @@ def _reattach_watcher(room: Any, job_path: str, data: dict[str, Any]) -> None:
                         room.state["stopped"].discard(ai)
                         room.live.pop(ai, None)
                         room.turn_ready.notify_all()
-                    guard.guard.release_turn((room.id, ai))
+                    guard.guard.release_turn(guard.owner(room, ai))
         finally:
             with _reattach_lock:
                 _reattached.discard(job_path)
@@ -644,6 +653,7 @@ class _DetachedRoomProxy:
         ai = job.get("ai") or ""
         self.keys = {ai: job.get("bridge_key") or ""}
         meta: dict[str, Any] = {
+            "branch_id": job.get("branch_id", ""),
             "tools": {ai: job.get("tools") or agents.default_tools(ai)},
             "execution": dict(job.get("execution") or {}),
         }

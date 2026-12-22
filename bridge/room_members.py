@@ -3,7 +3,7 @@ import copy
 import secrets
 from typing import TYPE_CHECKING
 
-from . import access, agents, common, detached_jobs, devices, execution, model_catalog, registry
+from . import access, agents, common, detached_jobs, devices, execution, group_semantic, model_catalog, registry
 from .common import MODES, get_logger
 
 logger = get_logger(__name__)
@@ -286,6 +286,7 @@ def remove_external_human(self: "Room", pid):
 
 
 def prune_contact_policies(self: "Room", pid):
+    group_semantic.remove_owner(self.meta, pid)
     for key in ("user_policies", "agent_policies"):
         policies = self.meta.get(key, {})
         policies.pop(pid, None)

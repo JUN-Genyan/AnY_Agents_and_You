@@ -15,3 +15,4 @@ import '../update.js';
 import '../cloud-account.js';
 import '../guide-center.js';
 import '../harness-ui.js';
+import '../arch/index.js';

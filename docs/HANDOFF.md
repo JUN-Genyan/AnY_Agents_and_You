@@ -4,6 +4,22 @@
 
 官网已撤下账号登录入口，配对二维码和 OAuth 回调仍可用。访客从邀请直接进入受邀会话，下线其他云设备需验证绑定邮箱，「我的设备」支持留在原页重试。Windows 安装版、便携版、成员连接端、macOS 双架构、CLI 与配套包已发布。官网实际下载文件已通过字节数和 SHA-256 校验。现场整页重连原因仍待定位，实体手机与生产 OAuth、邮件投递尚未完整实测。[实测与发布记录](ACCOUNT_CONNECTION_UX_PLAN.md) · [官网下载](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
 
+## 智能群聊 V3 本地开发与验证
+
+新增 `bridge/group_semantic.py` 和 `tests/test_group_v3.py`，依赖当前工作树的 V2。房间按需启用本地中英文话题分类，可先对比已发送消息，或由用户主动查看并采纳建议。默认关闭。桌面与便携版的接收者设置、交互 CLI 的 `/semantic` 及脚本 CLI 的 `any task` 共享权限和候选过滤逻辑。详见[群聊说明](GROUP_REPLY_AND_USAGE_2026-12-17.md)和[命令说明](CLI.md)。
+
+- Windows 工作树按模块分进程运行 16 个模块，305 项通过，含设备测试最新一次 45 项。V3 专项覆盖 24 个自编分类样例、跨话题放弃建议、权限及分工变化、重启、撤回、重复发送和缓存复用。另有 Node 交互测试以及 CLI 子进程、终端和真实 HTTP 路由测试。自编样例无法证明真实用户的选人准确率或额度收益。
+- Ruff、Mypy、JS 语法、运行时 ABI 和差异空白检查通过。按本地工作树收集应用包内容，核对 10 个相关 Python 文件在应用和内嵌成员连接包中的字节，并核对聊天脚本。外部成员连接端不参与建议。未构建或安装 Windows 桌面与便携、macOS Apple 芯片和 Intel、Linux 各渠道的正式产物，未做真实账号、实体设备或线上验证。
+- 同一工作区的 `7205b96` 已包含 `tests/test_devices.py` 的 V3 接口断言，单独检出 `579fdfa` 尚无相应接口，预计该用例会失败。上述通过结果仅针对含 V2/V3 的工作树。未改写这些提交，未发起发布。
+
+## 智能群聊 V2 本地开发与验证
+
+本地工作树包含任务接力包、定向等待、讨论替补、串行任务分支与增量复核。操作入口和限制见 [群聊设计与实现](GROUP_REPLY_AND_USAGE_2026-12-17.md) 和 [CLI 命令](CLI.md)。新增模块 `bridge/task_handoff.py`、`bridge/task_waits.py`、`bridge/task_branches.py`、`bridge/task_checks.py` 及测试 `tests/test_group_v2.py` 均属于本次源码。未改版本号，未进行正式发布，以下历史版本记录不包含本次改动。
+
+- Windows 源码环境逐文件运行 22 个测试模块，377 项通过。覆盖群聊 V1/V2、房间存储、断线、接管、成员端、权限、文件护栏、工作目录、论道、桌面脚本、CLI 与应用包。Windows 临时目录位于仓库内时，运行 `test_workdir` 需将 `GIT_CEILING_DIRECTORIES` 指向临时目录上级，避免非仓库用例误识别父仓库。Ruff、Mypy、JavaScript 语法、运行时 ABI 和差异空白检查通过。
+- 桌面与便携版使用相同的接收者设置和任务面板。脚本 CLI 有 `any task`，交互终端有 `/branch`、`/check`、`/routing`、`/takeover`。核对了当前工作树应用资源与内嵌成员连接包的模块字节。外部成员不参与自动替补，不在任务分支派发。分支只分开模型会话与输入记录，工作区和看板共享。
+- 本轮仅做本地源码迭代。模型响应和断线由测试模拟，未核实所有厂商会话续接、等待标记遵循率与真实用量。核对了 Windows、macOS Apple 芯片和 Intel、Linux 的现有构建入口，未进行各平台安装包构建、安装升级、真实桌面与便携版点验或线上发布。需在后续正式发布前完成对应渠道验证。
+
 ## AnY 2.8.91 / CLI 2.8.81 · 桌面云账号登录、免配置云中继 V1、热更升级残留修复与全平台同步发布（2026-12-19）
 
 [发布源码 5105dd1](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/5105dd1c8b6f1b4222a6d7447f49525c7d02b664) · [官网清单 1bd22b8](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/1bd22b826f5903c44c09e5cac64a284dacdfdbd9) · [云账号说明](CLOUD_ACCOUNT.md) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)

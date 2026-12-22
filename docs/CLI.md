@@ -103,6 +103,12 @@ python -m pip install -e ".[cli]"
   - 会话与项目：`/new` `/resume` `/project` `/rename` `/archive` `/delete` `/trash` `/status` `/find` `/quit`
   - 成员与权限：`/scan` `/connect` `/agents` `/contact-add` `/invite` `/share` `/kick` `/perm` `/endpoint` `/skills`
   - 群聊派发：`/preview 消息`、`/to codex,claude 消息`、`/silent 消息`、`/routing free`、`/routing named`、`/routing lead codex`。用 `/status` 查看接力和补交候选，`/relay 消息编号 成员` 仅批准一次接力，`/adopt 消息编号` 采用指定发言并恢复论道。
+  - 用 `/routing lead codex claude` 让 codex 主答，讨论时预授权本机 claude 替补。省略替补可取消预授权。输入 `/status` 查看可接替的失败记录，再用 `/takeover 失败消息编号 claude` 确认一次。
+  - 本地话题选人默认关闭。用 `/semantic shadow ui=claude backend=codex` 仅对比已发送的讨论消息，或用 `/semantic suggest ui=claude backend=codex` 同时启用预览建议。每次设置完整替换分工。支持界面 `ui`、后端 `backend`、测试 `test`、发布 `release`、文档 `docs` 和视觉设计 `design`。用 `/semantic status` 查看分工和统计，`/semantic off` 关闭并清空分工。
+  - 自由群聊的讨论模式下，输入 `/preview 侧栏太挤了` 将本条文字交给房间主机预览，不唤醒成员。确认后用 `/to claude 侧栏太挤了` 定向发送。脚本也可用 `any task 房间编号 semantic suggest ui=claude backend=codex` 和 `any send 房间编号 --preview "侧栏太挤了"`。建议在 `suggestion` 中，直接发送仍按原规则派发。
+  - 用 `/branch create Linux便携版` 创建并切入，`/branch list` 查看编号，`/branch switch main` 回到主线，`/branch switch 分支编号` 续接，`/branch merge 公开结论` 合并当前任务。切换影响整个房间，文件和看板共享。
+  - 在本机实际验证通过后用 `/check record 启动 | Python3.12 pytest | app.py,shared.py,test_app.py` 登记基准。`/check list` 查看，`/check compare 启动 | Python3.12 pytest` 比对。只核对申报条件，不执行命令。
+  - 脚本可用 `any task 房间编号 branch list`、`any task 房间编号 branch create Linux`、`any send 房间编号 --branch 分支编号 "继续"`。从分支切出或合并时指定当前编号，例如 `any task 房间编号 branch merge "已核对" --branch 分支编号`。同样支持 `any task 房间编号 routing lead codex claude`、`takeover` 和 `check`，含竖线的参数请整体加引号。
   - 协作与论道：`/model` `/debate` `/debate-continue` `/debate-finish` `/debate-resume` `/stop` `/retry` `/recall` `/reply` `/copy` `/attach` `/compact` `/session-reset`
   - 安全与交接：`/mode` `/approve` `/reject` `/claim` `/unclaim` `/diff` `/undo` `/wrapup` `/handoff` `/return`
   - 看板与系统：`/board` `/announce` `/note` `/todo` `/done` `/undone` `/board-del` `/account` `/login` `/logout` `/device` `/settings` `/hosts` `/network` `/theme` `/update` `/help`

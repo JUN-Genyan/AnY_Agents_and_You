@@ -3,7 +3,7 @@ import json
 import os
 from typing import TYPE_CHECKING, Any
 
-from . import access, agents, app_settings, common, execution, model_catalog, registry
+from . import access, agents, app_settings, common, execution, model_catalog, registry, task_branches
 from .common import current_mode_line, get_logger, mode_key, now_str, preamble
 
 logger = get_logger(__name__)
@@ -96,7 +96,7 @@ def delta_for(self: "Room", ai):
         ls = self.meta["last_seen"][ai]
         upto = len(self.messages) - 1
         d = [m for m in self.messages[ls + 1:]
-             if not m.get("recalled") and (m["speaker"] != ai or m.get("origin") == "external") and not m.get("quiet") and not api._hidden_from(m, ai)]
+             if task_branches.current(self, m) and not m.get("recalled") and (m["speaker"] != ai or m.get("origin") == "external") and not m.get("quiet") and not api._hidden_from(m, ai)]
     return d, upto
 
 
@@ -116,12 +116,12 @@ def build_prompt(self: "Room", ai, mode=None, fresh=False):
         d, upto = self.delta_for(ai)
         if full:                      # 没会话的：给整份记录（或压缩检查点之后的记录），太长的截掉前面
             tail = self.messages[cp_upto + 1:] if cp is not None else self.messages
-            d = [m for m in tail if not m.get("recalled") and not m.get("quiet") and not api._hidden_from(m, ai)][-api.MAX_CONTEXT:]
+            d = [m for m in tail if task_branches.current(self, m) and not m.get("recalled") and not m.get("quiet") and not api._hidden_from(m, ai)][-api.MAX_CONTEXT:]
             first = True
         elif fresh or rebuilding or (first and (cp is not None or self.meta["last_seen"].get(ai, -1) >= 0)):
             tail = self.messages[cp_upto + 1:] if cp is not None else self.messages
             d = [m for m in tail
-                 if not m.get("recalled") and (rebuilding or m["speaker"] != ai or m.get("origin") == "external")
+                 if task_branches.current(self, m) and not m.get("recalled") and (rebuilding or m["speaker"] != ai or m.get("origin") == "external")
                  and not m.get("quiet") and not api._hidden_from(m, ai)][-api.MAX_CONTEXT:]
         ver = self.meta["ann_ver"]
         parts = []
@@ -142,6 +142,8 @@ def build_prompt(self: "Room", ai, mode=None, fresh=False):
         if not first and not parts:
             parts.append(current_mode_line(mode))
         if first:
+            if branch := self.meta.get("branches", {}).get(self.meta.get("branch_id")):
+                parts.append("当前任务分支：" + branch["name"] + "。工作目录、目标和看板由整个房间共享。")
             if self.goal():
                 parts.append("这场会议的目标：\n" + self.goal_text())
             if self.meta.get("board"):
@@ -153,6 +155,21 @@ def build_prompt(self: "Room", ai, mode=None, fresh=False):
                 parts.append("会议目标改了，新的目标：\n" + self.goal_text())
             if self.meta["returned"][ai]:
                 parts.append("（你刚才在终端里跟用户单独干了一段活，那段你自己记得；下面是这期间会议室里的新消息）")
+        context = self.turn_dispatch.get(ai)
+        if (context and context.is_owner() and not self.state.get("debate_active")
+                and self.turn_sources.get(ai) is not None and execution.binding(self, ai)["endpoint"] != "member"):
+            from . import task_waits
+            parts.append(task_waits.INSTRUCTIONS)
+            if context.wait_message_id is not None and context.wait_source is not None and not context.trace:
+                included = {m["id"] for m in d}
+                parts.append("本次回复对应任务 #%d。仅按当前权限处理，工具审批须单独确认。" % context.wait_source)
+                for mid in (context.wait_source, context.wait_message_id):
+                    if mid not in included and mid not in self.recalled and access.visible_message(self, ai, self.messages[mid]):
+                        parts.append("此前 %s #%d 摘录：%s" % (self.messages[mid]["speaker"], mid, self.messages[mid]["text"][:480]))
+        if context and context.is_owner() and (context.trace or context.retry_message_id is not None):
+            from . import task_handoff
+            if handoff := task_handoff.prompt(self, self.turn_sources.get(ai), ai, context, d):
+                parts.append(handoff)
         body = "\n\n".join(api.fmt_message(m) for m in d) or "（没有新消息）"
         head = "会议记录：" if full else ("会议记录：" if first else "新消息：")
         parts.append(head + "\n" + body)
@@ -181,7 +198,7 @@ def _can_compact_locked(self: "Room", ai):
         return False, "%s 还没建会话，不用压" % ai
     cp = (self.meta.get("compact_checkpoints") or {}).get(ai)
     cp_upto = int(cp.get("upto", -1)) if isinstance(cp, dict) and cp.get("summary") else -1
-    has_msgs = any(not m.get("quiet") and not api._hidden_from(m, ai) for m in self.messages[cp_upto + 1:])
+    has_msgs = any(task_branches.current(self, m) and not m.get("quiet") and not api._hidden_from(m, ai) for m in self.messages[cp_upto + 1:])
     if not has_msgs:
         return False, "%s 暂无可压缩的新记录" % ai
     return True, ""
@@ -249,7 +266,7 @@ def compact_one(self: "Room", ai):
             d = delta
         else:
             tail = self.messages[cp_upto + 1:upto + 1]
-            d = [m for m in tail if not m.get("quiet") and not m.get("recalled")
+            d = [m for m in tail if task_branches.current(self, m) and not m.get("quiet") and not m.get("recalled")
                  and not api._hidden_from(m, ai)][-api.MAX_CONTEXT:]
         sections = ["此前会议摘要：\n" + cp["summary"]] if cp and not resume else []
         sections.extend(api.fmt_message(m) for m in d)

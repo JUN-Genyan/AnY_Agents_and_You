@@ -35,6 +35,10 @@ def ttl(pid: str) -> int:
 ID = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
 
 
+class Unclaimed(str):
+    """Only emitted by the broker before a lease has been issued."""
+
+
 class MemberError(Exception):
     def __init__(self, message: str, code: int = 409) -> None:
         super().__init__(message)
@@ -246,7 +250,7 @@ class Broker:
         if not status["automatic"]:
             if ((registry.get(pid) or {}).get("desktop") or {}).get("host") == "antigravity" and not scope:
                 return False, "请在 Antigravity App 的会话侧栏打开「AnY 自动接听」，或改用本机 CLI 联系人。", session, []
-            return False, "%s 尚未开启自动响应；请在该软件里输入 /any_standby（或调用 ai-bridge 的 any_standby 工具）开启待命，或运行成员连接端。" % pid, session, []
+            return False, Unclaimed("%s 尚未开启自动响应；请在该软件里输入 /any_standby（或调用 ai-bridge 的 any_standby 工具）开启待命，或运行成员连接端。" % pid), session, []
         mode = room.member_mode(pid, mode)
         # 待命端默认只读：会话是干活模式，也要这个联系人自己允许改文件才真的进 work。
         if mode == "work" and not status.get("allow_work"):
@@ -318,6 +322,8 @@ class Broker:
                         self._revoke(task)
                         return False, task["reason"], session, []
                     reason = "成员权限或会话状态已变更" if not valid else "成员连接中断，任务已停止；不会自动重复执行" if not online else "成员任务超时"
+                    if valid and task["state"] == "queued" and not task["worker"]:
+                        reason = Unclaimed(reason)
                     self._state(task, "cancelled", reason)
                     return False, reason, session, []
                 self.condition.wait(.2)

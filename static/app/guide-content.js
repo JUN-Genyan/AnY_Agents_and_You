@@ -140,14 +140,14 @@
       tutorial: {
         steps: [
           '在左侧「项目与会话」创建或切换会话，可用顶部筛选器按项目、成员或状态快速定位。',
-          '在输入框直接提问会发送给当前会话的全部 AI；输入 `@` 弹出成员补全，定向呼叫某一位。',
-          '输入框左下方的提示栏会实时显示「将发送给谁」，发消息前一眼确认路由对象。',
+          '输入 `@` 点名要请来回复的 AI。未点名时，按当前会话的默认回复规则选人。',
+          '点击会话顶部的「回复设置」，查看或调整这条消息由谁回复。',
           '悬停消息可进行「引用回复」「撤回重编（文字自动退回输入框）」或对失败回复点击「重试」。',
         ],
         stepsEn: [
           'Create or switch sessions in the left sidebar; use the filter icon to narrow by project, member, or status.',
-          'Type normally to address all room AIs, or type `@` for member autocomplete to target one member.',
-          'Check the target hint right below the composer before sending.',
+          'Type `@` to ask a specific AI to reply. Without a mention, the room uses its default reply rules.',
+          'Open Reply settings at the top of the room to see or change who replies to this message.',
           'Hover any message to Quote (auto-targets that AI), Recall back into the input box, or Retry failed runs.',
         ],
         tips: [
