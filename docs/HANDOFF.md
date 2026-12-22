@@ -1823,3 +1823,20 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
   - `AnY-MCP-2.8.102.zip`: `29720` bytes, `sha256: 39e283a1a97cec4a665cf6edf4e47de53173c4ff7780a99c578a33c94eddaf8f`
   - `any-cli-7d75e4a6f64b726dc8a4c62af815d2907acab52d.tar.gz`: `1303558` bytes, `sha256: 7ed4e3cf3b2eb0f20f68532a4c06e2f3146542f5aaef16eadaeef3c47982a141`
 - **线上验证**：已核对 `update.json`、`cli-release.json`、`cli/current.json`、`downloads/manifest.json`、CLI 归档完整 SHA-256 与各下载链接字节数，与 GitHub Release 一致。
+
+### 2.8.101 遗留发布处置（2026-12-23 补记）
+
+上一轮发布编排进程在 2.8.101 中途死亡，遗留如下，本轮已核实并按「不覆盖已发布附件、递增重发」约定处置：
+
+- **已发布且保留**（基线 `bf32440`，不含 `b1c872d` 修复）：`v2.8.101-bundle`（15:51:33Z）、`v2.8.101` Companion（16:00:02Z）、`v2.8.101-unsigned-windows`（16:02:59Z）。
+- **未发布**：macOS Electron 仅有 tag `v2.8.101-macos-electron`、无 Release；官网未同步（线上停留 2.8.100）；无 HANDOFF 记录。
+- **Microsoft Store**：`AnY-2.8.101-win-x64.msix` 已于 16:05:43Z 以 `commit_submission=true` 提交认证（run `51104073910`，`Submission Committed - CommitStarted`），无法撤回；2.8.102 提审将作为更新版本承接。
+- **处置**：该线所有排队/运行中的过期任务已取消（构建 51100036838、51104110863，CLI 校验 51100022121/51100024716，CI 51099720041/51100012927/51100438451/51105071935）；官网由 2.8.102 直接从 2.8.100 跨版本承接（`release_all.py` 跨版本官网同步能力，`b39bd72`），2.8.101 各 Release 保留在 GitHub 作为 Pre-release 存档。
+
+### 本轮发布故障与处置记录（如实）
+
+- **Apple Silicon 托管机容量取消**（既有平台故障）：CLI 校验与 macOS 构建首轮的 `macos-26`/arm64 作业被取消（Intel/Windows/Ubuntu 作业全部成功），`gh run rerun --failed` 精准重跑后四平台全部通过。
+- **并发编排进程事故（操作失误）**：本轮曾误启动两个并发 `--resume` 编排进程，导致 publish 阶段重复派发（companion 资产冲突、Windows 资产校验互扰、Store 重复提审）。处置：杀掉多余进程并取消僵尸 run `51128764830`；删除 4 个竞态草稿（重复 macOS Electron 草稿 `493276325`、两个 Windows 草稿 `493277629`/`493276932`、空 Companion 草稿 `493274454`，均未发布、无用户可见影响）；Windows 发布重派单实例 run `51128759529` 干净通过。macOS Electron/Companion 发布结果与单发一致，已发布产物哈希未受影响。
+- **Microsoft Store 重复提交**：`51127152173` 与 `51127152041` 两份 run 均成功提交同一 `AnY-2.8.102-win-x64.msix`（`CommitStarted`，17:47:50Z）。Partner Center 以最新待审提交为准，重复提交同一产物无实际影响；无法撤回，如实记录。
+- **产品 CI**：发布基线 `7d75e4a` 的产品 CI（run `51107211628`）首轮 Windows/Ubuntu 通过，`macos-15` 因容量取消、`macos-15-intel` 命中既有 `test_terminal_keyboard` 终端渲染时序抖动（`论道总结结束` 断言时画面尚未绘制；同提交 Windows/Ubuntu CI、CLI 四平台验证、Windows 构建内置 Python 回归、本地 preflight 均通过）；已对失败作业重跑，结果以该 run 页面为准。
+- **渠道口径**：Windows 安装包仍为未签名渠道，macOS 为 ad-hoc 签名未公证，MSIX 已提交商店认证待审；均延续既有渠道口径，非本轮回归。
