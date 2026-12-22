@@ -75,8 +75,12 @@ jobs:
       - name: Verify MSIX contents and build provenance
         id: verify
         shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
         run: |
           $ErrorActionPreference = 'Stop'
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           $version = '${{ steps.run.outputs.version }}'
           $msixName = "AnY-$version-win-x64.msix"
           $msixPath = Join-Path 'store-artifacts' $msixName
@@ -90,12 +94,12 @@ jobs:
 
           $reportPath = Join-Path 'store-artifacts' "build-report-$version.json"
           if (-not (Test-Path -LiteralPath $reportPath)) { throw "Missing build provenance report: $reportPath" }
-          $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
+          $report = Get-Content -LiteralPath $reportPath -Raw -Encoding utf8 | ConvertFrom-Json
           if ($report.version -ne $version) { throw "Build report version mismatch: $($report.version) != $version" }
           if ($report.source_commit -ne '${{ steps.run.outputs.head_sha }}') { throw 'Build report source commit does not match the selected Windows run.' }
           if ($report.source_dirty -eq $true) { throw 'The selected Windows artifact was built from a dirty source tree.' }
 
-          $storeMeta = Get-Content -LiteralPath 'packaging/msix_store.json' -Raw | ConvertFrom-Json
+          $storeMeta = Get-Content -LiteralPath 'packaging/msix_store.json' -Raw -Encoding utf8 | ConvertFrom-Json
           if (-not ($storeMeta.storeId -match '^[A-Z0-9]{12}$')) { throw 'packaging/msix_store.json contains an invalid Store ID.' }
           "msix=$($msix.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
