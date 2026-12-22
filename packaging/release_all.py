@@ -419,7 +419,14 @@ def _step_bump(root: Path, state: ReleaseState) -> None:
     print(f"Release commit pushed to origin/main: {state.release_commit}", flush=True)
 
 
-def _find_run_id(workflow: str, *, head_sha: str, after_utc: dt.datetime, timeout_sec: int = 120) -> int:
+def _find_run_id(
+    workflow: str,
+    *,
+    head_sha: str,
+    after_utc: dt.datetime,
+    event: str = "",
+    timeout_sec: int = 120,
+) -> int:
     deadline = time.time() + timeout_sec
     while time.time() < deadline:
         runs = _gh_json(
@@ -432,14 +439,16 @@ def _find_run_id(workflow: str, *, head_sha: str, after_utc: dt.datetime, timeou
             "--limit",
             "10",
             "--json",
-            "databaseId,headSha,createdAt,status,conclusion",
+            "databaseId,headSha,createdAt,status,conclusion,event",
         )
         for item in runs:
             created = dt.datetime.fromisoformat(item["createdAt"].replace("Z", "+00:00"))
+            if event and item.get("event") != event:
+                continue
             if item.get("headSha") == head_sha and created >= after_utc - dt.timedelta(seconds=15):
                 return int(item["databaseId"])
         time.sleep(5)
-    raise RuntimeError(f"等待 workflow {workflow} (sha={head_sha[:12]}) 创建超时")
+    raise RuntimeError(f"等待 workflow {workflow} (sha={head_sha[:12]}, event={event or 'any'}) 创建超时")
 
 
 def _wait_runs(run_map: dict[str, int], *, poll_sec: int = 20, timeout_sec: int = 3600) -> None:
@@ -507,11 +516,11 @@ def _step_build(root: Path, state: ReleaseState, state_file: Path) -> None:
     if "bundle" not in state.runs:
         state.runs["bundle"] = _find_run_id("release-bundle.yml", head_sha=commit, after_utc=started)
     if "cli" not in state.runs:
-        state.runs["cli"] = _find_run_id("release-cli.yml", head_sha=commit, after_utc=started)
+        state.runs["cli"] = _find_run_id("release-cli.yml", head_sha=commit, after_utc=started, event="workflow_dispatch")
     if "windows_build" not in state.runs:
-        state.runs["windows_build"] = _find_run_id("release-windows.yml", head_sha=commit, after_utc=started)
+        state.runs["windows_build"] = _find_run_id("release-windows.yml", head_sha=commit, after_utc=started, event="workflow_dispatch")
     if "macos_build" not in state.runs:
-        state.runs["macos_build"] = _find_run_id("build-macos.yml", head_sha=commit, after_utc=started)
+        state.runs["macos_build"] = _find_run_id("build-macos.yml", head_sha=commit, after_utc=started, event="workflow_dispatch")
     state.save(state_file)
 
     _wait_runs({
