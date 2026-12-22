@@ -486,10 +486,13 @@ def send_message(self: "AnYTerminal", event):
         return
     if command == "rooms":
         self.composer.set_text("")
-        self._force_directory_refresh = True
         self.select_room(None)
         self.focus_main()
-        self.notify("正在刷新跨设备项目与会话目录…")
+        self.action_refresh_directory()
+        return
+    if command == "refresh":
+        self.composer.set_text("")
+        self.action_refresh_directory()
         return
     if command == "workspace":
         self.composer.set_text("")
@@ -1179,6 +1182,18 @@ def action_hosts(self: "AnYTerminal", link="", focus_link=False):
             if not choice:
                 return
             if isinstance(choice, dict):
+                if choice.get("workspace_host"):
+                    hid = str(choice["workspace_host"])
+                    hstatus = str(choice.get("status") or "")
+                    hlabel = str(choice.get("label") or hid)
+                    if hstatus == "trust_required":
+                        self.open_workspace_trust(hid)
+                    else:
+                        self.select_room(None)
+                        self.focus_main()
+                        self.action_refresh_directory()
+                        self.notify(f"已在首页显示同账号主机「{plain(hlabel)}」，可直接选择其会话进入。", markup=False)
+                    return
                 alias = str(choice.get("alias") or "")
                 set_default = bool(choice.get("set_default", True))
                 if alias:

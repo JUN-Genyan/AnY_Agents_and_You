@@ -741,12 +741,14 @@ class DebateResumeForm(ModalScreen):
 class HostPicker(ModalScreen):
     BINDINGS = [
         ("escape", "cancel", "取消"),
+        ("f5", "refresh", "刷新"),
+        ("r", "refresh", "刷新"),
         ("left", "prev_button", "左移按钮"),
         ("right", "next_button", "右移按钮"),
     ]
     DEFAULT_CSS = """
     HostPicker { align: center middle; }
-    #host-picker { width: 78; max-width: 96%; height: 22; max-height: 96%;
+    #host-picker { width: 82; max-width: 96%; height: 22; max-height: 96%;
                    border: round #9f7523; background: $surface; padding: 0 1; }
     #host-options { height: 1fr; }
     #host-link { height: 3; }
@@ -763,22 +765,35 @@ class HostPicker(ModalScreen):
         self.link = link
         self.cancelled = Event()
         self.busy = False
-        self.names = ["local"] + [row["alias"] for row in hosts["hosts"]]
+        self._refreshing = False
+        self.names: list[Any] = ["local"] + [row["alias"] for row in hosts["hosts"]]
+
+    def check_action(self, action, parameters):
+        if action == "refresh" and getattr(self.focused, "id", None) == "host-link":
+            return False
+        return True
+
+    def _base_options(self) -> tuple[list[Option], list[Any]]:
+        options = [Option(Text("本机 · local"))]
+        names: list[Any] = ["local"]
+        for row in self.hosts["hosts"]:
+            options.append(Option(Text(plain(row["alias"] + " · " + row["base"]))))
+            names.append(row["alias"])
+        return options, names
 
     def compose(self):
         with Vertical(id="host-picker"):
             yield Static("当前 " + plain(self.current) + " · 默认 " + plain(self.hosts["default"]), markup=False)
-            options = [Option(Text("本机 · local"))]
-            for row in self.hosts["hosts"]:
-                options.append(Option(Text(plain(row["alias"] + " · " + row["base"]))))
+            options, self.names = self._base_options()
             yield OptionList(*options, id="host-options")
             yield Input(self.link, placeholder="粘贴主机地址、配对链接或会议邀请", id="host-link")
             with Horizontal(id="host-actions"):
                 yield Button("本次打开 (不改默认)", id="host-open-once", variant="primary", compact=True)
                 yield Button("设为默认并打开", id="host-set-default", compact=True)
+                yield Button("刷新 F5", id="host-refresh", compact=True)
                 yield Button("取消", id="host-cancel", compact=True)
             yield Static("", id="host-progress", markup=False)
-            yield Static("↑↓ 选主机 · Enter 设为默认并打开 · Tab/←→ 选「本次打开」或粘贴链接 · Esc 返回")
+            yield Static("↑↓ 选主机 · Enter 打开 · F5/R 刷新 · Tab/←→ 切按钮或粘贴链接 · Esc 返回")
 
     def on_mount(self):
         if self.link:
@@ -786,10 +801,10 @@ class HostPicker(ModalScreen):
         else:
             self.query_one("#host-options").focus()
         if self.client and not getattr(self.client, "base", ""):
-            self.discover()
+            self.discover(force=False)
 
     def _move_button(self, delta: int):
-        btn_ids = ("host-open-once", "host-set-default", "host-cancel")
+        btn_ids = ("host-open-once", "host-set-default", "host-refresh", "host-cancel")
         cur_id = getattr(self.focused, "id", None)
         if cur_id in btn_ids:
             nxt = btn_ids[(btn_ids.index(cur_id) + delta) % len(btn_ids)]
@@ -801,35 +816,140 @@ class HostPicker(ModalScreen):
     def action_next_button(self):
         self._move_button(1)
 
+    def action_refresh(self):
+        if self.busy or self._refreshing:
+            return
+        if not self.client or bool(getattr(self.client, "base", None)):
+            self.status("当前已连接远程主机，请返回本机后再刷新同账号主机。")
+            return
+        self.discover(force=True)
+
     def status(self, text):
         if self.is_mounted and not self.cancelled.is_set():
             self.query_one("#host-progress", Static).update(plain(text))
 
-    @work
-    async def discover(self):
+    @work(exclusive=True, group="host-discover")
+    async def discover(self, force: bool = False):
         from .terminal_account import account_request
+        if self._refreshing:
+            return
+        self._refreshing = True
+        refresh_btn = None
+        if self.is_mounted:
+            try:
+                refresh_btn = self.query_one("#host-refresh", Button)
+                refresh_btn.disabled = True
+            except Exception:
+                refresh_btn = None
+        if force:
+            self.status("正在刷新同账号主机状态…")
         try:
-            result = await account_request(self.client, "hosts")
+            ws_hosts: list[dict[str, Any]] = []
+            relay_hosts: list[dict[str, Any]] = []
+            ws_error = ""
+            relay_error = ""
+            try:
+                dir_path = "/api/workspace/directory?refresh=1" if force else "/api/workspace/directory"
+                dir_payload = await asyncio.to_thread(self.client.call, dir_path)
+                if isinstance(dir_payload, dict) and isinstance(dir_payload.get("hosts"), list):
+                    ws_hosts = [h for h in dir_payload["hosts"] if isinstance(h, dict) and not h.get("is_local")]
+            except CliError as err:
+                ws_error = str(err)
+            try:
+                result = await account_request(self.client, "hosts")
+                if isinstance(result, dict) and isinstance(result.get("hosts"), list):
+                    relay_hosts = [h for h in result["hosts"] if isinstance(h, dict) and not h.get("current")]
+            except CliError as err:
+                relay_error = str(err)
+
             if not self.is_mounted or self.cancelled.is_set() or self.busy:
                 return
+
+            options_widget = self.query_one("#host-options", OptionList)
+            prev_idx = options_widget.highlighted
+            base_opts, next_names = self._base_options()
             known = {row["base"].rstrip("/") for row in self.hosts["hosts"]}
-            options = self.query_one("#host-options", OptionList)
-            for host in result.get("hosts", []):
-                url = host["public_url"].rstrip("/")
-                if host.get("current") or url in known or not url.startswith("https://"):
+            seen_urls: set[str] = set(known)
+            seen_labels: set[str] = set()
+            online_count = 0
+
+            ws_status_labels = {
+                "online": "在线",
+                "trust_required": "需信任验证",
+                "sharing_disabled": "未开启共享",
+                "offline": "离线",
+                "unreachable": "暂不可达",
+                "frozen": "访问已冻结",
+                "revoked": "访问已撤销",
+                "client_too_old": "电脑端需更新",
+            }
+            for host in ws_hosts:
+                hid = str(host.get("host_id") or "").strip()
+                label = str(host.get("label") or hid or "远程主机").strip()
+                hstatus = str(host.get("status") or ("online" if host.get("online") else "offline"))
+                url = str(host.get("route_url") or host.get("relay_url") or "").strip().rstrip("/")
+                if url:
+                    seen_urls.add(url)
+                seen_labels.add(label.casefold())
+                if hstatus == "online":
+                    online_count += 1
+                    scope_tag = "只读" if host.get("sharing_mode") == "view_only" else "可发言"
+                    state_txt = f"在线 ({scope_tag})"
+                else:
+                    state_txt = ws_status_labels.get(hstatus, hstatus)
+                detail = f"{label} · {url} · {state_txt}" if url else f"{label} · {state_txt}"
+                selectable = hstatus in ("online", "trust_required")
+                base_opts.append(Option(Text(plain(detail)), disabled=not selectable))
+                next_names.append({"workspace_host": hid, "status": hstatus, "label": label, "url": url})
+
+            for host in relay_hosts:
+                url = str(host.get("public_url") or "").strip().rstrip("/")
+                label = str(host.get("label") or "远程主机").strip()
+                if not url.startswith("https://") or url in seen_urls:
                     continue
-                state = "申请连接" if host["online"] else "离线"
-                options.add_option(Option(Text(plain(f"{host['label']} · {url} · {state}")),
-                                          disabled=not host["online"]))
-                self.names.append(url)
-        except CliError:
-            if not self.busy:
+                # If the same-account workspace directory already tracks this host label, avoid showing
+                # a stale offline relay tunnel entry alongside it.
+                if label.casefold() in seen_labels and not host.get("online"):
+                    continue
+                is_online = bool(host.get("online"))
+                if is_online:
+                    online_count += 1
+                state = "申请连接" if is_online else "离线"
+                base_opts.append(Option(Text(plain(f"{label} · {url} · {state}")), disabled=not is_online))
+                next_names.append(url)
+                seen_urls.add(url)
+
+            self.names = next_names
+            options_widget.set_options(base_opts)
+            if prev_idx is not None and 0 <= prev_idx < len(base_opts):
+                options_widget.highlighted = prev_idx
+            elif base_opts:
+                options_widget.highlighted = 0
+
+            if force:
+                if online_count:
+                    self.status(f"已刷新 · 发现 {online_count} 台在线主机")
+                elif ws_hosts or relay_hosts:
+                    self.status("已刷新 · 当前没有可直接连接的在线远程主机（请确认对方已开启云中继或 HTTPS 访问）")
+                elif ws_error and relay_error:
+                    self.status("刷新失败，仍可粘贴主机地址连接。")
+                else:
+                    self.status("已刷新 · 暂无其他同账号主机")
+            elif ws_error and relay_error and not ws_hosts and not relay_hosts:
                 self.status("查找账号主机失败，仍可输入主机地址。")
+        finally:
+            self._refreshing = False
+            if refresh_btn is not None and self.is_mounted:
+                refresh_btn.disabled = False
 
     def _dismiss_index(self, idx: int | None, *, set_default: bool):
         if idx is None or idx < 0 or idx >= len(self.names):
             return
-        name = self.names[idx]
+        entry = self.names[idx]
+        if isinstance(entry, dict) and entry.get("workspace_host"):
+            self.dismiss(entry)
+            return
+        name = str(entry)
         if idx > len(self.hosts["hosts"]):
             self.query_one("#host-link", Input).value = name
             self.query_one("#host-link").focus()
@@ -850,6 +970,10 @@ class HostPicker(ModalScreen):
     @on(Button.Pressed, "#host-set-default")
     def open_default(self):
         self._dismiss_index(self.query_one("#host-options", OptionList).highlighted, set_default=True)
+
+    @on(Button.Pressed, "#host-refresh")
+    def refresh_btn(self):
+        self.action_refresh()
 
     @on(Button.Pressed, "#host-cancel")
     def cancel_btn(self):

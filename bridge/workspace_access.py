@@ -8,6 +8,7 @@ import re
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 from . import cloud_account, common, devices, network_settings, projects
@@ -327,18 +328,51 @@ def on_account_event(event: str, info: dict[str, Any] | None = None) -> None:
         sync_host_registration()
 
 
+_DIRECT_HTTPS_RESOLVER: Callable[[], str] | None = None
+
+
+def set_direct_https_resolver(resolver: Callable[[], str] | None) -> None:
+    """Register a runtime resolver returning the host's direct HTTPS URL (e.g. Tailscale Serve)."""
+    global _DIRECT_HTTPS_RESOLVER
+    _DIRECT_HTTPS_RESOLVER = resolver
+
+
 def _resolve_route_url() -> str:
     test_override = (os.environ.get("ANY_TEST_WORKSPACE_ROUTE_URL") or "").strip().rstrip("/")
     if test_override:
         return test_override
+    cfg = network_settings.load()
+    mode = str(cfg.get("mode") or "")
+    if mode == "local_only":
+        return ""
     from . import cloud_relay
     relay_url = cloud_relay.public_url().rstrip("/")
     if relay_url:
         return relay_url
-    cfg = network_settings.load()
-    if cfg.get("mode") == "custom" and cfg.get("custom_base_url"):
+    if mode in ("custom_domain", "custom") and cfg.get("custom_base_url"):
         return str(cfg["custom_base_url"]).rstrip("/")
+    if mode == "direct" and _DIRECT_HTTPS_RESOLVER is not None:
+        try:
+            direct_url = str(_DIRECT_HTTPS_RESOLVER() or "").strip().rstrip("/")
+            if direct_url.startswith("https://"):
+                return direct_url
+        except Exception as exc:
+            logger.debug("Direct HTTPS route resolver failed: %s", exc)
     return ""
+
+
+def trigger_sync_async(*, rebind: bool = False, timeout: float = 5.0) -> None:
+    """Best-effort asynchronous host registration sync after network/relay changes."""
+    if not cloud_account.is_signed_in():
+        return
+
+    def _run() -> None:
+        try:
+            sync_host_registration(rebind=rebind, timeout=timeout)
+        except Exception as exc:
+            logger.debug("Async workspace host sync skipped: %s", exc)
+
+    common.context_thread(target=_run, daemon=True, name="workspace-host-sync-now").start()
 
 
 def sync_host_registration(*, offline: bool = False, rebind: bool = False, timeout: float = 5.0) -> tuple[int, dict[str, Any]]:

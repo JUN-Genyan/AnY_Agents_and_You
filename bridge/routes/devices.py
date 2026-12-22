@@ -320,7 +320,7 @@ def post_devices_pending_reject(self: "Handler", path, data):
 
 
 def post_settings_network(self: "Handler", path, data):
-    from .. import cloud_relay
+    from .. import cloud_relay, workspace_access
     try:
         network_settings.save(
             mode=data.get("mode") if "mode" in data else None,
@@ -332,12 +332,14 @@ def post_settings_network(self: "Handler", path, data):
     if listeners is not None:
         listeners.refresh()
     cloud_relay.refresh()
+    workspace_access.trigger_sync_async()
     return self._json(200, {"ok": True, "network": self._network_snapshot()})
 
 
 def post_settings_network_relay_reconnect(self: "Handler", path, data):
-    from .. import cloud_relay
+    from .. import cloud_relay, workspace_access
     cloud_relay.reconnect()
+    workspace_access.trigger_sync_async()
     return self._json(200, {"ok": True, "network": self._network_snapshot()})
 
 

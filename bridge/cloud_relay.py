@@ -839,6 +839,11 @@ def _supervisor(local_port: int, stop_event: threading.Event) -> None:
                 last_error="",
                 connected_at=int(time.time()),
             )
+            try:
+                from . import workspace_access
+                workspace_access.trigger_sync_async()
+            except Exception as exc:
+                logger.debug("Workspace host sync after relay connect skipped: %s", exc)
             threading.Thread(target=_prewarm_public_url, args=(pub_url,), daemon=True, name="any-relay-prewarm").start()
             maint_thread = threading.Thread(
                 target=_maintain_tunnel,
@@ -863,6 +868,8 @@ def _supervisor(local_port: int, stop_event: threading.Event) -> None:
                 try:
                     if cloud_account.is_signed_in():
                         cloud_account.relay_request("relay_offline", {}, timeout=3.0)
+                        from . import workspace_access
+                        workspace_access.trigger_sync_async()
                 except Exception as exc:
                     logger.debug("Cloud relay offline notify skipped: %s", exc)
 

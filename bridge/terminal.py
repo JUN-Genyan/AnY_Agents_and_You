@@ -384,12 +384,13 @@ class AnYTerminal(App):
                 yield HomeSearch(select_on_focus=False, placeholder="搜索项目或会话，输入 / 查看命令", id="home-search")
                 with Horizontal(id="project-actions"):
                     yield Label("项目与会话", id="projects-heading", classes="heading")
+                    yield Button("刷新 F5", id="home-refresh", compact=True, classes="link-button")
                     yield Button("新建会话 Ctrl+N", id="home-new", compact=True, classes="link-button")
                     yield Button("新建项目", id="home-project", compact=True, classes="link-button")
                 yield Static("/update 更新    /contact-add 添加联系人    /settings 设置    /network 网络",
                              id="home-tools")
                 yield OptionList(id="rooms", compact=True)
-                yield Static("↑↓ 选择    Enter 打开    / 命令    F4 账号    F6 主机    F1 帮助", id="home-help")
+                yield Static("↑↓ 选择    Enter 打开    F5 刷新    / 命令    F4 账号    F6 主机    F1 帮助", id="home-help")
             with Vertical(id="chat"):
                 with Horizontal(id="chat-heading"):
                     yield Button("‹ F2", id="back-projects", compact=True, classes="link-button")
@@ -571,6 +572,9 @@ class AnYTerminal(App):
         self.toggle_debate_bar()
 
     def action_board_settings(self):
+        if self.room is None:
+            self.action_refresh_directory()
+            return
         def apply(selected):
             if selected:
                 self.board_sections = selected
@@ -578,6 +582,41 @@ class AnYTerminal(App):
             else:
                 self.focus_main()
         self.push_screen(BoardSettings(self.board_sections), apply)
+
+    @on(Button.Pressed, "#home-refresh")
+    def action_refresh_directory(self):
+        self._force_directory_refresh = True
+        self.refresh_account()
+        self._manual_refresh_directory()
+
+    @work(exclusive=True, group="manual-refresh")
+    async def _manual_refresh_directory(self):
+        self.notify("正在刷新本机与同账号跨设备主机…", markup=False)
+        try:
+            if not getattr(self.client, "base", ""):
+                dir_payload = await self.request("/api/workspace/directory?refresh=1")
+                if not self.is_running:
+                    return
+                if isinstance(dir_payload, dict) and isinstance(dir_payload.get("hosts"), list):
+                    self.workspace_hosts = list(dir_payload["hosts"])
+                    local_host = next((h for h in self.workspace_hosts if h.get("is_local")), None)
+                    if local_host is not None:
+                        self.render_rooms({
+                            "rooms": local_host.get("rooms") or [],
+                            "projects": local_host.get("projects") or [],
+                            "last": local_host.get("last") or self.last_room,
+                        }, force=True)
+                    remotes = [h for h in self.workspace_hosts if not h.get("is_local")]
+                    online = sum(1 for h in remotes if h.get("status") == "online")
+                    self.notify(f"已刷新 · 共 {len(remotes)} 台跨设备主机，{online} 台在线", markup=False)
+                    return
+            rooms_payload = await self.request("/api/rooms")
+            if not self.is_running:
+                return
+            self.render_rooms(rooms_payload, force=True)
+            self.notify("已刷新项目与会话列表", markup=False)
+        except CliError as error:
+            self.notify(f"刷新失败：{plain(error)}", severity="warning", markup=False)
 
     async def on_unmount(self):
         self.workers.cancel_group(self, "refresh")
@@ -609,7 +648,7 @@ class AnYTerminal(App):
             return self.room is None and not self.query_one(HomeSearch).display
         if action == "board_tab":
             return self.room is not None
-        if action in ("board_settings", "toggle_details", "compose_message",
+        if action in ("toggle_details", "compose_message",
                       "scroll_transcript_up", "scroll_transcript_down"):
             return self.room is not None
         if action == "debate_details":

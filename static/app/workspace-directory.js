@@ -158,7 +158,9 @@
     const section = ensureSidebarSection();
     if (!section) return;
     const remoteHosts = (directoryData?.hosts || []).filter(h => h && !h.is_local);
-    if (!remoteHosts.length) {
+    const signedIn = Boolean(directoryData?.signed_in);
+    const cloudError = String(directoryData?.cloud_error || '').trim();
+    if (!remoteHosts.length && !signedIn && !cloudError) {
       section.hidden = true;
       return;
     }
@@ -167,6 +169,16 @@
     const listEl = document.getElementById('remoteRoomList');
     const hintEl = document.getElementById('remoteSearchHint');
     const searchVal = (document.getElementById('navSearch')?.value || '').trim().toLowerCase();
+    if (!remoteHosts.length) {
+      if (filterEl) filterEl.hidden = true;
+      if (hintEl) hintEl.hidden = true;
+      if (listEl) {
+        listEl.innerHTML = '<li class="remote-host-empty hint">'
+          + escHtml(cloudError || '暂无其他同账号在线设备，点右上角「刷新」重新检查。')
+          + '</li>';
+      }
+      return;
+    }
 
     if (filterEl) {
       if (remoteHosts.length > 1) {
@@ -271,6 +283,11 @@
   async function fetchDirectory(force = false) {
     if (loadingDir) return directoryData;
     loadingDir = true;
+    const refreshBtn = document.getElementById('remoteDirRefresh');
+    if (force && refreshBtn) {
+      refreshBtn.disabled = true;
+      refreshBtn.textContent = '刷新中…';
+    }
     try {
       const resp = await fetch('/api/workspace/directory' + (force ? '?refresh=1' : ''), { cache: 'no-store' });
       if (!resp.ok) return directoryData;
@@ -286,6 +303,10 @@
       return directoryData;
     } finally {
       loadingDir = false;
+      if (refreshBtn) {
+        refreshBtn.disabled = false;
+        refreshBtn.textContent = '刷新';
+      }
     }
   }
 

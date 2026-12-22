@@ -179,6 +179,85 @@ class HostSwitchTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_host_picker_refresh_and_home_f5_refresh(self):
+        from bridge.terminal import AnYTerminal, HostPicker
+
+        class RefreshBackend(Backend):
+            def __init__(self):
+                super().__init__()
+                self.dir_calls = []
+                self.win_online = False
+
+            def call(self, path, data=None):
+                if path.startswith("/api/workspace/directory"):
+                    self.dir_calls.append(path)
+                    hosts = [
+                        {"host_id": "local", "is_local": True, "label": "本机", "status": "online", "online": True, "rooms": [], "projects": []},
+                    ]
+                    if self.win_online:
+                        hosts.append({
+                            "host_id": "host_win",
+                            "is_local": False,
+                            "label": "Windows 设备",
+                            "status": "online",
+                            "online": True,
+                            "sharing_mode": "view_only",
+                            "route_url": "https://win.tail.ts.net",
+                            "rooms": [],
+                            "projects": [],
+                        })
+                    else:
+                        hosts.append({
+                            "host_id": "host_win",
+                            "is_local": False,
+                            "label": "Windows 设备",
+                            "status": "offline",
+                            "online": False,
+                            "sharing_mode": "view_only",
+                            "route_url": "",
+                            "rooms": [],
+                            "projects": [],
+                        })
+                    return {"ok": True, "signed_in": True, "account_scope": "acc1", "hosts": hosts}
+                if path == "/api/cloud/account" and data and data.get("action") == "hosts":
+                    # Stale offline legacy relay entry with the same label
+                    return {"hosts": [{"label": "Windows 设备", "public_url": "https://stale.sslip.io", "online": False}]}
+                return super().call(path, data)
+
+        async def run():
+            backend = RefreshBackend()
+            app = AnYTerminal(backend)
+            app.animation_level = "none"
+            async with app.run_test(size=(100, 32)) as pilot:
+                # Home F5 forces /api/workspace/directory?refresh=1
+                await pilot.press("f5")
+                await self.wait(pilot, lambda: "/api/workspace/directory?refresh=1" in backend.dir_calls)
+
+                # Open F6 HostPicker -> initially Windows is offline, stale relay entry is suppressed
+                await pilot.press("f6")
+                self.assertIsInstance(app.screen, HostPicker)
+                picker = app.screen
+                await self.wait(pilot, lambda: len(picker.names) == 2)
+                self.assertEqual(picker.names[1]["workspace_host"], "host_win")
+                self.assertEqual(picker.names[1]["status"], "offline")
+
+                # Windows comes online via direct HTTPS; pressing F5 in HostPicker refreshes immediately
+                backend.win_online = True
+                prev_refresh_calls = backend.dir_calls.count("/api/workspace/directory?refresh=1")
+                await pilot.press("f5")
+                await self.wait(
+                    pilot,
+                    lambda: backend.dir_calls.count("/api/workspace/directory?refresh=1") > prev_refresh_calls
+                    and picker.names[1]["status"] == "online",
+                )
+                self.assertEqual(picker.names[1]["url"], "https://win.tail.ts.net")
+                # Ensure stale offline sslip.io relay duplicate was NOT appended
+                self.assertEqual(len(picker.names), 2)
+                await pilot.press("escape")
+
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, ANY_CLI_HOME=home):
+            asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()

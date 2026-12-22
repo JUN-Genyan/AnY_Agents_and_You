@@ -123,6 +123,7 @@ COMMANDS = {
     "settings": Command("查看或修改本机应用设置", "[list|get 字段|set 字段 值]", optional=True),
     "hosts": Command("选择并切换主机，成功后设为默认（F6）", "[别名|local]", optional=True),
     "rooms": Command("刷新并返回跨设备项目与会话目录"),
+    "refresh": Command("强制刷新同账号跨设备主机在线状态与会话列表（首页 F5）"),
     "workspace": Command("查看或设置本机跨设备共享策略", "[local_only|view_only|view_post|allow-ai|revoke]", optional=True),
     "more": Command("加载当前远程会话的更早历史消息"),
     "device": Command("查看或审批设备用户登录请求", "[pending|approve [ID] 6位码|reject ID]", optional=True),
@@ -196,6 +197,7 @@ COMMAND_ALIASES = {
     "设备": "device",
     "网络": "network",
     "目录": "rooms",
+    "刷新": "refresh",
     "共享": "workspace",
     "加载更多": "more",
     "登录": "login",
@@ -235,7 +237,7 @@ class Completion:
     cursor: int | None = None
 
 
-HOME_TOOLS = ("update", "account", "device", "workspace", "network", "settings", "hosts", "rooms", "join", "agents", "contact-add", "contacts", "friends",
+HOME_TOOLS = ("update", "account", "device", "workspace", "network", "settings", "hosts", "rooms", "refresh", "join", "agents", "contact-add", "contacts", "friends",
               "scan", "connect", "theme", "trash", "login", "logout")
 HOME_COMMANDS = ("new", "resume", "project", *HOME_TOOLS, "help", "quit")
 FREQUENT = ("new", "resume", "model", "mode", "board", "todo", "invite", "debate", "help")

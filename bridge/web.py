@@ -449,6 +449,16 @@ def _serve_core(srv, url, *, headless):
             srv.owner_lifecycle.arm(lease)
     srv.remote_listeners = RemoteListeners(srv)
     srv.remote_listeners.refresh()
+
+    def _direct_https_url() -> str:
+        for candidate in (getattr(srv, "tailscale_serve_url", None), getattr(srv, "tailscale_url", None)):
+            text = str(candidate or "").strip().rstrip("/")
+            if text.startswith("https://"):
+                return text
+        return ""
+
+    workspace_access.set_direct_https_resolver(_direct_https_url)
+    workspace_access.trigger_sync_async()
     lan_url, tailscale_url, tailscale_serve_url = srv.lan_url, srv.tailscale_url, srv.tailscale_serve_url
     agents.start_reaper()
     common.context_thread(target=R.ws.collect_snapshot_indexes, daemon=True, name="snapshot-retention").start()

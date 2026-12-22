@@ -642,6 +642,39 @@ class WorkspaceAccessBatch1ATests(unittest.TestCase):
         self.assertNotIn("/api/post", err_d.get("error", ""))
         self.assertNotIn("/mcp", err_d.get("error", ""))
 
+    def test_resolve_route_url_for_all_network_modes(self):
+        from unittest.mock import patch
+        from bridge import cloud_relay, network_settings
+
+        prev_env = os.environ.pop("ANY_TEST_WORKSPACE_ROUTE_URL", None)
+        try:
+            with patch.object(cloud_relay, "public_url", return_value=""):
+                # local_only never exposes any route_url
+                network_settings.save(mode="local_only")
+                workspace_access.set_direct_https_resolver(lambda: "https://win.tail.ts.net")
+                self.assertEqual(workspace_access._resolve_route_url(), "")
+
+                # custom_domain uses custom_base_url (regression for old "custom" typo)
+                network_settings.save(mode="custom_domain", custom_base_url="https://any.example.com/")
+                self.assertEqual(workspace_access._resolve_route_url(), "https://any.example.com")
+
+                # direct mode reports HTTPS resolver URL (e.g. Tailscale Serve), ignores plain HTTP
+                network_settings.save(mode="direct")
+                workspace_access.set_direct_https_resolver(lambda: "https://win.tail.ts.net/")
+                self.assertEqual(workspace_access._resolve_route_url(), "https://win.tail.ts.net")
+                workspace_access.set_direct_https_resolver(lambda: "http://192.168.1.5:8766")
+                self.assertEqual(workspace_access._resolve_route_url(), "")
+
+            # cloud_relay public_url takes priority when active
+            network_settings.save(mode="cloud_relay")
+            with patch.object(cloud_relay, "public_url", return_value="https://relay.example.sslip.io/"):
+                self.assertEqual(workspace_access._resolve_route_url(), "https://relay.example.sslip.io")
+        finally:
+            workspace_access.set_direct_https_resolver(None)
+            network_settings.save(mode="direct")
+            if prev_env is not None:
+                os.environ["ANY_TEST_WORKSPACE_ROUTE_URL"] = prev_env
+
 
 if __name__ == "__main__":
     unittest.main()
