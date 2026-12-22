@@ -1,28 +1,28 @@
 {
   "app": "AnY",
-  "version": "2.8.100",
-  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.100.exe",
-  "sha256": "c924f0fc6b26537c5436390d1cf9999d4c3a66442e7cb9d58eb9cd38f40a81ce",
-  "size": 158664355,
-  "notes": "修复跨设备终端 route_url 同步问题；TUI 与桌面端支持刷新主机与工作目录。",
-  "windows_release": "v2.8.100-unsigned-windows",
-  "companion_version": "2.8.100",
-  "macos_version": "2.8.100",
-  "macos_release": "v2.8.100-macos-electron",
+  "version": "2.8.102",
+  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.102.exe",
+  "sha256": "67a51c2b90451c9dcc66fff632e9ef55e3e2ed9defd1bf1ffd66c0303ed30320",
+  "size": 158396661,
+  "notes": "合并 2.8.101 发布线清理改动并修复跨设备活跃会话列表（active_sessions）类型处理，解决有活跃跨设备会话时终端 /settings、/workspace、any host status 崩溃及桌面端显示异常问题；全平台（Windows 安装版/便携版/热更包/Microsoft Store MSIX 认证、macOS 双架构、成员连接端、MCP 与 CLI 2.8.92）同步发布。",
+  "windows_release": "v2.8.102-unsigned-windows",
+  "companion_version": "2.8.102",
+  "macos_version": "2.8.102",
+  "macos_release": "v2.8.102-macos-electron",
   "runtime_abi": 6,
   "portable": {
-    "version": "2.8.100",
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.100.exe",
-    "sha256": "5157ba20002480850d415b8b5e825df70756d5d65f3bbf97f0630a7108b8958e",
-    "size": 16823663
+    "version": "2.8.102",
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.102.exe",
+    "sha256": "ad17b7d3bfd2070448d63d62064f5308c42ceb44b5cce1ba044fc43288599ecb",
+    "size": 16627391
   },
   "bundle": {
-    "version": "2.8.100",
+    "version": "2.8.102",
     "api_revision": 3,
     "runtime_abi": 6,
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.100.zip",
-    "sha256": "c002abf39d913543b5c80195d721fadd38a0bf869aa4c417d23ad3471edc1409",
-    "size": 2110492,
-    "notes": "适用于 ABI 6。终端可通过 any update 更新到 CLI 2.8.90。"
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.102.zip",
+    "sha256": "768ccc82cf92ad1075431ff30574f8dbd81a9bf68a0061e948aa3e813387d449",
+    "size": 1972060,
+    "notes": "适用于 ABI 6。终端可通过 any update 更新到 CLI 2.8.92。"
   }
 }

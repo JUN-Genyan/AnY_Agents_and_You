@@ -1,5 +1,5 @@
 {
   "app": "AnY-CLI",
-  "version": "2.8.90",
-  "notes": "修复跨设备终端 route_url 同步问题；TUI 与桌面端支持刷新主机与工作目录。"
+  "version": "2.8.92",
+  "notes": "修复有活跃跨设备会话时 active_sessions 列表导致 /settings、/workspace、any host status 报错与计数显示异常的问题，并合并发布线最新改动。"
 }
