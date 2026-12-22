@@ -1,5 +1,5 @@
 {
   "app": "AnY-CLI",
-  "version": "2.8.83",
-  "notes": "与 AnY 2.8.93 同步。F4 和 any account revoke 可通过账号绑定邮箱验证码下线其他云设备。"
+  "version": "2.8.84",
+  "notes": "终端支持在另一台设备授权登录、查找同账号主机和通过 /join 加入邀请。"
 }
