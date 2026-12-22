@@ -55,28 +55,17 @@ class ReleaseAutomationTests(unittest.TestCase):
                 shutil.copy2(src, dst)
 
             cur = RELEASE_ALL.read_current_versions(troot)
-            # CI runs this suite mid-release too: after the bump commit but before
-            # the website sync commit, version.py is already ahead of the version
-            # tokens still present in the HTML pages. Normalize the fixture down to
-            # the previous release first so the simulated cycle below always starts
-            # from the same consistent state, regardless of the checkout phase.
-            def _prev_patch(version: str) -> str:
-                major, minor, patch = (int(part) for part in version.split("."))
-                if patch > 0:
-                    return f"{major}.{minor}.{patch - 1}"
-                if minor > 0:
-                    return f"{major}.{minor - 1}.0"
-                return f"{major - 1}.0.0"
-
-            old_v = _prev_patch(cur["version"])
-            old_cv = _prev_patch(cur["cli_version"])
-            new_v = cur["version"]
-            new_cv = cur["cli_version"]
+            # The site still uses its published versions during a release build.
+            # Start the simulated release from those versions in either checkout phase.
+            old_v = json.loads((troot / "website/update.json").read_text(encoding="utf-8"))["version"]
+            old_cv = json.loads((troot / "website/cli-release.json").read_text(encoding="utf-8"))["version"]
+            new_v = RELEASE_ALL.next_patch_version(old_v)
+            new_cv = RELEASE_ALL.next_patch_version(old_cv)
             RELEASE_ALL.bump_source_versions(
                 troot,
-                old_version=new_v,
+                old_version=cur["version"],
                 new_version=old_v,
-                old_cli_version=new_cv,
+                old_cli_version=cur["cli_version"],
                 new_cli_version=old_cv,
             )
 
