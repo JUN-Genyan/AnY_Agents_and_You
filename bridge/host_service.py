@@ -144,7 +144,11 @@ def host_status(port: int = 8765) -> dict[str, Any]:
         "sharing_mode": policy.get("sharing_mode", "local_only"),
         "allow_ai": bool(policy.get("allow_ai")),
         "allow_create": bool(policy.get("allow_create")),
-        "active_workspace_sessions": int(policy.get("active_sessions") or 0),
+        "active_workspace_sessions": (
+            len(policy["active_sessions"])
+            if isinstance(policy.get("active_sessions"), (list, tuple, set))
+            else int(policy.get("active_sessions") or 0)
+        ),
         "network_mode": net.get("mode", "direct"),
         "preferred_public_base": net.get("preferred_public_base") or "",
         "cloud_relay": net.get("cloud_relay") or {},

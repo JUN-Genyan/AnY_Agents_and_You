@@ -333,7 +333,9 @@ class AccountScreen(ModalScreen):
         allow_ai = bool(self.ws_policy.get("allow_ai"))
         allow_create = bool(self.ws_policy.get("allow_create"))
         raw_active = self.ws_policy.get("active_sessions")
-        active_n = int(raw_active) if isinstance(raw_active, (int, float)) else 0
+        active_n = len(raw_active) if isinstance(raw_active, (list, tuple, set)) else (
+            int(raw_active) if isinstance(raw_active, (int, float)) and not isinstance(raw_active, bool) else 0
+        )
         panel.update(f"跨设备共享策略 · 活跃会话 {active_n} 个")
         opts = [
             Option(Text.assemble(("● " if mode == "local_only" else "○ ") + "仅本机（不共享）", "bold" if mode == "local_only" else ""), id="mode:local_only"),

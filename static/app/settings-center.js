@@ -1330,7 +1330,10 @@ function bindHostCenter(body) {
       if (aiChk) aiChk.checked = Boolean(pol.allow_ai);
       if (createChk) createChk.checked = Boolean(pol.allow_create);
       if (activeInfo) {
-        activeInfo.textContent = '当前活跃跨设备会话：' + (pol.active_sessions || 0)
+        const activeCount = Array.isArray(pol.active_sessions)
+          ? pol.active_sessions.length
+          : (Number(pol.active_sessions) || 0);
+        activeInfo.textContent = '当前活跃跨设备会话：' + activeCount
           + ' 个 · 已隐藏私人会话：' + ((pol.private_rooms || []).length) + ' 个';
       }
     };

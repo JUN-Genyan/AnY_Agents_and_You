@@ -1425,11 +1425,15 @@ async def _run_workspace_command(self: "AnYTerminal", argument: str):
             "view_post": "同账号查看并发言",
         }
         mode = str(pol.get("sharing_mode") or "local_only")
+        raw_active = pol.get("active_sessions")
+        active_n = len(raw_active) if isinstance(raw_active, (list, tuple, set)) else (
+            int(raw_active) if isinstance(raw_active, (int, float)) and not isinstance(raw_active, bool) else 0
+        )
         lines = [
             f"共享模式：{mode_labels.get(mode, mode)} ({mode})",
             f"允许跨设备发言唤起 AI：{'是' if pol.get('allow_ai') else '否'}",
             f"允许跨设备新建会话：{'是' if pol.get('allow_create') else '否'}",
-            f"活跃跨设备会话数：{pol.get('active_sessions', 0)}",
+            f"活跃跨设备会话数：{active_n}",
             "",
             "示例：/workspace view_post  |  /workspace view_only  |  /workspace local_only  |  /workspace revoke",
         ]

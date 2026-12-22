@@ -1235,7 +1235,11 @@ def main(argv=None):
                 print(f"本机跨设备共享模式：{pol.get('sharing_mode', 'local_only')}")
                 print(f"允许跨设备唤起 AI：{'是' if pol.get('allow_ai') else '否'}")
                 print(f"允许跨设备新建会话：{'是' if pol.get('allow_create') else '否'}")
-                print(f"活跃跨设备会话数：{pol.get('active_sessions', 0)}")
+                raw_active = pol.get("active_sessions")
+                active_n = len(raw_active) if isinstance(raw_active, (list, tuple, set)) else (
+                    int(raw_active) if isinstance(raw_active, (int, float)) and not isinstance(raw_active, bool) else 0
+                )
+                print(f"活跃跨设备会话数：{active_n}")
                 return 0
             from .cli_account import run_account
 

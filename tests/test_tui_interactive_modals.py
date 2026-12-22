@@ -41,7 +41,7 @@ class FakeInteractiveBackend:
             "sharing_mode": "local_only",
             "allow_ai": False,
             "allow_create": False,
-            "active_sessions": 1,
+            "active_sessions": [{"id": "wsid_1", "source_label": "Linux 设备"}],
         }
         self.board: list[dict[str, object]] = [
             {"id": 1, "kind": "todo", "text": "补齐交互菜单", "done": False},
@@ -95,7 +95,7 @@ class FakeInteractiveBackend:
                 self.ws_policy.update(data)
             return {"policy": dict(self.ws_policy)}
         if path == "/api/workspace/sessions/revoke":
-            self.ws_policy["active_sessions"] = 0
+            self.ws_policy["active_sessions"] = []
             return {"ok": True, "revoked": 1}
         if path == "/api/workspace/directory":
             return {"hosts": []}

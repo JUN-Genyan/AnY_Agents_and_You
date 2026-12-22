@@ -327,7 +327,10 @@ class SettingsCenterModal(ModalScreen):
             mode_label = dict(_SHARING_MODES).get(mode, mode)
             allow_ai = bool(self.ws_cfg.get("allow_ai"))
             allow_create = bool(self.ws_cfg.get("allow_create"))
-            active_n = int(self.ws_cfg.get("active_sessions") or 0)
+            raw_active = self.ws_cfg.get("active_sessions")
+            active_n = len(raw_active) if isinstance(raw_active, (list, tuple, set)) else (
+                int(raw_active) if isinstance(raw_active, (int, float)) and not isinstance(raw_active, bool) else 0
+            )
             self._set_summary(
                 f"共享模式：{mode_label} ({mode})\n"
                 f"活跃跨设备会话：{active_n} 个 · 允许唤起 AI：{'是' if allow_ai else '否'} · 允许新建会话：{'是' if allow_create else '否'}"

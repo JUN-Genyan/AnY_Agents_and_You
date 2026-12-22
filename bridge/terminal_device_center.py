@@ -331,8 +331,12 @@ class DeviceCenterModal(ModalScreen):
                     self.query_one("#dc-share-mode", Select).value = mode
                 self.query_one("#dc-share-ai", Checkbox).value = bool(pol.get("allow_ai"))
                 self.query_one("#dc-share-create", Checkbox).value = bool(pol.get("allow_create"))
+                raw_active = pol.get("active_sessions")
+                active_n = len(raw_active) if isinstance(raw_active, (list, tuple, set)) else (
+                    int(raw_active) if isinstance(raw_active, (int, float)) and not isinstance(raw_active, bool) else 0
+                )
                 self.query_one("#dc-share-info", Static).update(
-                    f"活跃跨设备会话：{pol.get('active_sessions', 0)} 个 · 私人隐藏会话：{len(pol.get('private_rooms') or [])} 个"
+                    f"活跃跨设备会话：{active_n} 个 · 私人隐藏会话：{len(pol.get('private_rooms') or [])} 个"
                 )
         except CliError:
             if self.is_mounted:
