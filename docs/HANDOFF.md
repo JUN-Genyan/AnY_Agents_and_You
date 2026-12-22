@@ -16,6 +16,7 @@
 - **热更与配套包**：[业务包 50995202797](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50995202797)（[v2.8.96-bundle](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.96-bundle)）和 [macOS Python/MCP 配套包 50996498528](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50996498528)（[v2.8.96](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases/tag/v2.8.96)）成功。Windows 构建产出的 `AnY-App-2.8.96.zip` 与独立业务包 Release 哈希一致。
 - **Linux 渠道**：本项目当前 Linux 发行渠道为 CLI/源码，无单独 Linux 桌面安装包；Ubuntu 产品 CI 与 CLI Docker 隔离测试均已通过。
 - **官网与线上核验**：[Pages 部署 50998190378](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50998190378) 成功。部署流水线在线上完整下载并校验两个 macOS DMG、Windows 安装版/便携版、CLI 归档、热更包、MCP 和 macOS Python 包的尺寸与 SHA-256，并解压 CLI 验证版本。随后本机又独立回读 `update.json`、`cli/current.json`、`macos-update-arm64.json`、`macos-update-x86_64.json`、`macos-update.json`、`downloads/manifest.json`、`index.html`、`download.html`、`cli.html`、`support.html`、`pair-device.html`、云端隐私与条款页；完整下载并核验 CLI、热更包、MCP、macOS Python 包，且核验安装版、便携版与两个 DMG 的线上 `HEAD Content-Length`。
+- **生产云后端部署与核验（2026-12-22 补齐）**：核对 Supabase 生产项目 `vyqpldzqagrcmcebrlye`，确认两份增量迁移（`20261222054335` `any_cloud_workspace_access`、`20261222054402` `any_cloud_friends_and_invites`）、对应 9 张 `any_cloud.*` 数据表以及 `public.any_cloud_workspace` / `public.any_cloud_social` RPC 已落库；使用 `--no-verify-jwt --use-api` 将 `supabase/functions/any-cloud/index.ts` 部署为 **`any-cloud` v17**（`ACTIVE`，`ezbr_sha256: 421347f52cf4ea892646993d1215ac4b1b04231d6c5fa7baef3000658d3f033d`）。线上实测 `https://vyqpldzqagrcmcebrlye.supabase.co/functions/v1/any-cloud`：`capabilities` 返回 `200` 且包含 `"workspace_access": true`（保留 `email` / `device_reauth` / `oauth` / `pairing` / `relay`）；`workspace_hosts`、`workspace_access_prepare`、`workspace_access_issue`、`social_friend_list`、`social_directed_invite_list`、`pair_workspace_hosts`（携带官网 Origin）均已打通至 Postgres RPC，无登录态或无效 token 稳定返回 `401 {"error":"signed_out"}`。
 
 ### 官网下载核验（AnY 2.8.96 / CLI 2.8.86 / ABI 6）
 
@@ -69,8 +70,8 @@
 
 ### 未完成和限制
 
-- **生产云后端仍是阻塞项**：2026-12-22 实测 `https://vyqpldzqagrcmcebrlye.supabase.co/functions/v1/any-cloud` 的 `capabilities` 响应没有 `workspace_access` 字段，`workspace_hosts` 返回 `channel_unavailable`。这说明含 `workspace_*` / `social_*` 的新版 Edge Function 尚未部署到生产；`20261222120000` / `20261222130000` 迁移是否已手工应用无法在当前权限下确认，应按未完成处理。没有 Supabase 生产凭证和本机 `deno`，因此同账号跨设备会话、好友定向邀请等云端能力不能视为已上线；本地工程空间与智能群聊不依赖这项云服务。
-- 本机没有 `deno` 与 PGlite 依赖，`tests/cloud_account_integration.mjs` 本轮未运行。真实邮箱投递、第三方 OAuth、实体手机跨网和真实桌面手动验收仍未做。
+- **生产云端真实账号全链路实测待补**：生产数据库迁移与 `any-cloud` v17 已上线并通过 `capabilities` 与无态/无效 token 的 RPC 链路核验（原云端未部署阻塞已解除），但真实邮箱投递、第三方 OAuth、实体手机跨网与真实双机登录后的跨设备会话/好友定向邀请手动验收尚未执行。
+- 本机没有 `deno` 与 PGlite 依赖，`tests/cloud_account_integration.mjs` 本轮未运行。
 - Windows 安装包未签名，macOS 安装包未公证，MSIX 未提交 Microsoft Store；这些延续现有发布渠道，不是本轮新增回归。
 
 ## AnY 2.8.94 / CLI 2.8.84 · 桌面重连、我的设备与终端登录
