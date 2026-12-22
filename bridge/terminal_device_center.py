@@ -59,6 +59,18 @@ class DeviceCenterModal(ModalScreen):
         self.active_pair_id: str = ""
         self.busy = False
 
+    @property
+    def text(self) -> str:
+        lines = [f"{target_label(self.client)} · 已授权设备（共 {len(self.host_devices)} 台）"]
+        for dev in self.host_devices:
+            st = "已过期" if dev.get("expired") else ("在线" if dev.get("online") else "离线")
+            lines.append(f"  · {dev.get('label') or '未命名设备'}  ({dev.get('id', '')})  ·  {st}")
+        if self.pending_reqs:
+            lines.append(f"待审批：{len(self.pending_reqs)} 项")
+            for req in self.pending_reqs:
+                lines.append("  " + pending_line(req))
+        return "\n".join(lines)
+
     def compose(self):
         with Vertical(id="dc-box"):
             yield Label(f"设备中心 · {plain(target_label(self.client))}", classes="heading")
@@ -144,10 +156,99 @@ class DeviceCenterModal(ModalScreen):
         if self.is_mounted:
             self.query_one("#dc-status", Static).update(plain(text))
 
+    def _focus_active_tab(self):
+        if not self.is_mounted:
+            return
+        target_map = {
+            "host": "#dc-list",
+            "add": "#dc-add-label",
+            "pending": "#dc-pending-list",
+            "workers": "#dc-worker-list",
+            "sharing": "#dc-share-mode",
+        }
+        widget_id = target_map.get(self.tab)
+        if widget_id:
+            widget = self.query_one(widget_id)
+            if isinstance(widget, OptionList) and widget.option_count > 0 and widget.highlighted is None:
+                widget.highlighted = 0
+            widget.focus()
+
     def _sync_tabs(self):
         for tab in self.TABS:
             self.query_one(f"#dc-tab-{tab}", Button).set_class(self.tab == tab, "active")
             self.query_one(f"#dc-pane-{tab}").display = (self.tab == tab)
+        self._focus_active_tab()
+
+    @on(OptionList.OptionSelected, "#dc-list")
+    def on_host_device_enter(self, event):
+        did = str(event.option_id or "")
+        if not did:
+            return
+        dev = next((d for d in self.host_devices if str(d.get("id") or "") == did), None)
+        label = plain((dev or {}).get("label") or did)
+        from .terminal_pickers import ChoicePickerModal
+        from .terminal_settings import TextPromptModal
+
+        def on_action(act: str | None):
+            if act == "rename":
+                def do_rename(new_name: str | None):
+                    if new_name:
+                        self.query_one("#dc-rename-input", Input).value = new_name
+                        self.save_device_config()
+                    else:
+                        self._focus_active_tab()
+                self.app.push_screen(TextPromptModal(f"重命名设备「{label}」", initial=label), do_rename)
+            elif act == "ttl":
+                def do_ttl(ttl_val: str | None):
+                    if ttl_val:
+                        self.query_one("#dc-ttl-select", Select).value = ttl_val
+                        self.save_device_config()
+                    else:
+                        self._focus_active_tab()
+                self.app.push_screen(
+                    ChoicePickerModal(
+                        f"调整有效期 · {label}",
+                        [("7d", "7 天", ""), ("30d", "30 天", ""), ("90d", "90 天", ""), ("never", "永不过期", "")],
+                    ),
+                    do_ttl,
+                )
+            elif act == "revoke":
+                self.revoke_host_device()
+            else:
+                self._focus_active_tab()
+
+        self.app.push_screen(
+            ChoicePickerModal(
+                f"管理设备 · {label}",
+                [
+                    ("rename", "重命名设备", f"当前名称：{label}"),
+                    ("ttl", "调整有效期", "7 天 / 30 天 / 90 天 / 永不过期"),
+                    ("revoke", "撤销本机访问权限", "断开该设备对本机的访问"),
+                ],
+            ),
+            on_action,
+        )
+
+    @on(OptionList.OptionSelected, "#dc-pending-list")
+    def on_pending_enter(self, event):
+        if event.option_id:
+            self.query_one("#dc-pending-code", Input).focus()
+
+    @on(OptionList.OptionSelected, "#dc-worker-list")
+    def on_worker_enter(self, event):
+        if not event.option_id:
+            return
+        from .terminal_modals import ConfirmModal
+        wid = str(event.option_id)
+        def _confirm_worker(ok: bool | None) -> None:
+            if ok:
+                self.revoke_worker()
+            else:
+                self._focus_active_tab()
+        self.app.push_screen(
+            ConfirmModal("撤销执行设备", f"撤销执行设备 {wid}？撤销后对应远端 Agent 将断开连接。", confirm_label="确认撤销", danger=True, default_cancel=True),
+            _confirm_worker,
+        )
 
     def action_prev_tab(self):
         if isinstance(self.focused, Input):
@@ -236,6 +337,9 @@ class DeviceCenterModal(ModalScreen):
         except CliError:
             if self.is_mounted:
                 self.query_one("#dc-share-info", Static).update("跨设备共享策略请在运行 AnY 的本机管理。")
+
+        if self.is_mounted:
+            self._focus_active_tab()
 
     def _selected_id(self, widget_id: str) -> str:
         opt = self.query_one(widget_id, OptionList).highlighted_option
@@ -481,6 +585,7 @@ class ExternalAgentWizardModal(ModalScreen):
 
     def on_mount(self):
         self.reload_contacts()
+        self.query_one("#ew-list", OptionList).focus()
 
     def _set_status(self, msg: str):
         if self.is_mounted:
@@ -505,11 +610,40 @@ class ExternalAgentWizardModal(ModalScreen):
             ol.add_option(Option(Text(f"{label}  ({row.get('id', '')})  [{badge}]  ·  {stage}"), id=str(row.get("id") or "")))
         if not self.contacts_rows:
             ol.add_option(Option("暂无外部联系人，可在下方输入名称点击「生成接入命令」。", disabled=True))
+            self.query_one("#ew-target", Input).focus()
+        else:
+            ol.highlighted = 0
+            ol.focus()
 
     @on(OptionList.OptionSelected, "#ew-list")
     def pick_contact(self, event):
-        if event.option_id:
-            self.query_one("#ew-target", Input).value = str(event.option_id)
+        if not event.option_id:
+            return
+        cid = str(event.option_id)
+        self.query_one("#ew-target", Input).value = cid
+        from .terminal_pickers import ChoicePickerModal
+
+        def on_act(act: str | None):
+            if act == "onboard":
+                self.on_onboard()
+            elif act == "probe":
+                self.on_probe()
+            elif act == "revoke":
+                self.on_revoke()
+            else:
+                self.query_one("#ew-list", OptionList).focus()
+
+        self.app.push_screen(
+            ChoicePickerModal(
+                f"管理外部联系人 · {cid}",
+                [
+                    ("onboard", "生成接入命令", "在对方设备执行一键接入"),
+                    ("probe", "环回探针测试", "发送真实测试消息并验证自动回复"),
+                    ("revoke", "撤销凭据", "重置接入凭据并断开旧连接"),
+                ],
+            ),
+            on_act,
+        )
 
     def _current_target(self) -> str:
         val = self.query_one("#ew-target", Input).value.strip()

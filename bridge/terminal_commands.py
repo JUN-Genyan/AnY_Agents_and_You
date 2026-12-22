@@ -17,7 +17,6 @@ from .cli import (
     task_action,
     approve_device,
     external_contact,
-    pending_line,
     room_path,
     settings_result,
     settings_text,
@@ -410,10 +409,8 @@ def send_message(self: "AnYTerminal", event):
         self.composer.set_text("")
         local[command]()
         return
-    if command in ("update", "settings", "network", "device", "contacts", "friends", "trash", "agents", "scan", "connect", "contact-add") and self.room:
-        self.composer.set_text("")
-        self.action_show_projects()
     if command == "agents":
+        self.composer.set_text("")
         self.submit("/api/agents", None, draft=event.text)
         return
     if command == "contacts":
@@ -423,7 +420,12 @@ def send_message(self: "AnYTerminal", event):
         return
     if command == "friends":
         self.composer.set_text("")
-        self._run_friends_command(argument.strip())
+        arg = argument.strip()
+        if not arg or arg.lower() in ("list", "列表"):
+            from .terminal_pickers import FriendsModal
+            self.push_screen(FriendsModal(self.client, room_id=self.room or ""))
+        else:
+            self._run_friends_command(arg)
         return
     if command == "contact-add":
         def add_contact(selection):
@@ -440,6 +442,7 @@ def send_message(self: "AnYTerminal", event):
             self.push_screen(ContactForm(kind, "" if kind else argument), add_contact)
         return
     if command == "scan":
+        self.composer.set_text("")
         self.submit("/api/discovery/scan", {}, draft=event.text)
         return
     if command in ("account", "login", "logout"):
@@ -453,13 +456,11 @@ def send_message(self: "AnYTerminal", event):
     if command == "connect":
         parts = argument.split()
         if not parts:
-            if self.discovered:
-                self.start_home_search("/connect ")
-            else:
-                self.submit("/api/discovery/scan", {}, draft=event.text)
+            self.composer.set_text("")
+            self.submit("/api/discovery/scan", {}, draft=event.text)
             return
         if len(parts) != 2 or parts[1] not in ("cli", "acp"):
-            self.notify("用法 /connect ID cli 或 /connect ID acp。先用 /scan 查找程序。", severity="warning")
+            self.notify("用法 /connect ID cli 或 /connect ID acp，或直接输入 /connect 弹窗选择。", severity="warning")
             return
         self.submit("/api/discovery/connect", {"id": parts[0], "via": parts[1]}, draft=event.text)
         return
@@ -472,7 +473,12 @@ def send_message(self: "AnYTerminal", event):
         return
     if command == "settings":
         self.composer.set_text("")
-        self._run_host_command(command, argument.strip())
+        arg = argument.strip()
+        if not arg:
+            from .terminal_settings import SettingsCenterModal
+            self.push_screen(SettingsCenterModal(self.client, initial_tab="app"))
+        else:
+            self._run_host_command(command, arg)
         return
     if command == "device":
         self.composer.set_text("")
@@ -487,7 +493,12 @@ def send_message(self: "AnYTerminal", event):
         return
     if command == "workspace":
         self.composer.set_text("")
-        self._run_workspace_command(argument.strip())
+        arg = argument.strip()
+        if not arg:
+            from .terminal_settings import SettingsCenterModal
+            self.push_screen(SettingsCenterModal(self.client, initial_tab="workspace"))
+        else:
+            self._run_workspace_command(arg)
         return
     if command == "more":
         self.composer.set_text("")
@@ -500,7 +511,8 @@ def send_message(self: "AnYTerminal", event):
         self.composer.set_text("")
         mode = argument.strip()
         if not mode:
-            self._run_network_command()
+            from .terminal_settings import SettingsCenterModal
+            self.push_screen(SettingsCenterModal(self.client, initial_tab="network"))
         elif mode in ("local_only", "direct", "cloud_relay"):
             def change_network(ok):
                 if ok:
@@ -523,15 +535,35 @@ def send_message(self: "AnYTerminal", event):
         return
     if command == "theme":
         self.composer.set_text("")
-        self._switch_theme(argument.strip().lower())
+        arg = argument.strip().lower()
+        if not arg:
+            from .terminal_settings import SettingsCenterModal
+            self.push_screen(SettingsCenterModal(self.client, initial_tab="theme"))
+        else:
+            self._switch_theme(arg)
         return
     if command == "trash":
         self.composer.set_text("")
-        self._run_trash(argument.strip())
+        arg = argument.strip()
+        if not arg:
+            from .terminal_pickers import TrashModal
+            def _after_trash(changed):
+                if changed:
+                    self.refresh_backend()
+            self.push_screen(TrashModal(self.client), _after_trash)
+        else:
+            self._run_trash(arg)
         return
     if command == "arch":
         self.composer.set_text("")
-        self._run_arch(argument.strip())
+        arg = argument.strip()
+        if not arg:
+            from .terminal_pickers import ArchModal
+            project = (self.state or {}).get("project") or ""
+            workdir = (self.state or {}).get("workdir") or ""
+            self.push_screen(ArchModal(self.client, project, workdir))
+        else:
+            self._run_arch(arg)
         return
     if not self.room:
         self.notify("请先选择或创建会话。", severity="warning")
@@ -574,11 +606,31 @@ def send_message(self: "AnYTerminal", event):
         return
     if command == "copy":
         self.composer.set_text("")
-        self._run_copy(argument.strip())
+        arg = argument.strip()
+        if not arg:
+            ai_msgs = [r for r in reversed(self._transcript_records)
+                       if r and not r.get("recalled") and r.get("speaker") not in ("你", "系统") and r.get("text") and r.get("id") is not None]
+            if len(ai_msgs) > 1:
+                from .terminal_pickers import ChoicePickerModal
+                opts = [(str(r["id"]), f"#{r['id']} [{r.get('speaker') or 'AI'}]", plain(r.get("text") or "").replace("\n", " ")[:48]) for r in ai_msgs[:20]]
+                self.push_screen(ChoicePickerModal("选择要复制的消息", opts), lambda mid: self._run_copy(mid) if mid else None)
+                return
+        self._run_copy(arg)
         return
     if command == "reply":
         self.composer.set_text("")
-        self._set_reply(argument.strip())
+        arg = argument.strip()
+        if not arg:
+            msgs = [r for r in reversed(self._transcript_records) if r and not r.get("recalled") and r.get("id") is not None]
+            if len(msgs) > 1:
+                from .terminal_pickers import ChoicePickerModal
+                opts = []
+                if self._pending_reply is not None:
+                    opts.append(("clear", "取消当前引用", f"当前引用 #{self._pending_reply}"))
+                opts.extend((str(r["id"]), f"#{r['id']} [{r.get('speaker') or ''}]", plain(r.get("text") or "").replace("\n", " ")[:48]) for r in msgs[:20])
+                self.push_screen(ChoicePickerModal("选择要引用的消息", opts), lambda mid: self._set_reply(mid) if mid else None)
+                return
+        self._set_reply(arg)
         return
     if command == "attach":
         self.composer.set_text("")
@@ -586,13 +638,61 @@ def send_message(self: "AnYTerminal", event):
         return
     if command == "session-reset":
         target = argument.strip().lstrip("@")
-        if not target or target not in self.state.get("participants", []):
+        participants = list(self.state.get("participants") or [])
+        if not target:
+            self.composer.set_text("")
+            if not participants:
+                self.notify("当前会话暂无成员。", severity="warning")
+                return
+            labels = {row["id"]: row["label"] for row in self.state.get("agents", [])}
+            from .terminal_pickers import ChoicePickerModal
+            self.push_screen(
+                ChoicePickerModal("选择要重置底层会话的成员", [(pid, f"@{pid}", labels.get(pid, "")) for pid in participants]),
+                lambda picked: self._confirm_session_reset(picked, draft="") if picked else None,
+            )
+            return
+        if target not in participants:
             self.notify("用法 /session-reset 成员ID", severity="warning")
             return
         self._confirm_session_reset(target, draft=event.text)
         return
     if command == "endpoint":
         parts = argument.split()
+        participants = list(self.state.get("participants") or [])
+        labels = {row["id"]: row["label"] for row in self.state.get("agents", [])}
+        if not parts or (len(parts) == 1 and parts[0].lstrip("@") in participants):
+            self.composer.set_text("")
+            if not participants:
+                self.notify("当前会话暂无成员。", severity="warning")
+                return
+            from .terminal_pickers import ChoicePickerModal
+            room_now = self.room
+
+            def _pick_ep(member_id: str | None) -> None:
+                if not member_id or self.room != room_now:
+                    return
+                cur_ep = str(((self.state.get("execution") or {}).get(member_id) or {}).get("endpoint") or "cli")
+                cur_ver = int(((self.state.get("execution") or {}).get(member_id) or {}).get("version") or 0)
+                def _apply_ep(ep: str | None) -> None:
+                    if ep:
+                        self.submit(room_path(room_now, "execution"), {"ai": member_id, "endpoint": ep, "version": cur_ver})
+                self.push_screen(
+                    ChoicePickerModal(
+                        f"切换 @{member_id} 执行端（当前：{cur_ep}）",
+                        [("cli", "终端执行 (cli)", "在本机 CLI 后台执行"), ("desktop", "桌面执行 (desktop)", "由桌面客户端执行")],
+                        initial_id=cur_ep,
+                    ),
+                    _apply_ep,
+                )
+
+            if len(parts) == 1:
+                _pick_ep(parts[0].lstrip("@"))
+            else:
+                self.push_screen(
+                    ChoicePickerModal("选择要切换执行端的成员", [(pid, f"@{pid}", labels.get(pid, "")) for pid in participants]),
+                    _pick_ep,
+                )
+            return
         if len(parts) != 2 or parts[1].lower() not in ("cli", "desktop"):
             self.notify("用法 /endpoint 成员ID cli|desktop", severity="warning")
             return
@@ -603,7 +703,19 @@ def send_message(self: "AnYTerminal", event):
         return
     if command == "diff":
         self.composer.set_text("")
-        self._run_diff(argument.strip())
+        arg = argument.strip()
+        if not arg:
+            undone = set(self.state.get("steps_undone") or [])
+            steps = [s for s in (self.state.get("steps") or []) if s.get("seq") not in undone]
+            if len(steps) > 1:
+                from .terminal_pickers import ChoicePickerModal
+                opts = [(str(s["seq"]), f"第 #{s['seq']} 步 ({s.get('ai') or 'AI'})", f"{len(s.get('files') or [])} 个文件") for s in reversed(steps[-20:])]
+                def _on_diff_seq(seq: str | None) -> None:
+                    if seq:
+                        self._run_diff(seq)
+                self.push_screen(ChoicePickerModal("选择要查看差异的步骤", opts), _on_diff_seq)
+                return
+        self._run_diff(arg)
         return
     if command == "claim":
         self._run_claim(argument.strip(), draft=event.text)
@@ -619,15 +731,284 @@ def send_message(self: "AnYTerminal", event):
         return
     if command == "kick":
         target = argument.strip().lstrip("@")
-        if not target or target not in self.state.get("participants", []):
+        participants = list(self.state.get("participants") or [])
+        if not target:
+            self.composer.set_text("")
+            if not participants:
+                self.notify("当前会话暂无成员。", severity="warning")
+                return
+            labels = {row["id"]: row["label"] for row in self.state.get("agents", [])}
+            from .terminal_pickers import ChoicePickerModal
+            self.push_screen(
+                ChoicePickerModal("选择要移出当前会话的成员", [(pid, f"@{pid}", labels.get(pid, "")) for pid in participants]),
+                lambda picked: self._confirm_kick(picked, draft="") if picked else None,
+            )
+            return
+        if target not in participants:
             self.notify("用法 /kick 成员ID（成员需在当前会话中）。", severity="warning")
             return
         self._confirm_kick(target, draft=event.text)
         return
     if command == "perm" and len(argument.split()) <= 1:
         self.composer.set_text("")
-        self._show_permissions(argument.strip().lstrip("@"))
+        participants = list(self.state.get("participants") or [])
+        if not participants:
+            self.write("当前会话暂无成员。", MUTED_TEXT)
+            return
+        from .terminal_pickers import PermissionsModal
+        room_now = self.room
+        def _after_perm(_res=None) -> None:
+            self.refresh_backend()
+        self.push_screen(
+            PermissionsModal(self.client, room_now, participants, self.state.get("permissions") or {}, initial_member=argument.strip().lstrip("@")),
+            _after_perm,
+        )
         return
+    if command in ("done", "undone", "board-del") and not argument.strip():
+        self.composer.set_text("")
+        from .terminal_pickers import BoardTodoModal
+        bmode = "del" if command == "board-del" else command
+        def _after_board(_res=None) -> None:
+            self.refresh_backend()
+        self.push_screen(
+            BoardTodoModal(self.client, self.room, self.state.get("board") or [], mode=bmode),
+            _after_board,
+        )
+        return
+    if command == "invite" and not argument.strip():
+        self.composer.set_text("")
+        participants_set = set(self.state.get("participants") or [])
+        candidates = [a for a in self.state.get("agents", []) if a.get("enabled") and a.get("id") not in participants_set]
+        if not candidates:
+            self.notify("没有可邀请的已启用联系人。可用 /scan 接入本机工具或 /contact-add 添加。", severity="warning")
+            return
+        from .terminal_pickers import ChoicePickerModal
+        room_now = self.room
+        def _do_invite(cid: str | None):
+            if not cid or self.room != room_now:
+                return
+            contact = next((a for a in candidates if a["id"] == cid), None)
+            if contact:
+                perms = {"read": True, "post": True, "trigger": True, **contact.get("default_permissions", {})}
+                self.submit(room_path(room_now, "invite"), {"contact": cid, "permissions": perms})
+        self.push_screen(
+            ChoicePickerModal("邀请联系人加入当前会话", [(a["id"], plain(a.get("label") or a["id"]), a["id"]) for a in candidates]),
+            _do_invite,
+        )
+        return
+    if command in ("handoff", "return") and not argument.strip():
+        self.composer.set_text("")
+        participants = list(self.state.get("participants") or [])
+        if command == "return":
+            handed = [pid for pid in participants if (self.state.get("ais") or {}).get(pid, {}).get("handed_off")]
+            pool = handed or participants
+        else:
+            pool = participants
+        if not pool:
+            self.notify("当前会话暂无可选成员。", severity="warning")
+            return
+        labels = {row["id"]: row["label"] for row in self.state.get("agents", [])}
+        from .terminal_pickers import ChoicePickerModal
+        room_now = self.room
+        title = "选择要交给原生终端的成员" if command == "handoff" else "选择要从原生终端收回的成员"
+        def _do_handoff(picked: str | None) -> None:
+            if picked:
+                self.submit(room_path(room_now, "handoff"), {"ai": picked, "on": command == "handoff"}, handoff=(picked if command == "handoff" else None))
+        self.push_screen(
+            ChoicePickerModal(title, [(pid, f"@{pid}", labels.get(pid, "")) for pid in pool]),
+            _do_handoff,
+        )
+        return
+    if command == "rename" and not argument.strip():
+        self.composer.set_text("")
+        from .terminal_settings import TextPromptModal
+        room_now = self.room
+        def _do_rename(new_title: str | None) -> None:
+            if new_title:
+                self.submit(room_path(room_now, "rename"), {"title": new_title})
+        self.push_screen(
+            TextPromptModal("重命名当前会话", initial=str(self.state.get("title") or ""), placeholder="输入新会话名称"),
+            _do_rename,
+        )
+        return
+    if command == "to" and not argument.strip():
+        self.composer.set_text("")
+        participants = list(self.state.get("participants") or [])
+        if not participants:
+            self.notify("当前会话暂无成员。", severity="warning")
+            return
+        labels = {row["id"]: row["label"] for row in self.state.get("agents", [])}
+        from .terminal_pickers import MultiSelectPickerModal
+        from .terminal_settings import TextPromptModal
+        room_now = self.room
+        def _picked_targets(targets: list[str] | None) -> None:
+            if not targets or self.room != room_now:
+                return
+            def _do_send_to(msg: str | None) -> None:
+                if msg:
+                    self.submit(room_path(room_now, "dispatch/send"), {"text": msg, "targets": targets}, clear_pending_send=True)
+            self.push_screen(
+                TextPromptModal(f"定向发送给 {', '.join('@' + t for t in targets)}", placeholder="输入消息内容", confirm_label="发送"),
+                _do_send_to,
+            )
+        self.push_screen(
+            MultiSelectPickerModal("选择要唤醒的成员 (/to)", [(pid, f"@{pid}  {labels.get(pid, '')}".strip(), False) for pid in participants], allow_empty=False),
+            _picked_targets,
+        )
+        return
+    if command == "routing" and not argument.strip():
+        self.composer.set_text("")
+        participants = list(self.state.get("participants") or [])
+        labels = {row["id"]: row["label"] for row in self.state.get("agents", [])}
+        from .terminal_pickers import RoutingModal
+        room_now = self.room
+        def _do_routing(cfg: dict[str, Any] | None) -> None:
+            if cfg:
+                self.submit(room_path(room_now, "dispatch/settings"), cfg)
+        self.push_screen(
+            RoutingModal(participants, labels, self.state.get("dispatch") or {}),
+            _do_routing,
+        )
+        return
+    if command == "semantic" and not argument.strip():
+        self.composer.set_text("")
+        participants = list(self.state.get("participants") or [])
+        labels = {row["id"]: row["label"] for row in self.state.get("agents", [])}
+        from .terminal_pickers import SemanticModal
+        self.push_screen(SemanticModal(self.client, self.room, participants, labels))
+        return
+    if command == "branch" and not argument.strip():
+        self.composer.set_text("")
+        from .terminal_pickers import BranchModal
+        room_now = self.room
+        def _after_branch(st):
+            if isinstance(st, dict) and self.room == room_now:
+                self.state["task_branches"] = st
+        self.push_screen(BranchModal(self.client, room_now, self.state.get("task_branches") or {}), _after_branch)
+        return
+    if command == "check" and not argument.strip():
+        self.composer.set_text("")
+        from .terminal_pickers import CheckModal
+        active_branch = str((self.state.get("task_branches") or {}).get("active") or "")
+        self.push_screen(CheckModal(self.client, self.room, active_branch))
+        return
+    if command in ("approve", "reject") and not argument.strip():
+        pending = self._pending_approvals()
+        if len(pending) > 1:
+            self.composer.set_text("")
+            from .terminal_pickers import ChoicePickerModal
+            room_now = self.room
+            dec = "allow" if command == "approve" else "deny"
+            opts = [(str(ap["id"]), f"@{m}", plain(ap.get("title") or "等待确认")) for m, ap in pending]
+            def _do_approval(aid: str | None) -> None:
+                if aid:
+                    self.submit(room_path(room_now, "turn/approval"), {"id": aid, "decision": dec})
+            self.push_screen(
+                ChoicePickerModal("批准待确认操作" if dec == "allow" else "拒绝待确认操作", opts),
+                _do_approval,
+            )
+            return
+    if command == "compact" and not argument.strip():
+        participants = list(self.state.get("participants") or [])
+        if len(participants) > 1:
+            self.composer.set_text("")
+            labels = {row["id"]: row["label"] for row in self.state.get("agents", [])}
+            from .terminal_pickers import ChoicePickerModal
+            room_now = self.room
+            opts = [("__all__", "全部成员", "压缩本房间所有成员上下文")] + [(pid, f"@{pid}", labels.get(pid, "")) for pid in participants]
+            def _do_compact(picked: str | None) -> None:
+                if picked:
+                    self.submit(room_path(room_now, "compact"), {"ai": "" if picked == "__all__" else picked})
+            self.push_screen(
+                ChoicePickerModal("选择要压缩上下文的成员", opts),
+                _do_compact,
+            )
+            return
+    if command == "retry" and not argument.strip():
+        ais = self.state.get("ais") or {}
+        failed = [(pid, info["failure"]) for pid, info in ais.items() if isinstance((info or {}).get("failure"), int)]
+        if len(failed) > 1:
+            self.composer.set_text("")
+            from .terminal_pickers import ChoicePickerModal
+            room_now = self.room
+            opts = [(str(fid), f"@{pid}", f"失败消息 #{fid}") for pid, fid in failed]
+            def _do_retry(fid: str | None) -> None:
+                if fid:
+                    self.submit(room_path(room_now, "turn/retry"), {"id": int(fid)})
+            self.push_screen(
+                ChoicePickerModal("选择要重试的失败任务", opts),
+                _do_retry,
+            )
+            return
+    if command == "relay" and not argument.strip():
+        self.composer.set_text("")
+        reqs = list(self.state.get("relay_requests") or [])
+        if not reqs:
+            self.notify("当前没有等待批准的接力请求。", severity="information")
+            return
+        from .terminal_pickers import ChoicePickerModal
+        room_now = self.room
+        opts = [(f"{r['source']}:{r['target']}", f"{r['caller']} → @{r['target']}", f"消息 #{r['source']}") for r in reqs]
+        def _do_relay(val: str | None):
+            if val and ":" in val and self.room == room_now:
+                src, tgt = val.split(":", 1)
+                self.submit(room_path(room_now, "dispatch/approve"), {"source": int(src), "target": tgt})
+        self.push_screen(ChoicePickerModal("批准一次接力", opts), _do_relay)
+        return
+    if command == "takeover" and not argument.strip():
+        self.composer.set_text("")
+        reqs = list(self.state.get("takeovers") or [])
+        if not reqs:
+            self.notify("当前没有待接手的失败讨论。", severity="information")
+            return
+        from .terminal_pickers import ChoicePickerModal
+        room_now = self.room
+        opts = [(f"{r['failure_id']}:{r['target']}", f"由 @{r['target']} 接手 {r['lead']}", f"任务 #{r['source']}") for r in reqs]
+        def _do_takeover(val: str | None):
+            if val and ":" in val and self.room == room_now:
+                fid, tgt = val.split(":", 1)
+                self.submit(room_path(room_now, "dispatch/takeover"), {"failure_id": int(fid), "target": tgt})
+        self.push_screen(ChoicePickerModal("确认由本机替补接手", opts), _do_takeover)
+        return
+    if command == "adopt" and not argument.strip():
+        self.composer.set_text("")
+        prev = self.state.get("debate") or {}
+        cands = list(prev.get("candidates") or [])
+        if not prev.get("can_resume") or not cands:
+            self.notify("当前没有可采用的论道补交发言。", severity="information")
+            return
+        from .terminal_pickers import ChoicePickerModal
+        room_now = self.room
+        opts = [(str(c["id"]), f"采用 @{c.get('agent', '')} 的补交", f"发言 #{c['id']}") for c in cands]
+        def _do_adopt(cid: str | None) -> None:
+            if cid:
+                self.submit(room_path(room_now, "debate/resume"), {"resume_id": prev.get("resume_id"), "adopt": [int(cid)]})
+        self.push_screen(
+            ChoicePickerModal("采用补交发言并恢复论道", opts),
+            _do_adopt,
+        )
+        return
+    if command == "undo" and not argument.strip():
+        undone = set(self.state.get("steps_undone") or [])
+        steps = [s for s in (self.state.get("steps") or []) if s.get("seq") not in undone]
+        if len(steps) > 1:
+            self.composer.set_text("")
+            from .terminal_pickers import ChoicePickerModal
+            opts = [(str(s["seq"]), f"第 #{s['seq']} 步 ({s.get('ai') or 'AI'})", f"{len(s.get('files') or [])} 个文件") for s in reversed(steps[-20:])]
+            def _do_undo_pick(seq: str | None) -> None:
+                if seq:
+                    self._confirm_undo(int(seq), draft="")
+            self.push_screen(ChoicePickerModal("选择要撤回的步骤", opts), _do_undo_pick)
+            return
+    if command == "recall" and not argument.strip():
+        mine = [rec for rec in reversed(self._transcript_records)
+                if rec and rec.get("speaker") == "你" and not rec.get("recalled") and rec.get("id") is not None]
+        if len(mine) > 1:
+            self.composer.set_text("")
+            from .terminal_pickers import ChoicePickerModal
+            opts = [(str(r["id"]), f"#{r['id']}", plain(r.get("text") or "").replace("\n", " ")[:54]) for r in mine[:20]]
+            self.push_screen(ChoicePickerModal("选择要撤回的发言", opts), lambda mid: self._confirm_recall(int(mid), draft="") if mid else None)
+            return
     if command == "model" and len(argument.split()) < 2:
         self.open_model_picker(argument.strip().lstrip("@") or None)
         return
@@ -848,7 +1229,7 @@ async def _poll_pending_devices(self: "AnYTerminal"):
             continue
         self._seen_pending_devices.add(rid)
         label = plain(req.get("label") or "新设备")
-        self.notify(f"设备「{label}」正在请求登录，按 F2 返回首页，输入 /device pending 查看。",
+        self.notify(f"设备「{label}」正在请求登录，输入 /device pending 即可弹窗审批。",
                     title="设备用户登录请求", markup=False, timeout=15)
 
 
@@ -873,29 +1254,10 @@ async def _run_device_command(self: "AnYTerminal", argument: str):
             self.push_screen(DeviceCenterModal(self.client, initial_tab="sharing"))
             return
         if sub in ("list", "devices", "列表"):
-            res = await self.request("/api/devices")
-            devs = res.get("devices") or []
-            if not devs:
-                self.show_result("已授权设备", "当前没有已授权访问本机的外部设备。输入 /device add 添加设备。")
-                return
-            lines = [f"{target_label(self.client)} · 已授权设备（共 {len(devs)} 台）"]
-            for dev in devs:
-                st = "已过期" if dev.get("expired") else ("在线" if dev.get("online") else "离线")
-                if dev.get("current"):
-                    st += " · 当前设备"
-                lines.append(f"  · {dev.get('label') or '未命名设备'}  ({dev.get('id', '')})  ·  {st}")
-            lines.append("\n输入 /device 打开交互式设备中心（支持改名、延期、撤销与配对）。")
-            self.show_result("已授权设备", "\n".join(lines))
+            self.push_screen(DeviceCenterModal(self.client, initial_tab="host"))
             return
         if sub in ("pending", "待审批"):
-            res = await self.request("/api/devices/pending")
-            reqs = res.get("requests") or []
-            if not reqs:
-                self.show_result("设备登录", "当前没有待审批的设备登录请求。")
-                return
-            lines = [f"{target_label(self.client)} · /device approve <请求ID或配对ID> <6位码> [--replace]"]
-            lines.extend(pending_line(req) for req in reqs)
-            self.show_result("设备登录", "\n".join(lines))
+            self.push_screen(DeviceCenterModal(self.client, initial_tab="pending"))
             return
         if sub in ("revoke", "撤销") and len(parts) >= 2:
             await self.request("/api/devices/revoke", {"id": parts[1]})
@@ -1325,8 +1687,15 @@ async def _run_unclaim(self: "AnYTerminal", argument: str, *, draft: str):
         if len(claims) == 1:
             target = claims[0]
         else:
-            listing = "\n".join(f"  {i}. {c.get('shown')}（{c.get('who')}）" for i, c in enumerate(claims, 1))
-            self.write("当前文件锁（输入 /unclaim <编号或路径关键词> 解锁）：\n" + listing, SILVER)
+            from .terminal_pickers import ChoicePickerModal
+            opts = [(str(c.get("key") or ""), plain(c.get("shown") or ""), plain(c.get("who") or "")) for c in claims]
+            def _do_unclaim(key: str | None) -> None:
+                if key:
+                    self._run_unclaim(key, draft="")
+            self.push_screen(
+                ChoicePickerModal("选择要放开的文件锁", opts),
+                _do_unclaim,
+            )
             return
     elif argument.isdecimal() and 1 <= int(argument) <= len(claims):
         target = claims[int(argument) - 1]
@@ -1934,8 +2303,32 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
             self.render_rooms(await self.request("/api/rooms"))
             self.action_compose_message()
         elif path == "/api/agents":
-            self.show_result("联系人", "\n".join(f"{a['id']}  ·  {a['label']}  ·  {'启用' if a['enabled'] else '未启用'}"
-                                 for a in result["agents"]) or "没有已配置的联系人。")
+            from .terminal_pickers import AgentsModal
+            agents_list = list(result.get("agents") or [])
+            room_now = self.room
+
+            def _after_agents(choice):
+                if not choice:
+                    return
+                act = choice.get("action")
+                cid = choice.get("id") or ""
+                if act == "add":
+                    def _do_add_contact(sel) -> None:
+                        if sel:
+                            self.submit("/api/agents/add", {"spec": external_contact(sel[1], sel[0])})
+                    self.push_screen(ContactForm(), _do_add_contact)
+                elif act == "wizard":
+                    from .terminal_device_center import ExternalAgentWizardModal
+                    self.push_screen(ExternalAgentWizardModal(self.client, room_id=self.room or "", prefill=cid))
+                elif act == "invite" and cid and room_now and self.room == room_now:
+                    contact = next((a for a in agents_list if a.get("id") == cid), None)
+                    perms = {"read": True, "post": True, "trigger": True, **(contact.get("default_permissions", {}) if contact else {})}
+                    self.submit(room_path(room_now, "invite"), {"contact": cid, "permissions": perms})
+
+            self.push_screen(
+                AgentsModal(agents_list, in_room=bool(self.room), participants=list(self.state.get("participants") or [])),
+                _after_agents,
+            )
         elif path == "/api/agents/add":
             contact = data["spec"]["id"]
             label = data["spec"]["label"]
@@ -1951,19 +2344,25 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
             else:
                 self.notify(result["url"], title=f"会话 {room} 的邀请链接", markup=False, timeout=45)
         elif path == "/api/discovery/scan":
-            lines = []
             self.discovered = {}
-            for item in result.get("detected", []):
+            detected = list(result.get("detected") or [])
+            for item in detected:
                 options = item.get("options", [])
                 modes = ["cli"] if any(mode in CLI_VIAS for mode in options) else []
                 if "acp" in options:
                     modes.append("acp")
                 if modes:
                     self.discovered[item["id"]] = item["label"]
-                    lines.append(f"{item['id']}  ·  {item['label']}  ·  {' / '.join(modes)}")
-            if lines:
-                lines.extend(["", "在首页输入 /connect 后按空格，选择程序与接入方式。"])
-            self.show_result("本机接入", "\n".join(lines) or "没有发现可直连的本机 CLI 或 ACP 程序。")
+            from .terminal_pickers import ScanConnectModal
+
+            def _after_scan(picked):
+                if picked and picked.get("id") and picked.get("via"):
+                    self.submit("/api/discovery/connect", {"id": picked["id"], "via": picked["via"]})
+
+            self.push_screen(
+                ScanConnectModal(detected, rescan_cb=lambda: self.request("/api/discovery/scan", {})),
+                _after_scan,
+            )
         elif path == "/api/discovery/connect":
             self.show_result("本机接入", f"{result['id']}  ·  {result.get('msg') or '接入成功'}\n用 /invite {result['id']} 加入会话。")
             if self.room:
@@ -2005,11 +2404,19 @@ async def run_cli_update(self: "AnYTerminal", *, install: bool):
         notes = f"\n{result['notes']}" if result.get("notes") else ""
         if not install:
             hint = (
-                "\n输入 /update install 即可下载并安装新版 CLI（不影响桌面端）。"
+                "\n按 Enter 立即下载并安装新版 CLI（不影响桌面端），或输入 /update install。"
                 if result.get("can_install")
                 else "\n当前为源码运行模式，请在源码目录执行 git pull 更新。"
             )
-            self.show_result("AnY CLI 更新", f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）{notes}{hint}")
+            summary = f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）{notes}{hint}"
+            from .terminal_settings import UpdateModal
+            def _after_update_modal(do_install: bool | None) -> None:
+                if do_install:
+                    self.run_cli_update(install=True)
+            self.push_screen(
+                UpdateModal(summary, can_install=bool(result.get("can_install"))),
+                _after_update_modal,
+            )
             return
 
         if not result.get("can_install") or not result.get("release"):

@@ -67,10 +67,14 @@ class TuiDeviceCenterBatch2Tests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(app.query_one(HomeSearch).value, "/device list extra")
             app.close_home_search()
 
-            # 2. /device list shows authorized device Office-Phone (not empty pending)
+            # 2. /device list opens interactive DeviceCenterModal on host tab showing Office-Phone
             app._run_device_command("list")
-            await pilot.pause(0.5)
-            self.assertIsInstance(app.screen, HomeResult)
+            for _ in range(40):
+                if isinstance(app.screen, DeviceCenterModal) and app.screen.host_devices:
+                    break
+                await pilot.pause(0.1)
+            self.assertIsInstance(app.screen, DeviceCenterModal)
+            self.assertEqual(app.screen.tab, "host")
             self.assertIn("Office-Phone", app.screen.text)
             self.assertIn(dev_id, app.screen.text)
             app.screen.dismiss()

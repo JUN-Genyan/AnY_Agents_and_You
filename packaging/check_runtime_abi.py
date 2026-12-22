@@ -25,6 +25,8 @@ _CLI_ONLY_FILES = frozenset({
     "terminal_commands.py",
     "terminal_device_center.py",
     "terminal_modals.py",
+    "terminal_pickers.py",
+    "terminal_settings.py",
     "terminal_widgets.py",
     "terminal_account.py",
     "terminal_brand.py",

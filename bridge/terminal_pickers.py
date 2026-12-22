@@ -1,0 +1,1557 @@
+"""Interactive keyboard-first modals for collaboration, board, permissions, friends, routing, branches, checks, and arch."""
+from __future__ import annotations
+
+import asyncio
+import secrets
+from contextlib import suppress
+from typing import Any
+from urllib.parse import quote
+
+from rich.text import Text
+from textual import on, work
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.screen import ModalScreen
+from textual.widgets import Button, Input, Label, OptionList, SelectionList, Static
+from textual.widgets.option_list import Option
+
+from .cli import CliError, room_path
+from .terminal_input import plain
+from .terminal_settings import TextPromptModal
+from .terminal_widgets import CLI_VIAS
+
+
+class ChoicePickerModal(ModalScreen[str | None]):
+    """Reusable keyboard-first single-option picker (`↑↓` select, `Enter` confirm, `Esc` cancel)."""
+
+    BINDINGS = [("escape", "cancel", "取消")]
+    DEFAULT_CSS = """
+    ChoicePickerModal { align: center middle; }
+    #cp-box { width: 76; max-width: 94%; height: auto; max-height: 88%;
+              background: $surface; border: solid $panel; padding: 1 2; }
+    #cp-sub { color: $text-muted; margin: 0 0 1 0; height: auto; }
+    #cp-list { height: auto; max-height: 18; border: none; background: $background; }
+    #cp-hint { color: $text-muted; margin-top: 1; }
+    """
+
+    def __init__(
+        self,
+        title: str,
+        options: list[tuple[str, str, str]],
+        *,
+        subtitle: str = "",
+        empty_text: str = "没有可选项。",
+        initial_id: str = "",
+    ):
+        super().__init__()
+        self.title_text = title
+        self.subtitle_text = subtitle
+        self.items = options
+        self.empty_text = empty_text
+        self.initial_id = initial_id
+
+    def compose(self):
+        with Vertical(id="cp-box"):
+            yield Label(plain(self.title_text), classes="heading")
+            if self.subtitle_text:
+                yield Static(plain(self.subtitle_text), id="cp-sub", markup=False)
+            opts: list[Option] = []
+            for oid, label, hint in self.items:
+                if hint:
+                    opts.append(Option(Text.assemble((plain(label), "bold"), f"  ·  {plain(hint)}"), id=oid))
+                else:
+                    opts.append(Option(Text(plain(label), style="bold"), id=oid))
+            if not opts:
+                opts.append(Option(plain(self.empty_text), disabled=True))
+            yield OptionList(*opts, id="cp-list", compact=True)
+            yield Static("↑↓ 选择    Enter 确认    Esc 取消", id="cp-hint")
+
+    def on_mount(self):
+        ol = self.query_one("#cp-list", OptionList)
+        if self.items:
+            idx = next((i for i, (oid, _, _) in enumerate(self.items) if oid == self.initial_id), 0)
+            ol.highlighted = idx
+        ol.focus()
+
+    @on(OptionList.OptionSelected, "#cp-list")
+    def choose(self, event):
+        if event.option_id:
+            self.dismiss(str(event.option_id))
+
+    def action_cancel(self):
+        self.dismiss(None)
+
+
+class MultiSelectPickerModal(ModalScreen[list[str] | None]):
+    """Reusable keyboard-first multi-select picker (`↑↓` move, `Space` toggle, `Enter` confirm, `Esc` cancel)."""
+
+    BINDINGS = [Binding("enter", "apply", priority=True), ("escape", "cancel", "取消")]
+    DEFAULT_CSS = """
+    MultiSelectPickerModal { align: center middle; }
+    #ms-box { width: 72; max-width: 94%; height: auto; max-height: 88%;
+              background: $surface; border: solid $panel; padding: 1 2; }
+    #ms-sub { color: $text-muted; margin: 0 0 1 0; height: auto; }
+    #ms-list { height: auto; max-height: 16; border: none; background: $background; margin-bottom: 1; }
+    #ms-hint { color: $text-muted; }
+    """
+
+    def __init__(
+        self,
+        title: str,
+        items: list[tuple[str, str, bool]],
+        *,
+        subtitle: str = "",
+        allow_empty: bool = True,
+    ):
+        super().__init__()
+        self.title_text = title
+        self.subtitle_text = subtitle
+        self.items = items
+        self.allow_empty = allow_empty
+
+    def compose(self):
+        with Vertical(id="ms-box"):
+            yield Label(plain(self.title_text), classes="heading")
+            if self.subtitle_text:
+                yield Static(plain(self.subtitle_text), id="ms-sub", markup=False)
+            yield SelectionList[str](*[(plain(label), key, checked) for key, label, checked in self.items], id="ms-list")
+            yield Static("↑↓ 移动    空格 勾选/取消    Enter 确认    Esc 取消", id="ms-hint")
+
+    def on_mount(self):
+        self.query_one("#ms-list", SelectionList).focus()
+
+    def action_apply(self):
+        selected = list(self.query_one("#ms-list", SelectionList).selected)
+        if not selected and not self.allow_empty:
+            self.notify("请至少勾选一项。", severity="warning")
+            return
+        self.dismiss(selected)
+
+    def action_cancel(self):
+        self.dismiss(None)
+
+
+class TrashModal(ModalScreen[bool]):
+    """Interactive trash browser (`/trash`): `↑↓` select a deleted room, `Enter` restores it."""
+
+    BINDINGS = [("escape", "close", "返回")]
+    DEFAULT_CSS = """
+    TrashModal { align: center middle; }
+    #tr-box { width: 78; max-width: 94%; height: auto; max-height: 88%;
+              background: $surface; border: solid $panel; padding: 1 2; }
+    #tr-list { height: auto; max-height: 18; border: none; background: $background; margin: 1 0; }
+    #tr-status { color: $warning; height: auto; }
+    #tr-hint { color: $text-muted; margin-top: 1; }
+    """
+
+    def __init__(self, client):
+        super().__init__()
+        self.client = client
+        self.rows: list[dict[str, Any]] = []
+        self.changed = False
+
+    def compose(self):
+        with Vertical(id="tr-box"):
+            yield Label("回收站", classes="heading")
+            yield Static("选择已删除的会话并按 Enter 立即恢复。", markup=False)
+            yield OptionList(id="tr-list", compact=True)
+            yield Static("", id="tr-status", markup=False)
+            yield Static("↑↓ 选择    Enter 恢复会话    Esc 返回", id="tr-hint")
+
+    def on_mount(self):
+        self.query_one("#tr-list", OptionList).focus()
+        self.reload()
+
+    @work(exclusive=True, group="tr-load")
+    async def reload(self):
+        try:
+            payload = await asyncio.to_thread(self.client.call, "/api/rooms")
+            self.rows = list(payload.get("trash") or [])
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#tr-status", Static).update(plain(error))
+            return
+        if not self.is_mounted:
+            return
+        ol = self.query_one("#tr-list", OptionList)
+        opts = [
+            Option(Text.assemble((plain(row.get("title") or "未命名"), "bold"), f"  ({row.get('id', '')})"), id=str(row.get("id") or ""))
+            for row in self.rows if row.get("id")
+        ]
+        ol.set_options(opts or [Option("回收站为空。", disabled=True)])
+        if opts:
+            ol.highlighted = 0
+        ol.focus()
+
+    @on(OptionList.OptionSelected, "#tr-list")
+    @work(group="tr-restore")
+    async def restore(self, event):
+        tid = str(event.option_id or "")
+        if not tid:
+            return
+        try:
+            res = await asyncio.to_thread(self.client.call, "/api/trash/restore", {"id": tid})
+            if not res.get("ok"):
+                self.query_one("#tr-status", Static).update(plain(res.get("error") or "恢复失败"))
+                return
+            self.changed = True
+            self.query_one("#tr-status", Static).update(f"已恢复会话：{tid}")
+            self.reload()
+        except CliError as error:
+            self.query_one("#tr-status", Static).update(plain(error))
+
+    def action_close(self):
+        self.dismiss(self.changed)
+
+
+class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
+    """Interactive local CLI/ACP harness scanner & connector (`/scan`, `/connect`)."""
+
+    BINDINGS = [("escape", "close", "返回"), ("r", "rescan", "重新扫描")]
+    DEFAULT_CSS = """
+    ScanConnectModal { align: center middle; }
+    #scn-box { width: 80; max-width: 94%; height: auto; max-height: 88%;
+               background: $surface; border: solid $panel; padding: 1 2; }
+    #scn-list { height: auto; max-height: 16; border: none; background: $background; margin: 1 0; }
+    #scn-status { color: $warning; height: auto; }
+    #scn-hint { color: $text-muted; margin-top: 1; }
+    """
+
+    def __init__(self, detected: list[dict[str, Any]], *, rescan_cb=None):
+        super().__init__()
+        self.detected: list[dict[str, Any]] = []
+        self.rescan_cb = rescan_cb
+        self._text = ""
+        self._set_detected(detected)
+
+    def _set_detected(self, raw: list[dict[str, Any]]):
+        items: list[dict[str, Any]] = []
+        lines: list[str] = []
+        for item in raw:
+            options = item.get("options") or []
+            modes = ["cli"] if any(m in CLI_VIAS for m in options) else []
+            if "acp" in options:
+                modes.append("acp")
+            if modes:
+                items.append({"id": str(item["id"]), "label": str(item.get("label") or item["id"]), "modes": modes})
+                lines.append(f"{item['id']}  ·  {item.get('label') or item['id']}  ·  {' / '.join(modes)}")
+        self.detected = items
+        self._text = "\n".join(lines) if lines else "没有发现可直连的本机 CLI 或 ACP 程序。"
+
+    @property
+    def text(self) -> str:
+        return self._text
+
+    def compose(self):
+        with Vertical(id="scn-box"):
+            yield Label("本机接入 · CLI / ACP Harness", classes="heading")
+            yield Static("按 ↑↓ 选择检测到的本机程序，按 Enter 立即接入并检查。", markup=False)
+            yield OptionList(id="scn-list", compact=True)
+            yield Static("", id="scn-status", markup=False)
+            yield Static("↑↓ 选择    Enter 接入    r 重新扫描    Esc 返回", id="scn-hint")
+
+    def on_mount(self):
+        self._render_list()
+
+    def _render_list(self):
+        ol = self.query_one("#scn-list", OptionList)
+        opts = [
+            Option(
+                Text.assemble((plain(row["label"]), "bold"), f"  ({row['id']})  ·  {' / '.join(row['modes'])}"),
+                id=row["id"],
+            )
+            for row in self.detected
+        ]
+        ol.set_options(opts or [Option("没有发现可直连的本机 CLI 或 ACP 程序。", disabled=True)])
+        if opts:
+            ol.highlighted = 0
+        ol.focus()
+
+    @on(OptionList.OptionSelected, "#scn-list")
+    def pick_harness(self, event):
+        hid = str(event.option_id or "")
+        row = next((r for r in self.detected if r["id"] == hid), None)
+        if not row:
+            return
+        if len(row["modes"]) == 1:
+            self.dismiss({"id": row["id"], "via": row["modes"][0]})
+            return
+        def _picked_via(via: str | None) -> None:
+            if via:
+                self.dismiss({"id": row["id"], "via": via})
+            else:
+                self.query_one("#scn-list", OptionList).focus()
+        self.app.push_screen(
+            ChoicePickerModal(
+                f"选择接入方式 · {row['label']}",
+                [("cli", "原生命令行 (cli)", "直接驱动命令行客户端"), ("acp", "ACP 协议 (acp)", "通过 Agent Client Protocol 接入")],
+            ),
+            _picked_via,
+        )
+
+    @work(group="scn-rescan")
+    async def action_rescan(self):
+        if not self.rescan_cb:
+            return
+        self.query_one("#scn-status", Static).update("正在重新扫描本机 Harness…")
+        try:
+            res = await self.rescan_cb()
+            self._set_detected(list((res or {}).get("detected") or []))
+            if self.is_mounted:
+                self._render_list()
+                self.query_one("#scn-status", Static).update(f"扫描完成，发现 {len(self.detected)} 个可接入程序。")
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#scn-status", Static).update(plain(error))
+
+    def action_close(self):
+        self.dismiss(None)
+
+
+class AgentsModal(ModalScreen[dict[str, str] | None]):
+    """Interactive contacts viewer (`/agents`): select a contact to invite or manage."""
+
+    BINDINGS = [("escape", "close", "返回")]
+    DEFAULT_CSS = """
+    AgentsModal { align: center middle; }
+    #ag-box { width: 80; max-width: 94%; height: auto; max-height: 88%;
+              background: $surface; border: solid $panel; padding: 1 2; }
+    #ag-list { height: auto; max-height: 18; border: none; background: $background; margin: 1 0; }
+    #ag-hint { color: $text-muted; margin-top: 1; }
+    """
+
+    def __init__(self, agents: list[dict[str, Any]], *, in_room: bool = False, participants: list[str] | None = None):
+        super().__init__()
+        self.agents = agents
+        self.in_room = in_room
+        self.participants = set(participants or [])
+
+    @property
+    def text(self) -> str:
+        return "\n".join(
+            f"{a.get('id')}  ·  {a.get('label')}  ·  {'启用' if a.get('enabled') else '未启用'}"
+            for a in self.agents
+        ) or "没有已配置的联系人。"
+
+    def compose(self):
+        with Vertical(id="ag-box"):
+            yield Label("联系人列表", classes="heading")
+            yield Static("按 ↑↓ 选择联系人，按 Enter 邀请进会话或管理外部接入。", markup=False)
+            opts: list[Option] = []
+            for a in self.agents:
+                aid = str(a.get("id") or "")
+                label = plain(a.get("label") or aid)
+                st = "已在当前会话" if aid in self.participants else ("启用" if a.get("enabled") else "未启用")
+                kind = "人类" if a.get("kind") == "user" else "Agent"
+                opts.append(Option(Text.assemble((label, "bold"), f"  ({aid})  ·  {kind}  ·  {st}"), id=f"agent:{aid}"))
+            opts.append(Option(Text("+ 添加新联系人 (/contact-add)", style="bold cyan"), id="act:add"))
+            opts.append(Option(Text("⚙ 打开外部 Agent 接入向导 (/contacts)", style="bold cyan"), id="act:wizard"))
+            yield OptionList(*opts, id="ag-list", compact=True)
+            yield Static("↑↓ 选择    Enter 操作    Esc 返回", id="ag-hint")
+
+    def on_mount(self):
+        ol = self.query_one("#ag-list", OptionList)
+        ol.highlighted = 0
+        ol.focus()
+
+    @on(OptionList.OptionSelected, "#ag-list")
+    def selected(self, event):
+        oid = str(event.option_id or "")
+        if oid == "act:add":
+            self.dismiss({"action": "add"})
+            return
+        if oid == "act:wizard":
+            self.dismiss({"action": "wizard"})
+            return
+        if not oid.startswith("agent:"):
+            return
+        aid = oid[6:]
+        row = next((a for a in self.agents if str(a.get("id")) == aid), None)
+        if not row:
+            return
+        actions: list[tuple[str, str, str]] = []
+        if self.in_room and row.get("enabled") and aid not in self.participants:
+            actions.append(("invite", "邀请加入当前会话", f"将 {row.get('label') or aid} 拉入当前房间"))
+        actions.append(("wizard", "管理外部接入 / 探针测试", "打开外部 Agent 5 阶段接入向导"))
+        if len(actions) == 1:
+            self.dismiss({"action": actions[0][0], "id": aid})
+            return
+        def _picked_agent_act(act: str | None) -> None:
+            if act:
+                self.dismiss({"action": act, "id": aid})
+            else:
+                self.query_one("#ag-list", OptionList).focus()
+        self.app.push_screen(
+            ChoicePickerModal(f"操作联系人 · {row.get('label') or aid}", actions),
+            _picked_agent_act,
+        )
+
+    def action_close(self):
+        self.dismiss(None)
+
+
+class BoardTodoModal(ModalScreen):
+    """Interactive room board manager (`/done`, `/undone`, `/board-del`): toggle done or delete items without typing IDs."""
+
+    BINDINGS = [
+        ("escape", "close", "返回"),
+        ("space", "toggle_current", "切换完成"),
+        ("d", "delete_current", "删除条目"),
+        ("a", "add_todo", "新增待办"),
+    ]
+    DEFAULT_CSS = """
+    BoardTodoModal { align: center middle; }
+    #bt-box { width: 80; max-width: 94%; height: auto; max-height: 88%;
+              background: $surface; border: solid $panel; padding: 1 2; }
+    #bt-list { height: auto; max-height: 18; border: none; background: $background; margin: 1 0; }
+    #bt-status { color: $warning; height: auto; }
+    #bt-hint { color: $text-muted; margin-top: 1; }
+    """
+
+    def __init__(self, client, room_id: str, board: list[dict[str, Any]], *, mode: str = "done"):
+        super().__init__()
+        self.client = client
+        self.room_id = room_id
+        self.board = [dict(r) for r in board]
+        self.mode = mode  # "done" | "undone" | "del"
+
+    def compose(self):
+        title = {"done": "看板待办 · 标记完成", "undone": "看板待办 · 取消完成", "del": "看板条目 · 删除"}[self.mode]
+        with Vertical(id="bt-box"):
+            yield Label(title, classes="heading")
+            yield OptionList(id="bt-list", compact=True)
+            yield Static("", id="bt-status", markup=False)
+            yield Static("↑↓ 选择    Enter/空格 执行    d 删除    a 新增待办    Esc 返回", id="bt-hint")
+
+    def on_mount(self):
+        self._render_list()
+
+    def _visible_rows(self) -> list[dict[str, Any]]:
+        if self.mode == "done":
+            return [r for r in self.board if r.get("kind") == "todo" and not r.get("done")] + [
+                r for r in self.board if r.get("kind") == "todo" and r.get("done")
+            ]
+        if self.mode == "undone":
+            return [r for r in self.board if r.get("kind") == "todo" and r.get("done")] + [
+                r for r in self.board if r.get("kind") == "todo" and not r.get("done")
+            ]
+        return list(self.board)
+
+    def _render_list(self, preserve_id: int | None = None):
+        ol = self.query_one("#bt-list", OptionList)
+        rows = self._visible_rows()
+        opts: list[Option] = []
+        for r in rows:
+            rid = int(r.get("id") or 0)
+            if r.get("kind") == "todo":
+                mark = "[x] " if r.get("done") else "[ ] "
+            else:
+                mark = "公告 "
+            opts.append(Option(Text.assemble((mark, "bold"), f"#{rid}  {plain(r.get('text') or '')}"), id=str(rid)))
+        ol.set_options(opts or [Option("当前没有可操作的看板条目（按 a 可新增待办）。", disabled=True)])
+        if opts:
+            idx = next((i for i, o in enumerate(opts) if o.id == str(preserve_id)), 0)
+            ol.highlighted = idx
+        ol.focus()
+
+    def _highlighted_row(self) -> dict[str, Any] | None:
+        opt = self.query_one("#bt-list", OptionList).highlighted_option
+        if not opt or not opt.id:
+            return None
+        rid = int(opt.id)
+        return next((r for r in self.board if int(r.get("id") or 0) == rid), None)
+
+    @on(OptionList.OptionSelected, "#bt-list")
+    def on_enter(self):
+        if self.mode == "del":
+            self.action_delete_current()
+        else:
+            self.action_toggle_current()
+
+    def action_toggle_current(self):
+        row = self._highlighted_row()
+        if not row:
+            return
+        if row.get("kind") != "todo":
+            self.query_one("#bt-status", Static).update("公告条目不能标记完成，按 d 可删除。")
+            return
+        op = "undone" if row.get("done") else "done"
+        self._apply_board_op(op, int(row["id"]))
+
+    def action_delete_current(self):
+        row = self._highlighted_row()
+        if not row:
+            return
+        self._apply_board_op("del", int(row["id"]))
+
+    def action_add_todo(self):
+        def submitted(text: str | None):
+            if text:
+                self._add_todo_item(text)
+            else:
+                self.query_one("#bt-list", OptionList).focus()
+        self.app.push_screen(TextPromptModal("新增看板待办", placeholder="输入待办内容"), submitted)
+
+    @work(group="bt-op")
+    async def _apply_board_op(self, op: str, rid: int):
+        try:
+            await asyncio.to_thread(self.client.call, room_path(self.room_id, "board"), {"op": op, "id": rid})
+            state = await asyncio.to_thread(self.client.call, room_path(self.room_id, "state"))
+            self.board = [dict(r) for r in (state.get("board") or [])]
+            if self.is_mounted:
+                self.query_one("#bt-status", Static).update(f"已更新条目 #{rid}。")
+                self._render_list(preserve_id=rid)
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#bt-status", Static).update(plain(error))
+
+    @work(group="bt-op")
+    async def _add_todo_item(self, text: str):
+        try:
+            await asyncio.to_thread(self.client.call, room_path(self.room_id, "board"), {"op": "add", "kind": "todo", "text": text})
+            state = await asyncio.to_thread(self.client.call, room_path(self.room_id, "state"))
+            self.board = [dict(r) for r in (state.get("board") or [])]
+            if self.is_mounted:
+                self.query_one("#bt-status", Static).update("已添加待办。")
+                self._render_list()
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#bt-status", Static).update(plain(error))
+
+    def action_close(self):
+        self.dismiss(True)
+
+
+_PERM_DEFS: list[tuple[str, str, str]] = [
+    ("read", "阅读会话 (read)", "查看聊天记录与上下文"),
+    ("post", "公开发言 (post)", "向会话发送回复消息"),
+    ("trigger", "响应唤醒 (trigger)", "被 @ 或自由讨论规则触发回复"),
+    ("board", "修改看板 (board)", "新增或更新待办与公告"),
+    ("files", "读写文件 (files)", "访问和读取项目工作区文件"),
+    ("work", "干活执行 (work)", "允许运行工具与修改代码"),
+]
+
+
+class PermissionsModal(ModalScreen):
+    """Interactive per-member permission matrix (`/perm`): `← →` switch member, `↑↓` pick perm, `Space/Enter` toggle."""
+
+    BINDINGS = [
+        ("escape", "close", "返回"),
+        ("left", "prev_member", "上一成员"),
+        ("right", "next_member", "下一成员"),
+        ("space", "toggle_current", "开关权限"),
+    ]
+    DEFAULT_CSS = """
+    PermissionsModal { align: center middle; }
+    #pm-box { width: 80; max-width: 94%; height: auto; max-height: 88%;
+              background: $surface; border: solid $panel; padding: 1 2; }
+    #pm-tabs { height: auto; margin: 1 0; }
+    #pm-tabs Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1;
+                      background: $surface; color: $text-muted; }
+    #pm-tabs Button.active { background: $primary 22%; color: $text; text-style: bold; }
+    #pm-list { height: auto; max-height: 10; border: none; background: $background; }
+    #pm-status { color: $warning; height: auto; margin-top: 1; }
+    #pm-hint { color: $text-muted; margin-top: 1; }
+    """
+
+    def __init__(self, client, room_id: str, participants: list[str], permissions: dict[str, dict[str, Any]], *, initial_member: str = ""):
+        super().__init__()
+        self.client = client
+        self.room_id = room_id
+        self.participants = list(participants)
+        self.permissions = {pid: dict(permissions.get(pid) or {}) for pid in self.participants}
+        self.member = initial_member if initial_member in self.participants else (self.participants[0] if self.participants else "")
+        self.busy = False
+
+    def compose(self):
+        with Vertical(id="pm-box"):
+            yield Label("会话成员权限设置", classes="heading")
+            with Horizontal(id="pm-tabs"):
+                for i, pid in enumerate(self.participants):
+                    yield Button(f"@{pid}", id=f"pm-tab-{i}", compact=True)
+            yield OptionList(id="pm-list", compact=True)
+            yield Static("", id="pm-status", markup=False)
+            yield Static("← → 切换成员    ↑↓ 选择权限项    Enter / 空格 即时开关    Esc 返回", id="pm-hint")
+
+    def on_mount(self):
+        self._render_member()
+
+    def _render_member(self, preserve_key: str = ""):
+        for i, pid in enumerate(self.participants):
+            with suppress(Exception):
+                self.query_one(f"#pm-tab-{i}", Button).set_class(pid == self.member, "active")
+        ol = self.query_one("#pm-list", OptionList)
+        if not self.member:
+            ol.set_options([Option("当前会话暂无成员。", disabled=True)])
+            ol.focus()
+            return
+        cfg = self.permissions.get(self.member) or {}
+        opts = []
+        for key, label, desc in _PERM_DEFS:
+            on_flag = bool(cfg.get(key))
+            opts.append(Option(
+                Text.assemble(("✓ " if on_flag else "✗ ", "bold green" if on_flag else "dim"), (f"{label:<22}", "bold"), f"  ·  {desc}"),
+                id=key,
+            ))
+        ol.set_options(opts)
+        idx = next((i for i, o in enumerate(opts) if o.id == preserve_key), 0)
+        ol.highlighted = idx
+        ol.focus()
+
+    def action_prev_member(self):
+        if len(self.participants) > 1:
+            self.member = self.participants[(self.participants.index(self.member) - 1) % len(self.participants)]
+            self._render_member()
+
+    def action_next_member(self):
+        if len(self.participants) > 1:
+            self.member = self.participants[(self.participants.index(self.member) + 1) % len(self.participants)]
+            self._render_member()
+
+    @on(Button.Pressed)
+    def on_tab_pressed(self, event):
+        bid = str(event.button.id or "")
+        if bid.startswith("pm-tab-"):
+            idx = int(bid[len("pm-tab-"):])
+            if 0 <= idx < len(self.participants):
+                self.member = self.participants[idx]
+                self._render_member()
+
+    @on(OptionList.OptionSelected, "#pm-list")
+    def on_select_perm(self, event):
+        if event.option_id:
+            self._toggle_perm(str(event.option_id))
+
+    def action_toggle_current(self):
+        opt = self.query_one("#pm-list", OptionList).highlighted_option
+        if opt and opt.id:
+            self._toggle_perm(str(opt.id))
+
+    @work(group="pm-save")
+    async def _toggle_perm(self, key: str):
+        if self.busy or not self.member:
+            return
+        self.busy = True
+        member = self.member
+        cfg = self.permissions.setdefault(member, {"read": True, "post": True, "trigger": True})
+        new_val = not bool(cfg.get(key))
+        cfg[key] = new_val
+        try:
+            await asyncio.to_thread(
+                self.client.call,
+                room_path(self.room_id, "members"),
+                {"participants": list(self.participants), "permissions": self.permissions},
+            )
+            if self.is_mounted:
+                self.query_one("#pm-status", Static).update(f"已更新 @{member} · {key} → {'开启' if new_val else '关闭'}")
+                self._render_member(preserve_key=key)
+        except CliError as error:
+            cfg[key] = not new_val
+            if self.is_mounted:
+                self.query_one("#pm-status", Static).update(plain(error))
+        finally:
+            self.busy = False
+
+    def action_close(self):
+        self.dismiss(True)
+
+
+class FriendsModal(ModalScreen):
+    """Interactive cloud friends, requests, and directed room invite center (`/friends`)."""
+
+    BINDINGS = [
+        ("escape", "close", "返回"),
+        ("left", "prev_tab", "上一页"),
+        ("right", "next_tab", "下一页"),
+    ]
+    TABS = ("friends", "requests", "add")
+    TAB_LABELS = {"friends": "好友列表", "requests": "待处理申请", "add": "添加好友"}
+    DEFAULT_CSS = """
+    FriendsModal { align: center middle; }
+    #fr-box { width: 84; max-width: 96%; height: 88%; max-height: 92%;
+              background: $surface; border: solid $panel; padding: 1 2; }
+    #fr-tabs { height: auto; margin: 1 0; }
+    #fr-tabs Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1;
+                      background: $surface; color: $text-muted; }
+    #fr-tabs Button.active { background: $primary 22%; color: $text; text-style: bold; }
+    #fr-summary { color: $text-muted; height: auto; margin-bottom: 1; }
+    #fr-list { height: 1fr; border: none; background: $background; }
+    #fr-add-pane { height: auto; }
+    #fr-add-pane Input { margin-bottom: 1; }
+    #fr-status { color: $warning; height: auto; margin-top: 1; }
+    #fr-hint { color: $text-muted; margin-top: 1; }
+    """
+
+    def __init__(self, client, *, room_id: str = "", initial_tab: str = "friends"):
+        super().__init__()
+        self.client = client
+        self.room_id = room_id
+        self.tab = initial_tab if initial_tab in self.TABS else "friends"
+        self.friends: list[dict[str, Any]] = []
+        self.incoming: list[dict[str, Any]] = []
+        self.outgoing: list[dict[str, Any]] = []
+
+    def compose(self):
+        with Vertical(id="fr-box"):
+            yield Label("云账号好友与定向邀请", classes="heading")
+            with Horizontal(id="fr-tabs"):
+                for tid in self.TABS:
+                    yield Button(self.TAB_LABELS[tid], id=f"fr-tab-{tid}", compact=True)
+            yield Static("正在加载好友数据…", id="fr-summary", markup=False)
+            yield OptionList(id="fr-list", compact=True)
+            with Vertical(id="fr-add-pane"):
+                yield Input(placeholder="对方的用户名 (@handle) 或账号 ID", id="fr-target")
+                yield Input(placeholder="附言（可选）", id="fr-msg")
+                yield Button("发送好友申请", id="fr-send-req", variant="primary", compact=True)
+            yield Static("", id="fr-status", markup=False)
+            yield Static("← → 切分页    ↑↓ 选条目    Enter 操作    Esc 返回", id="fr-hint")
+
+    def on_mount(self):
+        self._sync_tabs()
+        self.reload()
+
+    def _sync_tabs(self):
+        for tid in self.TABS:
+            self.query_one(f"#fr-tab-{tid}", Button).set_class(self.tab == tid, "active")
+        is_add = self.tab == "add"
+        self.query_one("#fr-list").display = not is_add
+        self.query_one("#fr-add-pane").display = is_add
+        if is_add:
+            self.query_one("#fr-summary", Static).update("输入对方用户名或账号 ID 发送好友申请。")
+            self.query_one("#fr-target", Input).focus()
+        else:
+            self._render_list()
+
+    def action_prev_tab(self):
+        if isinstance(self.focused, Input):
+            return
+        self.tab = self.TABS[(self.TABS.index(self.tab) - 1) % len(self.TABS)]
+        self._sync_tabs()
+
+    def action_next_tab(self):
+        if isinstance(self.focused, Input):
+            return
+        self.tab = self.TABS[(self.TABS.index(self.tab) + 1) % len(self.TABS)]
+        self._sync_tabs()
+
+    @on(Button.Pressed, "#fr-tab-friends, #fr-tab-requests, #fr-tab-add")
+    def on_tab_click(self, event):
+        self.tab = event.button.id[len("fr-tab-"):]
+        self._sync_tabs()
+
+    @work(exclusive=True, group="fr-load")
+    async def reload(self):
+        try:
+            res = await asyncio.to_thread(self.client.call, "/api/social/friends")
+            self.friends = list(res.get("friends") or [])
+            self.incoming = list(res.get("incoming_requests") or [])
+            self.outgoing = list(res.get("outgoing_requests") or [])
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#fr-status", Static).update(plain(error))
+            return
+        if self.is_mounted and self.tab != "add":
+            self._render_list()
+
+    def _render_list(self):
+        ol = self.query_one("#fr-list", OptionList)
+        opts: list[Option] = []
+        if self.tab == "friends":
+            self.query_one("#fr-summary", Static).update(
+                f"好友 {len(self.friends)} 位 · 待处理申请 {len(self.incoming)} 条 · 已发出 {len(self.outgoing)} 条"
+            )
+            for f in self.friends:
+                name = plain(f.get("display_name") or f.get("handle") or f.get("account_id") or "")
+                handle = plain(f.get("handle") or f.get("account_id") or "")
+                opts.append(Option(Text.assemble((name, "bold"), f"  (@{handle})"), id=f"friend:{handle}"))
+            ol.set_options(opts or [Option("暂无好友，按 → 切到「添加好友」发送申请。", disabled=True)])
+        else:
+            self.query_one("#fr-summary", Static).update(
+                f"待处理好友申请 {len(self.incoming)} 条 · 选中后按 Enter 同意或拒绝"
+            )
+            for req in self.incoming:
+                rid = str(req.get("id") or "")
+                who = plain(req.get("display_name") or req.get("handle") or req.get("from_account") or "")
+                msg = plain(req.get("message") or "")
+                opts.append(Option(Text.assemble((who, "bold"), f"  ·  {msg or '请求添加好友'}"), id=f"req:{rid}"))
+            ol.set_options(opts or [Option("当前没有待处理的好友申请。", disabled=True)])
+        if opts:
+            ol.highlighted = 0
+        ol.focus()
+
+    @on(OptionList.OptionSelected, "#fr-list")
+    def on_list_enter(self, event):
+        oid = str(event.option_id or "")
+        if oid.startswith("friend:"):
+            target = oid[7:]
+            actions: list[tuple[str, str, str]] = []
+            if self.room_id:
+                actions.append(("invite", "定向邀请加入当前会话", f"创建账号绑定邀请（会话 {self.room_id}）"))
+            actions.append(("remove", "移除好友", "解除双方好友关系"))
+            actions.append(("block", "拉黑该用户", "拉黑后无法收到对方申请与邀请"))
+
+            def on_act(act: str | None):
+                if act:
+                    self._friend_action(act, target)
+                else:
+                    self.query_one("#fr-list", OptionList).focus()
+
+            self.app.push_screen(ChoicePickerModal(f"好友操作 · @{target}", actions), on_act)
+        elif oid.startswith("req:"):
+            rid = oid[4:]
+            def _on_req_act(act: str | None) -> None:
+                if act:
+                    self._req_action(act, rid)
+                else:
+                    self.query_one("#fr-list", OptionList).focus()
+            self.app.push_screen(
+                ChoicePickerModal(
+                    "处理好友申请",
+                    [("accept", "同意申请", "成为好友并允许定向邀请"), ("reject", "拒绝申请", "拒绝此条申请")],
+                ),
+                _on_req_act,
+            )
+
+    @on(Button.Pressed, "#fr-send-req")
+    @on(Input.Submitted, "#fr-target")
+    @on(Input.Submitted, "#fr-msg")
+    @work(group="fr-op")
+    async def send_request(self):
+        target = self.query_one("#fr-target", Input).value.strip().lstrip("@")
+        msg = self.query_one("#fr-msg", Input).value.strip()
+        if not target:
+            self.query_one("#fr-status", Static).update("请先输入对方用户名或账号 ID。")
+            return
+        try:
+            res = await asyncio.to_thread(self.client.call, "/api/social/friends/request", {"target": target, "message": msg})
+            self.query_one("#fr-target", Input).clear()
+            self.query_one("#fr-msg", Input).clear()
+            self.query_one("#fr-status", Static).update(f"已发送好友申请（ID: {res.get('request_id', '')}）。")
+            self.reload()
+        except CliError as error:
+            self.query_one("#fr-status", Static).update(plain(error))
+
+    @work(group="fr-op")
+    async def _req_action(self, act: str, rid: str):
+        try:
+            await asyncio.to_thread(self.client.call, f"/api/social/friends/{act}", {"request_id": rid})
+            self.query_one("#fr-status", Static).update("已同意好友申请。" if act == "accept" else "已拒绝好友申请。")
+            self.reload()
+        except CliError as error:
+            self.query_one("#fr-status", Static).update(plain(error))
+
+    @work(group="fr-op")
+    async def _friend_action(self, act: str, target: str):
+        try:
+            if act == "invite":
+                res = await asyncio.to_thread(self.client.call, "/api/social/invites/create", {"room": self.room_id, "target": target})
+                self.query_one("#fr-status", Static).update(
+                    f"已创建定向邀请 · 邀请码：{res.get('code', '')} · 受邀账号：{res.get('to_account', target)}"
+                )
+            elif act == "remove":
+                await asyncio.to_thread(self.client.call, "/api/social/friends/remove", {"target": target})
+                self.query_one("#fr-status", Static).update(f"已移除好友 @{target}。")
+                self.reload()
+            elif act == "block":
+                await asyncio.to_thread(self.client.call, "/api/social/blocks/add", {"target": target})
+                self.query_one("#fr-status", Static).update(f"已拉黑 @{target}。")
+                self.reload()
+        except CliError as error:
+            self.query_one("#fr-status", Static).update(plain(error))
+
+    def action_close(self):
+        self.dismiss()
+
+
+class RoutingModal(ModalScreen[dict[str, Any] | None]):
+    """Interactive reply-routing & backup selector (`/routing`)."""
+
+    BINDINGS = [("escape", "cancel", "取消")]
+    DEFAULT_CSS = """
+    RoutingModal { align: center middle; }
+    #rt-box { width: 76; max-width: 94%; height: auto; max-height: 88%;
+              background: $surface; border: solid $panel; padding: 1 2; }
+    #rt-list { height: auto; max-height: 12; border: none; background: $background; margin: 1 0; }
+    #rt-hint { color: $text-muted; }
+    """
+
+    def __init__(self, participants: list[str], labels: dict[str, str], current: dict[str, Any]):
+        super().__init__()
+        self.participants = participants
+        self.labels = labels
+        self.current = current or {}
+
+    def compose(self):
+        cur_mode = str(self.current.get("mode") or "free")
+        lead = str(self.current.get("lead") or "")
+        backups = list(self.current.get("backups") or [])
+        summary = f"当前模式：{cur_mode}" + (f" · 主答 @{lead}" if lead else "") + (f" · 替补 {', '.join(backups)}" if backups else "")
+        with Vertical(id="rt-box"):
+            yield Label("回复模式与本机替补 (/routing)", classes="heading")
+            yield Static(plain(summary), markup=False)
+            yield OptionList(
+                Option(Text.assemble(("● " if cur_mode == "free" else "○ ") + "自由讨论 (free)", "bold"), id="free"),
+                Option(Text.assemble(("● " if cur_mode == "named" else "○ ") + "点名才答 (named)", "bold"), id="named"),
+                Option(Text.assemble(("● " if cur_mode == "lead" else "○ ") + "主答领衔 + 替补 (lead)", "bold"), id="lead"),
+                id="rt-list",
+                compact=True,
+            )
+            yield Static("↑↓ 选择模式    Enter 确认（选 lead 将继续选主答与替补）    Esc 取消", id="rt-hint")
+
+    def on_mount(self):
+        ol = self.query_one("#rt-list", OptionList)
+        ol.highlighted = 0
+        ol.focus()
+
+    @on(OptionList.OptionSelected, "#rt-list")
+    def picked_mode(self, event):
+        mode = str(event.option_id or "")
+        if mode in ("free", "named"):
+            self.dismiss({"mode": mode, "lead": "", "backups": []})
+            return
+        if mode == "lead":
+            if not self.participants:
+                self.notify("当前会话暂无可选主答成员。", severity="warning")
+                return
+            member_opts = [(pid, f"@{pid}", self.labels.get(pid, "")) for pid in self.participants]
+
+            def on_lead(lead: str | None):
+                if not lead:
+                    self.query_one("#rt-list", OptionList).focus()
+                    return
+                others = [p for p in self.participants if p != lead]
+                if not others:
+                    self.dismiss({"mode": "lead", "lead": lead, "backups": []})
+                    return
+                cur_backups = set(self.current.get("backups") or [])
+                def _on_bks(bks: list[str] | None) -> None:
+                    if bks is not None:
+                        self.dismiss({"mode": "lead", "lead": lead, "backups": list(bks)})
+                    else:
+                        self.query_one("#rt-list", OptionList).focus()
+                self.app.push_screen(
+                    MultiSelectPickerModal(
+                        f"选择本机讨论替补（主答：@{lead}）",
+                        [(p, f"@{p}  {self.labels.get(p, '')}".strip(), p in cur_backups) for p in others],
+                        subtitle="可选 0 位或多位替补，按空格勾选、Enter 保存。",
+                        allow_empty=True,
+                    ),
+                    _on_bks,
+                )
+
+            self.app.push_screen(
+                ChoicePickerModal("选择主答成员", member_opts, initial_id=str(self.current.get("lead") or "")),
+                on_lead,
+            )
+
+    def action_cancel(self):
+        self.dismiss(None)
+
+
+class SemanticModal(ModalScreen):
+    """Interactive local topic-routing configurator (`/semantic`)."""
+
+    BINDINGS = [("escape", "close", "返回")]
+    DEFAULT_CSS = """
+    SemanticModal { align: center middle; }
+    #sm-box { width: 82; max-width: 94%; height: auto; max-height: 88%;
+              background: $surface; border: solid $panel; padding: 1 2; }
+    #sm-summary { color: $text-muted; height: auto; margin-bottom: 1; }
+    #sm-list { height: auto; max-height: 16; border: none; background: $background; }
+    #sm-status { color: $warning; height: auto; margin-top: 1; }
+    #sm-hint { color: $text-muted; margin-top: 1; }
+    """
+
+    def __init__(self, client, room_id: str, participants: list[str], labels: dict[str, str]):
+        super().__init__()
+        self.client = client
+        self.room_id = room_id
+        self.participants = list(participants)
+        self.labels = labels
+        self.mode = "off"
+        self.topics: dict[str, str] = {}
+        self.owners: dict[str, str] = {}
+        self.stats: dict[str, Any] = {}
+
+    def compose(self):
+        with Vertical(id="sm-box"):
+            yield Label("本地话题选人建议 (/semantic)", classes="heading")
+            yield Static("正在读取话题选人配置…", id="sm-summary", markup=False)
+            yield OptionList(id="sm-list", compact=True)
+            yield Static("", id="sm-status", markup=False)
+            yield Static("↑↓ 选择模式或话题    Enter 切换/指派成员    Esc 返回", id="sm-hint")
+
+    def on_mount(self):
+        self.query_one("#sm-list", OptionList).focus()
+        self.reload()
+
+    @work(exclusive=True, group="sm-load")
+    async def reload(self, preserve_id: str = ""):
+        try:
+            res = await asyncio.to_thread(self.client.call, room_path(self.room_id, "dispatch/semantic"), {})
+            self.mode = str(res.get("mode") or "off")
+            self.topics = dict(res.get("topics") or {})
+            self.owners = dict(res.get("owners") or {})
+            self.stats = dict(res.get("stats") or {})
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#sm-status", Static).update(plain(error))
+            return
+        if self.is_mounted:
+            self._render_view(preserve_id=preserve_id)
+
+    def _render_view(self, preserve_id: str = ""):
+        mode_zh = {"off": "关闭", "shadow": "仅对比", "suggest": "发送前建议"}.get(self.mode, self.mode)
+        self.query_one("#sm-summary", Static).update(
+            f"当前模式：{mode_zh}（仅自由讨论 · 不自动改派）\n"
+            f"本轮已对比 {self.stats.get('evaluated', 0)} 条，建议 {self.stats.get('suggested', 0)} 条，与手选一致 {self.stats.get('agreed', 0)}/{self.stats.get('manual', 0)}"
+        )
+        opts: list[Option] = [
+            Option(Text.assemble(("● " if self.mode == "off" else "○ ") + "模式：关闭并清空分工 (off)", "bold"), id="mode:off"),
+            Option(Text.assemble(("● " if self.mode == "shadow" else "○ ") + "模式：仅对比已发消息 (shadow)", "bold"), id="mode:shadow"),
+            Option(Text.assemble(("● " if self.mode == "suggest" else "○ ") + "模式：发送前给出建议 (suggest)", "bold"), id="mode:suggest"),
+        ]
+        for tk, tlabel in self.topics.items():
+            owner = self.owners.get(tk) or "未指定"
+            opts.append(Option(Text.assemble((f"话题 {tk} ({tlabel})", "bold"), f"  →  @{owner}" if owner != "未指定" else "  →  未指定"), id=f"topic:{tk}"))
+        ol = self.query_one("#sm-list", OptionList)
+        ol.set_options(opts)
+        idx = next((i for i, o in enumerate(opts) if o.id == preserve_id), 0)
+        ol.highlighted = idx
+        ol.focus()
+
+    @on(OptionList.OptionSelected, "#sm-list")
+    def on_pick(self, event):
+        oid = str(event.option_id or "")
+        if oid == "mode:off":
+            self._save({"mode": "off"}, oid)
+        elif oid in ("mode:shadow", "mode:suggest"):
+            target_mode = oid.split(":", 1)[1]
+            if not self.owners:
+                self.query_one("#sm-status", Static).update("请先为至少一个话题指定负责成员，再开启此模式。")
+                return
+            self._save({"mode": target_mode, "owners": dict(self.owners)}, oid)
+        elif oid.startswith("topic:"):
+            tk = oid[6:]
+            choices = [("", "不指定（清除）", "移除此话题负责人")] + [
+                (pid, f"@{pid}", self.labels.get(pid, "")) for pid in self.participants
+            ]
+
+            def picked_owner(val: str | None):
+                if val is None:
+                    self.query_one("#sm-list", OptionList).focus()
+                    return
+                new_owners = dict(self.owners)
+                if val:
+                    new_owners[tk] = val
+                else:
+                    new_owners.pop(tk, None)
+                self.owners = new_owners
+                next_mode = self.mode if self.mode in ("shadow", "suggest") else ("suggest" if new_owners else "off")
+                payload: dict[str, Any] = {"mode": next_mode} if next_mode == "off" else {"mode": next_mode, "owners": new_owners}
+                self._save(payload, oid)
+
+            self.app.push_screen(
+                ChoicePickerModal(f"指派话题「{self.topics.get(tk, tk)}」负责人", choices, initial_id=self.owners.get(tk, "")),
+                picked_owner,
+            )
+
+    @work(group="sm-save")
+    async def _save(self, payload: dict[str, Any], preserve_id: str):
+        try:
+            res = await asyncio.to_thread(self.client.call, room_path(self.room_id, "dispatch/semantic"), payload)
+            self.mode = str(res.get("mode") or "off")
+            self.topics = dict(res.get("topics") or self.topics)
+            self.owners = dict(res.get("owners") or {})
+            self.stats = dict(res.get("stats") or self.stats)
+            if self.is_mounted:
+                self.query_one("#sm-status", Static).update("已保存话题选人设置。")
+                self._render_view(preserve_id=preserve_id)
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#sm-status", Static).update(plain(error))
+
+    def action_close(self):
+        self.dismiss(True)
+
+
+class BranchModal(ModalScreen):
+    """Interactive task branch manager (`/branch`): switch, create, or merge branches without typing branch IDs."""
+
+    BINDINGS = [("escape", "close", "返回")]
+    DEFAULT_CSS = """
+    BranchModal { align: center middle; }
+    #br-box { width: 80; max-width: 94%; height: auto; max-height: 88%;
+              background: $surface; border: solid $panel; padding: 1 2; }
+    #br-list { height: auto; max-height: 16; border: none; background: $background; margin: 1 0; }
+    #br-status { color: $warning; height: auto; }
+    #br-hint { color: $text-muted; margin-top: 1; }
+    """
+
+    def __init__(self, client, room_id: str, branch_state: dict[str, Any]):
+        super().__init__()
+        self.client = client
+        self.room_id = room_id
+        self.branch_state: dict[str, Any] = dict(branch_state or {})
+
+    def compose(self):
+        with Vertical(id="br-box"):
+            yield Label("任务分支管理 (/branch)", classes="heading")
+            yield Static("", id="br-summary", markup=False)
+            yield OptionList(id="br-list", compact=True)
+            yield Static("", id="br-status", markup=False)
+            yield Static("↑↓ 选择分支或操作    Enter 切换/执行    Esc 返回", id="br-hint")
+
+    def on_mount(self):
+        self.query_one("#br-list", OptionList).focus()
+        self.reload()
+
+    @work(exclusive=True, group="br-load")
+    async def reload(self):
+        try:
+            res = await asyncio.to_thread(
+                self.client.call,
+                room_path(self.room_id, "dispatch/branch"),
+                {"op": "list", "active": self.branch_state.get("active", ""), "revision": self.branch_state.get("revision", 0)},
+            )
+            if isinstance(res, dict):
+                self.branch_state = res
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#br-status", Static).update(plain(error))
+            return
+        if self.is_mounted:
+            self._render_view()
+
+    def _render_view(self):
+        active = str(self.branch_state.get("active") or "")
+        items = list(self.branch_state.get("items") or [])
+        self.query_one("#br-summary", Static).update(f"当前所在分支：{active or '主线 (main)'}")
+        opts: list[Option] = [
+            Option(Text.assemble(("● " if not active else "○ ") + "主线 (main)", "bold" if not active else ""), id="switch:"),
+        ]
+        for b in items:
+            bid = str(b.get("id") or "")
+            name = plain(b.get("name") or bid)
+            opts.append(Option(Text.assemble(("● " if bid == active else "○ ") + name, "bold" if bid == active else "", f"  ({bid})"), id=f"switch:{bid}"))
+        opts.append(Option(Text("+ 新建任务分支", style="bold cyan"), id="act:create"))
+        if active:
+            opts.append(Option(Text("⤴ 合并当前分支到主线", style="bold green"), id="act:merge"))
+        ol = self.query_one("#br-list", OptionList)
+        ol.set_options(opts)
+        ol.highlighted = 0
+        ol.focus()
+
+    @on(OptionList.OptionSelected, "#br-list")
+    def on_pick(self, event):
+        oid = str(event.option_id or "")
+        if oid.startswith("switch:"):
+            target = oid[len("switch:"):]
+            self._branch_op({"op": "switch", "target": target})
+        elif oid == "act:create":
+            def _on_create(name: str | None) -> None:
+                if name:
+                    self._branch_op({"op": "create", "name": name})
+                else:
+                    self.query_one("#br-list", OptionList).focus()
+            self.app.push_screen(
+                TextPromptModal("新建任务分支", placeholder="输入分支名称，例如：修复登录兼容"),
+                _on_create,
+            )
+        elif oid == "act:merge":
+            def _on_merge(concl: str | None) -> None:
+                if concl:
+                    self._branch_op({"op": "merge", "conclusion": concl})
+                else:
+                    self.query_one("#br-list", OptionList).focus()
+            self.app.push_screen(
+                TextPromptModal("合并当前分支到主线", placeholder="输入公开结论摘要"),
+                _on_merge,
+            )
+
+    @work(group="br-op")
+    async def _branch_op(self, extra: dict[str, Any]):
+        payload = {
+            "active": self.branch_state.get("active", ""),
+            "revision": self.branch_state.get("revision", 0),
+            **extra,
+        }
+        try:
+            res = await asyncio.to_thread(self.client.call, room_path(self.room_id, "dispatch/branch"), payload)
+            if isinstance(res, dict):
+                self.branch_state = res
+            if self.is_mounted:
+                self.query_one("#br-status", Static).update(f"已更新分支 · 当前：{self.branch_state.get('active') or '主线'}")
+                self._render_view()
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#br-status", Static).update(plain(error))
+
+    def action_close(self):
+        self.dismiss(self.branch_state)
+
+
+class CheckModal(ModalScreen):
+    """Interactive verification baseline manager (`/check`): list, compare, or record without typing `|` delimiters."""
+
+    BINDINGS = [("escape", "close", "返回")]
+    DEFAULT_CSS = """
+    CheckModal { align: center middle; }
+    #ck-box { width: 82; max-width: 94%; height: auto; max-height: 88%;
+              background: $surface; border: solid $panel; padding: 1 2; }
+    #ck-list { height: auto; max-height: 16; border: none; background: $background; margin: 1 0; }
+    #ck-status { color: $warning; height: auto; }
+    #ck-hint { color: $text-muted; margin-top: 1; }
+    """
+
+    def __init__(self, client, room_id: str, branch_id: str = ""):
+        super().__init__()
+        self.client = client
+        self.room_id = room_id
+        self.branch_id = branch_id
+        self.items: list[dict[str, Any]] = []
+
+    def compose(self):
+        with Vertical(id="ck-box"):
+            yield Label("增量复核与验证基准 (/check)", classes="heading")
+            yield Static("按 ↑↓ 选择已有基准按 Enter 比对当前条件，或选择底部登记新基准。", markup=False)
+            yield OptionList(id="ck-list", compact=True)
+            yield Static("", id="ck-status", markup=False)
+            yield Static("↑↓ 选择    Enter 比对 / 登记    Esc 返回", id="ck-hint")
+
+    def on_mount(self):
+        self.query_one("#ck-list", OptionList).focus()
+        self.reload()
+
+    @work(exclusive=True, group="ck-load")
+    async def reload(self):
+        try:
+            res = await asyncio.to_thread(self.client.call, room_path(self.room_id, "dispatch/check"), {"op": "list"})
+            self.items = list(res.get("items") or [])
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#ck-status", Static).update(plain(error))
+            return
+        if self.is_mounted:
+            self._render_view()
+
+    def _render_view(self):
+        opts: list[Option] = []
+        for x in self.items:
+            name = plain(x.get("name") or "")
+            st = "待复核" if x.get("status") == "recheck" else "曾验证通过"
+            files = ", ".join(x.get("files") or [])
+            opts.append(Option(Text.assemble((name, "bold"), f"  ·  {st}  ·  {plain(files)}"), id=f"cmp:{name}"))
+        opts.append(Option(Text("+ 登记已通过验证基准", style="bold cyan"), id="act:record"))
+        ol = self.query_one("#ck-list", OptionList)
+        ol.set_options(opts)
+        ol.highlighted = 0
+        ol.focus()
+
+    @on(OptionList.OptionSelected, "#ck-list")
+    def on_pick(self, event):
+        oid = str(event.option_id or "")
+        if oid.startswith("cmp:"):
+            name = oid[4:]
+            def _on_cmp(env: str | None) -> None:
+                if env:
+                    self._do_compare(name, env)
+                else:
+                    self.query_one("#ck-list", OptionList).focus()
+            self.app.push_screen(
+                TextPromptModal(f"比对基准「{name}」", subtitle="填写当前运行命令或环境说明", placeholder="例如：pytest tests/test_cli.py"),
+                _on_cmp,
+            )
+        elif oid == "act:record":
+            def step_name(name: str | None):
+                if not name:
+                    self.query_one("#ck-list", OptionList).focus()
+                    return
+                def step_env(env: str | None):
+                    if not env:
+                        self.query_one("#ck-list", OptionList).focus()
+                        return
+                    def step_files(files_raw: str | None):
+                        if not files_raw:
+                            self.query_one("#ck-list", OptionList).focus()
+                            return
+                        files = [f.strip() for f in files_raw.split(",") if f.strip()]
+                        self._do_record(name, env, files)
+                    self.app.push_screen(TextPromptModal("登记基准 (3/3)：关联文件", subtitle="多个文件用英文逗号分隔", placeholder="bridge/cli.py, tests/test_cli.py"), step_files)
+                self.app.push_screen(TextPromptModal("登记基准 (2/3)：命令与环境", placeholder="例如：Windows Py3.12 unittest"), step_env)
+            self.app.push_screen(TextPromptModal("登记基准 (1/3)：基准名称", placeholder="例如：CLI 回归测试"), step_name)
+
+    @work(group="ck-op")
+    async def _do_compare(self, name: str, env: str):
+        try:
+            res = await asyncio.to_thread(
+                self.client.call,
+                room_path(self.room_id, "dispatch/check"),
+                {"op": "compare", "name": name, "environment": env, "branch_id": self.branch_id, "confirmed": False, "files": []},
+            )
+            if self.is_mounted:
+                self.query_one("#ck-status", Static).update(plain(res.get("message") or "比对完成。"))
+                self.reload()
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#ck-status", Static).update(plain(error))
+
+    @work(group="ck-op")
+    async def _do_record(self, name: str, env: str, files: list[str]):
+        try:
+            res = await asyncio.to_thread(
+                self.client.call,
+                room_path(self.room_id, "dispatch/check"),
+                {"op": "record", "name": name, "environment": env, "branch_id": self.branch_id, "confirmed": True, "files": files},
+            )
+            if self.is_mounted:
+                self.query_one("#ck-status", Static).update(plain(res.get("message") or f"已登记基准「{name}」。"))
+                self.reload()
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#ck-status", Static).update(plain(error))
+
+    def action_close(self):
+        self.dismiss()
+
+
+class ArchModal(ModalScreen):
+    """Interactive Engineering Space topology navigator (`/arch`): drill down, reverse impact, create, undo/redo, commit."""
+
+    BINDINGS = [
+        ("escape", "close", "返回"),
+        ("backspace", "go_up", "上级"),
+        ("s", "scan_arch", "扫描"),
+        ("n", "create_node", "新建模块"),
+        ("u", "undo_arch", "撤销"),
+        ("r", "redo_arch", "重做"),
+        ("c", "commit_arch", "落盘"),
+    ]
+    DEFAULT_CSS = """
+    ArchModal { align: center middle; }
+    #ar-box { width: 88; max-width: 96%; height: 90%; max-height: 94%;
+              background: $surface; border: solid $panel; padding: 1 2; }
+    #ar-path { color: $text-muted; height: auto; margin-bottom: 1; }
+    #ar-list { height: 1fr; border: none; background: $background; }
+    #ar-status { color: $warning; height: auto; margin-top: 1; }
+    #ar-hint { color: $text-muted; margin-top: 1; }
+    """
+
+    def __init__(self, client, project: str, workdir: str):
+        super().__init__()
+        self.client = client
+        self.project = project
+        self.workdir = workdir
+        self.parent_id: str = ""
+        self.breadcrumbs: list[dict[str, Any]] = []
+        self.nodes: list[dict[str, Any]] = []
+        self.snap: dict[str, Any] = {}
+
+    def compose(self):
+        with Vertical(id="ar-box"):
+            yield Label("工程空间 · 架构拓扑 (/arch)", classes="heading")
+            yield Static("正在加载工程空间…", id="ar-path", markup=False)
+            yield OptionList(id="ar-list", compact=True)
+            yield Static("", id="ar-status", markup=False)
+            yield Static("↑↓ 选节点  Enter 操作/下钻  Backspace 上级  s 扫描  n 新建  u/r 撤销重做  c 落盘  Esc 返回", id="ar-hint")
+
+    def on_mount(self):
+        self.query_one("#ar-list", OptionList).focus()
+        self.reload()
+
+    def _base_qs(self) -> str:
+        qs = [f"project={quote(self.project, safe='')}", f"workdir={quote(self.workdir, safe='')}"]
+        if self.parent_id:
+            qs.append(f"parent={quote(self.parent_id, safe='')}")
+        return "&".join(qs)
+
+    def _write_env(self) -> dict[str, Any]:
+        return {
+            "project": self.project,
+            "workdir": self.workdir,
+            "workspace_id": self.snap.get("workspace_id") or "",
+            "workspace_epoch": self.snap.get("workspace_epoch"),
+            "base_revision": self.snap.get("revision"),
+            "request_id": f"tui-{secrets.token_hex(8)}",
+        }
+
+    @work(exclusive=True, group="ar-load")
+    async def reload(self):
+        try:
+            res = await asyncio.to_thread(self.client.call, "/api/arch/graph?" + self._base_qs())
+            self.snap = dict(res or {})
+            self.breadcrumbs = list(self.snap.get("breadcrumbs") or [])
+            self.nodes = list(self.snap.get("nodes") or [])
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#ar-status", Static).update(plain(error))
+            return
+        if self.is_mounted:
+            self._render_view()
+
+    def _render_view(self):
+        crumbs = " / ".join(["顶层", *(c.get("title", "") for c in self.breadcrumbs)])
+        self.query_one("#ar-path", Static).update(
+            f"路径：{crumbs} · Epoch E{self.snap.get('workspace_epoch', 0)} · R{self.snap.get('revision', 0)}"
+        )
+        opts: list[Option] = []
+        if self.parent_id:
+            opts.append(Option(Text(".. 返回上一层级", style="bold cyan"), id="__up__"))
+        for n in self.nodes[:60]:
+            nid = str(n.get("id") or "")
+            hub = " [Hub]" if n.get("is_shared_hub") else ""
+            opts.append(Option(
+                Text.assemble(
+                    (f"[{n.get('kind', 'node')}] {plain(n.get('title') or nid)}{hub}", "bold"),
+                    f"  ({n.get('structure_state', '')}/{n.get('impl_state', '')}, 入{n.get('visible_in_degree', 0)}/出{n.get('visible_out_degree', 0)})",
+                ),
+                id=f"node:{nid}",
+            ))
+        if not self.nodes:
+            opts.append(Option("当前层级暂无节点（按 s 扫描项目，或按 n 新建规划模块）。", disabled=True))
+        ol = self.query_one("#ar-list", OptionList)
+        ol.set_options(opts)
+        ol.highlighted = 0
+        ol.focus()
+
+    @on(OptionList.OptionSelected, "#ar-list")
+    def on_pick(self, event):
+        oid = str(event.option_id or "")
+        if oid == "__up__":
+            self.action_go_up()
+            return
+        if not oid.startswith("node:"):
+            return
+        nid = oid[5:]
+        node = next((n for n in self.nodes if str(n.get("id")) == nid), None)
+        if not node:
+            return
+        actions: list[tuple[str, str, str]] = [
+            ("drill", "进入 / 下钻此节点", "查看子模块或内部节点"),
+            ("reverse", "反向透视（查看依赖影响）", "查看被谁依赖、依赖了谁与影响域"),
+            ("connect", "从本节点创建声明连线", "选择同级目标节点连线"),
+        ]
+        if node.get("kind") in ("domain", "group", "container"):
+            actions.append(("ungroup", "拆散容器", "释放子节点并重连边"))
+
+        def on_act(act: str | None):
+            if act == "drill":
+                self.parent_id = nid
+                self.reload()
+            elif act == "reverse":
+                self._show_reverse(nid)
+            elif act == "connect":
+                targets = [(str(x["id"]), plain(x.get("title") or x["id"]), str(x.get("kind") or "")) for x in self.nodes if str(x["id"]) != nid]
+                if not targets:
+                    self.query_one("#ar-status", Static).update("当前层级没有其他可连线的节点。")
+                    self.query_one("#ar-list", OptionList).focus()
+                    return
+                def _on_tgt(tgt: str | None) -> None:
+                    if tgt:
+                        self._arch_edit({"action": "connect", "source": nid, "target": tgt, "label": ""})
+                    else:
+                        self.query_one("#ar-list", OptionList).focus()
+                self.app.push_screen(
+                    ChoicePickerModal(f"选择连线目标（源：{node.get('title')}）", targets),
+                    _on_tgt,
+                )
+            elif act == "ungroup":
+                self._arch_edit({"action": "ungroup", "id": nid})
+            else:
+                self.query_one("#ar-list", OptionList).focus()
+
+        self.app.push_screen(ChoicePickerModal(f"节点操作 · {node.get('title') or nid}", actions), on_act)
+
+    def action_go_up(self):
+        if not self.parent_id:
+            return
+        if len(self.breadcrumbs) >= 2:
+            self.parent_id = str(self.breadcrumbs[-2].get("id") or "")
+        else:
+            self.parent_id = ""
+        self.reload()
+
+    @work(group="ar-op")
+    async def action_scan_arch(self):
+        self.query_one("#ar-status", Static).update("正在扫描工程空间…")
+        try:
+            res = await asyncio.to_thread(self.client.call, "/api/arch/scan", {"project": self.project, "workdir": self.workdir, "force": False})
+            s = res.get("summary") or {}
+            if self.is_mounted:
+                self.query_one("#ar-status", Static).update(
+                    f"扫描完成：共 {s.get('total_files', 0)} 文件，规模 {res.get('scale_tier')}，耗时 {s.get('scan_ms', 0)}ms"
+                )
+                self.reload()
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#ar-status", Static).update(plain(error))
+
+    def action_create_node(self):
+        def _on_title(title: str | None) -> None:
+            if title:
+                self._arch_edit({
+                    "action": "create_node",
+                    "title": title,
+                    "kind": "module",
+                    "structure_state": "planned",
+                    "impl_state": "missing",
+                })
+            else:
+                self.query_one("#ar-list", OptionList).focus()
+        self.app.push_screen(
+            TextPromptModal("新建规划模块", placeholder="输入模块名称"),
+            _on_title,
+        )
+
+    def action_undo_arch(self):
+        self._arch_edit({"action": "undo"})
+
+    def action_redo_arch(self):
+        self._arch_edit({"action": "redo"})
+
+    @work(group="ar-op")
+    async def action_commit_arch(self):
+        try:
+            res = await asyncio.to_thread(self.client.call, "/api/arch/commit", self._write_env())
+            if self.is_mounted:
+                self.query_one("#ar-status", Static).update(
+                    f"已落盘 {res.get('arch_file')}（{res.get('module_count')} 模块，{res.get('edge_count')} 连线）"
+                )
+                self.reload()
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#ar-status", Static).update(plain(error))
+
+    @work(group="ar-op")
+    async def _arch_edit(self, body: dict[str, Any]):
+        try:
+            res = await asyncio.to_thread(self.client.call, "/api/arch/edit", {**self._write_env(), **body})
+            if self.is_mounted:
+                self.query_one("#ar-status", Static).update(f"操作成功 · R{res.get('revision', '')}")
+                self.reload()
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#ar-status", Static).update(plain(error))
+
+    @work(group="ar-op")
+    async def _show_reverse(self, nid: str):
+        try:
+            qs = f"id={quote(nid, safe='')}&project={quote(self.project, safe='')}&workdir={quote(self.workdir, safe='')}"
+            res = await asyncio.to_thread(self.client.call, "/api/arch/reverse?" + qs)
+            focus = res.get("focus") or {}
+            lines = [f"反向透视：{focus.get('title')} ({focus.get('id')}) · 影响域 {', '.join(res.get('impacted_domains') or []) or '无'}"]
+            lines.append(f"被谁依赖 ({res.get('incoming_count', 0)}):")
+            for r in (res.get("incoming") or [])[:20]:
+                lines.append(f"  ← {r['title']} ({r['domain']}, 权重 {r['weight']})")
+            lines.append(f"依赖了谁 ({res.get('outgoing_count', 0)}):")
+            for r in (res.get("outgoing") or [])[:20]:
+                lines.append(f"  → {r['title']} ({r['domain']}, 权重 {r['weight']})")
+            from .terminal_modals import HomeResult
+            if self.is_mounted:
+                self.app.push_screen(HomeResult("工程空间 · 反向透视", "\n".join(lines)))
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#ar-status", Static).update(plain(error))
+
+    def action_close(self):
+        self.dismiss()

@@ -60,16 +60,16 @@ COMMANDS = {
     "resume": Command("搜索并切换会话"),
     "model": Command("选择成员的模型和思考强度", "[成员 [模型 [强度]]]", optional=True),
     "debate": Command("开启论道，设置议题和参辩成员", "[议题]", optional=True),
-    "to": Command("只叫选定成员", "成员1,成员2 消息"),
+    "to": Command("只叫选定成员（无参弹窗选择）", "[成员1,成员2 消息]", optional=True),
     "silent": Command("仅记录，不唤醒", "消息"),
     "preview": Command("预览接收者，不发送", "消息"),
-    "semantic": Command("本地话题选人建议与对比", "status | off | shadow 或 suggest ui=claude backend=codex", optional=True),
-    "routing": Command("设置回复模式和本机讨论替补", "free | named | lead 主答 [替补1 替补2]"),
-    "takeover": Command("确认由本机替补接手失败的讨论", "失败消息编号 成员"),
-    "branch": Command("查看、创建、切换或合并任务分支", "list | create 名称 | switch 编号或 main | merge 结论", optional=True),
-    "check": Command("查看基准、登记已通过项或比对当前条件", "list | record 名称 | 环境 | 文件列表 或 compare 名称 | 环境", optional=True),
-    "relay": Command("批准一次接力", "消息编号 成员"),
-    "adopt": Command("采用已公开的补交发言并恢复论道", "消息编号"),
+    "semantic": Command("本地话题选人建议与对比", "[status|off|shadow|suggest]", optional=True),
+    "routing": Command("设置回复模式和本机讨论替补", "[free|named|lead 主答]", optional=True),
+    "takeover": Command("确认由本机替补接手失败的讨论", "[失败消息编号 成员]", optional=True),
+    "branch": Command("查看、创建、切换或合并任务分支", "[list|create|switch|merge]", optional=True),
+    "check": Command("查看基准、登记已通过项或比对当前条件", "[list|record|compare]", optional=True),
+    "relay": Command("批准一次接力", "[消息编号 成员]", optional=True),
+    "adopt": Command("采用已公开的补交发言并恢复论道", "[消息编号]", optional=True),
     "debate-resume": Command("从断点恢复未完成的论道"),
     "debate-continue": Command("补充意见，继续上一场论道", "[补充意见]", optional=True),
     "debate-finish": Command("结束轮流发言并请主持人总结"),
@@ -84,7 +84,7 @@ COMMANDS = {
     "diff": Command("查看步骤改动差异", "[步骤号 [路径]]", optional=True),
     "retry": Command("重试失败的回复", "[成员]", optional=True),
     "recall": Command("撤回最近一条自己发出的消息", "[消息ID]", optional=True),
-    "rename": Command("修改当前会话名称", "新名称"),
+    "rename": Command("修改当前会话名称", "[新名称]", optional=True),
     "archive": Command("归档当前会话"),
     "delete": Command("删除当前会话（移入回收站）"),
     "trash": Command("查看或恢复回收站会话", "[restore ID]", optional=True),
@@ -96,28 +96,28 @@ COMMANDS = {
     "contacts": Command("打开外部 Agent 分阶段接入向导与联系人状态（区分账号联系人/访客）"),
     "friends": Command("查看或管理云账号好友、好友申请与定向房间邀请", "[list|request|accept|reject|invite]", optional=True),
     "scan": Command("查找本机 CLI / ACP Harness"),
-    "connect": Command("接入并检查本机 Harness", "成员 cli|acp"),
-    "invite": Command("将联系人加入当前会话", "成员"),
+    "connect": Command("接入并检查本机 Harness", "[成员 cli|acp]", optional=True),
+    "invite": Command("将联系人加入当前会话", "[成员]", optional=True),
     "share": Command("生成当前会话的访客邀请链接", "[对方能访问的 AnY 地址]", optional=True),
-    "kick": Command("将成员移出当前会话", "成员"),
-    "perm": Command("查看或修改成员权限", "成员 [work|files|board|trigger] [on|off]", optional=True),
+    "kick": Command("将成员移出当前会话", "[成员]", optional=True),
+    "perm": Command("查看或修改成员权限", "[成员 权限 on|off]", optional=True),
     "claim": Command("占锁文件（防 AI 并发改写）", "路径 [原因]"),
     "unclaim": Command("放开文件锁", "[路径关键词或编号]", optional=True),
-    "handoff": Command("交给 Harness 的原生终端", "成员"),
-    "return": Command("从原生终端收回会话", "成员"),
+    "handoff": Command("交给 Harness 的原生终端", "[成员]", optional=True),
+    "return": Command("从原生终端收回会话", "[成员]", optional=True),
     "project": Command("新建项目"),
     "announce": Command("更新或清空会议目标", "[目标]", optional=True),
     "note": Command("添加看板公告", "内容"),
     "todo": Command("添加看板待办", "内容"),
-    "done": Command("完成看板待办", "编号"),
-    "undone": Command("取消看板待办完成状态", "编号"),
-    "board-del": Command("删除看板条目", "编号"),
+    "done": Command("完成看板待办", "[编号]", optional=True),
+    "undone": Command("取消看板待办完成状态", "[编号]", optional=True),
+    "board-del": Command("删除看板条目", "[编号]", optional=True),
     "attach": Command("上传本地文件作为下次发言的附件", "文件路径|clear"),
     "reply": Command("引用指定消息回复", "[消息ID|clear]", optional=True),
     "copy": Command("复制最近 AI 回复或指定消息到剪贴板", "[消息ID]", optional=True),
     "find": Command("在当前会话中搜索消息", "关键词"),
-    "session-reset": Command("重置成员底层上下文会话", "成员"),
-    "endpoint": Command("切换成员执行端（cli / desktop）", "成员 cli|desktop"),
+    "session-reset": Command("重置成员底层上下文会话", "[成员]", optional=True),
+    "endpoint": Command("切换成员执行端（cli / desktop）", "[成员 cli|desktop]", optional=True),
     "theme": Command("切换终端主题（dark / light / ansi）", "[dark|light|ansi]", optional=True),
     "account": Command("账号、主机授权与云登录设备"),
     "settings": Command("查看或修改本机应用设置", "[list|get 字段|set 字段 值]", optional=True),
@@ -204,6 +204,18 @@ COMMAND_ALIASES = {
     "帮助": "help",
     "退出": "quit",
     "exit": "quit",
+    "setting": "settings",
+    "设置": "settings",
+    "friend": "friends",
+    "agent": "agents",
+    "host": "hosts",
+    "room": "rooms",
+    "skill": "skills",
+    "contact": "contacts",
+    "devices": "device",
+    "perms": "perm",
+    "branches": "branch",
+    "checks": "check",
 }
 
 
@@ -232,11 +244,18 @@ FREQUENT = ("new", "resume", "model", "mode", "board", "todo", "invite", "debate
 def command_matches(query, *, home=False):
     name = query.lower()
     canonical = resolve_command_name(name)
-    keys = HOME_COMMANDS if home else [key for key in dict.fromkeys((*FREQUENT, *COMMANDS)) if key not in HOME_TOOLS]
+    keys: tuple[str, ...]
+    if home:
+        keys = HOME_COMMANDS
+    elif name:
+        # Typing a prefix in a room can reach global tools (/account, /settings, /device, ...) too.
+        keys = tuple(dict.fromkeys((*FREQUENT, *COMMANDS)))
+    else:
+        keys = tuple(key for key in dict.fromkeys((*FREQUENT, *COMMANDS)) if key not in HOME_TOOLS)
     aliases = {target for alias, target in COMMAND_ALIASES.items() if name and alias.startswith(name)}
     return sorted((key for key in keys if key.startswith(name) or key in aliases
                    or (not name.isascii() and name in COMMANDS[key].description)),
-                  key=lambda key: (key != canonical, not key.startswith(name)))
+                  key=lambda key: (key != canonical, not key.startswith(name), not home and key in HOME_TOOLS))
 
 
 class Prompt(TextArea):
@@ -405,7 +424,7 @@ class Composer(Vertical):
                 matched = command_matches(name)
                 items = [Completion(f"/{key}", COMMANDS[key].description,
                                     f"/{key}" + (" " if COMMANDS[key].arguments else ""),
-                                    not COMMANDS[key].arguments or key in ("model", "board") or (key == canonical and COMMANDS[key].optional))
+                                    not COMMANDS[key].arguments or COMMANDS[key].optional or key in ("model", "board"))
                          for key in matched]
                 if self.extra_skills:
                     for sname, sdesc in self.extra_skills:
@@ -413,7 +432,7 @@ class Composer(Vertical):
                             items.append(Completion(f"/{sname}", sdesc or "Agent 技能", f"/{sname} ", False))
                 return items
             canonical = resolve_command_name(name)
-            if canonical in COMMANDS and canonical not in HOME_TOOLS:
+            if canonical in COMMANDS:
                 return self.complete_argument(canonical, argument)
             return []
         mention = re.search(r"(?<![\w@])@([\w.-]*)$", value[:position])

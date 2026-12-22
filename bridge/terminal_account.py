@@ -103,9 +103,13 @@ class AccountScreen(ModalScreen):
     #account-provider { height: auto; max-height: 5; border: none; padding: 0; }
     #account-feedback { height: auto; color: $warning; }
     #account-device-list { margin: 1 0; }
-    #account-revoke-list, #account-revoke-list:focus { border: none; background: $surface;
+    #account-revoke-list, #account-revoke-list:focus,
+    #account-overview-actions, #account-overview-actions:focus,
+    #account-sharing-list, #account-sharing-list:focus { border: none; background: $surface;
                       height: auto; max-height: 10; padding: 0; scrollbar-size-vertical: 1; }
-    #account-revoke-list > .option-list--option-highlighted { color: $text; background: $primary 18%; }
+    #account-revoke-list > .option-list--option-highlighted,
+    #account-overview-actions > .option-list--option-highlighted,
+    #account-sharing-list > .option-list--option-highlighted { color: $text; background: $primary 18%; }
     #account-help { margin-top: 1; }
     """
 
@@ -122,6 +126,7 @@ class AccountScreen(ModalScreen):
         self.provider = ""
         self.group = "overview"
         self.targets: list[tuple[str, str, str, bool]] = []
+        self.ws_policy: dict[str, object] = {}
 
     def compose(self):
         with VerticalScroll(id="account-dialog"):
@@ -131,12 +136,23 @@ class AccountScreen(ModalScreen):
                 yield Button("账号", id="account-overview", compact=True)
                 yield Button("本机访问", id="account-devices", compact=True)
                 yield Button("账号登录设备", id="account-cloud", compact=True)
+                yield Button("跨设备共享", id="account-sharing", compact=True)
             yield OptionList(id="account-provider", compact=True)
+            yield OptionList(
+                Option(Text.assemble(("  本机访问设备", "bold"), "    查看与管理可访问这台主机的设备"), id="go:host"),
+                Option(Text.assemble(("  账号登录设备", "bold"), "    查看或下线其他已登录设备"), id="go:cloud"),
+                Option(Text.assemble(("  跨设备共享", "bold"), "      控制同账号跨设备查看与发言"), id="go:sharing"),
+                Option(Text.assemble(("  完整设备中心", "bold"), "    配对添加、审批与执行设备 (/device)"), id="open:device"),
+                Option(Text.assemble(("  退出 AnY 账号", "bold red"), "   退出当前后台的云账号登录"), id="action:logout"),
+                id="account-overview-actions",
+                compact=True,
+            )
             yield Input(placeholder="邮箱", id="account-email")
             yield Input(placeholder="邮箱验证码", password=False, id="account-code")
             yield Static("", id="account-feedback", markup=False)
             yield Static("", id="account-device-list", markup=False)
             yield OptionList(id="account-revoke-list", compact=True)
+            yield OptionList(id="account-sharing-list", compact=True)
             with Horizontal(id="account-actions"):
                 yield Button("登录", id="account-login", variant="primary", compact=True)
                 yield Button("退出账号", id="account-logout", compact=True)
@@ -145,6 +161,8 @@ class AccountScreen(ModalScreen):
 
     def on_mount(self):
         self.query_one("#account-revoke-list").display = False
+        self.query_one("#account-overview-actions").display = False
+        self.query_one("#account-sharing-list").display = False
         self.update_controls()
         self.load_account()
 
@@ -157,13 +175,15 @@ class AccountScreen(ModalScreen):
     def change_group(self, direction):
         if isinstance(self.focused, Input) or self.pending_email:
             return
-        groups = ["overview", "host"] + (["cloud"] if self.account_status == "signed_in" else [])
+        groups = ["overview", "host"] + (["cloud", "sharing"] if self.account_status == "signed_in" else [])
+        if self.group not in groups:
+            self.group = groups[0]
         self.select_group(groups[(groups.index(self.group) + direction) % len(groups)])
 
-    @on(Button.Pressed, "#account-overview, #account-devices, #account-cloud")
+    @on(Button.Pressed, "#account-overview, #account-devices, #account-cloud, #account-sharing")
     def choose_group(self, event):
         self.select_group({"account-overview": "overview", "account-devices": "host",
-                           "account-cloud": "cloud"}[event.button.id])
+                           "account-cloud": "cloud", "account-sharing": "sharing"}[event.button.id])
 
     def select_group(self, group):
         if self.busy or self.pending_email or self.account_status == "loading":
@@ -171,10 +191,22 @@ class AccountScreen(ModalScreen):
         self.group = group
         self.feedback("")
         self.query_one("#account-revoke-list").display = False
-        self.query_one("#account-device-list", Static).update("正在读取设备…" if group != "overview" else "")
+        self.query_one("#account-sharing-list").display = False
+        self.query_one("#account-device-list", Static).update(
+            "正在读取跨设备共享策略…" if group == "sharing" else "正在读取设备…" if group != "overview" else ""
+        )
         self.update_controls()
-        self.query_one("#account-tabs .active").focus()
-        if group != "overview":
+        if group == "overview":
+            if self.account_status == "signed_in" and not self.logout_requested:
+                actions = self.query_one("#account-overview-actions", OptionList)
+                actions.highlighted = 0
+                actions.focus()
+            else:
+                self.query_one("#account-tabs .active").focus()
+        elif group == "sharing":
+            self.show_sharing()
+        else:
+            self.query_one("#account-tabs .active").focus()
             self.show_devices()
 
     def feedback(self, message):
@@ -183,18 +215,24 @@ class AccountScreen(ModalScreen):
     def update_controls(self):
         email = self.provider == "email"
         overview = self.group == "overview"
-        for tab, key in (("overview", "overview"), ("devices", "host"), ("cloud", "cloud")):
+        for tab, key in (("overview", "overview"), ("devices", "host"), ("cloud", "cloud"), ("sharing", "sharing")):
             button = self.query_one("#account-" + tab, Button)
-            button.display = key != "cloud" or self.account_status == "signed_in"
+            button.display = key not in ("cloud", "sharing") or self.account_status == "signed_in"
             button.disabled = self.busy or bool(self.pending_email) or self.account_status == "loading"
             button.set_class(self.group == key, "active")
         self.query_one("#account-device-list").display = not overview
         self.query_one("#account-help", Static).update(
-            "Tab 切换控件    Enter 确认    Esc 关闭" if overview and self.account_status != "signed_in"
-            else "← → 切换    Tab 选择操作    Esc 关闭" if overview
-            else "← → 切换    ↑↓ 选设备    Enter 详情    Esc 关闭")
+            "↑↓ 选择登录方式    Enter 确认    Tab 切换控件    Esc 关闭" if overview and self.account_status != "signed_in"
+            else "← → 切分页    ↑↓ 选操作    Enter 执行    Esc 关闭" if overview
+            else "← → 切分页    ↑↓ 选策略项    Enter 切换/保存    Esc 关闭" if self.group == "sharing"
+            else "← → 切分页    ↑↓ 选设备    Enter 管理/下线    Esc 关闭")
         show_login = overview and self.account_status == "signed_out" and bool(available_providers(self.caps))
+        show_overview_actions = overview and self.account_status == "signed_in" and not self.logout_requested
         self.query_one("#account-heading", Static).update(account_label(self.account_status, self.caps))
+        self.query_one("#account-overview-actions").display = show_overview_actions
+        self.query_one("#account-overview-actions").disabled = self.busy
+        if self.group != "sharing":
+            self.query_one("#account-sharing-list").display = False
         for widget in self.query("#account-provider, #account-login"):
             widget.display = show_login
             widget.disabled = self.busy or bool(self.pending_email)
@@ -209,10 +247,6 @@ class AccountScreen(ModalScreen):
         logout = self.query_one("#account-logout", Button)
         logout.display = overview and self.account_status == "signed_in"
         logout.disabled = self.busy
-        if overview and self.account_status == "signed_in" and not self.logout_requested:
-            self.query_one("#account-device-list").display = True
-            self.query_one("#account-device-list", Static).update(
-                "本机访问      哪些设备可以访问这台主机\n\n账号登录设备  在哪里登录了 AnY 账号")
 
     @work(exclusive=True, group="account-devices")
     async def show_devices(self):
@@ -235,8 +269,8 @@ class AccountScreen(ModalScreen):
             summary = (f"访问此主机 · {len(rows)} 台设备" if host else
                        f"已登录 · {len(rows)} 台设备    下线不会撤销主机授权")
             if host and pending:
-                summary += f"\n待审批 {pending} 项 · 首页输入 /device pending"
-            panel.update(summary if rows else summary + "\n\n暂无设备")
+                summary += f"\n待审批 {pending} 项 · 选中下方「待审批请求」按 Enter 直接处理"
+            panel.update(summary if rows or (host and pending) else summary + "\n\n暂无设备")
             for row in rows:
                 current = bool(row.get("current"))
                 name = plain(row.get("label" if host else "name") or "未命名设备")
@@ -257,13 +291,103 @@ class AccountScreen(ModalScreen):
                 allowed = not current and (not host or bool(result.get("can_manage")))
                 self.targets.append((group, device_id, detail, allowed))
                 choices.add_option(Option(Text.assemble(("  " + name, "bold"), "    " + state)))
-            choices.display = bool(rows)
-            if rows:
+            if host and pending:
+                self.targets.append(("pending", "", f"待审批设备登录请求（{pending} 项）", True))
+                choices.add_option(Option(Text.assemble((f"  待审批设备登录请求（{pending} 项）", "bold yellow"), "    按 Enter 立即审批")))
+            has_items = bool(self.targets)
+            choices.display = has_items
+            if has_items:
                 choices.highlighted = 0
                 choices.focus()
         except CliError as error:
             if group == self.group:
                 panel.update(str(error))
+
+    @on(OptionList.OptionSelected, "#account-overview-actions")
+    def overview_action_selected(self, event):
+        oid = str(event.option_id or "")
+        if oid.startswith("go:"):
+            self.select_group(oid[3:])
+        elif oid == "open:device":
+            from .terminal_device_center import DeviceCenterModal
+            self.app.push_screen(DeviceCenterModal(self.client, initial_tab="host"))
+        elif oid == "action:logout":
+            self.submit_logout()
+
+    @work(exclusive=True, group="account-sharing")
+    async def show_sharing(self, preserve_id: str = ""):
+        panel = self.query_one("#account-device-list", Static)
+        slist = self.query_one("#account-sharing-list", OptionList)
+        slist.display = False
+        try:
+            res = await asyncio.to_thread(self.client.call, "/api/workspace/policy")
+            pol = res.get("policy") if isinstance(res, dict) and isinstance(res.get("policy"), dict) else res
+            self.ws_policy = dict(pol) if isinstance(pol, dict) else {}
+        except CliError as error:
+            if self.group == "sharing":
+                panel.update(str(error))
+            return
+        if self.group != "sharing" or self.cancelled:
+            return
+        mode = str(self.ws_policy.get("sharing_mode") or "local_only")
+        allow_ai = bool(self.ws_policy.get("allow_ai"))
+        allow_create = bool(self.ws_policy.get("allow_create"))
+        raw_active = self.ws_policy.get("active_sessions")
+        active_n = int(raw_active) if isinstance(raw_active, (int, float)) else 0
+        panel.update(f"跨设备共享策略 · 活跃会话 {active_n} 个")
+        opts = [
+            Option(Text.assemble(("● " if mode == "local_only" else "○ ") + "仅本机（不共享）", "bold" if mode == "local_only" else ""), id="mode:local_only"),
+            Option(Text.assemble(("● " if mode == "view_only" else "○ ") + "同账号只读查看历史", "bold" if mode == "view_only" else ""), id="mode:view_only"),
+            Option(Text.assemble(("● " if mode == "view_post" else "○ ") + "同账号查看并发言", "bold" if mode == "view_post" else ""), id="mode:view_post"),
+            Option(Text.assemble(("允许跨设备发言唤起 AI", "bold"), f"    {'✓ 开启' if allow_ai else '✗ 关闭'}"), id="toggle:allow_ai"),
+            Option(Text.assemble(("允许跨设备新建会话", "bold"), f"      {'✓ 开启' if allow_create else '✗ 关闭'}"), id="toggle:allow_create"),
+            Option(Text(f"✕ 立即断开所有跨设备访问（{active_n}）", style="bold red"), id="revoke"),
+        ]
+        slist.set_options(opts)
+        slist.display = True
+        idx = next((i for i, o in enumerate(opts) if o.id == preserve_id), 0)
+        slist.highlighted = idx
+        slist.focus()
+
+    @on(OptionList.OptionSelected, "#account-sharing-list")
+    def sharing_selected(self, event):
+        oid = str(event.option_id or "")
+        if not oid or self.busy:
+            return
+        if oid.startswith("mode:"):
+            self._update_sharing({"sharing_mode": oid[5:]}, oid)
+        elif oid == "toggle:allow_ai":
+            self._update_sharing({"allow_ai": not bool(self.ws_policy.get("allow_ai"))}, oid)
+        elif oid == "toggle:allow_create":
+            self._update_sharing({"allow_create": not bool(self.ws_policy.get("allow_create"))}, oid)
+        elif oid == "revoke":
+            self._revoke_sharing()
+
+    @work(group="account-sharing-op")
+    async def _update_sharing(self, patch: dict[str, object], preserve_id: str):
+        self.busy = True
+        try:
+            await asyncio.to_thread(self.client.call, "/api/workspace/policy", patch)
+            self.feedback("已更新跨设备共享策略。")
+        except CliError as error:
+            self.feedback(str(error))
+        finally:
+            self.busy = False
+            if not self.cancelled and self.group == "sharing":
+                self.show_sharing(preserve_id=preserve_id)
+
+    @work(group="account-sharing-op")
+    async def _revoke_sharing(self):
+        self.busy = True
+        try:
+            res = await asyncio.to_thread(self.client.call, "/api/workspace/sessions/revoke", {})
+            self.feedback(f"已断开所有活跃跨设备会话（共 {res.get('revoked', 0)} 个）。")
+        except CliError as error:
+            self.feedback(str(error))
+        finally:
+            self.busy = False
+            if not self.cancelled and self.group == "sharing":
+                self.show_sharing()
 
     @on(OptionList.OptionSelected, "#account-revoke-list")
     def confirm_revoke(self, event):
@@ -271,6 +395,12 @@ class AccountScreen(ModalScreen):
         if self.busy or event.option_index >= len(self.targets):
             return
         kind, device_id, name, allowed = self.targets[event.option_index]
+        if kind == "pending":
+            from .terminal_device_center import DeviceCenterModal
+            def _after_pending(_res=None) -> None:
+                self.show_devices()
+            self.app.push_screen(DeviceCenterModal(self.client, initial_tab="pending"), _after_pending)
+            return
         if not allowed:
             self.app.push_screen(ConfirmModal("设备详情", name + "\n\n此设备仅可查看。", confirm_label="知道了"))
             return
@@ -347,8 +477,11 @@ class AccountScreen(ModalScreen):
                 self.feedback("退出后，共用这个后台的桌面端和 CLI 都将退出账号。主机授权仍然有效。")
                 self.query_one("#account-logout", Button).focus()
             elif self.account_status == "signed_in":
-                self.query_one("#account-overview").focus()
+                actions = self.query_one("#account-overview-actions", OptionList)
+                actions.highlighted = 0
+                actions.focus()
             elif providers and self.account_status == "signed_out":
+                choices.highlighted = 0
                 choices.focus()
             elif self.account_status == "signed_out":
                 self.feedback(ERRORS["channel_unavailable"])

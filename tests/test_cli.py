@@ -482,7 +482,7 @@ class CojamCliTest(unittest.TestCase):
                 app.composer.set_text("/mode")
                 self.assertEqual(app.composer.suggestions[0].label, "/mode")
                 app.composer.set_text("/upd")
-                self.assertFalse(app.composer.suggestions)
+                self.assertEqual(app.composer.suggestions[0].label, "/update")
                 app.composer.set_text("")
                 await pilot.press("f2")
                 with patch("bridge.cli_updater.check", return_value={

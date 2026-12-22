@@ -739,7 +739,11 @@ class DebateResumeForm(ModalScreen):
 
 
 class HostPicker(ModalScreen):
-    BINDINGS = [("escape", "cancel", "取消")]
+    BINDINGS = [
+        ("escape", "cancel", "取消"),
+        ("left", "prev_button", "左移按钮"),
+        ("right", "next_button", "右移按钮"),
+    ]
     DEFAULT_CSS = """
     HostPicker { align: center middle; }
     #host-picker { width: 78; max-width: 96%; height: 22; max-height: 96%;
@@ -774,13 +778,28 @@ class HostPicker(ModalScreen):
                 yield Button("设为默认并打开", id="host-set-default", compact=True)
                 yield Button("取消", id="host-cancel", compact=True)
             yield Static("", id="host-progress", markup=False)
-            yield Static("Enter 本次打开 · 按钮可切换「设为默认」 · Tab 输入链接 · Esc 返回")
+            yield Static("↑↓ 选主机 · Enter 设为默认并打开 · Tab/←→ 选「本次打开」或粘贴链接 · Esc 返回")
 
     def on_mount(self):
         if self.link:
             self.query_one("#host-link").focus()
+        else:
+            self.query_one("#host-options").focus()
         if self.client and not getattr(self.client, "base", ""):
             self.discover()
+
+    def _move_button(self, delta: int):
+        btn_ids = ("host-open-once", "host-set-default", "host-cancel")
+        cur_id = getattr(self.focused, "id", None)
+        if cur_id in btn_ids:
+            nxt = btn_ids[(btn_ids.index(cur_id) + delta) % len(btn_ids)]
+            self.query_one("#" + nxt).focus()
+
+    def action_prev_button(self):
+        self._move_button(-1)
+
+    def action_next_button(self):
+        self._move_button(1)
 
     def status(self, text):
         if self.is_mounted and not self.cancelled.is_set():
