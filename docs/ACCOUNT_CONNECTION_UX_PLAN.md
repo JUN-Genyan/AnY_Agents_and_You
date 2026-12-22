@@ -92,3 +92,23 @@
 3. 结项逐项注明通过、失败、阻塞或不适用。记录缺少的环境和影响。涉及客户端的修复按 [工作区发布约定](../AGENTS.md) 核对各渠道构建、安装、升级、正式下载及线上回归。
 
 相关资料有[原跨端审查](UI_UX_AUDIT_2026-12-14.md)、[云账号说明](CLOUD_ACCOUNT.md)、[设备与联系人关系](DEVICE_CONTACT_RELATIONSHIPS.md)和 [CLI 使用说明](CLI.md)。
+
+## 2026-12-22 · 设备、连接与无界面登录
+
+| 用户路径 | 本轮行为 | 验证 |
+| --- | --- | --- |
+| Windows 桌面打开我的设备 | 桌面先独立探测本机核心，再决定是否进入重连页。HTTP 健康检查避开成员扫描用的锁。 | Electron 测试连续探测失败时保留当前页面和草稿，核心实际退出后恢复会话。现场原始日志尚未取得。 |
+| 我的设备与远程下线 | 「本机访问」管理对这台主机的访问，「账号登录设备」管理云登录。首次下线验绑定邮箱，同一登录会话验证后 10 分钟内可逐台确认，重新登录后需重新验证。 | Windows Chrome、本地云函数及测试身份服务覆盖目标确认、复验窗口、下线和本机授权。 |
+| Linux、macOS、Windows 终端登录 | 运行 /login 或 any login。邮箱验证码可在终端完成。第三方登录在另一台设备打开授权页，设备码有效 5 分钟。授权页显示协议和隐私说明。 | CLI 发行工作流覆盖四种平台组合。真实 Chrome、本地 Edge Function 和测试身份服务覆盖浏览器授权回执。 |
+| 主机与连接及外部邀请 | 桌面「主机与连接」和终端 F6 可找同账号主机。/join 可接受会议邀请，首次连接主机仍须获得主机授权。CLI 显式开启云中继。 | Textual、CLI 和临时主机覆盖连接、审批及访客按授权读写。独立手机与蜂窝链路待测。 |
+
+设备管理参考 [华为账号设备管理](https://consumer.huawei.com/cn/support/content/zh-cn16044481/)、[Google 登录会话](https://support.google.com/accounts/answer/3067630?hl=zh-Hans)及 [GitHub 敏感操作复验](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/sudo-mode)。无浏览器登录参考 [Azure CLI 设备码](https://learn.microsoft.com/en-us/cli/azure/get-started-with-azure-cli)及 [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628.html)。AnY 采用自己的设备码及浏览器授权回执流程。
+
+生产 any-cloud 已升级到 v16。确认设备码可创建、查询、等待和取消，取消使原码失效，未登录调用下线准备被拒绝。真实第三方账号授权和邮箱投递仍须实测。本轮没有使用用户真实设备或会议数据。
+
+**发布与在线校验**
+
+- 桌面 2.8.94（ABI 6）和 CLI 2.8.84。全量 CI 通过 Windows、Linux 和 macOS 双架构。CLI 安装测试通过同四个运行环境。
+- [Windows 发布与覆盖升级](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50952761471) 包括 2.8.93 原地升级、未签名安装版、便携版和成员连接端。
+- [macOS 安装验证](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50834899962) 覆盖 Apple 芯片和 Intel，产物未公证。[热更新包](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50836236524) 与 Windows 发布同名文件 SHA-256 一致。[macOS Python 与 MCP 配套发布](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50953815160) 校验了 GitHub 附件字节数和摘要。
+- [官网发布与线上回读](https://github.com/lugen4570-hash/AnY_Agents_and_You/actions/runs/50953967442) 下载核验 Windows 安装版与便携版、macOS 双架构 DMG、CLI、热更新包、macOS Python 及 MCP。官网首页继续隐藏账号登录入口，终端使用独立授权页。

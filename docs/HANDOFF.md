@@ -1,5 +1,11 @@
 # AnY 交接摘要
 
+## AnY 2.8.94 / CLI 2.8.84 · 桌面重连、我的设备与终端登录
+
+桌面会先核验本机核心是否失联。设置的「我的设备」统一入口并区分「本机访问」和「账号登录设备」。下线账号设备首次须验邮箱，同一登录会话 10 分钟内可逐台确认。无浏览器的终端可用 /login 打开设备码授权或选择邮箱验证码。桌面和 CLI 都可发现同账号主机和加入外部邀请。
+
+Windows 安装版、便携版、成员连接端、macOS 双架构桌面、CLI、热更新包和 MCP 已发布。新版运行时为 ABI 6，旧运行时需要完整安装包。Windows 未签名，macOS 安装包未公证。官网线上下载已核验字节数和 SHA-256。现场弹窗日志、真实邮箱与第三方 OAuth、手机跨网仍有待独立实测。[实测与发布记录](ACCOUNT_CONNECTION_UX_PLAN.md) · [官网下载](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
+
 ## AnY 2.8.93 / CLI 2.8.83 · 登录、设备与访客体验修复
 
 官网已撤下账号登录入口，配对二维码和 OAuth 回调仍可用。访客从邀请直接进入受邀会话，下线其他云设备需验证绑定邮箱，「我的设备」支持留在原页重试。Windows 安装版、便携版、成员连接端、macOS 双架构、CLI 与配套包已发布。官网实际下载文件已通过字节数和 SHA-256 校验。现场整页重连原因仍待定位，实体手机与生产 OAuth、邮件投递尚未完整实测。[实测与发布记录](ACCOUNT_CONNECTION_UX_PLAN.md) · [官网下载](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
