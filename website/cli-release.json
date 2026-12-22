@@ -1,5 +1,5 @@
 {
   "app": "AnY-CLI",
-  "version": "2.8.86",
-  "notes": "新增工程空间 arch 命令和智能群聊 task 分支、复核、接力与本地话题选人；保留跨设备主机目录、好友邀请和外部 Agent 接入入口。"
+  "version": "2.8.88",
+  "notes": "全屏终端管理与协作命令全面升级为方向键交互弹窗（/settings、/account、/network、/workspace、/theme、/friends、/perm、/done、/trash、/scan、/routing、/semantic、/branch、/check、/arch 等），支持会话内直接补全全局命令与单复数别名。"
 }
