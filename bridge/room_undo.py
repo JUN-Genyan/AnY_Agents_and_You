@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from .room import Room
 
 
-def record_step(self: "Room", ai, pre_tree, edits, t0, t1, *, raw_snapshot=True, job_id=""):
+def record_step(self: "Room", ai, pre_tree, edits, t0, t1, *, raw_snapshot=True, job_id="", execution_id=""):
     """AI 跑完后，按它自己的操作记录生成这一步的改动清单（只有记录里出现的文件才算）。有改动就记一步、插系统消息。"""
     with self._step_lock:
         if job_id:
@@ -22,10 +22,10 @@ def record_step(self: "Room", ai, pre_tree, edits, t0, t1, *, raw_snapshot=True,
                 for seq, step in self.meta["steps"].items():
                     if step.get("job_id") == job_id:
                         return int(seq)
-        return self._record_step(ai, pre_tree, edits, t0, t1, raw_snapshot=raw_snapshot, job_id=job_id)
+        return self._record_step(ai, pre_tree, edits, t0, t1, raw_snapshot=raw_snapshot, job_id=job_id, execution_id=execution_id)
 
 
-def _record_step(self: "Room", ai, pre_tree, edits, t0, t1, *, raw_snapshot, job_id):
+def _record_step(self: "Room", ai, pre_tree, edits, t0, t1, *, raw_snapshot, job_id, execution_id):
     from . import room as api
     edits = [{"path": e} if isinstance(e, str) else e for e in edits or [] if isinstance(e, (str, dict))]
     ncmd = sum(1 for e in edits if e.get("op") == "command")
@@ -43,7 +43,8 @@ def _record_step(self: "Room", ai, pre_tree, edits, t0, t1, *, raw_snapshot, job
     mine = {f["path"] for f in files}
     clash: dict[str, str] = {}
     for who, o in api.steps_in_repo(top):   # 时间上重叠、又改了同一个文件（这场会议的另一个 AI，或别的会议里的 AI）
-        if (who == self.id and o["ai"] == ai) or o.get("undone") or o.get("t0") is None:
+        if ((who == self.id and o["ai"] == ai and o.get("branch_id", "") == self.meta.get("branch_id", "")) or
+                o.get("undone") or o.get("t0") is None):
             continue
         if o["t0"] < t1 and t0 < o["t1"]:
             for f in o["files"]:
@@ -66,10 +67,19 @@ def _record_step(self: "Room", ai, pre_tree, edits, t0, t1, *, raw_snapshot, job
                     "commands": ncmd, "undone": False, "time": now_str(), "t0": t0, "t1": t1}
             if job_id:
                 step["job_id"] = job_id
+            if self.meta.get("branch_id"):
+                step["branch_id"] = self.meta["branch_id"]
+            row = next((r for r in self.meta.get("execution_log", ()) if execution_id
+                        and r["execution_id"] == execution_id and r["member_session_id"] == ai), None)
+            if row:
+                step.update(execution_id=execution_id, task_id=row["task_id"])
+                row["step_id"] = seq
             self.meta["steps"] = {**self.meta["steps"], str(seq): step}
             try:
                 self.add_message("系统", ws.files_text(ai, files, outside, clash, ncmd), step=seq, not_for=ai)
             except Exception:
+                if row:
+                    row["step_id"] = None
                 self.meta["steps"].pop(str(seq), None)
                 self.meta["step_seq"] -= 1
                 raise
@@ -142,7 +152,8 @@ def _undo_plan(self: "Room", st, top, paths):
     shared, who_set = [], set()
     if st.get("t0") is not None:
         for who, o in api.steps_in_repo(top):
-            if o is st or (who == self.id and o["ai"] == st["ai"]) or o.get("undone") or o.get("t0") is None:
+            if (o is st or (who == self.id and o["ai"] == st["ai"] and o.get("branch_id") == st.get("branch_id"))
+                    or o.get("undone") or o.get("t0") is None):
                 continue
             if o["t0"] < st["t1"] and st["t0"] < o["t1"]:
                 for f in o["files"]:

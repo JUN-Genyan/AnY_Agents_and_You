@@ -79,6 +79,7 @@ def meeting_sessions(m):
                 keys.append(aid)
     for a in keys:
         ss = [m.get(a + "_session")] + list(((old or {}).get(a)) or [])
+        ss.extend(slot.get("sessions", {}).get(a) for slot in m.get("branch_slots", {}).values())
         ids = [v for i, v in enumerate(ss) if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}", v)
                and v not in ss[:i]]
         if ids or (a + "_session") in m:     # 这场会议用过的才列（老会议没有新 agent 的字段）
@@ -445,6 +446,12 @@ def remove_contact(pid):
                     continue
                 new = copy.deepcopy(old)
                 new["participants"] = [member for member in old["participants"] if member != pid]
+                from . import group_semantic, task_branches
+                group_semantic.remove_owner(new, pid)
+                task_branches.invalidate(new, permissions=True)
+                new.pop("task_waits", None)
+                new.pop("compact_checkpoints", None)
+                new["perm_rev"] = new.get("perm_rev", 0) + 1
                 for key in ("permissions", "execution", "instruction_seen", "guest_discussion", "agent_policies", "user_policies"):
                     if isinstance(new.get(key), dict):
                         new[key].pop(pid, None)
@@ -478,6 +485,8 @@ def remove_contact(pid):
                     common.app_context().keys.pop(loaded.keys.pop(pid, ""), None)
                 try:
                     guard.release((loaded.id, pid))
+                    for branch in loaded.meta.get("branches", {}):
+                        guard.release((loaded.id, pid, branch))
                 except OSError as error:
                     api.logger.warning("Contact %s removed but claim persistence failed: %s", pid, error)
                 try:

@@ -7,7 +7,7 @@
 - 明着占（claim）：AI 用 bridge 工具 claim_files 占一批文件或文件夹，写原因和多久（默认 30 分钟，最多 4 小时），
   做完 release_files；用户在页面上也能放开任何一个。明着占的存进 claims.json，重启还在。
 
-同一个"人"（同一场会议的同一个 AI）自己占的不挡自己。用户自己占（"你"）的谁都挡。
+同一场会议同一任务分支的同一个 AI 自己占的不挡自己。用户自己占（"你"）的谁都挡。
 这只管编辑工具：命令行写文件挡不住（规矩里说了不许绕），撤回清单也不记。"""
 import os, threading, time
 from contextlib import contextmanager
@@ -15,6 +15,7 @@ from itertools import chain
 
 from . import common
 from . import app_settings
+from .arch_model import is_protected_arch_abs_path
 from .common import get_logger, norm, now_str, read_json, write_json
 
 logger = get_logger(__name__)
@@ -58,10 +59,21 @@ def configured_limits():
     return values
 
 
+def owner(room, ai):
+    branch = getattr(room, "meta", {}).get("branch_id")
+    return (room.id, ai, branch) if branch else (room.id, ai)
+
+
+def _owner(item):
+    base = (item["room"], item["ai"])
+    return (*base, item["branch_id"]) if item.get("branch_id") else base
+
+
 def who_text(it):
     if it["ai"] == USER:
         return "你（用户）"
-    return "%s（会议「%s」）" % (it["ai"], it.get("room_title") or it["room"])
+    return "%s（会议「%s」%s）" % (it["ai"], it.get("room_title") or it["room"],
+                                " · 分支 " + it["branch_id"] if it.get("branch_id") else "")
 
 
 class FileGuard:
@@ -103,7 +115,7 @@ class FileGuard:
     def _conflict(self, key, is_dir, who):
         """别人占着的、跟这个路径重叠的（同一个文件，或者有一方是包含另一方的文件夹）。"""
         for it in chain(self.items.values(), self.undo_paths.values()):
-            if (it["room"], it["ai"]) == who:
+            if _owner(it) == who:
                 continue
             k = it["key"]
             if k == key:
@@ -142,8 +154,25 @@ class FileGuard:
                 for key in reserved:
                     del self.undo_paths[key]
 
+    def _protected_arch_hit(self, who, path):
+        if who and len(who) > 1 and who[1] != USER and is_protected_arch_abs_path(path):
+            return {
+                "key": self.key_of(path),
+                "shown": os.path.normpath(path),
+                "dir": False,
+                "room": "",
+                "room_title": "",
+                "ai": USER,
+                "kind": "protected_arch",
+                "reason": "受保护的 .any/** 架构元数据目录（需由用户显式提交）",
+            }
+        return None
+
     def touch(self, who, path, room_title=""):
         """编辑工具要改 path 之前来问。能改就（续）占上并返回 (True, None)；别人占着返回 (False, 占着的那条)。"""
+        protected = self._protected_arch_hit(who, path)
+        if protected:
+            return False, protected
         key = self.key_of(path)
         now = time.time()
         with self.lock:
@@ -152,12 +181,12 @@ class FileGuard:
             if hit:
                 return False, dict(hit)
             it = self.items.get(key)
-            if it and (it["room"], it["ai"]) == who:
+            if it and _owner(it) == who:
                 it["last"] = now   # 自己明着占的也算碰过；自动的续上
                 return True, None
             self.items[key] = {"key": key, "shown": os.path.normpath(path), "dir": False, "room": who[0], "room_title": room_title,
                                "ai": who[1], "kind": "auto", "since": now, "last": now, "until": None, "reason": "",
-                               "time": now_str()}
+                               "branch_id": who[2] if len(who) > 2 else "", "time": now_str()}
             return True, None
 
     def claim(self, who, paths, minutes=None, reason="", room_title=""):
@@ -173,6 +202,10 @@ class FileGuard:
         with self.lock:
             self._expire(now)
             for p in paths:
+                protected = self._protected_arch_hit(who, p)
+                if protected:
+                    out.append((p, False, protected))
+                    continue
                 key = self.key_of(p)
                 is_dir = os.path.isdir(p) or str(p).endswith(("/", "\\"))
                 hit = self._conflict(key, is_dir, who)
@@ -181,7 +214,7 @@ class FileGuard:
                     continue
                 self.items[key] = {"key": key, "shown": os.path.normpath(p), "dir": is_dir, "room": who[0], "room_title": room_title,
                                    "ai": who[1], "kind": "claim", "since": now, "last": now, "until": now + minutes * 60,
-                                   "reason": (reason or "")[:200], "time": now_str()}
+                                   "branch_id": who[2] if len(who) > 2 else "", "reason": (reason or "")[:200], "time": now_str()}
                 out.append((p, True, None))
             self._save()
         return out
@@ -190,7 +223,7 @@ class FileGuard:
         """放开自己占的（paths 为空 = 全部，自动的和明着占的都放）。返回放开的个数。"""
         keys = None if not paths else {self.key_of(p) for p in paths}
         with self.lock:
-            dead = [k for k, it in self.items.items() if (it["room"], it["ai"]) == who and (keys is None or k in keys)]
+            dead = [k for k, it in self.items.items() if _owner(it) == who and (keys is None or k in keys)]
             for k in dead:
                 del self.items[k]
             self._save()
@@ -199,10 +232,18 @@ class FileGuard:
     def release_turn(self, who):
         """一轮说完：放开这一轮自动占的（明着占的留着）。"""
         with self.lock:
-            dead = [k for k, it in self.items.items() if (it["room"], it["ai"]) == who and it["kind"] == "auto"]
+            dead = [k for k, it in self.items.items() if _owner(it) == who and it["kind"] == "auto"]
             for k in dead:
                 del self.items[k]
         return len(dead)
+
+    def release_branch(self, room, branch):
+        with self.lock:
+            dead = [k for k, it in self.items.items() if it["room"] == room and it.get("branch_id") == branch]
+            for k in dead:
+                del self.items[k]
+            if dead:
+                self._save()
 
     def release_room(self, room):
         """会议删了：它占的全放开。"""
@@ -237,6 +278,8 @@ class FileGuard:
 
 def block_text(path, hit):
     """挡下时给 AI 看的话。"""
+    if hit["kind"] == "protected_arch":
+        return "文件护栏：%s 位于受保护的 .any/** 架构声明目录，AI 不得直接修改；请通过工程空间提案或由用户确认落盘。" % path
     if hit["kind"] == "undo":
         return "文件护栏：%s 正在撤回，完成后再改。" % path
     how = "这一轮自动占着" if hit["kind"] == "auto" else "明着占着（%s%s）" % (
@@ -249,6 +292,8 @@ def block_text(path, hit):
 
 def block_note(ai, path, hit):
     """挡下时插进会议的一句系统消息（给人看）。"""
+    if hit["kind"] == "protected_arch":
+        return "文件护栏挡下了 %s：%s 位于受保护的 .any/** 架构元数据目录" % (ai, path)
     if hit["kind"] == "undo":
         return "文件护栏挡下了 %s：%s 正在撤回" % (ai, path)
     how = "这一轮自动占着" if hit["kind"] == "auto" else "明着占着" + ("（%s）" % hit["reason"] if hit.get("reason") else "")

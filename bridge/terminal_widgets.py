@@ -124,6 +124,8 @@ def transcript_entry(message, agents, colors, members):
     agent = agents.get(speaker, {})
     name = plain(agent.get("label") or speaker)
     time_str = plain(message.get("time") or "")
+    if message.get("branch_name"):
+        time_str += " · " + plain(message["branch_name"])
     if speaker == "系统":
         text = plain(message.get("text") or "系统通知")
         if text.startswith(("开始论道：", "继续论道：", "恢复论道：")):
@@ -472,6 +474,10 @@ def render_rooms(self: "AnYTerminal", payload, *, force=False):
 def render_state(self: "AnYTerminal", state):
     self.state = state
     title = plain(state["title"])
+    branches = state.get("task_branches") or {}
+    for branch in branches.get("items", []):
+        if branch["id"] == branches["active"]:
+            title += " · " + plain(branch["name"])
     mode = " 干活 " if state.get("mode") == "work" else " 讨论 "
     mode_bg = GOLD if state.get("mode") == "work" else SILVER
     project_id = state.get("project") or next((r["project"] for r in self.rooms if r["id"] == self.room), "")

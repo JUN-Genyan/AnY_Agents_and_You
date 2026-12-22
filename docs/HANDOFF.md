@@ -1,29 +1,12 @@
 # AnY 交接摘要
 
-## 进行中 · 同账号跨设备会话、全屏设备中心、好友定向邀请与外部 Agent 真实接入（`codex/device-flow` 工作树，基于 `d1c54c5`）
+## 进行中 · AnY 2.8.96 / CLI 2.8.86 · 智能群聊、工程空间与跨设备能力整合
 
-已按 [Neon 实施方案与 12 组验收场景](NEON_CROSS_DEVICE_SESSIONS_PLAN.md) 在独立工作树（`D:\AnY-source\.worktrees\device-flow`，基线 `origin/main` `d1c54c5`）完成全部 4 个批次的源码实现与本地自动化验收（**尚未部署云端生产迁移、尚未递增发布版本号、尚未打包发布或推送至 `main`**）：
+本轮把 `origin/main` 2.8.95 的跨设备会话、设备中心、好友定向邀请和外部 Agent 接入，与本地智能群聊 V2/V3、工程空间画布整合到同一发布线。工程空间覆盖离线扫描、拓扑和反向透视、分组/拆分/移动、声明连线、撤销重做以及 `.any/arch.json` 无损落盘；智能群聊覆盖任务接力、定向等待、串行任务分支、增量复核和本地话题选人。合并后另外修复了 mypy 类型收窄、CLI 文档命令数、工程空间写操作键名和 Windows 中文环境 CLI 安装器兼容，并校正 `arch` 命令文档。
 
-- **批次 1A（云端与主机工作区授权）**：
-  - 新增向后兼容迁移 [20261222120000_any_cloud_workspace_access.sql](../supabase/migrations/20261222120000_any_cloud_workspace_access.sql) 与 Edge Function `any-cloud` 的 `workspace_*` / `pair_workspace_*` 接口（支持 `workspace_hosts`、`workspace_trust_*` 独立设备信任、`workspace_access_issue/redeem` 60 秒单次票据、`workspace_session_check`、下线立即清退，旧主机返回 `CLIENT_TOO_OLD`）。
-  - 新增主机策略与短周期 `ws_` 会话模块 [bridge/workspace_access.py](../bridge/workspace_access.py) 及路由 [bridge/routes/workspace.py](../bridge/routes/workspace.py)：默认 `local_only`、严格裁剪私人/排除房间与路径、`view_only`/`view_post`、独立 `allow_ai` 与 `allow_create`、`source_device` 归属、`request_id` 去重、SSE `workspace` 通道隔离与禁用/撤权/恢复冻结时立即断开；修复旧版已撤销 `dev_` 凭据返回 `403 ACCESS_REVOKED`。
-- **批次 1B（跨设备统一目录、桌面/CLI/移动网页与常驻主机）**：
-  - 新增统一跨主机目录与代理引擎 [bridge/workspace_directory.py](../bridge/workspace_directory.py)（3 并发 / 5s 超时 / 自动续租 / 换号清会话 / `SEND_UNCERTAIN` 安全重试）与无界面常驻主机管理 [bridge/host_service.py](../bridge/host_service.py)（`any host status|start|stop|enable|disable`，含 Linux `systemd --user`、macOS LaunchAgent 与防双实例校验）。
-  - 同步升级 CLI/TUI（首页主机→项目→会话统一目录、原位 `WorkspaceTrustModal`、远程房间浏览/翻页 `/more`/发言、隔离草稿、`any rooms --all-hosts`、`any open --host ... --room ...`、`any workspace policy`）、桌面/便携 Web（[static/app/workspace-directory.js](../static/app/workspace-directory.js) 侧栏远程目录与远程横幅、设置页跨设备共享策略卡片、远程异常不触发本机断连遮罩）以及移动网页便携版（[website/pair-device.html](../website/pair-device.html) & [website/pair-device.js](../website/pair-device.js) 原页信任验证与会话浏览发言）。
-- **批次 2（全屏设备中心与交互补全）**：
-  - 修复 `/device list` 误调 `/api/devices/pending` 的问题；新增全屏交互式 5 标签设备中心 [bridge/terminal_device_center.py](../bridge/terminal_device_center.py)（本机访问 / 添加设备 / 待审批 / 执行设备 / 跨设备共享）；F6 `HostPicker` 区分「本次打开（不改默认）」与「设为默认并打开」；F4 下线云设备同步断开跨设备会话；修复 TUI 首页粘贴/快输斜杠命令丢字问题；帮助弹窗清晰区分终端 `/` 命令与系统 `any` 命令。
-- **批次 3（好友关系、定向房间邀请与外部 Agent 5 阶段真实接入）**：
-  - 新增迁移 [20261222130000_any_cloud_friends_and_invites.sql](../supabase/migrations/20261222130000_any_cloud_friends_and_invites.sql) 与 `any_cloud_social` RPC（公开用户名查找、好友申请/同意/拒绝/撤回/删除/拉黑、仅存元数据的账号绑定定向邀请）。
-  - 新增 [bridge/contacts_social.py](../bridge/contacts_social.py) 与 [bridge/routes/social.py](../bridge/routes/social.py)：定向邀请严格校验受邀账号（拒匿名 `401` 与错账号 `403 ACCOUNT_MISMATCH`），同一好友多设备固定映射唯一 `account_contact` 席位（`acct-...`，支持 `acctk_` 多设备密钥），与同名临时 `guest-*` 严格隔离不合并；外部 Agent 真实 5 阶段向导（`saved → waiting_connect → connected → auto_receive_active → verified`）及真实 `members.broker` 环回探针与撤权；同步补齐 CLI（`any contact list|show|connect|verify|remove`、`any friend ...`）、TUI（`/contacts` 向导弹窗、`/friends`）与桌面 Web（[static/app/contacts-wizard.js](../static/app/contacts-wizard.js)）。
-- **批次 4（实测证据与未完成/受限项）**：
-  - **已通过自动化验收与静态检查（均为独立进程运行）**：
-    - `test_workspace_access`（3/3）、`test_workspace_directory`（2/2，真实双独立 AnY 后台 + 常驻主机启停）、`test_tui_device_center`（2/2，Textual 无头键盘/粘贴与设备中心）、`test_social_and_external_agent`（2/2，场景 09 好友定向邀请/单席位/访客隔离 + 场景 10 外部 Agent 真实 worker 联调与撤权）、`test_acceptance_12_scenarios`（1/1，覆盖分页、云短时不可用恢复、`CLIENT_TOO_OLD`、显式 `--host` 不改默认、跨号切换清目录、旧配对兼容）。
-    - 既有回归全绿：`test_cli`（22/22）、`test_terminal_keyboard`（4/4）、`test_devices`（46/46）、`test_host_switch`（3/3）、`test_cli_account`（7/7）、`test_logging_and_errors`（8/8）。
-    - 静态检查全绿：`ruff check`（0 错误）、`mypy bridge bridge_boot.py`（0 错误）、全部 6 个新增/改动 JS 文件 `node --check`（0 错误）。
-  - **受本地离线沙盒与环境限制、尚未执行的环节（按全平台同步迭代约定如实标注）**：
-    1. Supabase 生产库迁移应用（`20261222120000`、`20261222130000`）与 `any-cloud` Edge Function 线上部署（本地无生产凭证与 `deno` 环境）；
-    2. 真实公网云中继 + 真实第三方 OAuth/邮箱验证码投递 + 实体手机浏览器端到端验证；
-    3. Windows 安装包/便携版/成员端、macOS（Apple 芯片 + Intel）双架构 Electron 包、Linux 实机 `systemd --user` 与 GitHub Release / Pages 正式发布（待合并并执行全平台构建发布流水线）。
+- 本地验证：`python tests/run_all.py` 共 935 项、3 项跳过、0 个失败模块；`tests/test_cli_installer_and_website.py` 在校正文档后 8/8 通过。`ruff`、`mypy bridge bridge_boot.py`（111 个源文件）、46 个发布关键 JS/CJS 语法检查、`bundle-hot-restart.cjs`、`protocol-return.cjs`、云中继 Node 测试（4/4）、版本与 ABI 检查、空白差异检查均通过。
+- 未完成/受限：本机没有 `deno` 与 PGlite 依赖，`tests/cloud_account_integration.mjs` 未运行。线上 `any-cloud` `capabilities` 响应仍没有 `workspace_access` 字段，说明 `20261222120000` / `20261222130000` 迁移和新版 Edge Function 尚未部署到生产；没有 Supabase 生产凭证，跨设备会话、好友定向邀请等云端能力不能视为已上线。本地工程空间与智能群聊不依赖这项云服务。
+- 当前状态：源码合并和版本递增已准备提交，正式发布流水线仍在执行；本节将在构建、Release、官网和线上核验完成后改成最终记录。
 
 ## AnY 2.8.94 / CLI 2.8.84 · 桌面重连、我的设备与终端登录
 
@@ -34,6 +17,22 @@ Windows 安装版、便携版、成员连接端、macOS 双架构桌面、CLI、
 ## AnY 2.8.93 / CLI 2.8.83 · 登录、设备与访客体验修复
 
 官网已撤下账号登录入口，配对二维码和 OAuth 回调仍可用。访客从邀请直接进入受邀会话，下线其他云设备需验证绑定邮箱，「我的设备」支持留在原页重试。Windows 安装版、便携版、成员连接端、macOS 双架构、CLI 与配套包已发布。官网实际下载文件已通过字节数和 SHA-256 校验。现场整页重连原因仍待定位，实体手机与生产 OAuth、邮件投递尚未完整实测。[实测与发布记录](ACCOUNT_CONNECTION_UX_PLAN.md) · [官网下载](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)
+
+## 智能群聊 V3 本地开发与验证
+
+新增 `bridge/group_semantic.py` 和 `tests/test_group_v3.py`，依赖当前工作树的 V2。房间按需启用本地中英文话题分类，可先对比已发送消息，或由用户主动查看并采纳建议。默认关闭。桌面与便携版的接收者设置、交互 CLI 的 `/semantic` 及脚本 CLI 的 `any task` 共享权限和候选过滤逻辑。详见[群聊说明](GROUP_REPLY_AND_USAGE_2026-12-17.md)和[命令说明](CLI.md)。
+
+- Windows 工作树按模块分进程运行 16 个模块，305 项通过，含设备测试最新一次 45 项。V3 专项覆盖 24 个自编分类样例、跨话题放弃建议、权限及分工变化、重启、撤回、重复发送和缓存复用。另有 Node 交互测试以及 CLI 子进程、终端和真实 HTTP 路由测试。自编样例无法证明真实用户的选人准确率或额度收益。
+- Ruff、Mypy、JS 语法、运行时 ABI 和差异空白检查通过。按本地工作树收集应用包内容，核对 10 个相关 Python 文件在应用和内嵌成员连接包中的字节，并核对聊天脚本。外部成员连接端不参与建议。未构建或安装 Windows 桌面与便携、macOS Apple 芯片和 Intel、Linux 各渠道的正式产物，未做真实账号、实体设备或线上验证。
+- 同一工作区的 `7205b96` 已包含 `tests/test_devices.py` 的 V3 接口断言，单独检出 `579fdfa` 尚无相应接口，预计该用例会失败。上述通过结果仅针对含 V2/V3 的工作树。未改写这些提交，未发起发布。
+
+## 智能群聊 V2 本地开发与验证
+
+本地工作树包含任务接力包、定向等待、讨论替补、串行任务分支与增量复核。操作入口和限制见 [群聊设计与实现](GROUP_REPLY_AND_USAGE_2026-12-17.md) 和 [CLI 命令](CLI.md)。新增模块 `bridge/task_handoff.py`、`bridge/task_waits.py`、`bridge/task_branches.py`、`bridge/task_checks.py` 及测试 `tests/test_group_v2.py` 均属于本次源码。未改版本号，未进行正式发布，以下历史版本记录不包含本次改动。
+
+- Windows 源码环境逐文件运行 22 个测试模块，377 项通过。覆盖群聊 V1/V2、房间存储、断线、接管、成员端、权限、文件护栏、工作目录、论道、桌面脚本、CLI 与应用包。Windows 临时目录位于仓库内时，运行 `test_workdir` 需将 `GIT_CEILING_DIRECTORIES` 指向临时目录上级，避免非仓库用例误识别父仓库。Ruff、Mypy、JavaScript 语法、运行时 ABI 和差异空白检查通过。
+- 桌面与便携版使用相同的接收者设置和任务面板。脚本 CLI 有 `any task`，交互终端有 `/branch`、`/check`、`/routing`、`/takeover`。核对了当前工作树应用资源与内嵌成员连接包的模块字节。外部成员不参与自动替补，不在任务分支派发。分支只分开模型会话与输入记录，工作区和看板共享。
+- 本轮仅做本地源码迭代。模型响应和断线由测试模拟，未核实所有厂商会话续接、等待标记遵循率与真实用量。核对了 Windows、macOS Apple 芯片和 Intel、Linux 的现有构建入口，未进行各平台安装包构建、安装升级、真实桌面与便携版点验或线上发布。需在后续正式发布前完成对应渠道验证。
 
 ## AnY 2.8.91 / CLI 2.8.81 · 桌面云账号登录、免配置云中继 V1、热更升级残留修复与全平台同步发布（2026-12-19）
 

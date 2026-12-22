@@ -8,6 +8,119 @@ from unittest import mock
 
 
 class ContactRoutes(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'), 'Node is needed for reply settings tests')
+    def test_reply_settings_have_separate_message_and_room_controls(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const html=fs.readFileSync('index.html','utf8');
+assert.match(html,/<header class="chat-toolbar">[\s\S]*?id="replyTargets"[\s\S]*?<\/header>/);
+assert.doesNotMatch(html.match(/<footer>[\s\S]*?<\/footer>/)[0],/replyTargets|relayRequests/);
+
+const chat=fs.readFileSync('static/app-chat.js','utf8');
+const source=chat.slice(chat.indexOf('function semanticSettings('),chat.indexOf('function editTasks('));
+const S={participants:['codex','antigravity'],reply_policy:{mode:'lead',lead:'codex',limit:4}};
+const draft={},sent=[],nodes={};
+let modal;
+const ctx=vm.createContext({
+  S,RID:'r',quote:null,routeKey:'',getDraft:()=>draft,routingKey:()=>'draft',
+  getPlan:async()=>({targets:['antigravity'],policy:S.reply_policy}),
+  document:{getElementById:id=>nodes[id]??=(id==='replyPolicyForm'?{
+    elements:{mode:{},lead:{},limit:{value:4}}
+  }:{})},
+  esc:String,showModal:html=>{modal=html},hideModal(){},refreshRouting(){},saveDraft(){},poll(){},
+  api:path=>path,post:async(path,body)=>{sent.push(path);return [true,body]},
+  FormData:class{getAll(){return ['antigravity']}}
+});
+vm.runInContext(source,ctx);
+(async()=>{
+  await ctx.editRouting();
+  assert.match(modal,/value="antigravity" checked/);
+  assert.doesNotMatch(modal,/name="mode"/);
+  nodes.routingForm.onsubmit({preventDefault(){}});
+  assert.deepEqual(draft.targets,['antigravity']);
+  nodes.openReplyPolicy.onclick();
+  assert.match(modal,/name="mode"/);
+  assert.doesNotMatch(modal,/name="target"/);
+  nodes.replyPolicyForm.elements.mode.value='named';
+  await nodes.replyPolicyForm.onsubmit({preventDefault(){}});
+  assert.deepEqual(sent,['dispatch/settings']);
+  assert.deepEqual(draft.targets,['antigravity']);
+  assert.equal(S.reply_policy.mode,'named');
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+        subprocess.run(["node", "-e", script], cwd=Path(__file__).resolve().parents[1], check=True, timeout=15)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node is needed for suggestion tests')
+    def test_semantic_advice_requires_click_and_respects_newer_choices(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const chat=fs.readFileSync('static/app-chat.js','utf8');
+const source=chat.slice(chat.indexOf('function semanticSettings('),chat.indexOf('async function editRouting('));
+const S={semantic_routing:{revision:3},preview_rev:2},draft={},sent=[],note={},button={};
+const boxes=['codex','claude'].map(value=>({value,checked:true,defaultChecked:true}));
+const form={isConnected:true,querySelector:id=>id==='#semanticNote'?note:button,querySelectorAll:()=>boxes};
+const ctx=vm.createContext({ta:{value:'侧栏按钮歪了'},S,RID:'r',pend:[],quote:null,esc:String,
+  getDraft:()=>draft,routingKey:()=>'key',api:s=>s,post:async(path,data)=>{
+    sent.push([path,data.text,data.suggest]);
+    return [true,{preview_rev:2,branch_rev:0,targets:['codex','claude'],
+      suggestion:{target:'claude',topic:'界面',revision:3}}]
+  }});
+vm.runInContext(source,ctx);
+(async()=>{
+  const html=ctx.semanticSettings({topics:{ui:'界面'},owners:{ui:'claude'},mode:'suggest',stats:{}},['claude'],String);
+  assert.match(html,/topic-ui/);assert.equal(sent.length,0);
+  const run=()=>ctx.suggestRecipients(form,'key');
+  const stale=run();S.preview_rev=3;await stale;assert.ok(boxes[0].checked);
+  S.preview_rev=2;const manual=run();boxes[1].checked=false;await manual;
+  assert.ok(boxes[0].checked&&!boxes[1].checked);
+  await run();assert.equal(sent.length,2);
+  boxes[1].checked=true;await run();
+  assert.deepEqual(sent[2],['dispatch/preview','侧栏按钮歪了',true]);
+  assert.ok(!boxes[0].checked&&boxes[1].checked);assert.match(note.textContent,/应用本次选择/);
+  assert.deepEqual(draft,{});assert.equal(button.disabled,false);
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+        subprocess.run(["node", "-e", script], cwd=Path(__file__).resolve().parents[1], check=True, timeout=15)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node is needed for preview and retry tests')
+    def test_wait_preview_privacy_and_retry_after_lost_response(self):
+        root = Path(__file__).resolve().parents[1]
+        script = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const chat=fs.readFileSync('static/app-chat.js','utf8');
+const preview=chat.slice(chat.indexOf('function routingApprovals()'),chat.indexOf('async function getPlan('));
+const send=chat.slice(chat.indexOf('async function send(){'),chat.indexOf("document.getElementById('send').onclick"));
+const draft={text:'可以',attachments:[]}, sent=[], errors=[];
+const S={reply_policy:{},participants:['codex','claude'],task_waits:[{message_id:1}]};
+const ta={value:''};
+const ctx=vm.createContext({ta,S,RID:'r',quote:null,pend:[],sendingRooms:new Set(),uploads:new Map(),
+  getDraft:()=>draft,persistDraft(){},saveDraft(){},restoreDraft(){},poll(){},setTimeout(){},api:s=>s,
+  routingKey:()=>'x',routeKey:'',routePlan:null,alert:msg=>errors.push(msg),
+  getPlan:async()=>S.task_waits.length ? {targets:['codex'],relay:['codex'],wait_message_id:1,preview_rev:2}
+      : {targets:['codex','claude'],relay:['codex','claude'],wait_message_id:null,preview_rev:2},
+  fetch:async(url,{body})=>{sent.push(JSON.parse(body));if(sent.length===1)throw Error('lost');return {ok:true}}
+});
+vm.runInContext(preview+'\n'+send,ctx);
+for(const [text,want] of [['可以！','可以'],['测试通过了','测试通过了'],['@codex 继续','@codex 继续'],
+  ['@codex 可以，但凭据不能发','@codex'],['可以吗？',''],['@陌生人 继续',''],['继续执行','']]){
+  ta.value=text;assert.equal(ctx.previewMentions(),want);
+}
+(async()=>{
+  ta.value='可以';await ctx.send();
+  S.task_waits=[];assert.equal(ctx.previewMentions(),'');
+  await ctx.send();assert.deepEqual(errors,['lost']);assert.equal(sent.length,2);
+  assert.deepEqual(sent[0],sent[1]);assert.deepEqual(sent[0].targets,['codex']);
+  assert.equal(sent[0].wait_message_id,1);assert.ok(sent[0].request_id);
+  draft.text=ta.value='分支消息';
+  S.task_branches={active:'linux',revision:1};
+  ctx.getPlan=async()=>({targets:['codex'],relay:['codex'],branch_id:'old',branch_rev:0});
+  await ctx.send();assert.equal(sent.length,2);assert.match(errors[1],/任务已变化/);
+  ctx.getPlan=async()=>({targets:['codex'],relay:['codex'],branch_id:'linux',branch_rev:1});
+  await ctx.send();assert.equal(sent[2].branch_id,'linux');assert.equal(sent[2].branch_rev,1);
+})().catch(e=>{console.error(e);process.exitCode=1});
+'''
+        subprocess.run(['node', '-e', script], cwd=root, check=True, timeout=15)
+
     @unittest.skipUnless(shutil.which('node'), 'Node is needed for the streaming test')
     def test_event_stream_fallback_and_resume(self):
         subprocess.run(['node', 'tests/event-stream.cjs'], cwd=Path(__file__).resolve().parents[1],
@@ -1413,7 +1526,7 @@ async function load(failCount) {
         self.assertNotIn('<style', html.lower(), 'index.html must not keep inline <style>')
         self.assertIn('<meta name="rt-token" content="__RT_TOKEN__">', html)
         styles = re.findall(r'<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"', html)
-        expected_styles = ['/static/app.css', '/static/workspace.css', '/static/studio.css', '/static/harness-ui.css', '/static/guide-center.css', '/static/vendor/katex/katex.min.css']
+        expected_styles = ['/static/app.css', '/static/workspace.css', '/static/studio.css', '/static/harness-ui.css', '/static/guide-center.css', '/static/arch/arch.css', '/static/vendor/katex/katex.min.css']
         self.assertEqual(styles, expected_styles)
         for href in styles:
             name = href.removeprefix('/static/')
@@ -1439,6 +1552,7 @@ async function load(failCount) {
             '/static/cloud-account.js',
             '/static/guide-center.js',
             '/static/harness-ui.js',
+            '/static/arch/index.js',
         ]
         found_srcs = []
         for attrs, body in scripts:

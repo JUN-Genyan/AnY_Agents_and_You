@@ -62,7 +62,7 @@ function syncComposerBar() {
         const bNames = blocked.map(id => agentDisplayName(state, contacts, id)).join('、');
         targetHint.innerHTML = '<button type="button" data-composer-perms style="border:0;background:none;padding:0;color:var(--work);font:inherit;cursor:pointer" title="点击打开成员与权限设置">'
           + esc(bNames) + ' 仅只读（点此开启允许干活）</button>';
-      } else if (chip.target.explicit) {
+      } else if (chip.target.explicit && !state.reply_policy) {
         const names = (chip.target.mode === 'single' ? [chip.target.aiId] : chip.target.aiIds)
           .map(id => '@' + agentDisplayName(state, contacts, id));
         targetHint.textContent = t('composer.sendTo') + ' ' + names.join(' ');

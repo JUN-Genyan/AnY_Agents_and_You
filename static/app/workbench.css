@@ -27,6 +27,26 @@
 }
 
 /* ===== Header Actions (Right Inspector Toggle + Menu) ===== */
+#replyTargets {
+  padding: 5px 8px;
+  min-height: 32px;
+  border: 1px solid var(--line);
+  background: transparent;
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+#replyTargets:hover {
+  background: var(--hover);
+}
+#relayRequests:not([hidden]) {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
 .header-actions {
   display: inline-flex;
   align-items: center;

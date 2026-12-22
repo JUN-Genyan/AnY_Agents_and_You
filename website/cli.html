@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070A0F">
-  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、72 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
+  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、77 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
   <title>CLI 终端使用文档 · AnY</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
   <link rel="stylesheet" href="style.css?v=2.8.94">
@@ -240,7 +240,9 @@ any --help</code></pre>
                   <tr data-doc-row><td><code>/preview 消息</code></td><td>—</td><td>预览回复成员，不发送</td></tr>
                   <tr data-doc-row><td><code>/to 成员1,成员2 消息</code></td><td>—</td><td>只叫选定成员，忽略正文里的点名</td></tr>
                   <tr data-doc-row><td><code>/silent 消息</code></td><td>—</td><td>只记入会议，其他成员仍可按权限补看</td></tr>
-                  <tr data-doc-row><td><code>/routing free | named | lead 成员</code></td><td>—</td><td>选择自由群聊、严格点名或主答协作</td></tr>
+                  <tr data-doc-row><td><code>/routing free | named | lead 成员 [替补]</code></td><td>—</td><td>选择自由群聊、严格点名或主答协作；主答协作可预授权一名讨论替补</td></tr>
+                  <tr data-doc-row><td><code>/takeover 失败消息编号 成员</code></td><td>—</td><td>确认由预授权替补接替一次失败回复，避免重复扣用其他成员额度</td></tr>
+                  <tr data-doc-row><td><code>/semantic off|shadow|suggest [分工]</code></td><td>—</td><td>本地话题选人：默认关闭；shadow 只对比已发送消息，suggest 在预览中给出建议，如 <code>ui=claude backend=codex</code></td></tr>
                   <tr data-doc-row><td><code>/relay 消息编号 成员</code></td><td>—</td><td>允许一次接力。用 /status 查看请求</td></tr>
                   <tr data-doc-row><td><code>/adopt 消息编号</code></td><td>—</td><td>采用已公开的补交并恢复论道。用 /status 查看候选</td></tr>
                   <tr data-doc-row><td><code>/debate-resume</code></td><td><code>/恢复论道</code></td><td>从断点恢复未完成的论道，可调整参辩成员或直接由主持人总结</td></tr>
@@ -270,6 +272,8 @@ any --help</code></pre>
                   <tr data-doc-row><td><code>/unclaim [路径关键词或编号]</code></td><td><code>/解锁</code></td><td>释放已占用的文件锁</td></tr>
                   <tr data-doc-row><td><code>/diff [步骤号 [路径]]</code></td><td><code>/差异</code></td><td>查看指定干活步骤的文件修改 Diff</td></tr>
                   <tr data-doc-row><td><code>/undo [步骤号]</code></td><td><code>/撤回</code></td><td>撤回最近一步或指定步骤的可追踪文件修改</td></tr>
+                  <tr data-doc-row><td><code>/branch list|create|switch|merge</code></td><td>—</td><td>管理串行任务分支：创建、切换、回主线或合并公开结论；文件与看板仍共享</td></tr>
+                  <tr data-doc-row><td><code>/check list|record|compare</code></td><td>—</td><td>登记并比对本机验证基准（只核对申报条件，不替 AI 执行命令）</td></tr>
                   <tr data-doc-row><td><code>/wrapup</code></td><td><code>/落盘</code></td><td>整理本场会话结论与行动项并落盘</td></tr>
                   <tr data-doc-row><td><code>/handoff 成员</code></td><td><code>/交终端</code></td><td>将受支持的会话交接给该 Harness 原生终端继续操作</td></tr>
                   <tr data-doc-row><td><code>/return 成员</code></td><td><code>/收回</code></td><td>从原生终端收回该成员回到 AnY 继续协作</td></tr>
@@ -294,6 +298,7 @@ any --help</code></pre>
                   <tr data-doc-row><td><code>/account</code></td><td><code>/账号</code></td><td>查看当前后台 AnY 云账号状态</td></tr>
                   <tr data-doc-row><td><code>/login</code> / <code>/logout</code></td><td><code>/登录</code> / <code>/退出账号</code></td><td>选择 Google、Microsoft、GitHub 或邮箱验证码。无浏览器时，在手机或电脑打开终端显示的网址，输入 5 分钟内有效的设备码完成授权。</td></tr>
                   <tr data-doc-row><td><code>/settings [list|get 字段|set 字段 值]</code></td><td>主机设置</td><td>查看或保存与桌面共用的应用设置，仅限本机</td></tr>
+                  <tr data-doc-row><td><code>/arch scan|tree|reverse|create|group|split|ungroup|move</code></td><td><code>/工程空间</code></td><td>查看或编辑当前项目的工程空间拓扑、反向透视与规划模块</td></tr>
                   <tr data-doc-row><td><code>/join [链接]</code></td><td>加入主机或会议</td><td>粘贴配对链接、主机地址或受邀会议链接，也可在 F6 主机列表中添加</td></tr>
                   <tr data-doc-row><td><code>/hosts [别名|local]</code></td><td>主机列表</td><td>F6 选择或输入别名，支持「本次打开（不改默认）」与「设为默认并打开」，失败保留原会话</td></tr>
                   <tr data-doc-row><td><code>/rooms</code></td><td><code>/目录</code></td><td>刷新并返回跨设备项目与会话统一目录</td></tr>
@@ -347,6 +352,22 @@ any --help</code></pre>
                   <tr data-doc-row><td><code>any contact key CONTACT_ID</code></td><td>为外部联系人生成接入密钥（再次执行会轮换替换旧密钥）</td></tr>
                   <tr data-doc-row><td><code>any room new "标题" [--project ID | --workdir 路径] [--agent ID]... [--share]</code></td><td>新建会话、可选拉入多位成员并同步生成访客邀请链接</td></tr>
                   <tr data-doc-row><td><code>any room share ROOM_ID [--base URL] [--days 1..30] [--read-only | --trigger]</code></td><td>为已有会话生成网页邀请链接，可控制只读/唤起 AI 权限与有效期（默认 7 天）</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="doc-card" data-doc-block data-keywords="rooms send messages task arch 会话自动化 工程空间">
+            <h3>会话自动化与工程空间</h3>
+            <div class="cli-table-wrap">
+              <table class="cli-table">
+                <thead><tr><th>命令</th><th>说明与常用参数</th></tr></thead>
+                <tbody>
+                  <tr data-doc-row><td><code>any rooms [--mode ...] [--status ...] [--all-hosts] [--json]</code></td><td>列出本机或跨设备主机的项目与会话</td></tr>
+                  <tr data-doc-row><td><code>any send ROOM_ID "消息" [--preview] [--to 成员] [--silent] [--branch 编号]</code></td><td>向会话发送消息；支持预览、定向、仅记录与指定任务分支</td></tr>
+                  <tr data-doc-row><td><code>any messages ROOM_ID [--since 游标]</code></td><td>读取会话消息并使用返回的 <code>next</code> 作为下次轮询游标</td></tr>
+                  <tr data-doc-row><td><code>any task ROOM_ID branch|routing|takeover|check|semantic ...</code></td><td>脚本化管理串行任务分支、主答替补、增量复核与本地话题选人；参数与同名斜杠命令一致</td></tr>
+                  <tr data-doc-row><td><code>any arch workspaces|scan|tree|node|reverse|create|group|split|ungroup|move|connect|disconnect|undo|redo|commit</code></td><td>离线扫描并编辑项目工程空间；拓扑节点保留 ID，确认后无损落盘到 <code>.any/arch.json</code></td></tr>
                 </tbody>
               </table>
             </div>

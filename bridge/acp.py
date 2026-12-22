@@ -197,7 +197,7 @@ class AcpProcess:
         if self.active_room is not None:
             t = getattr(self.active_room, "title", None)
             room_title = t() if callable(t) else (str(t) if t else str(getattr(self.active_room, "id", "")))
-            ok, hit = guard.guard.touch((self.active_room.id, self.pid), full, room_title)
+            ok, hit = guard.guard.touch(guard.owner(self.active_room, self.pid), full, room_title)
             if not ok:
                 raise AcpError(guard.block_text(raw_path, hit))
         os.makedirs(os.path.dirname(full) or self.cwd, exist_ok=True)

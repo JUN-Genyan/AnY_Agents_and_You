@@ -120,6 +120,8 @@ def _check_unique(room: Any, pid: str, sid: str) -> None:
                 except (OSError, ValueError):
                     continue
     for rid, meta in metas.items():
+        if any(sid in slot.get("sessions", {}).values() for slot in meta.get("branch_slots", {}).values()):
+            raise ValueError("此会话已绑定其他任务分支")
         for other in meta.get("participants", []):
             if (rid, other) != (room.id, pid) and native_session.provider(other) == kind and meta.get(other + "_session") == sid:
                 raise ValueError("该原生会话已绑定其他会议或联系人，不能重复接管")
@@ -130,6 +132,8 @@ def prepare(room: Any, pid: str, endpoint: str, expected: int) -> dict[str, Any]
     if not native_session.provider(pid):
         raise ValueError("此 Agent 尚无已验证的原生会话共享适配")
     with LOCK, room.lock:
+        if room.meta.get("branch_id"):
+            raise ValueError("请切回主线再切换执行端")
         if pid not in room.ais or not access.allowed(room, pid):
             raise ValueError("此 Agent 不在当前会话或没有读取权限")
         row = binding(room, pid)

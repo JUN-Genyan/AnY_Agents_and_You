@@ -1,6 +1,6 @@
 # AnY 终端客户端（CLI）
 
-> 完整网页版交互式 CLI 文档（含搜索、一键复制、全部 72 条斜杠命令与示例）
+> 完整网页版交互式 CLI 文档（含搜索、一键复制、全部 77 条斜杠命令与示例）
 > **https://lugen4570-hash.github.io/AnY_Agents_and_You/cli.html**
 
 ## 安装与启动
@@ -97,6 +97,18 @@ python -m pip install -e ".[cli]"
 
 外部 Agent 的接入密钥与协议详情见 [联系人接入文档](CONTACTS.md#外部-harness-主动接入http--mcp)。
 
+## 任务协作与工程空间
+
+| 命令 | 用途 |
+| --- | --- |
+| `any task ROOM_ID branch list\|create\|switch\|merge` | 脚本化管理串行任务分支；切换影响整个房间，文件和看板共享 |
+| `any task ROOM_ID routing lead 成员 [替补]` / `takeover ...` | 设置主答协作并在失败时确认预授权替补接替一次 |
+| `any task ROOM_ID check list\|record\|compare` | 登记并比对本机验证基准（只核对申报条件，不执行命令） |
+| `any task ROOM_ID semantic off\|shadow\|suggest [分工]` | 管理本地话题选人；默认关闭，shadow 只统计，suggest 在预览中给建议 |
+| `any arch workspaces` / `any arch scan\|tree\|node\|reverse` | 离线扫描并查看项目工程空间拓扑、节点详情和横向反向透视 |
+| `any arch create\|group\|split\|ungroup\|move\|connect\|disconnect` | 编辑工程空间节点与声明连线，保留子节点 ID 和文件归属 |
+| `any arch undo\|redo\|commit` | 撤销/重做架构编辑，确认后无损落盘到 `.any/arch.json` |
+
 ## 全屏终端（TUI）快捷键与斜杠命令
 
 运行 `any` 后默认播放启动动画，按任意键跳过。动画结束后选中上次会话，直接按 Enter 打开。小窗口、禁用动画或无色模式会跳过动画，也可以设置 `ANY_NO_SPLASH=1`。用 `any open "会话ID"` 直接进入指定会话。
@@ -117,9 +129,15 @@ python -m pip install -e ".[cli]"
 在首页输入 `/contact-add`，按 ↑↓ 选择其他设备上的 Agent 或人类协作者，按 Enter 后填显示名称，再按 Enter 保存。进入会话后输入 `/invite` 加空格，从列表中选择联系人。本机 AI 用 `/scan` 查找，再用 `/connect` 接入。
 
 - **常用斜杠命令（输入 `/` 实时筛选，支持中文别名；`//` 发送普通斜杠开头消息）**：
-  - 会话与项目：`/new` `/resume` `/project` `/rename` `/archive` `/delete` `/trash` `/status` `/find` `/quit`
+  - 会话与项目：`/new` `/resume` `/project` `/rename` `/archive` `/delete` `/trash` `/status` `/find` `/arch` `/quit`
   - 成员与权限：`/scan` `/connect` `/agents` `/contact-add` `/invite` `/share` `/kick` `/perm` `/endpoint` `/skills`
   - 群聊派发：`/preview 消息`、`/to codex,claude 消息`、`/silent 消息`、`/routing free`、`/routing named`、`/routing lead codex`。用 `/status` 查看接力和补交候选，`/relay 消息编号 成员` 仅批准一次接力，`/adopt 消息编号` 采用指定发言并恢复论道。
+  - 用 `/routing lead codex claude` 让 codex 主答，讨论时预授权本机 claude 替补。省略替补可取消预授权。输入 `/status` 查看可接替的失败记录，再用 `/takeover 失败消息编号 claude` 确认一次。
+  - 本地话题选人默认关闭。用 `/semantic shadow ui=claude backend=codex` 仅对比已发送的讨论消息，或用 `/semantic suggest ui=claude backend=codex` 同时启用预览建议。每次设置完整替换分工。支持界面 `ui`、后端 `backend`、测试 `test`、发布 `release`、文档 `docs` 和视觉设计 `design`。用 `/semantic status` 查看分工和统计，`/semantic off` 关闭并清空分工。
+  - 自由群聊的讨论模式下，输入 `/preview 侧栏太挤了` 将本条文字交给房间主机预览，不唤醒成员。确认后用 `/to claude 侧栏太挤了` 定向发送。脚本也可用 `any task 房间编号 semantic suggest ui=claude backend=codex` 和 `any send 房间编号 --preview "侧栏太挤了"`。建议在 `suggestion` 中，直接发送仍按原规则派发。
+  - 用 `/branch create Linux便携版` 创建并切入，`/branch list` 查看编号，`/branch switch main` 回到主线，`/branch switch 分支编号` 续接，`/branch merge 公开结论` 合并当前任务。切换影响整个房间，文件和看板共享。
+  - 在本机实际验证通过后用 `/check record 启动 | Python3.12 pytest | app.py,shared.py,test_app.py` 登记基准。`/check list` 查看，`/check compare 启动 | Python3.12 pytest` 比对。只核对申报条件，不执行命令。
+  - 脚本可用 `any task 房间编号 branch list`、`any task 房间编号 branch create Linux`、`any send 房间编号 --branch 分支编号 "继续"`。从分支切出或合并时指定当前编号，例如 `any task 房间编号 branch merge "已核对" --branch 分支编号`。同样支持 `any task 房间编号 routing lead codex claude`、`takeover` 和 `check`，含竖线的参数请整体加引号。
   - 协作与论道：`/model` `/debate` `/debate-continue` `/debate-finish` `/debate-resume` `/stop` `/retry` `/recall` `/reply` `/copy` `/attach` `/compact` `/session-reset`
   - 安全与交接：`/mode` `/approve` `/reject` `/claim` `/unclaim` `/diff` `/undo` `/wrapup` `/handoff` `/return`
   - 看板与系统：`/board` `/announce` `/note` `/todo` `/done` `/undone` `/board-del` `/account` `/login` `/logout` `/device`（交互式 5 标签设备中心） `/workspace` `/rooms` `/more` `/contacts` `/friends` `/settings` `/hosts` `/network` `/theme` `/update` `/help`

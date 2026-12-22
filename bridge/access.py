@@ -29,6 +29,12 @@ class DispatchContext:
     retry_device: str = ""
     principal_id: str = ""
     guest_work: str = ""
+    parent_execution_id: str = ""
+    parent_message_id: int | None = None
+    retry_of_execution_id: str = ""
+    retry_message_id: int | None = None
+    wait_source: int | None = None
+    wait_message_id: int | None = None
 
     @classmethod
     def from_speaker(cls, speaker: str, device: str = "", ceiling: str = "discuss") -> DispatchContext:
@@ -44,8 +50,20 @@ class DispatchContext:
     def devices(self) -> tuple[str, ...]:
         return tuple(device for device in (self.device, self.retry_device) if device)
 
-    def handoff(self, caller: str) -> DispatchContext:
-        return replace(self, caller=caller, trace=(*self.trace, caller))
+    def handoff(self, caller: str, execution_id: str = "", message_id: int | None = None) -> DispatchContext:
+        return replace(self, caller=caller, trace=(*self.trace, caller),
+                       parent_execution_id=execution_id, parent_message_id=message_id,
+                       retry_of_execution_id="", retry_message_id=None)
+
+    def retry(self, message_id: int, execution_id: str) -> DispatchContext:
+        return replace(self, retry_message_id=message_id, retry_of_execution_id=execution_id)
+
+    def depends_on(self, message_id: int) -> bool:
+        return message_id in (self.parent_message_id, self.retry_message_id, self.wait_source, self.wait_message_id)
+
+    def recalled(self, ids: set[int]) -> bool:
+        return any(mid in ids for mid in (self.parent_message_id, self.retry_message_id,
+                                         self.wait_source, self.wait_message_id))
 
     def limited(self, mode: str) -> DispatchContext:
         return replace(self, ceiling=mode)
@@ -56,7 +74,10 @@ class DispatchContext:
     @classmethod
     def restore(cls, raw: dict[str, Any]) -> DispatchContext:
         return cls(raw["root"], raw["caller"], raw["device"], raw["ceiling"], tuple(raw["trace"]),
-                   raw.get("retry_device", ""), raw.get("principal_id", ""), raw.get("guest_work", ""))
+                   raw.get("retry_device", ""), raw.get("principal_id", ""), raw.get("guest_work", ""),
+                   raw.get("parent_execution_id", ""), raw.get("parent_message_id"),
+                   raw.get("retry_of_execution_id", ""), raw.get("retry_message_id"),
+                   raw.get("wait_source"), raw.get("wait_message_id"))
 
 
 def human(pid: str) -> bool:
@@ -90,6 +111,9 @@ def guest_call_error(room: Any, caller: str, target: str) -> str:
 
 def can_dispatch(room: Any, context: DispatchContext, target: str) -> str:
     from . import execution
+
+    if room.meta.get("branch_id") and not execution.local(room, target):
+        return "此执行端没有独立分支会话，请切回主线后点名"
 
     if any(not room.device_can_dispatch(device) for device in context.devices()):
         return "发起设备尚未获准在本会话派活，或其授权已收回"
@@ -223,7 +247,7 @@ def joined_at(room: Any, pid: str) -> int:
 def visible_message(room: Any, pid: str, message: dict[str, Any]) -> bool:
     hidden = message.get("not_for")
     if (message.get("quiet") or message.get("origin") in ("guest-work-request", "guest-work-result")
-            or hidden == pid or (isinstance(hidden, list) and pid in hidden)):
+            or hidden == pid or (isinstance(hidden, (list, tuple, set)) and pid in hidden)):
         return False
     if not human(pid):
         return message.get("origin") not in ("shared-result", "guest-discussion")

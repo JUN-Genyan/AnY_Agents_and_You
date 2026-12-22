@@ -13,7 +13,7 @@ from . import common
 from . import pal, registry
 from .common import (NO_WINDOW, PORT, get_logger, in_dir, kill_tree, read_json,
                      resolve_cmd, run_cmd, run_stream, timeout_for, timeout_text)
-from .guard import block_note, block_text, guard
+from .guard import block_note, block_text, guard, owner as guard_owner
 
 logger = get_logger(__name__)
 
@@ -1635,7 +1635,7 @@ def guard_decide(kind, room, ai, data):
         p = p if os.path.isabs(p) else os.path.join(data.get("cwd") or room.workdir(), p)
         if not workspace_path_allowed(room, ai, "write", p):
             return workspace_denied
-        ok, hit = guard.touch((room.id, ai), p, room.title())
+        ok, hit = guard.touch(guard_owner(room, ai), p, room.title())
         if ok:
             return {}
         room.add_message("系统", block_note(ai, p, hit), not_for=ai)
@@ -1650,7 +1650,7 @@ def guard_decide(kind, room, ai, data):
         for p in paths:
             if not workspace_path_allowed(room, ai, "write", p):
                 return workspace_denied
-            ok, hit = guard.touch((room.id, ai), p, room.title())
+            ok, hit = guard.touch(guard_owner(room, ai), p, room.title())
             if not ok:
                 room.add_message("系统", block_note(ai, p, hit), not_for=ai)
                 return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",

@@ -215,6 +215,16 @@ jobs:
             Set-Content -LiteralPath $path -Value $html -Encoding utf8NoBOM -NoNewline
           }
 
+          # A Mac installer can lag the Windows runtime. Read its ABI from the
+          # exact release tag and only advertise a compatible application bundle.
+          git fetch --no-tags --depth=1 origin "refs/tags/$macTag"
+          if ($LASTEXITCODE -ne 0) { throw "Could not fetch macOS release tag $macTag" }
+          $macSource = git show FETCH_HEAD:bridge/version.py
+          if ($LASTEXITCODE -ne 0 -or $macSource -cnotcontains ('VERSION = "' + $macVersion + '"')) {
+            throw "Unexpected macOS source version for $macTag"
+          }
+          $macAbi = [int]($macSource | Select-String '^RUNTIME_ABI = (\d+)$').Matches[0].Groups[1].Value
+          if ($macAbi -lt 1) { throw "Missing runtime ABI for $macTag" }
           $macDmgManifest = @{}
           foreach ($arch in @('arm64', 'x86_64')) {
             $stableName = "AnY-macOS-$arch.dmg"
@@ -230,15 +240,16 @@ jobs:
             Move-Item -LiteralPath $srcDmg -Destination $dest
             "$digest  $stableName`n" | Set-Content -LiteralPath "$dest.sha256" -Encoding utf8NoBOM
             $dmgSize = (Get-Item -LiteralPath $dest).Length
-            @{
+            $macUpdate = @{
               app = 'AnY'
               version = $macVersion
               url = "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/$stableName"
               sha256 = $digest
               size = $dmgSize
-              runtime_abi = $runtimeAbi
-              bundle = $bundleObj
-            } | ConvertTo-Json -Depth 5 | Set-Content "_site/macos-update-$arch.json" -Encoding utf8NoBOM
+              runtime_abi = $macAbi
+            }
+            if ($bundleAbi -eq $macAbi) { $macUpdate.bundle = $bundleObj }
+            $macUpdate | ConvertTo-Json -Depth 5 | Set-Content "_site/macos-update-$arch.json" -Encoding utf8NoBOM
             $macDmgManifest[$arch] = @{
               filename = $stableName
               url = "downloads/$stableName"

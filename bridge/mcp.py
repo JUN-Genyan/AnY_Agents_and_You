@@ -13,7 +13,7 @@ from typing import Any, Sequence
 
 from . import access, connections, members, registry, room as R
 from .common import HERE, MAX_ATTACH, poll_window
-from .guard import block_text, guard
+from .guard import block_text, guard, owner as guard_owner
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 from .version import VERSION
@@ -210,7 +210,7 @@ def call_room_tool(rid: str, ai: str, name: str, args: dict[str, Any]) -> str:
             access.require(r, ai, "files")
     except PermissionError as e:
         raise ToolError(str(e)) from e
-    who = (r.id, ai)
+    who = guard_owner(r, ai)
     if (registry.get(ai) or {}).get("driver") == "external" and name in ("claim_files", "release_files"):
         raise ToolError("成员的文件护栏由执行设备管理，不能占用会议室宿主文件")
     if (registry.get(ai) or {}).get("driver") == "external" and name == "post" and args.get("files"):
