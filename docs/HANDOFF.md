@@ -1753,3 +1753,26 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
 已提交 main 未发布：`abfc5d6`（教学并入关于页+排版收敛、账号面板缓存stale-while-revalidate、账号入口并入设置弹窗cloud tab）、`efa1398`（论道轮数默认进conn_settings、消除默认模型/强度占位文案、设置弹窗加权限初始化）、`7d5054e`（图像链路穿到member/bridge/external通道、devin CLI编目补acp+stdin cli规格、drivers.py通用超长提示词兜底=临时文件+读文件指令）。
 
 待办：(1) 条目3 自定义CLI联通后自动导入模型配置未做——devin有`devin models`可解析，但通用机制需编目声明models命令+解析器，未实施；(2) 条目4残余：join.html访客/成员端发图（外部api需加upload+post附件）、cli.py终端发图、member.py跨设备附件需下载同步（现 payload 已带路径但跨机无效，需配 /api/external/attachment 类端点按附件id拉取）——本机claude/codex/acp两模式发图实证已通；(3) 未跑全套682测试、未发版2.8.57。验证注意：测试必须单文件跑，并行shell跑也会LOG_DIR串扰假失败。
+
+## 2026-12-22 21:39：AnY 2.8.99 / CLI 2.8.89 自动化全平台发布与核验
+
+- **发布基线提交**：`d1d028200af8b40a2b7dc11bcb697f90e35b2f68`
+- **官网元数据提交**：`a9db8afe8b311e0913b5f15f18f66d98bc2d5fb0`
+- **本轮改动摘要**：修复 Windows mkdtemp ACL 锁死问题（bridge/updater.py、bridge/cli_updater.py、website/install-cli.py：提权更新后普通终端运行 any 报 Access is denied），并新增 packaging/release_all.py 端到端发布编排与 packaging/release_with_opencode.py 委托脚本；首轮构建时修复 tests/test_release_automation.py 对发布中段 checkout 状态的隐性依赖（d1d0282，bundle/Windows CI 命中后重建标签并全部改从发布基线构建）；本轮为该修复的首次正式全平台发布（AnY 2.8.99 / CLI 2.8.89）。
+- **CI / Release 流水线**：
+  - CLI 4-OS 校验 (`cli-v2.8.89`, `apple_runner=macos-26`): run `51067386781` — PASS
+  - Bundle (`v2.8.99-bundle`): run `51067358194` — PUBLISHED
+  - Windows 构建 (`release-windows.yml`): run `51067399049`；发布 (`v2.8.99-unsigned-windows`): run `51070588074` — PUBLISHED（未签名，已验证升级与数据保留）
+  - macOS Electron 构建 (`build-macos.yml`, `macos-26` + Intel): run `51067407042`；发布 (`v2.8.99-macos-electron`): run `51070607465` — PUBLISHED（ad-hoc，未公证）
+  - Companion (`v2.8.99`): run `51070635043` — PUBLISHED
+  - GitHub Pages (`pages.yml`): run `51071176406` — DEPLOYED
+- **实测线上产物大小与 SHA-256**：
+  - `AnY-Setup-2.8.99.exe`: `158657484` bytes, `sha256: 082299bbd5c748f454ce038b1ce6a758e3a1aedd07e53c8a0e86e1227da7fd13`
+  - `AnY-Portable-2.8.99.exe`: `16818508` bytes, `sha256: c4c95db3a258bc85edd98d06c8afd2d9e7400082a75284bcbe0826b7953df132`
+  - `AnY-App-2.8.99.zip`: `2105170` bytes, `sha256: 1d015e8ab99a06a9fb627ea0dcd4e1d58a0bb0a5c8a3e290495c9149466369d6`
+  - `AnY-2.8.99-macOS-arm64.dmg`: `137697284` bytes, `sha256: 6dee876c92524c3cb9de8ddca06e324900f709ceb1b334a968d76d5960210e00`
+  - `AnY-2.8.99-macOS-x86_64.dmg`: `145835774` bytes, `sha256: 5f66d0e6f462ec25ff24c8c2cf7dc97aa3740b4cecd55da175341be3f5d19107`
+  - `AnY-2.8.99-macOS-Python.zip`: `3299831` bytes, `sha256: 3d014c41159d77a2f9f179c970a0c4011b0c62bdd8c19282533cf96bc942661f`
+  - `AnY-MCP-2.8.99.zip`: `29720` bytes, `sha256: 39e283a1a97cec4a665cf6edf4e47de53173c4ff7780a99c578a33c94eddaf8f`
+  - `any-cli-d1d028200af8b40a2b7dc11bcb697f90e35b2f68.tar.gz`: `1373899` bytes, `sha256: 4de9445c5bbe9368a4735952d7cf503d508a7526616f5112d7271438bd4e7cc7`
+- **线上验证**：已核对 `update.json`、`cli-release.json`、`cli/current.json`、`downloads/manifest.json`、CLI 归档完整 SHA-256 与各下载链接字节数，与 GitHub Release 一致。
