@@ -608,8 +608,14 @@ def send_message(self: "AnYTerminal", event):
         self.composer.set_text("")
         arg = argument.strip()
         if not arg:
-            ai_msgs = [r for r in reversed(self._transcript_records)
-                       if r and not r.get("recalled") and r.get("speaker") not in ("你", "系统") and r.get("text") and r.get("id") is not None]
+            seen_copy: set[int] = set()
+            ai_msgs = []
+            for r in reversed(self._transcript_records):
+                if r and not r.get("recalled") and r.get("speaker") not in ("你", "系统") and r.get("text") and r.get("id") is not None:
+                    mid = int(r["id"])
+                    if mid not in seen_copy:
+                        seen_copy.add(mid)
+                        ai_msgs.append(r)
             if len(ai_msgs) > 1:
                 from .terminal_pickers import ChoicePickerModal
                 opts = [(str(r["id"]), f"#{r['id']} [{r.get('speaker') or 'AI'}]", plain(r.get("text") or "").replace("\n", " ")[:48]) for r in ai_msgs[:20]]
@@ -621,7 +627,14 @@ def send_message(self: "AnYTerminal", event):
         self.composer.set_text("")
         arg = argument.strip()
         if not arg:
-            msgs = [r for r in reversed(self._transcript_records) if r and not r.get("recalled") and r.get("id") is not None]
+            seen_reply: set[int] = set()
+            msgs = []
+            for r in reversed(self._transcript_records):
+                if r and not r.get("recalled") and r.get("id") is not None:
+                    mid = int(r["id"])
+                    if mid not in seen_reply:
+                        seen_reply.add(mid)
+                        msgs.append(r)
             if len(msgs) > 1:
                 from .terminal_pickers import ChoicePickerModal
                 opts = []
@@ -1001,8 +1014,14 @@ def send_message(self: "AnYTerminal", event):
             self.push_screen(ChoicePickerModal("选择要撤回的步骤", opts), _do_undo_pick)
             return
     if command == "recall" and not argument.strip():
-        mine = [rec for rec in reversed(self._transcript_records)
-                if rec and rec.get("speaker") == "你" and not rec.get("recalled") and rec.get("id") is not None]
+        seen_mine: set[int] = set()
+        mine = []
+        for rec in reversed(self._transcript_records):
+            if rec and rec.get("speaker") == "你" and not rec.get("recalled") and rec.get("id") is not None:
+                mid = int(rec["id"])
+                if mid not in seen_mine:
+                    seen_mine.add(mid)
+                    mine.append(rec)
         if len(mine) > 1:
             self.composer.set_text("")
             from .terminal_pickers import ChoicePickerModal

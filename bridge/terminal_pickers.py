@@ -56,11 +56,16 @@ class ChoicePickerModal(ModalScreen[str | None]):
             if self.subtitle_text:
                 yield Static(plain(self.subtitle_text), id="cp-sub", markup=False)
             opts: list[Option] = []
+            seen_ids: set[str] = set()
             for oid, label, hint in self.items:
+                sid = str(oid)
+                if sid in seen_ids:
+                    continue
+                seen_ids.add(sid)
                 if hint:
-                    opts.append(Option(Text.assemble((plain(label), "bold"), f"  ·  {plain(hint)}"), id=oid))
+                    opts.append(Option(Text.assemble((plain(label), "bold"), f"  ·  {plain(hint)}"), id=sid))
                 else:
-                    opts.append(Option(Text(plain(label), style="bold"), id=oid))
+                    opts.append(Option(Text(plain(label), style="bold"), id=sid))
             if not opts:
                 opts.append(Option(plain(self.empty_text), disabled=True))
             yield OptionList(*opts, id="cp-list", compact=True)
