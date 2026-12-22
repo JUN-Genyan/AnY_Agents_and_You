@@ -66,6 +66,7 @@ class ReleaseState:
     cli_notes: str = ""
     handoff_summary: str = ""
     apple_runner: str = "macos-26"
+    submit_store: bool = False
     release_commit: str = ""
     website_commit: str = ""
     completed_steps: list[str] = field(default_factory=list)
@@ -222,8 +223,28 @@ def sync_website_metadata(
     bundle = assets[f"AnY-App-{new_version}.zip"]
     dl_root = f"{SITE_BASE}downloads/"
 
-    # 1. website/update.json
+    # Read currently published website versions before overwriting manifests so HTML files stay
+    # clean even when an intermediate desktop/CLI version was skipped on the website.
     update_path = root / "website" / "update.json"
+    cli_rel_path = root / "website" / "cli-release.json"
+    published_versions = {old_version}
+    published_cli_versions = {old_cli_version}
+    if update_path.is_file():
+        try:
+            prev_ver = str(json.loads(update_path.read_text(encoding="utf-8")).get("version") or "").strip()
+            if prev_ver:
+                published_versions.add(prev_ver)
+        except ValueError:
+            pass
+    if cli_rel_path.is_file():
+        try:
+            prev_cli = str(json.loads(cli_rel_path.read_text(encoding="utf-8")).get("version") or "").strip()
+            if prev_cli:
+                published_cli_versions.add(prev_cli)
+        except ValueError:
+            pass
+
+    # 1. website/update.json
     update_payload = {
         "app": "AnY",
         "version": new_version,
@@ -256,7 +277,6 @@ def sync_website_metadata(
     changed.append(update_path)
 
     # 2. website/cli-release.json
-    cli_rel_path = root / "website" / "cli-release.json"
     cli_rel_payload = {
         "app": "AnY-CLI",
         "version": new_cli_version,
@@ -265,17 +285,19 @@ def sync_website_metadata(
     cli_rel_path.write_text(json.dumps(cli_rel_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     changed.append(cli_rel_path)
 
-    # 3. HTML pages: replace old_version -> new_version and old_cli_version -> new_cli_version
+    # 3. HTML pages: replace old & previously published versions -> new_version / new_cli_version
     for rel in WEBSITE_HTML_FILES:
         path = root / rel
         if not path.is_file():
             continue
         text = path.read_text(encoding="utf-8")
         updated = text
-        if old_version != new_version:
-            updated, _ = _replace_exact_token(updated, old_version, new_version)
-        if old_cli_version != new_cli_version:
-            updated, _ = _replace_exact_token(updated, old_cli_version, new_cli_version)
+        for prev in sorted(published_versions, key=len, reverse=True):
+            if prev and prev != new_version:
+                updated, _ = _replace_exact_token(updated, prev, new_version)
+        for prev in sorted(published_cli_versions, key=len, reverse=True):
+            if prev and prev != new_cli_version:
+                updated, _ = _replace_exact_token(updated, prev, new_cli_version)
         if updated != text:
             path.write_text(updated, encoding="utf-8")
             changed.append(path)
@@ -303,6 +325,11 @@ def format_handoff_entry(state: ReleaseState, *, now: dt.datetime | None = None)
         f"  - Windows 构建 (`release-windows.yml`): run `{state.runs.get('windows_build', 'n/a')}`；发布 (`v{v}-unsigned-windows`): run `{state.runs.get('windows_publish', 'n/a')}` — PUBLISHED（未签名，已验证升级与数据保留）",
         f"  - macOS Electron 构建 (`build-macos.yml`, `{state.apple_runner}` + Intel): run `{state.runs.get('macos_build', 'n/a')}`；发布 (`v{v}-macos-electron`): run `{state.runs.get('macos_publish', 'n/a')}` — PUBLISHED（ad-hoc，未公证）",
         f"  - Companion (`v{v}`): run `{state.runs.get('companion_publish', 'n/a')}` — PUBLISHED",
+        *(
+            [f"  - Microsoft Store MSIX 认证 (`publish-store.yml`, `commit_submission=true`): run `{state.runs.get('store_submit', 'n/a')}` — SUBMITTED"]
+            if state.submit_store or "store_submit" in state.runs
+            else []
+        ),
         f"  - GitHub Pages (`pages.yml`): run `{state.runs.get('pages', 'n/a')}` — DEPLOYED",
         "- **实测线上产物大小与 SHA-256**：",
     ])
@@ -586,19 +613,32 @@ def _step_publish(root: Path, state: ReleaseState, state_file: Path) -> None:
             "-f", f"draft_id={draft_id}",
         ], cwd=root)
 
+    if state.submit_store and "store_submit" not in state.runs:
+        _run([
+            "gh", "workflow", "run", "publish-store.yml",
+            "--repo", REPO, "--ref", "main",
+            "-f", f"windows_run={state.runs['windows_build']}",
+            "-f", "commit_submission=true",
+        ], cwd=root)
+
     if "windows_publish" not in state.runs:
         state.runs["windows_publish"] = _find_run_id("publish-windows-preview.yml", head_sha=commit, after_utc=started)
     if "macos_publish" not in state.runs:
         state.runs["macos_publish"] = _find_run_id("publish-macos-electron.yml", head_sha=commit, after_utc=started)
     if "companion_publish" not in state.runs:
         state.runs["companion_publish"] = _find_run_id("publish-companion.yml", head_sha=commit, after_utc=started)
+    if state.submit_store and "store_submit" not in state.runs:
+        state.runs["store_submit"] = _find_run_id("publish-store.yml", head_sha=commit, after_utc=started, event="workflow_dispatch")
     state.save(state_file)
 
-    _wait_runs({
+    wait_map = {
         "windows_publish": state.runs["windows_publish"],
         "macos_publish": state.runs["macos_publish"],
         "companion_publish": state.runs["companion_publish"],
-    })
+    }
+    if state.submit_store:
+        wait_map["store_submit"] = state.runs["store_submit"]
+    _wait_runs(wait_map)
 
 
 def _collect_release_assets(version: str) -> dict[str, dict[str, Any]]:
@@ -761,6 +801,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--cli-notes", default="", help="Release notes for cli-release.json (defaults to --notes)")
     parser.add_argument("--handoff-summary", default="", help="Short summary recorded in docs/HANDOFF.md")
     parser.add_argument("--apple-runner", choices=("macos-15", "macos-26"), default="macos-26")
+    parser.add_argument("--submit-store", action="store_true", help="Also submit verified MSIX to Microsoft Store certification (publish-store.yml commit_submission=true)")
     parser.add_argument("--step", choices=("all", *ALL_STEPS), default="all")
     parser.add_argument("--resume", action="store_true", help="Resume from an existing state file")
     parser.add_argument("--state-file", type=Path, default=DEFAULT_STATE_FILE)
@@ -786,6 +827,7 @@ def main(argv: list[str] | None = None) -> int:
             cli_notes=args.cli_notes or args.notes,
             handoff_summary=args.handoff_summary,
             apple_runner=args.apple_runner,
+            submit_store=bool(args.submit_store),
         )
 
     steps_to_run = ALL_STEPS if args.step == "all" else (args.step,)

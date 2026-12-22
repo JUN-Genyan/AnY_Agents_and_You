@@ -42,10 +42,13 @@ def build_release_prompt(
     cli_notes: str = "",
     handoff_summary: str = "",
     apple_runner: str = "macos-26",
+    submit_store: bool = False,
     state_file: Path | None = None,
     resume: bool = False,
 ) -> str:
     cmd_parts = ["python", "packaging/release_all.py", f"--apple-runner {apple_runner}"]
+    if submit_store:
+        cmd_parts.append("--submit-store")
     if version:
         cmd_parts.append(f"--version {version}")
     if cli_version:
@@ -62,6 +65,13 @@ def build_release_prompt(
         cmd_parts.append("--resume")
     release_cmd = " ".join(cmd_parts)
 
+    store_clause = (
+        "6. 本次包含 Microsoft Store MSIX 认证提交（`publish-store.yml`，`commit_submission=true`），"
+        "请确认 `store_submit` workflow 成功完成并将 MSIX 字节数、SHA-256 与提交模式写入 `docs/HANDOFF.md`。\n"
+        if submit_store
+        else ""
+    )
+
     return (
         "请按照仓库根目录 AGENTS.md 的「推 = 完整发布」和「所有客户端与系统同步迭代」约定完成本次 AnY 全平台正式发布。\n\n"
         "执行要求：\n"
@@ -74,6 +84,7 @@ def build_release_prompt(
         "   - 若遇到凭据过期、权限缺失等外部阻塞，立即停止并明确汇报已完成环节、未完成环节、原因和影响，绝不把未验证渠道说成已完成。\n"
         "4. 只提交本次发布相关文件，严禁提交 `supabase/.temp/`、凭据、本机会议数据或与本次发布无关的改动。\n"
         "5. 完成后给出简洁汇报：最终版本号、基线 commit、各平台 Release 链接/Run ID、官网验证结果与 `docs/HANDOFF.md` 收尾提交。\n"
+        f"{store_clause}"
     )
 
 
@@ -107,6 +118,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--cli-notes", default="", help="CLI release notes")
     parser.add_argument("--handoff-summary", default="", help="Summary for docs/HANDOFF.md")
     parser.add_argument("--apple-runner", choices=("macos-15", "macos-26"), default="macos-26")
+    parser.add_argument("--submit-store", action="store_true", help="Include Microsoft Store MSIX certification submission")
     parser.add_argument("--model", default="", help="OpenCode model (e.g. zhipu/glm-5.3 or opencode/big-pickle)")
     parser.add_argument("--state-file", type=Path, default=None)
     parser.add_argument("--resume", action="store_true")
@@ -126,6 +138,7 @@ def main(argv: list[str] | None = None) -> int:
         cli_notes=args.cli_notes,
         handoff_summary=args.handoff_summary,
         apple_runner=args.apple_runner,
+        submit_store=args.submit_store,
         state_file=args.state_file,
         resume=args.resume,
     )
