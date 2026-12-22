@@ -308,7 +308,10 @@ class AccountScreen(ModalScreen):
                 result = await account_request(self.client, "revoke", id=device_id, code=code)
                 if result.get("error"):
                     raise CliError(ERRORS["signed_out"])
-                self.feedback("此设备的云账号已下线。")
+                # Also disconnect any active same-account cross-device workspace sessions on this host.
+                with suppress(CliError):
+                    await asyncio.to_thread(self.client.call, "/api/workspace/sessions/revoke", {"device_id": device_id})
+                self.feedback("此设备的云账号已下线，同时已断开其在本机的跨设备会话（本机历史手工配对授权另行在 /device 管理）。")
         except CliError as error:
             self.feedback(str(error))
         finally:

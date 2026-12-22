@@ -280,6 +280,13 @@ def credential(pid: str, revoke: bool = False) -> str:
             keys[pid] = hashlib.sha256(token.encode()).hexdigest()
         os.makedirs(common.LOG_DIR, exist_ok=True)
         write_json(path, keys)
+        if revoke:
+            acct_path = os.path.join(common.LOG_DIR, "account_contact_keys.json")
+            acct_keys = read_json(acct_path) or {}
+            if isinstance(acct_keys, dict):
+                cleaned = {k: v for k, v in acct_keys.items() if (v.get("pid") if isinstance(v, dict) else v) != pid}
+                if len(cleaned) != len(acct_keys):
+                    write_json(acct_path, cleaned)
         from .sse_hub import changed
         changed(revoke="guest", identity=pid)
         if token:
@@ -289,11 +296,38 @@ def credential(pid: str, revoke: bool = False) -> str:
     return token
 
 
+def issue_account_contact_key(pid: str, device_label: str = "") -> str:
+    """Issue a per-device key bound to one stable account_contact seat (multi-device = 1 seat)."""
+    spec = registry.get(pid)
+    if not spec or not spec["enabled"]:
+        raise ValueError("联系人不存在或未启用")
+    token = "acctk_" + secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    path = os.path.join(common.LOG_DIR, "account_contact_keys.json")
+    with LOCK:
+        rows = read_json(path) or {}
+        if not isinstance(rows, dict):
+            rows = {}
+        rows[digest] = {"pid": pid, "device_label": str(device_label or "")[:60]}
+        os.makedirs(common.LOG_DIR, exist_ok=True)
+        write_json(path, rows)
+    return token
+
+
 def identify(token: str) -> str | None:
     if not token:
         return None
     digest = hashlib.sha256(token.encode()).hexdigest()
     with LOCK:
+        if token.startswith("acctk_"):
+            acct_rows = read_json(os.path.join(common.LOG_DIR, "account_contact_keys.json")) or {}
+            if isinstance(acct_rows, dict):
+                entry = acct_rows.get(digest)
+                pid = entry.get("pid") if isinstance(entry, dict) else entry
+                if pid:
+                    spec = registry.get(str(pid))
+                    return str(pid) if spec and spec["enabled"] else None
+            return None
         keys = read_json(os.path.join(common.LOG_DIR, "contact_keys.json")) or {}
         for pid, saved in keys.items():
             if secrets.compare_digest(saved, digest):

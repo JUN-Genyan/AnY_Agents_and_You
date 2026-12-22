@@ -68,7 +68,9 @@ STATIC_MIME_OVERRIDES = {".js": "text/javascript", ".woff2": "font/woff2", ".wof
 from . import routes, web_auth, web_io
 from .routes import external as route_external
 from .routes import rooms as route_rooms
+from .routes import social as route_social
 from .routes import system as route_system
+from .routes import workspace as route_workspace
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -100,6 +102,7 @@ class Handler(BaseHTTPRequestHandler):
     _safe_next_path = staticmethod(web_auth._safe_next_path)
     _base_url = staticmethod(web_auth._base_url)
     _bearer = web_auth._bearer
+    _auth_failure: str = ""
     authorize_write = web_auth.authorize_write
 
     _owner_page = route_system._owner_page
@@ -154,7 +157,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(405, {"error": "这个 MCP 服务只收 POST"}, {"Allow": "POST"})
         if path.startswith("/api/external/"):
             return self._external_get(path, q)
+        if path.startswith("/api/workspace/"):
+            route_workspace.handle_get(self, path, q)
+            return
+        if path.startswith("/api/social/") or path == "/api/contacts/status":
+            route_social.handle_get(self, path, q)
+            return
         if path.startswith("/api/") and not self._from_browser():
+            if getattr(self, "_auth_failure", "") == "revoked":
+                return self._json(403, {"error": "这台设备的访问权限已被撤销", "error_code": "ACCESS_REVOKED"})
+            if getattr(self, "_auth_failure", "") == "workspace_scope":
+                return self._json(403, {"error": "当前跨设备会话无权访问此管理接口", "error_code": "ROOM_FORBIDDEN"})
             return self._json(403, {"error": USER_ONLY_MSG})
         handler = routes.GET.get(path)
         if handler:
@@ -172,10 +185,20 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.settimeout(120)
         if path in ("/mcp", "/api/post") or path.startswith(("/api/guard/", "/api/external/")):
             return route_external.post(self, path)
+        if path.startswith("/api/workspace/"):
+            route_workspace.handle_post(self, path)
+            return
+        if path.startswith("/api/social/") or path in ("/api/contacts/onboard", "/api/contacts/probe", "/api/contacts/revoke"):
+            route_social.handle_post(self, path)
+            return
         early = routes.BEFORE_JSON.get(path)
         if early:
             return early(self, path)
         if not self._from_browser():
+            if getattr(self, "_auth_failure", "") == "revoked":
+                return self._json(403, {"error": "这台设备的访问权限已被撤销", "error_code": "ACCESS_REVOKED"})
+            if getattr(self, "_auth_failure", "") == "workspace_scope":
+                return self._json(403, {"error": "当前跨设备会话无权访问此管理接口", "error_code": "ROOM_FORBIDDEN"})
             return self._json(403, {"error": USER_ONLY_MSG})
         m = ROOM_PATH.match(path)
         if self._read_only_device and path != "/api/ui/session" and (not m or m.group(2) not in {"open", "step/info", "step/diff"}):
@@ -392,7 +415,7 @@ class RemoteListeners:
 
 
 def _serve_core(srv, url, *, headless):
-    from . import cloud_account, cloud_host, cloud_relay, detached_jobs
+    from . import cloud_account, cloud_host, cloud_relay, detached_jobs, workspace_access, workspace_directory
     cloud_stop = threading.Event()
 
     def _on_cloud_event(event: str, info: dict) -> None:
@@ -400,13 +423,16 @@ def _serve_core(srv, url, *, headless):
             network_settings.auto_activate_on_login(str(info.get("consent_version") or ""))
         elif event in ("logout", "expired"):
             network_settings.handle_sign_out()
+            workspace_directory.clear_sessions()
         listeners = getattr(srv, "remote_listeners", None)
         if listeners is not None:
             listeners.refresh()
         cloud_relay.refresh()
+        workspace_access.on_account_event(event, info)
 
     cloud_account.set_relay_hook(_on_cloud_event)
     common.context_thread(target=cloud_host.monitor, args=(cloud_stop,), daemon=True, name="cloud-host-security").start()
+    common.context_thread(target=workspace_access.start_heartbeat_monitor, args=(cloud_stop,), daemon=True, name="workspace-host-sync").start()
     relay_thread = cloud_relay.start(srv.server_port, cloud_stop)
     if owner_lifecycle_enabled():
         from .owner_lifecycle import OwnerLifecycle
@@ -453,6 +479,10 @@ def _serve_core(srv, url, *, headless):
         _stop_runtime()
     finally:
         cloud_stop.set()
+        try:
+            workspace_access.sync_host_registration(offline=True, timeout=2.0)
+        except Exception:
+            logger.debug("Workspace host offline announcement skipped on shutdown")
         cloud_relay.refresh()
         relay_thread.join(timeout=1.5)
         srv.server_close()

@@ -13,10 +13,14 @@ if TYPE_CHECKING:
 
 
 def _from_browser(self: "Handler"):
-    """管理员能力：进程内令牌，或请求头里的有效设备凭证。cookie 不在这里放行。"""
+    """管理员能力：进程内令牌，或请求头里的有效设备凭证。cookie 和 ws_ 跨设备会话令牌不在这里放行。"""
     from . import web
+    self._auth_failure = ""
     tok = self.headers.get("X-RT-Token") or ""
     if not tok:
+        return False
+    if tok.startswith("ws_"):
+        self._auth_failure = "workspace_scope"
         return False
     if hmac.compare_digest(tok.encode("utf-8"), web.RT_TOKEN.encode("utf-8")):
         if not self._is_local_owner():
@@ -27,6 +31,8 @@ def _from_browser(self: "Handler"):
         return True
     status, device = self._verify_device_token(tok)
     if status != "ok" or not device:
+        if tok.startswith("dev_"):
+            self._auth_failure = "cloud_offline" if status == "cloud_offline" else "revoked"
         return False
     self._device_id = device["id"]
     self._read_only_device = device["read_only"]

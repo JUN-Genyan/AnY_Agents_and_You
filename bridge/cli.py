@@ -89,13 +89,59 @@ def share_room(call, room, options):
 
 
 def _add_collaboration_commands(commands):
-    contact = commands.add_parser("contact", help="添加外部联系人或生成接入密钥")
+    contact = commands.add_parser("contact", help="管理外部联系人、外部 Agent 接入向导与连通性验证")
     contact_actions = contact.add_subparsers(dest="contact_action", required=True)
+    c_list = contact_actions.add_parser("list", help="列出所有外部联系人（区分账号联系人/访客/外部 Agent 与接入阶段）")
+    c_list.add_argument("--json", action="store_true")
+    c_show = contact_actions.add_parser("show", help="查看单个外部联系人详情与接入阶段")
+    c_show.add_argument("id", help="联系人 ID")
+    c_show.add_argument("--json", action="store_true")
+    c_conn = contact_actions.add_parser("connect", help="一键创建/重连外部 Agent 并输出可执行接入命令")
+    c_conn.add_argument("target", help="外部 Agent 名称或已有联系人 ID")
+    c_conn.add_argument("--room", default="", help="顺便加入的会话 ID")
+    c_conn.add_argument("--base", default="", help="指定主机对外访问地址")
+    c_conn.add_argument("--json", action="store_true")
+    c_ver = contact_actions.add_parser("verify", help="向外接 Agent 发送真实环回探针并等待回复")
+    c_ver.add_argument("id", help="外部 Agent 联系人 ID")
+    c_ver.add_argument("--room", default="", help="指定验证会话 ID")
+    c_ver.add_argument("--timeout", type=float, default=8.0, help="探针超时秒数（默认 8 秒）")
+    c_ver.add_argument("--json", action="store_true")
+    c_rem = contact_actions.add_parser("remove", help="立即撤销外部联系人/执行端凭据")
+    c_rem.add_argument("id", help="联系人 ID")
+    c_rem.add_argument("--json", action="store_true")
     add = contact_actions.add_parser("add", help="添加其他设备上的 Agent 或其他用户")
     add.add_argument("label", help="联系人名称")
     add.add_argument("--kind", choices=("agent", "user"), default="agent", help="联系人类型（默认 agent）")
     key = contact_actions.add_parser("key", help="生成接入密钥，替换此前生成的联系人密钥")
     key.add_argument("id", help="联系人 ID")
+
+    friend = commands.add_parser("friend", help="管理云账号好友与定向房间邀请")
+    friend_actions = friend.add_subparsers(dest="friend_action", required=True)
+    f_list = friend_actions.add_parser("list", help="列出好友、待处理申请与黑名单")
+    f_list.add_argument("--json", action="store_true")
+    f_req = friend_actions.add_parser("request", help="向指定用户名或账号 ID 发送好友申请")
+    f_req.add_argument("target", help="对方用户名或账号 ID")
+    f_req.add_argument("-m", "--message", default="", help="附言")
+    f_req.add_argument("--json", action="store_true")
+    f_acc = friend_actions.add_parser("accept", help="同意好友申请")
+    f_acc.add_argument("request_id", help="申请 ID")
+    f_acc.add_argument("--json", action="store_true")
+    f_rej = friend_actions.add_parser("reject", help="拒绝好友申请")
+    f_rej.add_argument("request_id", help="申请 ID")
+    f_rej.add_argument("--json", action="store_true")
+    f_rm = friend_actions.add_parser("remove", help="删除好友")
+    f_rm.add_argument("account_id", help="好友账号 ID")
+    f_rm.add_argument("--json", action="store_true")
+    f_blk = friend_actions.add_parser("block", help="拉黑指定账号")
+    f_blk.add_argument("account_id", help="账号 ID")
+    f_blk.add_argument("--json", action="store_true")
+    f_inv = friend_actions.add_parser("invite", help="向指定好友发送账号绑定定向房间邀请")
+    f_inv.add_argument("room", help="会话 ID")
+    f_inv.add_argument("target", help="好友用户名或账号 ID")
+    f_inv.add_argument("--days", type=int, default=7, help="有效期天数（1-30）")
+    f_inv.add_argument("--read-only", action="store_true", help="只读权限")
+    f_inv.add_argument("--trigger", action="store_true", help="允许唤起 AI")
+    f_inv.add_argument("--json", action="store_true")
 
     room = commands.add_parser("room", help="新建会话或生成分享链接")
     room_actions = room.add_subparsers(dest="room_action", required=True)
@@ -152,7 +198,7 @@ class LocalClient:
 
     def _request(self, path, data=None, token=""):
         # Connect directly to loopback without proxies or redirects.
-        timeout = 25 if path.startswith("/api/discovery") or path == "/api/cloud/account" else 5
+        timeout = 25 if path.startswith(("/api/discovery", "/api/workspace/")) or path == "/api/cloud/account" else 5
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)
         headers = {"X-RT-Token": token} if token else {}
         body = None
@@ -886,10 +932,35 @@ def main(argv=None):
     commands.add_parser("member", help="连接到远程 AnY 主机，可使用 --mount 挂载多个 Agent")
     meeting = commands.add_parser("open", help="打开终端界面，可指定会话")
     meeting.add_argument("room", nargs="?", help="会话 ID")
-    meeting.add_argument("--host", dest="sub_host", default="", help="连接到指定远程主机别名")
+    meeting.add_argument("--room", dest="room_flag", default="", help="指定要打开的会话 ID")
+    meeting.add_argument("--host", dest="sub_host", default="", help="连接到指定远程主机别名或同账号主机 ID")
     commands.add_parser("serve", help="从源码启动后台，不打开网页")
-    rooms_cmd = commands.add_parser("rooms", help="以 JSON 列出或筛选项目和会话")
-    rooms_cmd.add_argument("--host", dest="sub_host", default="", help="指定远程主机别名")
+    host_cmd = commands.add_parser("host", help="管理本机无界面常驻后台（Linux / 服务器 / 本机服务）")
+    host_actions = host_cmd.add_subparsers(dest="host_action")
+    host_st = host_actions.add_parser("status", help="查看常驻主机后台、数据目录、共享策略与云中继状态")
+    host_st.add_argument("--json", action="store_true")
+    host_start = host_actions.add_parser("start", help="以无界面常驻模式启动本机 AnY 主机后台")
+    host_start.add_argument("--json", action="store_true")
+    host_stop = host_actions.add_parser("stop", help="停止由 any host start 启动的常驻后台")
+    host_stop.add_argument("--json", action="store_true")
+    host_en = host_actions.add_parser("enable", help="配置系统用户级开机常驻服务（Linux systemd --user 等）")
+    host_en.add_argument("--json", action="store_true")
+    host_dis = host_actions.add_parser("disable", help="禁用并移除系统用户级常驻服务")
+    host_dis.add_argument("--json", action="store_true")
+    ws_cmd = commands.add_parser("workspace", help="查看或修改同账号跨设备会话共享策略")
+    ws_actions = ws_cmd.add_subparsers(dest="ws_action")
+    ws_pol = ws_actions.add_parser("policy", help="查看或更新本机跨设备共享模式（默认 local_only）")
+    ws_pol.add_argument("--mode", choices=("local_only", "view_only", "view_post"), default="", help="共享模式")
+    ws_pol.add_argument("--allow-ai", choices=("on", "off"), default="", help="是否允许跨设备发言唤起 AI")
+    ws_pol.add_argument("--allow-create", choices=("on", "off"), default="", help="是否允许跨设备在已有项目下新建会话")
+    ws_pol.add_argument("--json", action="store_true")
+    ws_rev = ws_actions.add_parser("revoke", help="立即断开当前活跃的跨设备访问会话")
+    ws_rev.add_argument("--device-id", default="", help="仅断开指定设备（留空断开全部）")
+    ws_rev.add_argument("--json", action="store_true")
+    rooms_cmd = commands.add_parser("rooms", help="以 JSON 或摘要列出或筛选项目和会话")
+    rooms_cmd.add_argument("--host", dest="sub_host", default="", help="指定远程主机别名或同账号主机 ID")
+    rooms_cmd.add_argument("--all-hosts", action="store_true", help="查看本机及同账号所有已授权主机的项目与会话")
+    rooms_cmd.add_argument("--json", action="store_true", help="以 JSON 输出结果")
     rooms_cmd.add_argument("-q", "--query", default="", help="按标题、项目名、目录或成员关键词筛选")
     rooms_cmd.add_argument("-p", "--project", default="", help="按项目 ID/名称筛选（standalone 或 独立 表示独立会话）")
     rooms_cmd.add_argument("-a", "--agent", default="", help="按参与成员 ID 筛选（如 codex、claude）")
@@ -953,6 +1024,41 @@ def main(argv=None):
         from .web import main as serve
         serve(headless=True)
         return 0
+
+    if args.command == "host":
+        from . import host_service
+        act = getattr(args, "host_action", None) or "status"
+        as_json = bool(getattr(args, "json", False))
+        if act == "start":
+            res = host_service.start_host(args.port)
+        elif act == "stop":
+            res = host_service.stop_host()
+        elif act == "enable":
+            res = host_service.enable_host(args.port)
+        elif act == "disable":
+            res = host_service.disable_host()
+        else:
+            res = host_service.host_status(args.port)
+        if as_json:
+            print(json.dumps(res, ensure_ascii=False))
+            return 0 if res.get("ok", True) else 1
+        if act == "status":
+            relay = res.get("cloud_relay") or {}
+            print(f"主机运行状态：{'运行中' if res.get('running') else '未运行'}"
+                  + (f"（PID {res['daemon_pid']}，端口 {res['port']}）" if res.get("daemon_pid") else f"（端口 {res['port']}）"))
+            print(f"数据目录：{res.get('data_dir')}")
+            print(f"云账号：{'已登录 · ' + str(res.get('cloud_account') or '') if res.get('cloud_signed_in') else '未登录'}")
+            print(f"跨设备共享：{res.get('sharing_mode')}（AI 唤起：{'开' if res.get('allow_ai') else '关'}，远程建房：{'开' if res.get('allow_create') else '关'}，活跃会话：{res.get('active_workspace_sessions', 0)}）")
+            print(f"网络模式：{res.get('network_mode')} · 对外入口：{res.get('preferred_public_base') or '（无）'}")
+            if relay.get("state"):
+                print(f"云中继：{relay.get('state')} {relay.get('public_url') or ''}".rstrip())
+            if res.get("linger_hint"):
+                print(f"提示：{res['linger_hint']}")
+            return 0
+        print(res.get("message") or res.get("error") or json.dumps(res, ensure_ascii=False))
+        if res.get("linger_hint"):
+            print(res["linger_hint"])
+        return 0 if res.get("ok", True) else 1
 
     try:
         from . import cli_remote
@@ -1035,16 +1141,54 @@ def main(argv=None):
             return 0
 
         host_arg = getattr(args, "sub_host", "") or getattr(args, "host", "")
-        remote_client = cli_remote.resolve_remote_client(host_arg)
-        if args.command in ("login", "logout", "account"):
+        workspace_host_ref = ""
+        try:
+            remote_client = cli_remote.resolve_remote_client(host_arg)
+        except CliError:
+            # Allow --host to refer to a same-account workspace host ID/label when not a manual alias.
+            if host_arg and args.command in ("rooms", "open", "messages", "send"):
+                remote_client = None
+                workspace_host_ref = host_arg
+            else:
+                raise
+        if args.command in ("login", "logout", "account", "workspace"):
             if remote_client is not None:
-                raise CliError("云账号登录与退出请在运行 AnY 的本机进行（可加 --host local）。")
+                raise CliError("云账号与跨设备共享策略请在运行 AnY 的本机进行（可加 --host local）。")
+            if args.command == "workspace":
+                local_client = LocalClient(args.port)
+                from .cli_autostart import discover_port, server_ready
+                if not server_ready(local_client.port):
+                    state, found_port = discover_port(local_client.port)
+                    if state == "ready":
+                        local_client.port = found_port
+                ws_act = getattr(args, "ws_action", None) or "policy"
+                if ws_act == "revoke":
+                    res = local_client.call("/api/workspace/sessions/revoke", {"device_id": getattr(args, "device_id", "")})
+                    print(json.dumps(res, ensure_ascii=False))
+                    return 0
+                patch: dict[str, object] = {}
+                if getattr(args, "mode", ""):
+                    patch["sharing_mode"] = args.mode
+                if getattr(args, "allow_ai", ""):
+                    patch["allow_ai"] = args.allow_ai == "on"
+                if getattr(args, "allow_create", ""):
+                    patch["allow_create"] = args.allow_create == "on"
+                res = local_client.call("/api/workspace/policy", patch) if patch else local_client.call("/api/workspace/policy")
+                if getattr(args, "json", False):
+                    print(json.dumps(res, ensure_ascii=False))
+                    return 0
+                pol = res.get("policy") if isinstance(res.get("policy"), dict) else res
+                print(f"本机跨设备共享模式：{pol.get('sharing_mode', 'local_only')}")
+                print(f"允许跨设备唤起 AI：{'是' if pol.get('allow_ai') else '否'}")
+                print(f"允许跨设备新建会话：{'是' if pol.get('allow_create') else '否'}")
+                print(f"活跃跨设备会话数：{pol.get('active_sessions', 0)}")
+                return 0
             from .cli_account import run_account
 
             return run_account(LocalClient(args.port), args)
         client: LocalClient | cli_remote.RemoteClient = remote_client if remote_client is not None else LocalClient(args.port)
         is_local = remote_client is None
-        if is_local and args.command in ("status", "settings", "device", "network", "rooms", "messages", "send", "agents", "contact", "room"):
+        if is_local and args.command in ("status", "settings", "device", "network", "rooms", "messages", "send", "agents", "contact", "friend", "room"):
             from .cli_autostart import discover_port, server_ready
             if not server_ready(client.port):
                 state, found_port = discover_port(client.port)
@@ -1072,12 +1216,64 @@ def main(argv=None):
             if result is None:
                 return 0
         elif args.command == "contact":
-            if args.contact_action == "key":
+            act = args.contact_action
+            if act == "list":
+                result = client.call("/api/contacts/status")
+                if not getattr(args, "json", False):
+                    rows = result.get("contacts") or []
+                    if not rows:
+                        print("暂无外部联系人。")
+                    for row in rows:
+                        print(f"{row['id']:<26} {row['label']:<16} [{row.get('identity_badge') or row.get('identity_kind')}]  阶段：{row.get('stage_label')}")
+                    return 0
+            elif act == "show":
+                all_rows = (client.call("/api/contacts/status") or {}).get("contacts") or []
+                found = next((r for r in all_rows if r.get("id") == args.id), None)
+                if not found:
+                    raise CliError(f"未找到外部联系人：{args.id}")
+                result = found
+            elif act == "connect":
+                result = client.call("/api/contacts/onboard", {"id": args.target, "room": args.room, "base": args.base})
+                if not getattr(args, "json", False):
+                    print(f"已准备外部 Agent「{result['label']}」({result['id']}) · 阶段：{result['stage_label']}")
+                    print(f"请在对方设备运行：\n  {result['command']}")
+                    print(f"接入后运行验证：any contact verify {result['id']}")
+                    return 0
+            elif act == "verify":
+                result = client.call("/api/contacts/probe", {"id": args.id, "room": args.room, "timeout": args.timeout})
+                if not getattr(args, "json", False):
+                    print(f"探针成功 · 阶段：{result.get('stage_label')} · 耗时 {result.get('latency_ms', 0)} ms")
+                    print(f"回复：{result.get('reply', '')}")
+                    return 0
+            elif act == "remove":
+                result = client.call("/api/contacts/revoke", {"id": args.id})
+            elif act == "key":
                 result = client.call("/api/contacts/key", {"id": args.id})
             else:
                 spec = external_contact(args.label, args.kind)
                 client.call("/api/agents/add", {"spec": spec})
                 result = {"ok": True, "id": spec["id"], "label": spec["label"], "kind": spec["kind"]}
+        elif args.command == "friend":
+            fa = args.friend_action
+            if fa == "list":
+                result = client.call("/api/social/friends")
+            elif fa == "request":
+                result = client.call("/api/social/friends/request", {"target": args.target, "message": args.message})
+            elif fa == "accept":
+                result = client.call("/api/social/friends/accept", {"request_id": args.request_id})
+            elif fa == "reject":
+                result = client.call("/api/social/friends/reject", {"request_id": args.request_id})
+            elif fa == "remove":
+                result = client.call("/api/social/friends/remove", {"account_id": args.account_id})
+            elif fa == "block":
+                result = client.call("/api/social/friends/block", {"account_id": args.account_id})
+            elif fa == "invite":
+                perms = {"read": True, "post": not args.read_only, "trigger": bool(args.trigger)}
+                result = client.call("/api/social/invites/create", {
+                    "room": args.room, "target": args.target, "expires_days": args.days, "permissions": perms,
+                })
+            else:
+                raise CliError("未知好友操作")
         elif args.command == "room":
             result = _run_room_command(client.call, args)
         elif args.command == "agents":
@@ -1085,30 +1281,94 @@ def main(argv=None):
             if result is None:
                 return 0
         elif args.command == "rooms":
-            result = client.call("/api/rooms")
-            if any((args.query, args.project, args.agent, args.mode, args.status, args.only != "all")):
-                result = filter_rooms_listing(
-                    result,
-                    query=args.query,
-                    project=args.project,
-                    agent=args.agent,
-                    mode=args.mode,
-                    status=args.status,
-                    only=args.only,
-                )
+            if getattr(args, "all_hosts", False) or workspace_host_ref:
+                directory = client.call("/api/workspace/directory")
+                hosts_rows = directory.get("hosts") or []
+                if workspace_host_ref:
+                    ref_low = workspace_host_ref.strip().lower()
+                    matched = [
+                        h for h in hosts_rows
+                        if str(h.get("host_id") or "").lower() == ref_low
+                        or str(h.get("label") or "").strip().lower() == ref_low
+                    ]
+                    if not matched:
+                        raise CliError(f"未找到主机「{workspace_host_ref}」。可运行 any rooms --all-hosts 查看可用主机。")
+                    hosts_rows = matched
+                filtered_hosts = []
+                for h in hosts_rows:
+                    sub = {"rooms": list(h.get("rooms") or []), "projects": list(h.get("projects") or [])}
+                    if any((args.query, args.project, args.agent, args.mode, args.status, args.only != "all")):
+                        sub = filter_rooms_listing(
+                            sub,
+                            query=args.query,
+                            project=args.project,
+                            agent=args.agent,
+                            mode=args.mode,
+                            status=args.status,
+                            only=args.only,
+                        )
+                    filtered_hosts.append({**h, "rooms": sub["rooms"], "projects": sub["projects"]})
+                if workspace_host_ref and len(filtered_hosts) == 1:
+                    h0 = filtered_hosts[0]
+                    result = {
+                        "host_id": h0.get("host_id"),
+                        "label": h0.get("label"),
+                        "status": h0.get("status"),
+                        "error_code": h0.get("error_code", ""),
+                        "error": h0.get("error", ""),
+                        "projects": h0["projects"],
+                        "rooms": h0["rooms"],
+                    }
+                else:
+                    result = {**directory, "hosts": filtered_hosts}
+                if not getattr(args, "json", False) and getattr(args, "all_hosts", False):
+                    for h in filtered_hosts:
+                        h_st = str(h.get("status") or "")
+                        badge = {"online": "在线", "offline": "离线", "trust_required": "需信任验证",
+                                 "sharing_disabled": "未开启共享", "client_too_old": "需更新"}.get(h_st, h_st)
+                        print(f"[{h.get('label')} · {badge}] (id={h.get('host_id')})")
+                        if h.get("error") and h.get("status") != "online":
+                            print(f"  {h['error']}")
+                        proj_names = {p.get("id"): p.get("name") for p in h.get("projects") or []}
+                        for r in h.get("rooms") or []:
+                            pname = proj_names.get(r.get("project"), "独立会话")
+                            print(f"  - {r.get('id')}  {r.get('title')}  ({pname})")
+                        if h.get("status") == "online" and not (h.get("rooms") or []):
+                            print("  （暂无可见会话）")
+                    return 0
+            else:
+                result = client.call("/api/rooms")
+                if any((args.query, args.project, args.agent, args.mode, args.status, args.only != "all")):
+                    result = filter_rooms_listing(
+                        result,
+                        query=args.query,
+                        project=args.project,
+                        agent=args.agent,
+                        mode=args.mode,
+                        status=args.status,
+                        only=args.only,
+                    )
         elif args.command == "messages":
             if args.since < 0:
                 parser.error("--since 不能为负数")
-            result = client.call(room_path(args.room, f"messages?since={args.since}"))
+            if workspace_host_ref:
+                qpath = f"/api/workspace/remote/{quote(workspace_host_ref, safe='')}/rooms/{quote(args.room, safe='')}/messages?since={args.since}"
+                result = client.call(qpath)
+            else:
+                result = client.call(room_path(args.room, f"messages?since={args.since}"))
         elif args.command == "send":
             message = sys.stdin.read() if args.text == "-" else args.text
             if args.silent and args.to:
                 parser.error("--silent 和 --to 不能同时使用")
             send_body: dict[str, object] = {"text": message, "request_id": args.request_id or token_hex(16)}
-            if args.silent or args.to:
-                send_body["targets"] = [a.lstrip("@") for a in args.to or []]
-            action = "dispatch/preview" if args.preview else "dispatch/send" if "targets" in send_body else "send"
-            result = client.call(room_path(args.room, action), send_body)
+            if workspace_host_ref:
+                spath = f"/api/workspace/remote/{quote(workspace_host_ref, safe='')}/rooms/{quote(args.room, safe='')}/send"
+                result = client.call(spath, send_body)
+            else:
+                if args.silent or args.to:
+                    send_body["targets"] = [a.lstrip("@") for a in args.to or []]
+                action = "dispatch/preview" if args.preview else "dispatch/send" if "targets" in send_body else "send"
+                result = client.call(room_path(args.room, action), send_body)
         else:
             if not all(importlib.util.find_spec(name) for name in ("textual", "rich")):
                 raise CliError('请先在源码目录运行 python -m pip install -e ".[cli]"。')
@@ -1134,11 +1394,13 @@ def main(argv=None):
                     if error.name not in ("textual", "rich"):
                         raise
                     raise CliError('请先在源码目录运行 python -m pip install -e ".[cli]"。') from error
-            room = getattr(args, "room", None)
+            room = getattr(args, "room_flag", "") or getattr(args, "room", None)
             local_port = client.port if is_local else args.port
             drafts: dict[tuple, dict] = {}
+            initial_ws_host = workspace_host_ref
             while True:
-                terminal = AnYTerminal(client, room)
+                terminal = AnYTerminal(client, room, remote_host_ref=initial_ws_host)
+                initial_ws_host = ""
                 terminal.local_port = local_port
                 key = (getattr(client, "base", ""), client.port, getattr(client, "alias", ""))
                 terminal.drafts = drafts.setdefault(key, {})

@@ -1,8 +1,29 @@
 # AnY 交接摘要
 
-## 待实现 · 同账号跨设备会话与终端接入
+## 进行中 · 同账号跨设备会话、全屏设备中心、好友定向邀请与外部 Agent 真实接入（`codex/device-flow` 工作树，基于 `d1c54c5`）
 
-[Neon 实施方案与 12 组验收场景](NEON_CROSS_DEVICE_SESSIONS_PLAN.md)。先在第二台设备首页直接打开已授权主机上的原会话，验证双向发言、重开与撤权。随后补齐设备管理、联系人身份和外部 Agent 接入。此项尚未发布。
+已按 [Neon 实施方案与 12 组验收场景](NEON_CROSS_DEVICE_SESSIONS_PLAN.md) 在独立工作树（`D:\AnY-source\.worktrees\device-flow`，基线 `origin/main` `d1c54c5`）完成全部 4 个批次的源码实现与本地自动化验收（**尚未部署云端生产迁移、尚未递增发布版本号、尚未打包发布或推送至 `main`**）：
+
+- **批次 1A（云端与主机工作区授权）**：
+  - 新增向后兼容迁移 [20261222120000_any_cloud_workspace_access.sql](../supabase/migrations/20261222120000_any_cloud_workspace_access.sql) 与 Edge Function `any-cloud` 的 `workspace_*` / `pair_workspace_*` 接口（支持 `workspace_hosts`、`workspace_trust_*` 独立设备信任、`workspace_access_issue/redeem` 60 秒单次票据、`workspace_session_check`、下线立即清退，旧主机返回 `CLIENT_TOO_OLD`）。
+  - 新增主机策略与短周期 `ws_` 会话模块 [bridge/workspace_access.py](../bridge/workspace_access.py) 及路由 [bridge/routes/workspace.py](../bridge/routes/workspace.py)：默认 `local_only`、严格裁剪私人/排除房间与路径、`view_only`/`view_post`、独立 `allow_ai` 与 `allow_create`、`source_device` 归属、`request_id` 去重、SSE `workspace` 通道隔离与禁用/撤权/恢复冻结时立即断开；修复旧版已撤销 `dev_` 凭据返回 `403 ACCESS_REVOKED`。
+- **批次 1B（跨设备统一目录、桌面/CLI/移动网页与常驻主机）**：
+  - 新增统一跨主机目录与代理引擎 [bridge/workspace_directory.py](../bridge/workspace_directory.py)（3 并发 / 5s 超时 / 自动续租 / 换号清会话 / `SEND_UNCERTAIN` 安全重试）与无界面常驻主机管理 [bridge/host_service.py](../bridge/host_service.py)（`any host status|start|stop|enable|disable`，含 Linux `systemd --user`、macOS LaunchAgent 与防双实例校验）。
+  - 同步升级 CLI/TUI（首页主机→项目→会话统一目录、原位 `WorkspaceTrustModal`、远程房间浏览/翻页 `/more`/发言、隔离草稿、`any rooms --all-hosts`、`any open --host ... --room ...`、`any workspace policy`）、桌面/便携 Web（[static/app/workspace-directory.js](../static/app/workspace-directory.js) 侧栏远程目录与远程横幅、设置页跨设备共享策略卡片、远程异常不触发本机断连遮罩）以及移动网页便携版（[website/pair-device.html](../website/pair-device.html) & [website/pair-device.js](../website/pair-device.js) 原页信任验证与会话浏览发言）。
+- **批次 2（全屏设备中心与交互补全）**：
+  - 修复 `/device list` 误调 `/api/devices/pending` 的问题；新增全屏交互式 5 标签设备中心 [bridge/terminal_device_center.py](../bridge/terminal_device_center.py)（本机访问 / 添加设备 / 待审批 / 执行设备 / 跨设备共享）；F6 `HostPicker` 区分「本次打开（不改默认）」与「设为默认并打开」；F4 下线云设备同步断开跨设备会话；修复 TUI 首页粘贴/快输斜杠命令丢字问题；帮助弹窗清晰区分终端 `/` 命令与系统 `any` 命令。
+- **批次 3（好友关系、定向房间邀请与外部 Agent 5 阶段真实接入）**：
+  - 新增迁移 [20261222130000_any_cloud_friends_and_invites.sql](../supabase/migrations/20261222130000_any_cloud_friends_and_invites.sql) 与 `any_cloud_social` RPC（公开用户名查找、好友申请/同意/拒绝/撤回/删除/拉黑、仅存元数据的账号绑定定向邀请）。
+  - 新增 [bridge/contacts_social.py](../bridge/contacts_social.py) 与 [bridge/routes/social.py](../bridge/routes/social.py)：定向邀请严格校验受邀账号（拒匿名 `401` 与错账号 `403 ACCOUNT_MISMATCH`），同一好友多设备固定映射唯一 `account_contact` 席位（`acct-...`，支持 `acctk_` 多设备密钥），与同名临时 `guest-*` 严格隔离不合并；外部 Agent 真实 5 阶段向导（`saved → waiting_connect → connected → auto_receive_active → verified`）及真实 `members.broker` 环回探针与撤权；同步补齐 CLI（`any contact list|show|connect|verify|remove`、`any friend ...`）、TUI（`/contacts` 向导弹窗、`/friends`）与桌面 Web（[static/app/contacts-wizard.js](../static/app/contacts-wizard.js)）。
+- **批次 4（实测证据与未完成/受限项）**：
+  - **已通过自动化验收与静态检查（均为独立进程运行）**：
+    - `test_workspace_access`（3/3）、`test_workspace_directory`（2/2，真实双独立 AnY 后台 + 常驻主机启停）、`test_tui_device_center`（2/2，Textual 无头键盘/粘贴与设备中心）、`test_social_and_external_agent`（2/2，场景 09 好友定向邀请/单席位/访客隔离 + 场景 10 外部 Agent 真实 worker 联调与撤权）、`test_acceptance_12_scenarios`（1/1，覆盖分页、云短时不可用恢复、`CLIENT_TOO_OLD`、显式 `--host` 不改默认、跨号切换清目录、旧配对兼容）。
+    - 既有回归全绿：`test_cli`（22/22）、`test_terminal_keyboard`（4/4）、`test_devices`（46/46）、`test_host_switch`（3/3）、`test_cli_account`（7/7）、`test_logging_and_errors`（8/8）。
+    - 静态检查全绿：`ruff check`（0 错误）、`mypy bridge bridge_boot.py`（0 错误）、全部 6 个新增/改动 JS 文件 `node --check`（0 错误）。
+  - **受本地离线沙盒与环境限制、尚未执行的环节（按全平台同步迭代约定如实标注）**：
+    1. Supabase 生产库迁移应用（`20261222120000`、`20261222130000`）与 `any-cloud` Edge Function 线上部署（本地无生产凭证与 `deno` 环境）；
+    2. 真实公网云中继 + 真实第三方 OAuth/邮箱验证码投递 + 实体手机浏览器端到端验证；
+    3. Windows 安装包/便携版/成员端、macOS（Apple 芯片 + Intel）双架构 Electron 包、Linux 实机 `systemd --user` 与 GitHub Release / Pages 正式发布（待合并并执行全平台构建发布流水线）。
 
 ## AnY 2.8.94 / CLI 2.8.84 · 桌面重连、我的设备与终端登录
 

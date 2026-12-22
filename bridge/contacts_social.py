@@ -1,0 +1,612 @@
+"""Contacts, friends, account-bound directed room invites, and external Agent onboarding/probe."""
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+import secrets
+import threading
+import time
+from typing import Any
+
+from . import access, cloud_account, common, devices, members, network_settings, registry, workspace_access
+from . import room as R
+from .common import is_archived, read_json, write_json
+
+logger = logging.getLogger(__name__)
+LOCK = threading.RLock()
+
+STAGE_LABELS = {
+    "saved": "已保存",
+    "waiting_connect": "等待对方接入",
+    "connected": "已连接",
+    "auto_receive_active": "自动接收已启动",
+    "verified": "测试回复成功",
+}
+
+
+class SocialError(Exception):
+    def __init__(self, status: int, error_code: str, message: str = ""):
+        self.status = status
+        self.error_code = error_code
+        super().__init__(message or error_code)
+
+    def payload(self) -> dict[str, Any]:
+        return {"error": str(self), "error_code": self.error_code}
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(str(value).encode("utf-8")).hexdigest()
+
+
+def _path(name: str) -> str:
+    return os.path.join(common.LOG_DIR, name)
+
+
+def _directed_invites_load() -> list[dict[str, Any]]:
+    raw = read_json(_path("directed_invites.json")) or {}
+    rows = raw.get("invites") if isinstance(raw, dict) else []
+    return [r for r in rows if isinstance(r, dict) and r.get("id")] if isinstance(rows, list) else []
+
+
+def _directed_invites_save(rows: list[dict[str, Any]]) -> None:
+    os.makedirs(common.LOG_DIR, exist_ok=True)
+    write_json(_path("directed_invites.json"), {"invites": rows})
+
+
+def _probes_load() -> dict[str, dict[str, Any]]:
+    raw = read_json(_path("agent_probes.json")) or {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _probes_save(data: dict[str, dict[str, Any]]) -> None:
+    os.makedirs(common.LOG_DIR, exist_ok=True)
+    write_json(_path("agent_probes.json"), data)
+
+
+def account_contact_id(target_account_id: str) -> str:
+    """Deterministic single contact seat ID for an account-bound friend (multi-device = 1 seat)."""
+    clean = str(target_account_id or "").strip().lower()
+    return "acct-" + hashlib.sha256(clean.encode("utf-8")).hexdigest()[:12]
+
+
+def _social_rpc(action: str, data: dict[str, Any] | None = None, *, token_override: str = "") -> dict[str, Any]:
+    st, res = cloud_account.social_request(action, data or {}, token_override=token_override)
+    if not (200 <= st < 300) or res.get("error"):
+        code = str(res.get("error_code") or res.get("error") or "cloud_unavailable")
+        msg = str(res.get("message") or {
+            "signed_out": "请先登录 AnY 云账号。",
+            "cloud_unavailable": "暂时无法连接 AnY 云服务。",
+            "account_mismatch": "此定向邀请仅限指定受邀账号使用。",
+            "ACCOUNT_MISMATCH": "此定向邀请仅限指定受邀账号使用。",
+            "invite_revoked": "该定向邀请已被撤销。",
+            "invite_expired": "该定向邀请已过期。",
+            "blocked": "目标账号已限制接收邀请。",
+            "user_not_found": "未找到目标账号。",
+        }.get(code, code))
+        raise SocialError(st if 400 <= st < 600 else 503, code, msg)
+    return res
+
+
+# ---------- Cloud Friends / Profile / Lookup ----------
+
+def get_profile() -> dict[str, Any]:
+    return _social_rpc("profile_get")
+
+
+def set_profile(data: dict[str, Any]) -> dict[str, Any]:
+    return _social_rpc("profile_set", data)
+
+
+def lookup_user(query: str) -> dict[str, Any]:
+    return _social_rpc("user_lookup", {"query": str(query or "").strip()})
+
+
+def list_friends() -> dict[str, Any]:
+    return _social_rpc("friend_list")
+
+
+def friend_action(action: str, data: dict[str, Any]) -> dict[str, Any]:
+    allowed = {
+        "request": "friend_request_send",
+        "accept": "friend_request_accept",
+        "reject": "friend_request_reject",
+        "withdraw": "friend_request_withdraw",
+        "remove": "friend_remove",
+        "block": "block_add",
+        "unblock": "block_remove",
+    }
+    rpc_act = allowed.get(action)
+    if not rpc_act:
+        raise SocialError(400, "invalid_request", "不支持的好友操作")
+    return _social_rpc(rpc_act, data)
+
+
+# ---------- Account-Bound Directed Room Invites ----------
+
+def create_directed_invite(
+    room_id: str,
+    target_account: str,
+    *,
+    target_label: str = "",
+    permissions: dict[str, Any] | None = None,
+    expires_days: int = 7,
+) -> dict[str, Any]:
+    r = R.rooms.get(str(room_id or ""))
+    if r is None or is_archived(r.meta.get("status")):
+        raise SocialError(400, "ROOM_GONE", "会话不存在或已归档")
+    target = str(target_account or "").strip()
+    if not target:
+        raise SocialError(400, "invalid_request", "请指定受邀好友的账号 ID 或用户名")
+    # Resolve handle -> account_id via cloud lookup if needed
+    resolved_account = target
+    resolved_label = target_label.strip()
+    if cloud_account.local_status().get("signed_in"):
+        looked = _social_rpc("user_lookup", {"query": target})
+        if looked.get("found") and isinstance(looked.get("user"), dict):
+            resolved_account = str(looked["user"].get("account_id") or target)
+            resolved_label = resolved_label or str(looked["user"].get("display_name") or looked["user"].get("handle") or target)
+
+    perms = dict(access.HUMAN_PERMISSIONS)
+    if isinstance(permissions, dict):
+        for k in ("read", "post", "trigger"):
+            if isinstance(permissions.get(k), bool):
+                perms[k] = permissions[k]
+    days = max(1, min(int(expires_days or 7), 30))
+    now = int(time.time())
+    inv_id = "dinv_" + secrets.token_hex(12)
+    code = inv_id + "." + secrets.token_urlsafe(24)
+    hid = workspace_access.host_id()
+
+    cloud_invite_id = ""
+    if cloud_account.local_status().get("signed_in"):
+        c_res = _social_rpc("directed_invite_create", {
+            "to_account": resolved_account,
+            "code": code,
+            "host_id": hid,
+            "room_id": r.id,
+            "room_label": r.title(),
+            "scope": perms,
+            "expires_days": days,
+        })
+        cloud_invite_id = str(c_res.get("invite_id") or "")
+
+    row = {
+        "id": inv_id,
+        "cloud_invite_id": cloud_invite_id,
+        "code_hash": _digest(code),
+        "room_id": r.id,
+        "room_label": r.title(),
+        "to_account": resolved_account,
+        "to_label": resolved_label or resolved_account,
+        "permissions": perms,
+        "created": now,
+        "expires": now + days * 86400,
+        "revoked": False,
+    }
+    with LOCK:
+        rows = _directed_invites_load()
+        rows.append(row)
+        _directed_invites_save(rows)
+    return {
+        "ok": True,
+        "id": inv_id,
+        "cloud_invite_id": cloud_invite_id,
+        "code": code,
+        "room_id": r.id,
+        "to_account": resolved_account,
+        "to_label": row["to_label"],
+        "permissions": perms,
+        "expires": row["expires"],
+    }
+
+
+def list_directed_invites() -> dict[str, Any]:
+    with LOCK:
+        local_rows = [
+            {k: v for k, v in r.items() if k != "code_hash"}
+            for r in _directed_invites_load()
+        ]
+    cloud_data: dict[str, Any] = {"sent": [], "received": []}
+    if cloud_account.local_status().get("signed_in"):
+        try:
+            cloud_data = _social_rpc("directed_invite_list")
+        except SocialError as err:
+            logger.debug("Cloud directed invite list unavailable: %s", err)
+    return {"ok": True, "local": local_rows, "sent": cloud_data.get("sent", []), "received": cloud_data.get("received", [])}
+
+
+def revoke_directed_invite(invite_id: str) -> dict[str, Any]:
+    target_id = str(invite_id or "").strip()
+    cloud_id = ""
+    with LOCK:
+        rows = _directed_invites_load()
+        found = False
+        for row in rows:
+            if row.get("id") == target_id or row.get("cloud_invite_id") == target_id:
+                row["revoked"] = True
+                cloud_id = str(row.get("cloud_invite_id") or "")
+                found = True
+        if found:
+            _directed_invites_save(rows)
+    if cloud_id and cloud_account.local_status().get("signed_in"):
+        try:
+            _social_rpc("directed_invite_revoke", {"invite_id": cloud_id})
+        except SocialError as err:
+            logger.debug("Cloud directed invite revoke skipped: %s", err)
+    if not found:
+        raise SocialError(404, "invite_not_found", "未找到该定向邀请")
+    return {"ok": True, "id": target_id}
+
+
+def redeem_directed_invite(
+    code: str,
+    *,
+    caller_cloud_token: str = "",
+    device_label: str = "",
+) -> dict[str, Any]:
+    """Redeem an account-bound directed invite. Strictly binds to target account (never anonymous guest)."""
+    raw_code = str(code or "").strip()
+    if not raw_code:
+        raise SocialError(400, "INVITE_INVALID", "定向邀请码无效")
+    if not caller_cloud_token:
+        raise SocialError(401, "ACCOUNT_REQUIRED", "定向好友邀请必须登录受邀者的 AnY 云账号后兑换，不允许匿名访客使用。")
+    digest = _digest(raw_code)
+    with LOCK:
+        rows = _directed_invites_load()
+        inv = next((r for r in rows if secrets.compare_digest(str(r.get("code_hash") or ""), digest)), None)
+    if inv is None:
+        raise SocialError(404, "INVITE_INVALID", "定向邀请无效")
+    if inv.get("revoked"):
+        raise SocialError(403, "ACCESS_REVOKED", "该定向邀请已被撤销")
+    if int(inv.get("expires") or 0) <= time.time():
+        raise SocialError(410, "INVITE_EXPIRED", "该定向邀请已过期")
+
+    # Verify caller's cloud token owns the invited account via cloud RPC
+    verified = _social_rpc("directed_invite_redeem", {"code": raw_code}, token_override=caller_cloud_token)
+    caller_account = str(verified.get("to_account") or "").strip()
+    if not caller_account or caller_account.lower() != str(inv["to_account"]).strip().lower():
+        raise SocialError(403, "ACCOUNT_MISMATCH", "当前登录账号与定向受邀账号不一致")
+
+    r = R.rooms.get(str(inv["room_id"]))
+    if r is None or is_archived(r.meta.get("status")):
+        raise SocialError(404, "ROOM_GONE", "目标会话不存在或已归档")
+
+    # Deterministic single seat per account_id (multi-device = 1 seat; NEVER merged with guest-* or person-*)
+    cid = account_contact_id(caller_account)
+    display_label = (
+        str(verified.get("display_name") or "").strip()
+        or str(verified.get("handle") or "").strip()
+        or str(inv.get("to_label") or caller_account)
+    )
+    existing = registry.get(cid)
+    if existing is None:
+        spec = {
+            "id": cid,
+            "label": display_label[:40],
+            "kind": "user",
+            "driver": "external",
+            "enabled": True,
+            "identity_kind": "account_contact",
+            "account_id": caller_account,
+            "account_handle": str(verified.get("handle") or ""),
+        }
+        ok, err = registry.save_agent(spec)
+        if not ok:
+            raise SocialError(500, "save_failed", err or "无法保存账号联系人")
+    else:
+        updated = {
+            "id": cid,
+            "label": existing.get("label") or display_label[:40],
+            "kind": "user",
+            "driver": "external",
+            "enabled": True,
+            "identity_kind": "account_contact",
+            "account_id": caller_account,
+            "account_handle": str(verified.get("handle") or existing.get("account_handle") or ""),
+        }
+        ok, err = registry.save_agent(updated)
+        if not ok:
+            raise SocialError(500, "save_failed", err or "无法更新账号联系人")
+
+    perms = dict(inv.get("permissions") or access.HUMAN_PERMISSIONS)
+    with r.lock:
+        ids = list(r.ais) if cid in r.ais else (list(r.ais) + [cid])
+        all_perms = {a: access.permissions(r, a) for a in r.ais}
+        all_perms[cid] = perms
+        ok, msg = r.set_members(ids, all_perms)
+        if not ok:
+            raise SocialError(409, "ROOM_FORBIDDEN", f"无法加入会话：{msg}")
+
+    device_key = access.issue_account_contact_key(cid, device_label=device_label)
+    return {
+        "ok": True,
+        "contact": {
+            "id": cid,
+            "label": (registry.get(cid) or {}).get("label") or display_label,
+            "identity_kind": "account_contact",
+            "account_id": caller_account,
+        },
+        "room": r.id,
+        "room_title": r.title(),
+        "permissions": perms,
+        "key": device_key,
+    }
+
+
+# ---------- External Agent Real Onboarding & Loopback Probe ----------
+
+def _identity_kind_of(spec: dict[str, Any]) -> str:
+    if spec.get("identity_kind") in ("account_contact", "guest", "external_agent", "manual_contact"):
+        return str(spec["identity_kind"])
+    cid = str(spec.get("id") or "")
+    if spec.get("account_id") or cid.startswith("acct-"):
+        return "account_contact"
+    if cid.startswith("guest-"):
+        return "guest"
+    if spec.get("driver") == "external" and spec.get("kind") != "user":
+        return "external_agent"
+    if spec.get("driver") == "external" and spec.get("kind") == "user":
+        return "manual_contact"
+    return "local_agent"
+
+
+def _compute_agent_stage(cid: str, spec: dict[str, Any], probes: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    worker_binding = devices.worker_binding(cid)
+    has_key = bool(members.current_digest(cid))
+    workers_list = [w for w in devices.worker_devices() if cid in (w.get("agents") or [])]
+    broker_status = members.broker.status(cid)
+    connector_live = bool(broker_status.get("automatic"))
+    auto_receive = bool(broker_status.get("automatic") or broker_status.get("standby"))
+    probe = probes.get(cid) if isinstance(probes.get(cid), dict) else None
+    probe_ok = bool(probe and probe.get("verified") and connector_live)
+
+    if probe_ok:
+        stage = "verified"
+    elif auto_receive:
+        stage = "auto_receive_active"
+    elif connector_live:
+        stage = "connected"
+    elif worker_binding or has_key:
+        stage = "waiting_connect"
+    else:
+        stage = "saved"
+
+    wid = (worker_binding.get("id") if isinstance(worker_binding, dict) else "") or (workers_list[0]["id"] if workers_list else "")
+    return {
+        "id": cid,
+        "label": spec.get("label") or cid,
+        "kind": spec.get("kind") or "agent",
+        "driver": spec.get("driver") or "",
+        "enabled": bool(spec.get("enabled", True)),
+        "identity_kind": _identity_kind_of(spec),
+        "identity_badge": {
+            "account_contact": "账号联系人",
+            "guest": "访客",
+            "external_agent": "外部 Agent",
+            "manual_contact": "手工联系人",
+            "local_agent": "本机 Agent",
+        }.get(_identity_kind_of(spec), ""),
+        "account_id": spec.get("account_id") or "",
+        "account_handle": spec.get("account_handle") or "",
+        "stage": stage,
+        "stage_label": STAGE_LABELS[stage],
+        "has_credential": bool(worker_binding or has_key),
+        "worker_id": wid,
+        "online": connector_live,
+        "auto_receive": auto_receive,
+        "broker_label": broker_status.get("label") or "",
+        "last_probe": probe,
+    }
+
+
+def contact_status_list() -> dict[str, Any]:
+    probes = _probes_load()
+    rows = []
+    for spec in (registry.catalog().get("agents") or []):
+        cid = str(spec.get("id") or "")
+        if not cid:
+            continue
+        if spec.get("driver") == "external" or spec.get("identity_kind") in ("account_contact", "guest"):
+            rows.append(_compute_agent_stage(cid, spec, probes))
+    return {"ok": True, "contacts": rows}
+
+
+def onboard_external_agent(
+    label_or_id: str,
+    *,
+    room_id: str = "",
+    base_url: str = "",
+) -> dict[str, Any]:
+    raw = str(label_or_id or "").strip()
+    if not raw:
+        raise SocialError(400, "invalid_request", "请填写外部 Agent 名称或 ID")
+    spec = registry.get(raw)
+    if spec is None:
+        cid = "harness-" + secrets.token_hex(6)
+        spec = {
+            "id": cid,
+            "label": raw[:40],
+            "kind": "agent",
+            "driver": "external",
+            "enabled": True,
+            "identity_kind": "external_agent",
+        }
+        ok, err = registry.save_agent(spec)
+        if not ok:
+            raise SocialError(500, "save_failed", err or "无法创建外部 Agent 联系人")
+    else:
+        cid = str(spec["id"])
+        if spec.get("driver") != "external" or spec.get("kind") == "user":
+            raise SocialError(400, "invalid_request", "该联系人不是外部 Agent")
+
+    # Release previous worker binding cleanly before creating a fresh worker credential
+    old_worker = devices.worker_binding(cid)
+    if isinstance(old_worker, dict) and old_worker.get("id"):
+        devices.revoke_worker_device(old_worker["id"])
+    worker = devices.create_worker_device(f"{spec.get('label') or cid} 执行端", [cid])
+    if room_id:
+        r = R.rooms.get(room_id)
+        if r is not None and not is_archived(r.meta.get("status")):
+            with r.lock:
+                if cid not in r.ais:
+                    ids = list(r.ais) + [cid]
+                    all_perms = {a: access.permissions(r, a) for a in r.ais}
+                    all_perms[cid] = dict(access.PERMISSIONS)
+                    r.set_members(ids, all_perms)
+
+    net = network_settings.snapshot()
+    host_base = (base_url or net.get("preferred_public_base") or net.get("tailscale_serve_url")
+                 or net.get("tailscale_url") or net.get("lan_url") or "http://127.0.0.1:8765").rstrip("/")
+    worker_token = worker["token"]
+    command = f"any member --host {host_base} --token {worker_token} --mount {cid}"
+    return {
+        "ok": True,
+        "id": cid,
+        "label": spec.get("label") or cid,
+        "stage": "waiting_connect",
+        "stage_label": STAGE_LABELS["waiting_connect"],
+        "worker_id": worker["id"],
+        "token": worker_token,
+        "host_base": host_base,
+        "command": command,
+        "room_id": room_id,
+    }
+
+
+def probe_external_agent(agent_id: str, *, room_id: str = "", timeout: float = 8.0) -> dict[str, Any]:
+    """Send a real no-model loopback probe to an external Agent via members.broker and wait for its actual reply."""
+    cid = str(agent_id or "").strip()
+    spec = registry.get(cid)
+    if not spec or spec.get("driver") != "external" or spec.get("kind") == "user":
+        raise SocialError(404, "not_found", "未找到该外部 Agent 联系人")
+
+    probes = _probes_load()
+    status_before = _compute_agent_stage(cid, spec, probes)
+    if not status_before["online"]:
+        return {
+            "ok": False,
+            "verified": False,
+            "id": cid,
+            "stage": status_before["stage"],
+            "stage_label": status_before["stage_label"],
+            "error": "外部 Agent 尚未连接或自动接收未启动，请先在对方设备运行接入命令。",
+        }
+
+    # Resolve target room containing this Agent (required by members.broker.call)
+    target_room = R.rooms.get(room_id) if room_id else None
+    if target_room is None:
+        for row in R.rooms.listing():
+            if cid in (row.get("participants") or []) and not row.get("archived"):
+                target_room = R.rooms.get(str(row["id"]))
+                if target_room is not None:
+                    break
+    if target_room is None:
+        return {
+            "ok": False,
+            "verified": False,
+            "id": cid,
+            "stage": status_before["stage"],
+            "stage_label": status_before["stage_label"],
+            "error": "请先将此外部 Agent 加入至少一个会话，再执行连通性探针（或传入 room_id）。",
+        }
+
+    nonce = secrets.token_hex(6)
+    prompt = f"[AnY-LOOPBACK-PROBE:{nonce}] 请直接回复包含 {nonce} 的确认文本以验证连通性。"
+    t0 = time.monotonic()
+    result_box: dict[str, Any] = {}
+
+    def _run_probe():
+        try:
+            ok, reply, _sess, _ev = members.broker.call(cid, prompt, None, "discuss", target_room)
+            result_box["ok"] = bool(ok)
+            result_box["reply"] = str(reply or "")
+        except Exception as exc:
+            result_box["ok"] = False
+            result_box["error"] = str(exc)
+
+    wait_s = max(2.0, min(float(timeout or 8.0), 30.0))
+    th = threading.Thread(target=_run_probe, daemon=True)
+    th.start()
+    th.join(timeout=wait_s)
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
+
+    if th.is_alive():
+        # Cancel timed-out queued/claimed probe tasks for this member on this room
+        with members.broker.condition:
+            for t in list(members.broker.tasks.values()):
+                if t.get("member") == cid and t.get("room") == target_room.id and t.get("state") in ("queued", "claimed"):
+                    members.broker._state(t, "cancelled", "连通性探针超时")
+        return {
+            "ok": False,
+            "verified": False,
+            "id": cid,
+            "stage": status_before["stage"],
+            "stage_label": status_before["stage_label"],
+            "latency_ms": elapsed_ms,
+            "error": "在超时时间内未收到外部 Agent 回复，请检查对方设备连接状态。",
+        }
+
+    if result_box.get("ok") and result_box.get("reply", "").strip():
+        rec = {
+            "verified": True,
+            "nonce": nonce,
+            "reply_preview": result_box["reply"][:120],
+            "latency_ms": elapsed_ms,
+            "verified_at": int(time.time()),
+        }
+        with LOCK:
+            probes = _probes_load()
+            probes[cid] = rec
+            _probes_save(probes)
+        return {
+            "ok": True,
+            "verified": True,
+            "id": cid,
+            "stage": "verified",
+            "stage_label": STAGE_LABELS["verified"],
+            "latency_ms": elapsed_ms,
+            "reply": result_box["reply"],
+        }
+
+    return {
+        "ok": False,
+        "verified": False,
+        "id": cid,
+        "stage": status_before["stage"],
+        "stage_label": status_before["stage_label"],
+        "latency_ms": elapsed_ms,
+        "error": result_box.get("error") or result_box.get("reply") or "探针未收到有效回复。",
+    }
+
+
+def revoke_external_agent(agent_id: str) -> dict[str, Any]:
+    cid = str(agent_id or "").strip()
+    spec = registry.get(cid)
+    if not spec:
+        raise SocialError(404, "not_found", "未找到该联系人")
+    revoked_workers = []
+    for w in devices.worker_devices():
+        if cid in (w.get("agents") or []):
+            devices.revoke_worker_device(w["id"])
+            revoked_workers.append(w["id"])
+    with LOCK:
+        probes = _probes_load()
+        if cid in probes:
+            probes.pop(cid, None)
+            _probes_save(probes)
+    try:
+        access.credential(cid, revoke=True)
+    except ValueError:
+        pass  # Expected: contact may already be disabled or have no legacy contact key
+    with members.broker.condition:
+        for slot in [s for s in list(members.broker.workers) if s == cid or (isinstance(s, tuple) and s[0] == cid)]:
+            members.broker.workers.pop(slot, None)
+        members.broker.condition.notify_all()
+    return {
+        "ok": True,
+        "id": cid,
+        "revoked_workers": revoked_workers,
+        "stage": "saved",
+        "stage_label": STAGE_LABELS["saved"],
+    }

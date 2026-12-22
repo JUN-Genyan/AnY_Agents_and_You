@@ -41,6 +41,8 @@ const mobileEnrollment = new Set(["oauth_start", "oauth_exchange", "email_send",
 const mobileActions = new Set(["pair_check", "pair_oauth_start", "pair_oauth_exchange",
   "pair_email_send", "pair_email_verify", "pair_capabilities", "pair_session", "pair_logout",
   "pair_devices", "pair_rename", "pair_revoke", "pair_revoke_send", "pair_revoke_prepare", "pair_hosts",
+  "pair_workspace_hosts", "pair_workspace_access_prepare", "pair_workspace_trust_send",
+  "pair_workspace_trust_verify", "pair_workspace_access_issue",
   "pair_cli_check", "pair_cli_complete"]);
 const encoder = new TextEncoder();
 const secret = () => crypto.randomUUID() + crypto.randomUUID();
@@ -75,6 +77,13 @@ const pair = (p_action: string, p_token: string, p_data: Obj) =>
   rpc("any_cloud_device_pair", { p_action, p_token, p_data });
 const relayRpc = (p_action: string, p_token: string, p_data: Obj = {}) =>
   rpc("any_cloud_relay", { p_action, p_token, p_data });
+const workspaceRpc = (p_action: string, p_token: string, p_data: Obj = {}) =>
+  rpc("any_cloud_workspace", { p_action, p_token, p_data });
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
+  return [...new Uint8Array(digest)].map((n) => n.toString(16).padStart(2, "0")).join("");
+}
 
 function base64UrlEncode(bytes: Uint8Array): string {
   let binary = "";
@@ -144,7 +153,17 @@ async function revokeDevice(action: string, token: string, data: Obj) {
   const check = (subject: string | null) => rpc("any_cloud_revoke_device", {
     p_token: token, p_id: id, p_subject: subject,
   });
-  if (action === "revoke" && !code) return finishRevoke(await check(""));
+  if (action === "revoke" && !code) {
+    const result = await check("");
+    if (result.ok) {
+      try {
+        await workspaceRpc("device_revoked", token, { installation: id });
+      } catch {
+        console.warn("Workspace trust cleanup unavailable during revoke");
+      }
+    }
+    return finishRevoke(result);
+  }
   const target = await check(null);
   if (target.error) return json(target, target.error === "signed_out" ? 401 : 400);
   if (action === "revoke_prepare" && target.verified) return json({ ok: true, verified: true });
@@ -163,7 +182,15 @@ async function revokeDevice(action: string, token: string, data: Obj) {
   if (typeof subject !== "string" || subject.toLowerCase() !== target.subject) {
     return json({ error: "invalid_code" }, 400);
   }
-  return finishRevoke(await check(subject.toLowerCase()));
+  const result = await check(subject.toLowerCase());
+  if (result.ok) {
+    try {
+      await workspaceRpc("device_revoked", token, { installation: id });
+    } catch {
+      console.warn("Workspace trust cleanup unavailable during revoke");
+    }
+  }
+  return finishRevoke(result);
 }
 
 async function finishRevoke(result: { error?: string; notify?: string; ok?: boolean }) {
@@ -284,6 +311,10 @@ async function notify(topic: string) {
   }
 }
 
+async function socialRpc(action: string, token: string, data: Record<string, unknown> = {}) {
+  return await rpc("any_cloud_social", { p_action: action, p_token: token, p_data: data });
+}
+
 async function handle(req: Request) {
   const url = new URL(req.url);
   const route = url.pathname.split("/").at(-1);
@@ -322,9 +353,99 @@ async function handle(req: Request) {
   if (action === "capabilities") {
     return json({ wechat: allowed && wechat, sms: allowed && sms, email: supabaseAuth,
       device_reauth: supabaseAuth,
+      workspace_access: Boolean(supabase && service),
       oauth: supabaseAuth ? oauthProviders : [], pairing: Boolean(supabaseAuth && pairPage),
       relay: relayEnabled, relay_regions: relayEnabled ? [relayRegion] : [],
       test: !official, consent_version: consentVersion });
+  }
+  if (action.startsWith("workspace_")) {
+    if (!token) return json({ error: "signed_out" }, 401);
+    if (!supabase || !service) return json({ error: "channel_unavailable" }, 400);
+    if (["workspace_host_register", "workspace_host_heartbeat", "workspace_host_offline",
+         "workspace_host_policy", "workspace_access_redeem", "workspace_session_check",
+         "workspace_trust_approve"].includes(action)) {
+      if (mobile) return json({ error: "invalid_request" }, 403);
+      if (action === "workspace_access_redeem") {
+        const ticket = field(data, "ticket");
+        if (ticket.length < 32 || ticket.length > 200) return json({ error: "ACCESS_REVOKED" }, 403);
+        const ticket_hash = await sha256Hex(ticket);
+        const res = await workspaceRpc("access_redeem", token, { host_id: field(data, "host_id"), ticket_hash });
+        return json(res, res.error === "signed_out" ? 401 : res.error ? 403 : 200);
+      }
+      if (action === "workspace_session_check") {
+        const res = await workspaceRpc("session_check", token, data);
+        return json(res, res.error === "signed_out" ? 401 : res.error ? 403 : 200);
+      }
+      if (action === "workspace_trust_approve") {
+        const res = await workspaceRpc("trust_grant", token, {
+          method: "trusted_device",
+          target_installation: field(data, "target_installation"),
+        });
+        return json(res, res.error === "signed_out" ? 401 : res.error ? 403 : 200);
+      }
+      const rpcMap: Record<string, string> = {
+        workspace_host_register: "register",
+        workspace_host_heartbeat: "heartbeat",
+        workspace_host_offline: "offline",
+        workspace_host_policy: "policy",
+      };
+      const res = await workspaceRpc(rpcMap[action], token, data);
+      return json(res, res.error === "signed_out" ? 401 : res.error ? 400 : 200);
+    }
+    if (action === "workspace_hosts") {
+      const res = await workspaceRpc("list_hosts", token, {});
+      return json(res, res.error === "signed_out" ? 401 : 200);
+    }
+    if (action === "workspace_access_prepare") {
+      const res = await workspaceRpc("access_prepare", token, {});
+      if (res.error) return json(res, res.error === "signed_out" ? 401 : 400);
+      const { subject: _sub, ...safe } = res;
+      return json(safe);
+    }
+    if (action === "workspace_trust_send" || action === "workspace_trust_verify") {
+      const prep = await workspaceRpc("access_prepare", token, {});
+      if (prep.error) return json(prep, prep.error === "signed_out" ? 401 : 400);
+      if (prep.trusted) return json({ ok: true, trusted: true });
+      if (!supabaseAuth) return json({ error: "reauth_unavailable" }, 400);
+      const profile = await fetchAdminSupabaseProfile(typeof prep.subject === "string" ? prep.subject : "");
+      if (!profile?.email) return json({ error: "reauth_unavailable" }, 400);
+      if (action === "workspace_trust_send") {
+        const sent = await auth("otp", { email: profile.email, create_user: false });
+        if (sent.status === 429) return json({ error: "auth_wait", retry_after: 60 }, 429);
+        return sent.ok ? json({ ok: true, retry_after: 60 }) : json({ error: "email_failed" }, 502);
+      }
+      const code = field(data, "code");
+      if (!/^\d{6,10}$/.test(code)) return json({ error: "invalid_code" }, 400);
+      const proof = await auth("verify", { type: "email", email: profile.email, token: code });
+      if (proof.status === 429) return json({ error: "auth_wait" }, 429);
+      if (proof.status >= 500) return json({ error: "cloud_unavailable" }, 503);
+      if (!proof.ok) return json({ error: "invalid_code" }, 400);
+      const subject = (await proof.json())?.user?.id;
+      if (typeof subject !== "string" || subject.toLowerCase() !== String(prep.subject || "").toLowerCase()) {
+        return json({ error: "invalid_code" }, 400);
+      }
+      const granted = await workspaceRpc("trust_grant", token, { method: "email_otp" });
+      return json(granted, granted.error ? 400 : 200);
+    }
+    if (action === "workspace_access_issue") {
+      const ticket = "wst_" + secret();
+      const ticket_hash = await sha256Hex(ticket);
+      const res = await workspaceRpc("access_issue", token, {
+        host_id: field(data, "host_id"),
+        scope: field(data, "scope"),
+        allow_ai: data.allow_ai === true,
+        purpose: field(data, "purpose"),
+        ticket_hash,
+      });
+      if (res.error) {
+        const code = res.error === "signed_out" ? 401
+          : res.error === "rate_limited" ? 429
+          : res.error === "HOST_OFFLINE" ? 503 : 403;
+        return json(res, code);
+      }
+      return json({ ...res, ticket });
+    }
+    return json({ error: "invalid_request" }, 400);
   }
   if (["relay_lease", "relay_heartbeat", "relay_offline", "hosts"].includes(action)) {
     if (!token) return json({ error: "signed_out" }, 401);
@@ -494,10 +615,33 @@ async function handle(req: Request) {
     }));
   }
   if (["revoke_send", "revoke_prepare", "revoke"].includes(action)) return await revokeDevice(action, token, data);
+  if (action.startsWith("social_")) {
+    if (!token) return json({ error: "signed_out" }, 401);
+    const sub = action.slice("social_".length);
+    const allowedSocial = [
+      "profile_get", "profile_set", "user_lookup",
+      "friend_request_send", "friend_request_accept", "friend_request_reject", "friend_request_withdraw",
+      "friend_list", "friend_remove", "block_add", "block_remove",
+      "directed_invite_create", "directed_invite_list", "directed_invite_revoke", "directed_invite_redeem",
+    ];
+    if (!allowedSocial.includes(sub)) return json({ error: "invalid_action" }, 400);
+    const sRes = await socialRpc(sub, token, data);
+    const sCode = sRes?.error === "signed_out" ? 401
+      : (sRes?.error === "account_mismatch" || sRes?.error === "blocked" || sRes?.error === "invite_revoked" || sRes?.error === "forbidden") ? 403
+      : sRes?.error ? 400 : 200;
+    return json(sRes, sCode);
+  }
   if (!["session", "devices", "rename", "logout", "preferences", "sync"].includes(action)) {
     return json({ error: "channel_unavailable" }, 400);
   }
   if (!token) return json({ error: "signed_out" }, 401);
+  if (action === "logout" && token) {
+    try {
+      await workspaceRpc("device_revoked", token, {});
+    } catch {
+      console.warn("Workspace cleanup unavailable during logout");
+    }
+  }
   const result = await device(action, token, {
     name, id: field(data, "id"), version: data.version, preferences: data.preferences,
   });

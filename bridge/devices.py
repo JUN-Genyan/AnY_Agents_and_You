@@ -49,6 +49,12 @@ def _save(name, data):
                 changed(revoke="device", identity=old["id"])
         if any(data.get(k) != before.get(k) for k in ("dispatch_frozen", "remote_workspaces")):
             changed(revoke="device")
+        if data.get("dispatch_frozen") is True and before.get("dispatch_frozen") is not True:
+            try:
+                from . import workspace_access
+                workspace_access.on_host_frozen()
+            except Exception as exc:
+                common.get_logger(__name__).debug("Workspace freeze revocation skipped: %s", exc)
 
 
 def _digest(value):

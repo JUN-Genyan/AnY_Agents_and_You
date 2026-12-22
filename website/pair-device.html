@@ -6,10 +6,10 @@
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
   <meta name="any-cloud-endpoint" content="https://vyqpldzqagrcmcebrlye.supabase.co/functions/v1/any-cloud">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://vyqpldzqagrcmcebrlye.supabase.co; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https:; base-uri 'none'; form-action 'none'">
   <title>AnY 账号</title>
-  <link rel="stylesheet" href="pair-device.css?v=2.8.94">
-  <script src="pair-device.js?v=2.8.94" defer></script>
+  <link rel="stylesheet" href="pair-device.css?v=2.8.95">
+  <script src="pair-device.js?v=2.8.95" defer></script>
 </head>
 <body>
   <main>
@@ -64,6 +64,36 @@
         <ul id="cloud-hosts"></ul>
         <button type="button" id="refresh-hosts">重新查找主机</button>
       </div>
+      <section id="mobile-workspace-viewer" hidden>
+        <div id="mobile-ws-head">
+          <strong id="mobile-ws-title"></strong>
+          <button type="button" id="mobile-ws-back">返回主机列表</button>
+        </div>
+        <p class="intro" id="mobile-ws-status" role="status"></p>
+        <ul id="mobile-ws-rooms"></ul>
+        <div id="mobile-ws-chat" hidden>
+          <button type="button" id="mobile-ws-more" hidden>加载更早消息</button>
+          <ul id="mobile-ws-messages"></ul>
+          <form id="mobile-ws-form" hidden>
+            <label for="mobile-ws-input">发言（不会自动唤起 AI）</label>
+            <input id="mobile-ws-input" required autocomplete="off" placeholder="输入消息…">
+            <button type="submit" class="primary" id="mobile-ws-send">发送</button>
+          </form>
+        </div>
+      </section>
+      <dialog id="trust-dialog" aria-labelledby="trust-title">
+        <h2 id="trust-title">验证设备信任</h2>
+        <p id="trust-target"></p>
+        <p>首次访问这台同账号主机的会话前，需要通过账号邮箱验证码建立设备信任。</p>
+        <form id="trust-form">
+          <button type="button" id="trust-send">发送验证码</button>
+          <label for="trust-code">邮箱验证码</label>
+          <input id="trust-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
+          <button type="submit" class="primary" id="trust-submit">验证并查看会话</button>
+          <button type="button" id="trust-cancel">取消</button>
+          <p id="trust-status" role="status"></p>
+        </form>
+      </dialog>
       <a class="room-entry primary" id="open-workspace" rel="noreferrer" hidden>打开最近的主机</a>
       <details id="recent-workspaces" hidden>
         <summary>最近使用的主机</summary>

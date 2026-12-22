@@ -1179,6 +1179,16 @@ function hostCenterHtml() {
     + '<p id="hostFacts" class="hint" role="status">正在读取授权和网络状态…</p>'
     + '<div class="host-actions"><button data-host-tab="personal" id="hostDevices">我的设备</button>'
     + '<button data-host-tab="network">网络与访问</button><button data-host-tab="cloud">账号与同步</button></div></section>'
+    + '<section class="settings-group" id="workspaceSharingCard"><h4>同账号跨设备会话共享</h4>'
+    + '<p class="hint">决定同账号的其他电脑、终端和手机是否能直接查看或回复本机会话。默认「仅本机」，不会自动暴露本机项目或私人会话。</p>'
+    + '<div class="field-row"><label for="wsPolicyMode">共享范围</label>'
+    + '<select id="wsPolicyMode"><option value="local_only">仅本机（不共享）</option><option value="view_only">仅查看历史（只读）</option><option value="view_post">查看并发言（默认不自动唤起 AI）</option></select></div>'
+    + '<label class="agent-check"><input type="checkbox" id="wsPolicyAllowAi"> 允许跨设备发言唤起 AI（需单独开启）</label>'
+    + '<label class="agent-check"><input type="checkbox" id="wsPolicyAllowCreate"> 允许跨设备在已有项目下新建会话</label>'
+    + '<p class="hint" id="wsPolicyActiveInfo">正在读取当前共享策略…</p>'
+    + '<div class="host-actions"><button type="button" class="pri" id="wsPolicySave">保存共享策略</button>'
+    + '<button type="button" class="danger" id="wsPolicyRevokeAll">立即断开所有跨设备访问</button></div>'
+    + '<p class="hint" id="wsPolicyStatus" role="status"></p></section>'
     + '<section class="settings-group"><h4>连接其他主机</h4>'
     + '<p class="hint">登录云账号后仍需主机授权。仅打开你信任的地址。切换时原工作区会保留。</p>'
     + '<form id="hostConnect"><label>主机地址、配对链接或会议邀请<input type="url" required id="hostAddress" autocomplete="off" spellcheck="false" placeholder="https://…"></label>'
@@ -1303,6 +1313,61 @@ function bindHostCenter(body) {
       + (data.devices || []).filter(row => !row.expired).length + ' 台已授权 · ' + count + ' 项待审批';
     devices.textContent = count && data.can_manage ? '处理审批（' + count + '）' : data.local_workspace ? '添加设备' : '我的设备';
   }).catch(() => { facts.textContent = '暂时无法读取主机状态，请检查连接后重新打开。'; });
+
+  // Bind workspace cross-device sharing policy panel
+  const wsCard = get('workspaceSharingCard');
+  if (wsCard && isLocalWorkspace()) {
+    const modeSel = get('wsPolicyMode');
+    const aiChk = get('wsPolicyAllowAi');
+    const createChk = get('wsPolicyAllowCreate');
+    const activeInfo = get('wsPolicyActiveInfo');
+    const saveBtn = get('wsPolicySave');
+    const revokeBtn = get('wsPolicyRevokeAll');
+    const stEl = get('wsPolicyStatus');
+    const paintPolicy = pol => {
+      if (!pol || !modeSel?.isConnected) return;
+      modeSel.value = pol.sharing_mode || 'local_only';
+      if (aiChk) aiChk.checked = Boolean(pol.allow_ai);
+      if (createChk) createChk.checked = Boolean(pol.allow_create);
+      if (activeInfo) {
+        activeInfo.textContent = '当前活跃跨设备会话：' + (pol.active_sessions || 0)
+          + ' 个 · 已隐藏私人会话：' + ((pol.private_rooms || []).length) + ' 个';
+      }
+    };
+    fetch('/api/workspace/policy', { cache: 'no-store' })
+      .then(r => r.json().then(d => ({ ok: r.ok, d })))
+      .then(({ ok, d }) => {
+        if (ok) paintPolicy(d);
+        else if (activeInfo) activeInfo.textContent = d?.error || '无法读取共享策略。';
+      })
+      .catch(() => { if (activeInfo) activeInfo.textContent = '无法读取共享策略。'; });
+    if (saveBtn) saveBtn.onclick = async () => {
+      saveBtn.disabled = true;
+      if (stEl) stEl.textContent = '正在保存…';
+      const [ok, res] = await post('/api/workspace/policy', {
+        sharing_mode: modeSel?.value || 'local_only',
+        allow_ai: Boolean(aiChk?.checked),
+        allow_create: Boolean(createChk?.checked),
+      });
+      saveBtn.disabled = false;
+      if (!ok) {
+        if (stEl) stEl.textContent = res?.error || '保存失败';
+        return;
+      }
+      paintPolicy(res.policy || res);
+      if (stEl) stEl.textContent = '共享策略已更新并立即生效。';
+      root.anyWorkspaceDir?.refresh?.(true);
+    };
+    if (revokeBtn) revokeBtn.onclick = async () => {
+      revokeBtn.disabled = true;
+      const [ok, res] = await post('/api/workspace/sessions/revoke', {});
+      revokeBtn.disabled = false;
+      if (stEl) stEl.textContent = ok ? ('已断开 ' + (res?.revoked || 0) + ' 个活跃跨设备访问会话。') : (res?.error || '操作失败');
+      fetch('/api/workspace/policy', { cache: 'no-store' }).then(r => r.json()).then(paintPolicy).catch(() => {});
+    };
+  } else if (wsCard) {
+    wsCard.hidden = true;
+  }
 }
 
 function mobileActivity() {

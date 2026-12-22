@@ -405,11 +405,20 @@ def send_message(self: "AnYTerminal", event):
         self.composer.set_text("")
         local[command]()
         return
-    if command in ("update", "settings", "network", "device", "trash", "agents", "scan", "connect", "contact-add") and self.room:
+    if command in ("update", "settings", "network", "device", "contacts", "friends", "trash", "agents", "scan", "connect", "contact-add") and self.room:
         self.composer.set_text("")
         self.action_show_projects()
     if command == "agents":
         self.submit("/api/agents", None, draft=event.text)
+        return
+    if command == "contacts":
+        from .terminal_device_center import ExternalAgentWizardModal
+        self.composer.set_text("")
+        self.push_screen(ExternalAgentWizardModal(self.client, room_id=self.room or "", prefill=argument.strip()))
+        return
+    if command == "friends":
+        self.composer.set_text("")
+        self._run_friends_command(argument.strip())
         return
     if command == "contact-add":
         def add_contact(selection):
@@ -464,6 +473,24 @@ def send_message(self: "AnYTerminal", event):
         self.composer.set_text("")
         self._run_device_command(argument.strip())
         return
+    if command == "rooms":
+        self.composer.set_text("")
+        self._force_directory_refresh = True
+        self.select_room(None)
+        self.focus_main()
+        self.notify("正在刷新跨设备项目与会话目录…")
+        return
+    if command == "workspace":
+        self.composer.set_text("")
+        self._run_workspace_command(argument.strip())
+        return
+    if command == "more":
+        self.composer.set_text("")
+        if self.remote_host and self.room:
+            self._load_more_remote_messages()
+        else:
+            self.notify("当前为本机会话，已加载全部消息。", severity="information")
+        return
     if command == "network":
         self.composer.set_text("")
         mode = argument.strip()
@@ -499,6 +526,15 @@ def send_message(self: "AnYTerminal", event):
         return
     if not self.room:
         self.notify("请先选择或创建会话。", severity="warning")
+        return
+    if self.remote_host is not None:
+        if command:
+            self.notify("远程跨设备会话当前仅支持浏览历史与直接发言（可用 /more 加载更早消息，按 F2 返回目录）。", severity="warning")
+            return
+        if self.remote_host.get("sharing_mode") == "view_only":
+            self.notify("这台远程主机当前设为「仅查看」，无法发言。", severity="warning")
+            return
+        self._send_remote_workspace_message(value)
         return
     if command == "board":
         if argument not in ("", "settings"):
@@ -730,9 +766,19 @@ async def _run_diff(self: "AnYTerminal", argument: str):
 def action_hosts(self: "AnYTerminal", link="", focus_link=False):
     from .cli_remote import list_hosts
     if not self.switching_host:
-        def selected(name):
-            if name:
-                self._switch_host(name)
+        def selected(choice):
+            if not choice:
+                return
+            if isinstance(choice, dict):
+                alias = str(choice.get("alias") or "")
+                set_default = bool(choice.get("set_default", True))
+                if alias:
+                    if set_default:
+                        self._switch_host(alias)
+                    else:
+                        self._switch_host(alias, set_default=False)
+            else:
+                self._switch_host(str(choice))
         picker = HostPicker(target_label(self.client), list_hosts(), self.client, link)
         self.push_screen(picker, selected)
         if focus_link:
@@ -740,7 +786,7 @@ def action_hosts(self: "AnYTerminal", link="", focus_link=False):
 
 
 @work(group="switch-host")
-async def _switch_host(self: "AnYTerminal", alias):
+async def _switch_host(self: "AnYTerminal", alias, *, set_default: bool = True):
     from .cli_remote import use_host
     if self.switching_host:
         return
@@ -755,8 +801,9 @@ async def _switch_host(self: "AnYTerminal", alias):
                 or self._pending_attachments or self._pending_reply is not None or self.updating_cli):
             self.notify("当前操作尚未结束，已保留原连接。", severity="warning")
             return
-        use_host(alias)
-        self.drafts[self.room] = self.composer.prompt.text
+        if set_default:
+            use_host(alias)
+        self.drafts[self._draft_key()] = self.composer.prompt.text
         # The runner creates a fresh screen tree. Old requests retain the old client.
         self.exit(result=target)
     except (CliError, OSError, ValueError) as error:
@@ -798,10 +845,40 @@ async def _poll_pending_devices(self: "AnYTerminal"):
 
 @work(group="device-cmd")
 async def _run_device_command(self: "AnYTerminal", argument: str):
+    from .cli import _parse_ttl_arg
+    from .terminal_device_center import DeviceCenterModal
+
     parts = argument.split()
-    sub = parts[0].lower() if parts else "pending"
+    if not parts:
+        self.push_screen(DeviceCenterModal(self.client, initial_tab="host"))
+        return
+    sub = parts[0].lower()
     try:
-        if sub in ("pending", "list", "待审批"):
+        if sub in ("add", "添加", "pair"):
+            self.push_screen(DeviceCenterModal(self.client, initial_tab="add"))
+            return
+        if sub in ("workers", "worker", "执行设备"):
+            self.push_screen(DeviceCenterModal(self.client, initial_tab="workers"))
+            return
+        if sub in ("sharing", "share", "共享"):
+            self.push_screen(DeviceCenterModal(self.client, initial_tab="sharing"))
+            return
+        if sub in ("list", "devices", "列表"):
+            res = await self.request("/api/devices")
+            devs = res.get("devices") or []
+            if not devs:
+                self.show_result("已授权设备", "当前没有已授权访问本机的外部设备。输入 /device add 添加设备。")
+                return
+            lines = [f"{target_label(self.client)} · 已授权设备（共 {len(devs)} 台）"]
+            for dev in devs:
+                st = "已过期" if dev.get("expired") else ("在线" if dev.get("online") else "离线")
+                if dev.get("current"):
+                    st += " · 当前设备"
+                lines.append(f"  · {dev.get('label') or '未命名设备'}  ({dev.get('id', '')})  ·  {st}")
+            lines.append("\n输入 /device 打开交互式设备中心（支持改名、延期、撤销与配对）。")
+            self.show_result("已授权设备", "\n".join(lines))
+            return
+        if sub in ("pending", "待审批"):
             res = await self.request("/api/devices/pending")
             reqs = res.get("requests") or []
             if not reqs:
@@ -810,6 +887,20 @@ async def _run_device_command(self: "AnYTerminal", argument: str):
             lines = [f"{target_label(self.client)} · /device approve <请求ID或配对ID> <6位码> [--replace]"]
             lines.extend(pending_line(req) for req in reqs)
             self.show_result("设备登录", "\n".join(lines))
+            return
+        if sub in ("revoke", "撤销") and len(parts) >= 2:
+            await self.request("/api/devices/revoke", {"id": parts[1]})
+            self.show_result("设备管理", f"已撤销设备 {parts[1]} 的本机访问权限。")
+            return
+        if sub in ("rename", "改名") and len(parts) >= 3:
+            new_label = " ".join(parts[2:]).strip()
+            await self.request("/api/devices/config", {"id": parts[1], "label": new_label})
+            self.show_result("设备管理", f"已将设备 {parts[1]} 重命名为「{new_label}」。")
+            return
+        if sub in ("config", "ttl", "有效期") and len(parts) >= 3:
+            ttl = _parse_ttl_arg(parts[2])
+            await self.request("/api/devices/config", {"id": parts[1], "ttl_seconds": ttl})
+            self.show_result("设备管理", f"已更新设备 {parts[1]} 有效期（{parts[2]}）。")
             return
         if sub in ("approve", "批准") and len(parts) >= 2:
             replace = parts[-1] == "--replace"
@@ -826,7 +917,7 @@ async def _run_device_command(self: "AnYTerminal", argument: str):
             await self.request("/api/devices/pending/reject", {"id": parts[1]})
             self.show_result("设备登录", f"已拒绝设备登录请求：{parts[1]}")
             return
-        self.notify("用法 /device pending | /device approve [请求ID或配对ID] <6位验证码> [--replace] | /device reject <请求ID>", severity="warning")
+        self.notify("用法 /device | /device list | /device add | /device pending | /device approve [ID] <6位码> [--replace] | /device revoke <ID> | /device workers", severity="warning")
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -867,6 +958,159 @@ async def _run_network_command(self: "AnYTerminal", mode=""):
         self.show_result("网络与访问", "\n".join(lines))
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
+
+
+@work(group="friends-cmd")
+async def _run_friends_command(self: "AnYTerminal", argument: str):
+    parts = argument.split() if argument else ["list"]
+    sub = parts[0].lower()
+    try:
+        if sub in ("list", "列表"):
+            res = await self.request("/api/social/friends")
+            friends = res.get("friends") or []
+            incoming = res.get("incoming_requests") or []
+            outgoing = res.get("outgoing_requests") or []
+            lines = [f"好友（{len(friends)} 位）："]
+            for f in friends:
+                lines.append(f"  · {f.get('display_name') or f.get('handle') or f.get('account_id')}  (@{f.get('handle') or f.get('account_id')})")
+            if incoming:
+                lines.append(f"\n待处理好友申请（{len(incoming)} 条 · 用 /friends accept <ID> 同意）：")
+                for req in incoming:
+                    lines.append(f"  · {req.get('id')}  来自 {req.get('display_name') or req.get('handle') or req.get('from_account')}：{req.get('message') or ''}")
+            if outgoing:
+                lines.append(f"\n已发出申请（{len(outgoing)} 条）")
+            lines.append("\n示例：/friends request <用户名或账号ID> | /friends accept <申请ID> | /friends invite <会话ID> <用户名>")
+            self.show_result("云账号好友", "\n".join(lines))
+            return
+        if sub in ("request", "add", "申请") and len(parts) >= 2:
+            msg = " ".join(parts[2:]).strip()
+            res = await self.request("/api/social/friends/request", {"target": parts[1], "message": msg})
+            self.show_result("好友申请", f"已发送好友申请（ID: {res.get('request_id', '')}）。")
+            return
+        if sub in ("accept", "同意") and len(parts) >= 2:
+            await self.request("/api/social/friends/accept", {"request_id": parts[1]})
+            self.show_result("好友申请", f"已同意好友申请：{parts[1]}")
+            return
+        if sub in ("reject", "拒绝") and len(parts) >= 2:
+            await self.request("/api/social/friends/reject", {"request_id": parts[1]})
+            self.show_result("好友申请", f"已拒绝好友申请：{parts[1]}")
+            return
+        if sub in ("invite", "邀请") and len(parts) >= 3:
+            res = await self.request("/api/social/invites/create", {"room": parts[1], "target": parts[2]})
+            self.show_result("定向房间邀请", f"已创建账号绑定定向邀请：\n会话：{res.get('room_id')}\n受邀账号：{res.get('to_account')}\n邀请码：{res.get('code')}")
+            return
+        self.notify("用法 /friends [list | request <用户名> | accept <ID> | reject <ID> | invite <会话ID> <用户名>]", severity="warning")
+    except CliError as error:
+        self.notify(plain(error), severity="error", markup=False)
+
+
+@work(group="workspace-cmd")
+async def _run_workspace_command(self: "AnYTerminal", argument: str):
+    parts = argument.split() if argument else []
+    try:
+        if parts and parts[0].lower() in ("revoke", "断开"):
+            res = await self.request("/api/workspace/sessions/revoke", {})
+            self.show_result("跨设备共享", f"已断开所有活跃跨设备会话（共 {res.get('revoked', 0)} 个）。")
+            return
+        patch: dict[str, object] = {}
+        if parts:
+            sub = parts[0].lower()
+            if sub in ("local_only", "view_only", "view_post"):
+                patch["sharing_mode"] = sub
+            elif sub in ("allow-ai", "allow_ai") and len(parts) >= 2 and parts[1].lower() in ("on", "off"):
+                patch["allow_ai"] = parts[1].lower() == "on"
+            elif sub in ("allow-create", "allow_create") and len(parts) >= 2 and parts[1].lower() in ("on", "off"):
+                patch["allow_create"] = parts[1].lower() == "on"
+            else:
+                self.notify("用法 /workspace [local_only|view_only|view_post|allow-ai on|off|allow-create on|off|revoke]", severity="warning")
+                return
+        res = await self.request("/api/workspace/policy", patch) if patch else await self.request("/api/workspace/policy")
+        pol = res.get("policy") if isinstance(res.get("policy"), dict) else res
+        mode_labels = {
+            "local_only": "仅本机（不共享给其他设备）",
+            "view_only": "同账号只读查看历史",
+            "view_post": "同账号查看并发言",
+        }
+        mode = str(pol.get("sharing_mode") or "local_only")
+        lines = [
+            f"共享模式：{mode_labels.get(mode, mode)} ({mode})",
+            f"允许跨设备发言唤起 AI：{'是' if pol.get('allow_ai') else '否'}",
+            f"允许跨设备新建会话：{'是' if pol.get('allow_create') else '否'}",
+            f"活跃跨设备会话数：{pol.get('active_sessions', 0)}",
+            "",
+            "示例：/workspace view_post  |  /workspace view_only  |  /workspace local_only  |  /workspace revoke",
+        ]
+        self.show_result("跨设备共享策略", "\n".join(lines))
+    except CliError as error:
+        self.notify(plain(error), severity="error", markup=False)
+
+
+@work(group="remote-send")
+async def _send_remote_workspace_message(self: "AnYTerminal", text: str):
+    rhost = self.remote_host
+    room = self.room
+    if not rhost or not room:
+        return
+    hid = str(rhost.get("host_id") or "")
+    key = (self.account_scope or "local", hid, room)
+    prev = self._remote_pending_request.get(key)
+    req_id = prev[0] if (prev and prev[1] == text) else f"wsmsg_{secrets.token_hex(10)}"
+    self._remote_pending_request[key] = (req_id, text)
+    self.sending = True
+    self.status("正在发送到远程主机…")
+    try:
+        from urllib.parse import quote as _quote
+        spath = f"/api/workspace/remote/{_quote(hid, safe='')}/rooms/{_quote(room, safe='')}/send"
+        res = await self.request(spath, {"text": text, "request_id": req_id})
+        self._remote_pending_request.pop(key, None)
+        if self.room == room and self.remote_host and self.remote_host.get("host_id") == hid:
+            self.composer.set_text("")
+            self.drafts.pop(self._draft_key(), None)
+            msg = res.get("message")
+            if isinstance(msg, dict):
+                self.render_messages({"messages": [msg], "next": int(msg.get("id") or self.cursor) + 1, "recalled": [], "live": {}})
+    except CliError as error:
+        self.notify(plain(error), title="远程发言未确认", severity="warning", markup=False)
+    finally:
+        self.sending = False
+
+
+@work(group="remote-more")
+async def _load_more_remote_messages(self: "AnYTerminal"):
+    rhost = self.remote_host
+    room = self.room
+    if not rhost or not room:
+        return
+    if not self._remote_has_more or self._remote_earliest is None:
+        self.notify("已经到达最早一条消息。", severity="information")
+        return
+    hid = str(rhost.get("host_id") or "")
+    view_gen = self._remote_view_gen
+    try:
+        from urllib.parse import quote as _quote
+        path = f"/api/workspace/remote/{_quote(hid, safe='')}/rooms/{_quote(room, safe='')}/messages?before={self._remote_earliest}&limit=50"
+        batch = await self.request(path)
+        if view_gen != self._remote_view_gen or self.room != room:
+            return
+        older = list(batch.get("messages") or [])
+        if not older:
+            self._remote_has_more = False
+            self.notify("没有更早的消息了。")
+            return
+        self._remote_earliest = int(older[0].get("id") or self._remote_earliest)
+        self._remote_has_more = bool(batch.get("has_more"))
+        from .terminal_widgets import agent_colors, transcript_entry
+        colors = agent_colors(self.state)
+        agents = {a["id"]: a for a in self.state.get("agents", [])}
+        members = self.state.get("members") or {}
+        older_items = [transcript_entry(m, agents, colors, members) for m in older if not m.get("quiet")]
+        older_recs = [dict(m) for m in older if not m.get("quiet")]
+        self._transcript_items = [*older_items, *self._transcript_items]
+        self._transcript_records = [*older_recs, *self._transcript_records]
+        self._rebuild_transcript()
+        self.notify(f"已加载更早的 {len(older_recs)} 条消息。")
+    except CliError as error:
+        self.notify(plain(error), severity="warning", markup=False)
 
 
 @work(group="trash")

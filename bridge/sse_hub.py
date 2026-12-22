@@ -85,9 +85,9 @@ class Hub:
             if revoke == "all" or (revoke == "room" and c.rid == rid) or (
                     revoke == c.role and (not identity or identity == c.identity)):
                 c.closing = True
-            elif c.role != "guest" and kind != "live":
+            elif c.role not in ("guest", "workspace") and kind != "live":
                 c.topics["rooms"] = version - 1
-            if rid and rid == c.rid and not (c.role == "guest" and kind == "live"):
+            if rid and rid == c.rid and not (c.role in ("guest", "workspace") and kind == "live"):
                 c.topics[f"room:{rid}:{kind}"] = version
         self.wake()
 
@@ -102,7 +102,7 @@ class Hub:
             if last.isascii() and last.isdigit() and len(last) < 17:
                 self.bus.version = max(self.bus.version, min(int(last), time.time_ns() // 1000))
             self.bus.version += 1
-            c.topics[f"room:{rid}:state" if role == "guest" else "rooms"] = self.bus.version
+            c.topics[f"room:{rid}:state" if role in ("guest", "workspace") else "rooms"] = self.bus.version
             self.clients.add(c)
         try:
             handler.close_connection = True
@@ -239,3 +239,13 @@ def subscribe(handler):
     hub = handler.server.stream_hub()
     if not hub or not hub.adopt(handler, rid, role, identity, expires, generation):
         return handler._json(503, {"error": "请稍后重连"})
+
+
+def subscribe_workspace(handler, rid: str, session_id: str, expires: float):
+    """Scoped SSE subscription for a same-account cross-device workspace session."""
+    if handler.command != "GET":
+        return handler._json(400, {"error": "仅支持 GET", "error_code": "invalid_request"})
+    generation = events().generation
+    hub = handler.server.stream_hub()
+    if not hub or not hub.adopt(handler, rid, "workspace", session_id, expires, generation):
+        return handler._json(503, {"error": "请稍后重连", "error_code": "RELAY_UNREACHABLE"})

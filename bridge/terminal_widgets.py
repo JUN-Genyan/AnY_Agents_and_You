@@ -150,6 +150,9 @@ def transcript_entry(message, agents, colors, members):
     if speaker == "你" or is_human:
         marker = "◆ 你" if speaker == "你" else f"○ {name} · 成员"
         header = Text(marker, style=f"bold {SILVER}")
+        src = message.get("source_device")
+        if isinstance(src, dict) and src.get("label"):
+            header.append(f" · 来自 {plain(src['label'])}", style=f"dim {MUTED_TEXT}")
         if time_str:
             header.append(f"  {time_str}", style=f"dim {MUTED_TEXT}")
         bar_style = SILVER if speaker == "你" else MUTED_TEXT
@@ -389,6 +392,10 @@ def render_rooms(self: "AnYTerminal", payload, *, force=False):
         if not room.get("archived"):
             buckets.setdefault(room.get("project", ""), []).append(room)
     options = []
+    remote_hosts = [h for h in getattr(self, "workspace_hosts", []) if not h.get("is_local")]
+    has_offline_or_unshared = any(h.get("status") != "online" for h in remote_hosts)
+    if remote_hosts:
+        options.append(Option(Text("本机", style=f"bold {GOLD}"), disabled=True))
     for project, rows in buckets.items():
         if not rows and (query or project in archived_projects):
             continue
@@ -399,8 +406,63 @@ def render_rooms(self: "AnYTerminal", payload, *, force=False):
             state, color = room_status(row)
             options.append(Option(Text.assemble(("  ● " if row.get("running") else "  ○ ", color),
                                                 (plain(row["title"]), PAPER), ("  ·  " + state, color)), id=row["id"]))
+    for host in remote_hosts:
+        hid = str(host.get("host_id") or "")
+        hlabel = plain(host.get("label") or hid or "远程主机")
+        hstatus = str(host.get("status") or "offline")
+        if hstatus == "online":
+            scope_tag = "只读" if host.get("sharing_mode") == "view_only" else "可发言"
+            h_groups = {p["id"]: p["name"] for p in (host.get("projects") or []) if isinstance(p, dict) and p.get("id")}
+            h_rooms = list(host.get("rooms") or [])
+            if query:
+                h_rooms = filter_tui_rooms(h_rooms, h_groups, query)
+                if not h_rooms:
+                    continue
+            options.append(Option(Text(f"{hlabel} · 在线 ({scope_tag})", style=f"bold {MINT}"), disabled=True))
+            h_buckets: dict[str, list[dict[str, Any]]] = {pid: [] for pid in h_groups}
+            for row in h_rooms:
+                if not row.get("archived"):
+                    h_buckets.setdefault(row.get("project", ""), []).append(row)
+            shown_any = False
+            for project, rows in h_buckets.items():
+                if not rows:
+                    continue
+                shown_any = True
+                pname = h_groups.get(project, "独立会话")
+                options.append(Option(Text("  " + plain(pname), style=f"bold {SILVER}"), disabled=True))
+                for row in rows:
+                    state, color = room_status(row)
+                    options.append(Option(
+                        Text.assemble(("    ● " if row.get("running") else "    ○ ", color),
+                                      (plain(row.get("title") or row.get("id")), PAPER),
+                                      ("  ·  " + state, color)),
+                        id=f"ws::{hid}::{row['id']}",
+                    ))
+            if not shown_any and not query:
+                options.append(Option(Text("  暂无可见会话", style=MUTED_TEXT), disabled=True))
+        elif not query:
+            if hstatus == "trust_required":
+                options.append(Option(Text(f"{hlabel} · 需信任验证", style=f"bold {GOLD}"), disabled=True))
+                options.append(Option(
+                    Text("  → 按 Enter 验证这台设备并查看会话", style=f"bold {SILVER}"),
+                    id=f"ws-trust::{hid}",
+                ))
+            else:
+                badge = {
+                    "offline": "离线",
+                    "sharing_disabled": "未开启共享",
+                    "client_too_old": "电脑端需更新",
+                    "frozen": "访问已冻结",
+                    "revoked": "访问已撤销",
+                    "unreachable": "暂不可达",
+                }.get(hstatus, hstatus)
+                options.append(Option(Text(f"{hlabel} · {badge}", style=f"dim {MUTED_TEXT}"), disabled=True))
+    if query and has_offline_or_unshared:
+        options.append(Option(Text("提示：部分同账号主机离线、未验证或未开启共享，搜索结果不含其会话", style=f"dim {MUTED_TEXT}"), disabled=True))
     previous = widget.highlighted_option
-    selected = previous.id if not force and previous and previous.id else self.room or self.last_room
+    rhost = getattr(self, "remote_host", None)
+    active_opt_id = f"ws::{rhost['host_id']}::{self.room}" if (isinstance(rhost, dict) and self.room) else (self.room or self.last_room)
+    selected = previous.id if not force and previous and previous.id else active_opt_id
     empty = "没有匹配的会话 · Esc 清空搜索" if query else "Ctrl+N 创建第一场会话，或输入 /project 新建项目。"
     widget.set_options(options or [Option(empty, disabled=True)])
     widget.highlighted = next((i for i, opt in enumerate(options) if opt.id and opt.id == selected),

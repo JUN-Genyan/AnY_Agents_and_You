@@ -281,6 +281,9 @@ def _norm(raw, idx=0):
         "cli_available": False,
         "source": str(raw.get("source") or ""),
         "settings_fields": list(raw.get("settings_fields") or []),
+        "identity_kind": str(raw.get("identity_kind") or ""),
+        "account_id": str(raw.get("account_id") or ""),
+        "account_handle": str(raw.get("account_handle") or ""),
     }
     while len(spec["default"]) < 2:
         spec["default"].append("")
@@ -462,6 +465,9 @@ def public(spec):
             "source": spec["source"], "builtin": spec["builtin"],
             "verified": spec["verified"], "note": spec["note"], "user": spec["user"],
             "context": spec["context"], "default_join": spec.get("default_join"),
+            "identity_kind": spec.get("identity_kind") or "",
+            "account_id": spec.get("account_id") or "",
+            "account_handle": spec.get("account_handle") or "",
             "default_permissions": dict(spec.get("default_permissions") or {}),
             "bridge": {k: copy.deepcopy(v) for k, v in (spec.get("bridge") or {}).items() if k != "manifest_path"}}
 

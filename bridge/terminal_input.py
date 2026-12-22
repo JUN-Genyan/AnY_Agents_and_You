@@ -88,6 +88,8 @@ COMMANDS = {
     "compact": Command("压缩成员上下文", "[成员]", optional=True),
     "agents": Command("查看已配置的联系人"),
     "contact-add": Command("添加其他设备上的 Agent 或其他用户", "[agent|user 名称]", optional=True),
+    "contacts": Command("打开外部 Agent 分阶段接入向导与联系人状态（区分账号联系人/访客）"),
+    "friends": Command("查看或管理云账号好友、好友申请与定向房间邀请", "[list|request|accept|reject|invite]", optional=True),
     "scan": Command("查找本机 CLI / ACP Harness"),
     "connect": Command("接入并检查本机 Harness", "成员 cli|acp"),
     "invite": Command("将联系人加入当前会话", "成员"),
@@ -115,6 +117,9 @@ COMMANDS = {
     "account": Command("账号、主机授权与云登录设备"),
     "settings": Command("查看或修改本机应用设置", "[list|get 字段|set 字段 值]", optional=True),
     "hosts": Command("选择并切换主机，成功后设为默认（F6）", "[别名|local]", optional=True),
+    "rooms": Command("刷新并返回跨设备项目与会话目录"),
+    "workspace": Command("查看或设置本机跨设备共享策略", "[local_only|view_only|view_post|allow-ai|revoke]", optional=True),
+    "more": Command("加载当前远程会话的更早历史消息"),
     "device": Command("查看或审批设备用户登录请求", "[pending|approve [ID] 6位码|reject ID]", optional=True),
     "network": Command("查看或切换网络接入模式", "[local_only|direct|cloud_relay]", optional=True),
     "join": Command("连接主机或加入受邀会议（F6）", "[主机地址或邀请链接]", optional=True),
@@ -153,6 +158,8 @@ COMMAND_ALIASES = {
     "技能": "skills",
     "压缩": "compact",
     "成员": "agents",
+    "联系人": "contacts",
+    "好友": "friends",
     "添加联系人": "contact-add",
     "扫描": "scan",
     "接入": "connect",
@@ -182,6 +189,9 @@ COMMAND_ALIASES = {
     "账号": "account",
     "设备": "device",
     "网络": "network",
+    "目录": "rooms",
+    "共享": "workspace",
+    "加载更多": "more",
     "登录": "login",
     "退出账号": "logout",
     "更新": "update",
@@ -207,7 +217,7 @@ class Completion:
     cursor: int | None = None
 
 
-HOME_TOOLS = ("update", "account", "device", "network", "settings", "hosts", "join", "agents", "contact-add",
+HOME_TOOLS = ("update", "account", "device", "workspace", "network", "settings", "hosts", "rooms", "join", "agents", "contact-add", "contacts", "friends",
               "scan", "connect", "theme", "trash", "login", "logout")
 HOME_COMMANDS = ("new", "resume", "project", *HOME_TOOLS, "help", "quit")
 FREQUENT = ("new", "resume", "model", "mode", "board", "todo", "invite", "debate", "help")

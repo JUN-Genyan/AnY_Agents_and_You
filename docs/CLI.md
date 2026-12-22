@@ -1,6 +1,6 @@
 # AnY 终端客户端（CLI）
 
-> 完整网页版交互式 CLI 文档（含搜索、一键复制、全部 67 条斜杠命令与示例）
+> 完整网页版交互式 CLI 文档（含搜索、一键复制、全部 72 条斜杠命令与示例）
 > **https://lugen4570-hash.github.io/AnY_Agents_and_You/cli.html**
 
 ## 安装与启动
@@ -67,6 +67,12 @@ python -m pip install -e ".[cli]"
 | `any device worker-create` / `worker-revoke` | 创建或撤销外部 Agent 执行设备凭证 |
 | `any device agent-transfer` / `agent-accept` | 跨电脑迁移执行实例与 Agent 交接数据 |
 | `any hosts discover [--json]` | 查找同账号的其他云中继主机及在线状态 |
+| `any rooms --all-hosts [--json]` | 查看本机与同账号所有已授权主机的项目与会话（单机离线不影响其他主机） |
+| `any rooms --host <主机别名或ID> [--json]` | 查看指定远程主机或同账号主机的会话，不改动 `any use` 默认目标 |
+| `any open --host <主机> --room <会话ID>` | 临时打开指定主机上的会话，保留原默认目标与本地草稿 |
+| `any workspace policy [--mode local_only\|view_only\|view_post] [--allow-ai on\|off] [--allow-create on\|off]` | 查看或修改本机同账号跨设备会话共享策略（默认 `local_only`） |
+| `any workspace revoke [--device-id ID]` | 立即断开活跃的跨设备访问会话 |
+| `any host status\|start\|stop\|enable\|disable [--json]` | 管理无界面常驻主机后台（Linux `systemd --user` / macOS LaunchAgent / 本机常驻） |
 | `any connect <主机地址或配对链接>` | 以设备用户身份连接并保存远程 AnY 主机 |
 | `any hosts list` / `any hosts use <别名\|local>` / `any hosts remove <别名>` | 查看、切换或移除已保存的远程主机 |
 | `any use <别名\|local>` | 快速切换默认目标主机 |
@@ -75,8 +81,14 @@ python -m pip install -e ".[cli]"
 
 | 命令 | 用途 |
 | --- | --- |
+| `any contact list [--json]` / `show ID` | 列出外部联系人（区分「账号联系人」「访客」「外部 Agent」与真实 5 阶段接入状态） |
+| `any contact connect <名称或ID> [--room ID]` | 创建或重连外部 Agent 并输出可复制的 `any member` 接入命令 |
+| `any contact verify <ID> [--room ID] [--timeout 8]` | 向外部 Agent 发送真实环回探针并等待回复 |
+| `any contact remove <ID>` | 立即撤销外部联系人/执行端凭据 |
 | `any contact add "名称" [--kind agent\|user]` | 添加其他设备上的 Agent 或外部用户联系人 |
 | `any contact key CONTACT_ID` | 生成或轮换联系人接入密钥 |
+| `any friend list\|request\|accept\|reject\|remove\|block` | 管理云账号好友、好友申请与屏蔽列表 |
+| `any friend invite <会话ID> <用户名或账号ID> [--read-only\|--trigger]` | 创建账号绑定的定向房间邀请（多设备同席位，拒绝匿名或错账号） |
 | `any room new "标题" [--project ID \| --workdir 路径] [--agent ID]... [--share]` | 新建会话并可选生成访客邀请链接 |
 | `any room share ROOM_ID [--base URL] [--days 1..30] [--read-only \| --trigger]` | 为已有会话生成访客邀请链接 |
 | `any join <邀请链接>` / `any leave` | 以游客身份加入远程邀请会话 / 退出并清除本地游客凭证 |
@@ -110,7 +122,7 @@ python -m pip install -e ".[cli]"
   - 群聊派发：`/preview 消息`、`/to codex,claude 消息`、`/silent 消息`、`/routing free`、`/routing named`、`/routing lead codex`。用 `/status` 查看接力和补交候选，`/relay 消息编号 成员` 仅批准一次接力，`/adopt 消息编号` 采用指定发言并恢复论道。
   - 协作与论道：`/model` `/debate` `/debate-continue` `/debate-finish` `/debate-resume` `/stop` `/retry` `/recall` `/reply` `/copy` `/attach` `/compact` `/session-reset`
   - 安全与交接：`/mode` `/approve` `/reject` `/claim` `/unclaim` `/diff` `/undo` `/wrapup` `/handoff` `/return`
-  - 看板与系统：`/board` `/announce` `/note` `/todo` `/done` `/undone` `/board-del` `/account` `/login` `/logout` `/device` `/settings` `/hosts` `/network` `/theme` `/update` `/help`
+  - 看板与系统：`/board` `/announce` `/note` `/todo` `/done` `/undone` `/board-del` `/account` `/login` `/logout` `/device`（交互式 5 标签设备中心） `/workspace` `/rooms` `/more` `/contacts` `/friends` `/settings` `/hosts` `/network` `/theme` `/update` `/help`
 
 ## 脚本入口（JSON 输出）
 

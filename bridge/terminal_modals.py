@@ -424,9 +424,16 @@ class HelpModal(ModalScreen):
             "",
             "对话",
             "  会话内：Enter 发送 · Shift+Enter 换行 · F7 批准 / F8 拒绝 · 双按 Esc 停止",
+            "  跨设备会话：首页直接打开同账号主机上的会话，不影响默认主机（any use）",
             "  完整 CLI 使用文档：https://lugen4570-hash.github.io/AnY_Agents_and_You/cli.html",
             "",
-            "命令",
+            "系统命令行（在普通 Shell 中运行，而非终端内 / 命令）",
+            "  any rooms --all-hosts              — 查看本机与同账号所有主机的会话",
+            "  any open --host <主机> --room <ID>  — 临时打开指定主机上的会话",
+            "  any host status|start|stop|enable  — 管理无界面常驻主机后台",
+            "  any workspace policy --mode ...    — 配置本机跨设备共享模式",
+            "",
+            "全屏终端内命令（输入 / 触发）",
         ]
         home = self.home
         lines.append("  首页命令" if home else "  会话命令 · 按 F2 回首页管理设备、设置和更新")
@@ -731,14 +738,16 @@ class DebateResumeForm(ModalScreen):
         self.dismiss()
 
 
-class HostPicker(ModalScreen[str]):
+class HostPicker(ModalScreen):
     BINDINGS = [("escape", "cancel", "取消")]
     DEFAULT_CSS = """
     HostPicker { align: center middle; }
-    #host-picker { width: 78; max-width: 96%; height: 18; max-height: 96%;
+    #host-picker { width: 78; max-width: 96%; height: 22; max-height: 96%;
                    border: round #9f7523; background: $surface; padding: 0 1; }
     #host-options { height: 1fr; }
     #host-link { height: 3; }
+    #host-actions { height: auto; margin: 1 0 0 0; }
+    #host-actions Button { margin-right: 1; }
     #host-progress { height: auto; color: $warning; }
     """
 
@@ -760,8 +769,12 @@ class HostPicker(ModalScreen[str]):
                 options.append(Option(Text(plain(row["alias"] + " · " + row["base"]))))
             yield OptionList(*options, id="host-options")
             yield Input(self.link, placeholder="粘贴主机地址、配对链接或会议邀请", id="host-link")
+            with Horizontal(id="host-actions"):
+                yield Button("本次打开 (不改默认)", id="host-open-once", variant="primary", compact=True)
+                yield Button("设为默认并打开", id="host-set-default", compact=True)
+                yield Button("取消", id="host-cancel", compact=True)
             yield Static("", id="host-progress", markup=False)
-            yield Static("Enter 切换主机 · Tab 输入链接 · Esc 返回")
+            yield Static("Enter 本次打开 · 按钮可切换「设为默认」 · Tab 输入链接 · Esc 返回")
 
     def on_mount(self):
         if self.link:
@@ -794,15 +807,34 @@ class HostPicker(ModalScreen[str]):
             if not self.busy:
                 self.status("查找账号主机失败，仍可输入主机地址。")
 
-    @on(OptionList.OptionSelected, "#host-options")
-    def selected(self, event):
-        name = self.names[event.option_index]
-        if event.option_index > len(self.hosts["hosts"]):
+    def _dismiss_index(self, idx: int | None, *, set_default: bool):
+        if idx is None or idx < 0 or idx >= len(self.names):
+            return
+        name = self.names[idx]
+        if idx > len(self.hosts["hosts"]):
             self.query_one("#host-link", Input).value = name
             self.query_one("#host-link").focus()
             self.status("按 Enter 向这台主机申请访问。")
-        else:
+        elif set_default:
             self.dismiss(name)
+        else:
+            self.dismiss({"alias": name, "set_default": False})
+
+    @on(OptionList.OptionSelected, "#host-options")
+    def selected(self, event):
+        self._dismiss_index(event.option_index, set_default=True)
+
+    @on(Button.Pressed, "#host-open-once")
+    def open_once(self):
+        self._dismiss_index(self.query_one("#host-options", OptionList).highlighted, set_default=False)
+
+    @on(Button.Pressed, "#host-set-default")
+    def open_default(self):
+        self._dismiss_index(self.query_one("#host-options", OptionList).highlighted, set_default=True)
+
+    @on(Button.Pressed, "#host-cancel")
+    def cancel_btn(self):
+        self.action_cancel()
 
     @on(Input.Submitted, "#host-link")
     @work
@@ -959,6 +991,88 @@ class GuestRoom(ModalScreen):
 
     def action_back(self):
         self.dismiss()
+
+
+class WorkspaceTrustModal(ModalScreen):
+    """In-place device trust verification modal for same-account cross-device access."""
+
+    BINDINGS = [("escape", "cancel")]
+
+    def __init__(self, client, host_id: str, host_label: str):
+        super().__init__()
+        self.client = client
+        self.host_id = host_id
+        self.host_label = host_label
+        self.busy = False
+
+    def compose(self):
+        with Vertical(id="confirm-box"):
+            yield Label(f"验证设备信任 · {plain(self.host_label)}", classes="heading")
+            yield Static(
+                "首次访问这台同账号主机的会话前，需要通过账号邮箱验证码确认这台设备受信任（与下线设备的 10 分钟校验独立）。",
+                id="trust-info",
+            )
+            yield Input(placeholder="收到邮件后输入验证码", id="trust-code")
+            yield Static("", id="trust-status")
+            with Horizontal(id="confirm-actions"):
+                yield Button("发送邮箱验证码", id="trust-send", variant="primary")
+                yield Button("验证并继续", id="trust-verify")
+                yield Button("取消", id="trust-cancel")
+
+    def on_mount(self):
+        self.query_one("#trust-send", Button).focus()
+
+    def _set_status(self, message: str):
+        if self.is_mounted:
+            self.query_one("#trust-status", Static).update(plain(message))
+
+    @on(Button.Pressed, "#trust-send")
+    async def send_code(self):
+        if self.busy:
+            return
+        self.busy = True
+        self._set_status("正在发送验证邮件…")
+        try:
+            res = await asyncio.to_thread(self.client.call, "/api/workspace/trust/send", {"host_id": self.host_id})
+            if res.get("trusted"):
+                self.dismiss(True)
+                return
+            self._set_status("验证码已发送到账号邮箱，请输入验证码并点击「验证并继续」。")
+            self.query_one("#trust-code", Input).focus()
+        except CliError as error:
+            self._set_status(str(error))
+        finally:
+            self.busy = False
+
+    @on(Input.Submitted, "#trust-code")
+    @on(Button.Pressed, "#trust-verify")
+    async def verify_code(self):
+        if self.busy:
+            return
+        code = self.query_one("#trust-code", Input).value.strip()
+        if not code:
+            self._set_status("请先输入邮箱收到的验证码。")
+            return
+        self.busy = True
+        self._set_status("正在验证…")
+        try:
+            res = await asyncio.to_thread(
+                self.client.call,
+                "/api/workspace/trust/verify",
+                {"host_id": self.host_id, "code": code},
+            )
+            if res.get("ok") or res.get("trusted"):
+                self.dismiss(True)
+                return
+            self._set_status(str(res.get("error") or "验证失败，请重试。"))
+        except CliError as error:
+            self._set_status(str(error))
+        finally:
+            self.busy = False
+
+    @on(Button.Pressed, "#trust-cancel")
+    def action_cancel(self):
+        self.dismiss(False)
 
 
 def probe_terminal_host(alias, local_port):

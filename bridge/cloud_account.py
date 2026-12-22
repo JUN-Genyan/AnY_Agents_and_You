@@ -32,6 +32,20 @@ _ACTION_FIELDS = {
     "sms_bind": ("phone", "code", "consent"), "session": (), "devices": (),
     "rename": ("name",), "hosts": (), "revoke_prepare": ("id",), "revoke_send": ("id",), "revoke": ("id", "code"), "logout": (), "preferences": (),
     "sync": ("version", "preferences"), "pair_create": (),
+    "workspace_hosts": (), "workspace_access_prepare": (), "workspace_trust_send": (),
+    "workspace_trust_verify": ("code",), "workspace_trust_approve": ("target_installation",),
+    "workspace_access_issue": ("host_id", "scope", "allow_ai", "purpose"),
+    "social_profile_get": (), "social_profile_set": ("handle", "display_name", "allow_lookup"),
+    "social_user_lookup": ("query",), "social_friend_list": (),
+    "social_friend_request_send": ("target", "message"),
+    "social_friend_request_accept": ("request_id",),
+    "social_friend_request_reject": ("request_id",),
+    "social_friend_request_withdraw": ("request_id",),
+    "social_friend_remove": ("account_id",),
+    "social_block_add": ("account_id",), "social_block_remove": ("account_id",),
+    "social_directed_invite_create": ("to_account", "code", "host_id", "room_id", "room_label", "scope", "expires_days"),
+    "social_directed_invite_list": (), "social_directed_invite_revoke": ("invite_id",),
+    "social_directed_invite_redeem": ("code",),
     "host_recovery_send": ("email", "consent"),
     "host_recovery_login": ("email", "code", "consent", "recovery", "new_approval", "new_recovery"),
 }
@@ -331,6 +345,69 @@ def _finish_login(state: dict[str, Any], url: str, result: dict[str, Any], *, co
     return False
 
 
+def local_status() -> dict[str, Any]:
+    """Return local cached cloud sign-in metadata without network I/O."""
+    url = endpoint()
+    with _LOCK:
+        state = _state()
+    matched = bool(url and state.get("endpoint") == url and state.get("token"))
+    return {
+        "signed_in": matched,
+        "installation": str(state.get("installation") or ""),
+        "name": str(state.get("name") or ""),
+        "label": str(state.get("label") or state.get("email") or state.get("name") or ""),
+        "account_id": str(state.get("account_id") or state.get("email") or ""),
+        "endpoint": str(state.get("endpoint") or ""),
+    }
+
+
+def installation_id() -> str:
+    with _LOCK:
+        return str(_state().get("installation") or "")
+
+
+def workspace_request(action: str, data: dict[str, Any] | None = None, *, timeout: float | None = None) -> tuple[int, dict[str, Any]]:
+    allowed = {
+        "workspace_host_register", "workspace_host_heartbeat", "workspace_host_offline",
+        "workspace_host_policy", "workspace_hosts", "workspace_access_prepare",
+        "workspace_trust_send", "workspace_trust_verify", "workspace_trust_approve",
+        "workspace_access_issue", "workspace_access_redeem", "workspace_session_check",
+    }
+    if action not in allowed:
+        return 400, {"error": "invalid_request"}
+    url = endpoint()
+    if not url:
+        return 503, {"error": "channel_unavailable"}
+    with _LOCK:
+        state = _state()
+        if state.get("endpoint") != url:
+            return 401, {"error": "signed_out"}
+        token = str(state.get("token") or "")
+        label = str(state.get("name") or "")
+    if not token:
+        return 401, {"error": "signed_out"}
+    payload = dict(data or {})
+    if label and action in ("workspace_host_register", "workspace_host_heartbeat", "workspace_host_policy") and not payload.get("label"):
+        payload["label"] = label
+    payload["action"] = action
+    try:
+        status, result = _call(url, payload, token, timeout=timeout)
+    except (OSError, ValueError, URLError):
+        return 503, {"error": "cloud_unavailable"}
+    expired = False
+    if status == 401:
+        with _LOCK:
+            cur = _state()
+            if str(cur.get("token") or "") == token and cur.get("endpoint") == url:
+                cur.pop("token", None)
+                cur.pop("consent_version", None)
+                _save(cur)
+                expired = True
+    if expired:
+        _emit_relay_hook("expired", {})
+    return status, result
+
+
 def relay_request(action: str, data: dict[str, Any] | None = None, *, timeout: float | None = None) -> tuple[int, dict[str, Any]]:
     if action not in ("relay_lease", "relay_heartbeat", "relay_offline"):
         return 400, {"error": "invalid_request"}
@@ -365,6 +442,28 @@ def relay_request(action: str, data: dict[str, Any] | None = None, *, timeout: f
     if expired:
         _emit_relay_hook("expired", {})
     return status, result
+
+
+def social_request(action: str, data: dict[str, Any] | None = None, *, token_override: str = "", timeout: float = 10.0) -> tuple[int, dict[str, Any]]:
+    """Call cloud social/friends/directed-invite RPC using local or caller bearer token."""
+    url = endpoint()
+    if not url:
+        return 503, {"error": "cloud_unavailable"}
+    token = token_override.strip()
+    if not token:
+        with _LOCK:
+            state = _state()
+            if state.get("endpoint") != url:
+                return 401, {"error": "signed_out"}
+            token = str(state.get("token") or "")
+    if not token:
+        return 401, {"error": "signed_out"}
+    payload = dict(data or {})
+    payload["action"] = action if action.startswith("social_") else ("social_" + action)
+    try:
+        return _call(url, payload, token, timeout=timeout)
+    except (OSError, ValueError, URLError):
+        return 503, {"error": "cloud_unavailable"}
 
 
 def host_request(action, payload, url, *, signed_in, timeout: float | None = None):

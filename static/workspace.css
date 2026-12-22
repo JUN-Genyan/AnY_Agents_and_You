@@ -99,3 +99,24 @@
  #navToggle,#navClose{display:inline-flex;align-items:center;justify-content:center}#navToggle .nav-toggle-icon-desktop{display:none}#navToggle .nav-toggle-icon-mobile{display:inline}#rooms{display:block;position:fixed;top:0;left:0;bottom:0;width:min(300px,88vw);z-index:61;background:var(--side);padding:16px 12px;overflow:auto;transform:translateX(-105%);transition:transform .2s}body.nav-open #rooms{transform:none}body.nav-open #navShade{display:block;position:fixed;inset:0;background:#0007;z-index:60}#contactList{max-height:28vh}.perm-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#mbox{max-width:95vw}
 }
 
+
+/* Cross-device workspace directory and remote room banner */
+.remote-hosts-section{margin-top:12px;padding-top:10px;border-top:1px solid var(--line,rgba(128,128,128,.18))}
+.remote-host-filter{display:flex;flex-wrap:wrap;gap:6px;padding:4px 0 8px}
+.remote-host-filter button{font-size:12px;padding:3px 8px;border-radius:999px;border:1px solid var(--line,rgba(128,128,128,.25));background:transparent;color:inherit;cursor:pointer}
+.remote-host-filter button[aria-pressed="true"]{background:var(--accent,#2563eb);color:#fff;border-color:transparent}
+.remote-host-group{list-style:none;margin:6px 0 10px;padding:6px 8px;border-radius:8px;background:rgba(128,128,128,.06)}
+.remote-host-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;margin-bottom:4px}
+.remote-host-badge{font-size:11px;padding:1px 6px;border-radius:999px;background:rgba(128,128,128,.16)}
+.remote-host-badge.is-online{background:rgba(16,185,129,.18);color:#10b981}
+.remote-host-badge.is-trust_required{background:rgba(245,158,11,.18);color:#d97706}
+.remote-proj-label{font-size:11px;opacity:.7;margin:6px 0 2px 2px}
+.remote-room-link{display:block;padding:5px 8px;border-radius:6px;text-decoration:none;color:inherit;font-size:13px}
+.remote-room-link:hover,.remote-room-link.active{background:rgba(37,99,235,.14)}
+.remote-host-note{margin:4px 0;font-size:12px}
+.remote-trust-btn{margin-top:4px;font-size:12px;padding:4px 10px}
+.remote-workspace-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px;background:rgba(16,185,129,.12);border-bottom:1px solid rgba(16,185,129,.25);font-size:13px}
+.remote-banner-main{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.remote-scope-pill{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(128,128,128,.16)}
+.remote-banner-err{color:#dc2626;font-weight:500}
+.remote-banner-actions{display:flex;gap:6px}

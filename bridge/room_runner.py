@@ -238,7 +238,7 @@ def make_reply(self: "Room", mid, part=None):
     return {"id": mid, "speaker": m["speaker"], "text": t[:api.QUOTE_LEN] + ("…" if len(t) > api.QUOTE_LEN else "")}
 
 
-def send_once(self: "Room", data, device):
+def send_once(self: "Room", data, device, *, allow_ai_dispatch: bool | None = None, source_device: dict | None = None):
     """Serialize a retry with its original send, including enqueue and the durable receipt."""
     selected, relay = data.get("targets"), data.get("relay_targets")
     try:
@@ -277,7 +277,8 @@ def send_once(self: "Room", data, device):
             if selected and selected != expected:
                 return 409, {"error": "预览与实际成员不一致，请手动选择本次接收者"}
         if not self.handle_message("你", text, atts, reply_to=reply, dispatch_device=device, receipt=receipt,
-                                   selected=selected, relay=relay):
+                                   selected=selected, relay=relay, allow_ai_dispatch=allow_ai_dispatch,
+                                   source_device=source_device):
             return 409, {"error": "会话已关闭"}
         if receipt:
             # Slash commands may not create a message.
@@ -289,13 +290,17 @@ def send_once(self: "Room", data, device):
 
 
 def handle_message(self: "Room", speaker, text, attachments=None, origin="room", reply_to=None, source=None,
-                   dispatch_errors=None, dispatch_device="", dispatch=None, receipt=None, selected=None, relay=None):
+                   dispatch_errors=None, dispatch_device="", dispatch=None, receipt=None, selected=None, relay=None,
+                   allow_ai_dispatch: bool | None = None, source_device: dict | None = None):
     """记录一条消息并按 @ 路由。origin：room = 用户或会议室自己叫起来的 AI；external = 会议室外的 claude/codex（/api/post、MCP）。"""
     external = origin == "external"
     with self.lock:
         if self.closed or source in self.recalled or (speaker in self.state["stopped"] and not external):
             return False
-        allow_dispatch = not dispatch_device or self.device_can_dispatch(dispatch_device)
+        if allow_ai_dispatch is not None:
+            allow_dispatch = bool(allow_ai_dispatch)
+        else:
+            allow_dispatch = not dispatch_device or self.device_can_dispatch(dispatch_device)
         if external and speaker in self.state.get("debate_blind_posts", {}):
             return self.post_progress(speaker, text, attachments) is not None
         cmd = text.strip().lower().split()
@@ -337,7 +342,7 @@ def handle_message(self: "Room", speaker, text, attachments=None, origin="room",
             progress = self.live.get(speaker, {}).get("details") if not external else None
             message = self.add_message(speaker, text, attachments, to_user, origin="external" if external else "answer" if not human else None,
                                        reply_to=reply_to, progress=progress, duration=None if external else self.turn_secs(speaker),
-                                       source=source, dispatch_device=dispatch_device, receipt=receipt)
+                                       source=source, dispatch_device=dispatch_device, receipt=receipt, source_device=source_device)
             if human:
                 source = message["id"]
                 if plan is not None:

@@ -613,7 +613,7 @@ class Room:
         elif message.get("origin") != "external":
             self.turn_failures.pop(message.get("retry_ai", message["speaker"]), None)
 
-    def add_message(self, speaker, text, attachments=None, to_user=False, quiet=False, step=None, not_for=None, origin=None, reply_to=None, progress=None, duration=None, source=None, failure=None, retry_ai=None, approval=None, dispatch_device="", shared_with=None, receipt=None):
+    def add_message(self, speaker, text, attachments=None, to_user=False, quiet=False, step=None, not_for=None, origin=None, reply_to=None, progress=None, duration=None, source=None, failure=None, retry_ai=None, approval=None, dispatch_device="", shared_with=None, receipt=None, source_device=None):
         now = datetime.now()
         with self.lock:
             m = {"id": len(self.messages), "speaker": speaker, "text": text, "time": now.strftime("%H:%M:%S")}
@@ -621,6 +621,11 @@ class Room:
                 m["source_message"] = source
             if dispatch_device:
                 m["dispatch_device"] = dispatch_device
+            if isinstance(source_device, dict) and source_device.get("id"):
+                m["source_device"] = {
+                    "id": str(source_device["id"]),
+                    "label": str(source_device.get("label") or "我的设备")[:60],
+                }
             if receipt:
                 m["send_key"], m["send_digest"] = receipt
             if shared_with:

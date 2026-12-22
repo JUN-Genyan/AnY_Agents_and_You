@@ -76,6 +76,7 @@ from .terminal_modals import (
     ModelPicker,
     SessionPicker,
     SessionSearch,
+    WorkspaceTrustModal,
     probe_terminal_host,
 )
 from .terminal_widgets import (
@@ -144,6 +145,10 @@ class AnYTerminal(App):
     _poll_pending_devices = terminal_commands._poll_pending_devices
     _run_device_command = terminal_commands._run_device_command
     _run_network_command = terminal_commands._run_network_command
+    _run_friends_command = terminal_commands._run_friends_command
+    _run_workspace_command = terminal_commands._run_workspace_command
+    _send_remote_workspace_message = terminal_commands._send_remote_workspace_message
+    _load_more_remote_messages = terminal_commands._load_more_remote_messages
     _run_trash = terminal_commands._run_trash
     _run_claim = terminal_commands._run_claim
     _run_unclaim = terminal_commands._run_unclaim
@@ -276,7 +281,7 @@ class AnYTerminal(App):
     #completion { display: none; width: 100%; padding: 1; background: $surface;
         border: none; margin-bottom: 1; scrollbar-size-vertical: 1; }
     #prompt-hint { padding: 0 1; height: 1; color: $text-muted; text-overflow: ellipsis; }
-    HelpModal, ConfirmModal, CreateForm, SessionPicker, DebateForm, DebateResumeForm { align: center middle; }
+    HelpModal, ConfirmModal, CreateForm, SessionPicker, DebateForm, DebateResumeForm, WorkspaceTrustModal { align: center middle; }
     #help-box { width: 78; max-width: 96%; height: 28; max-height: 92%; border: solid $panel; background: $surface; padding: 1 2; }
     #help-body { margin: 1 0; height: auto; }
     #confirm-box { width: 64; max-width: 95%; height: auto; max-height: 85%; border: solid $panel; background: $surface; padding: 1 2; }
@@ -309,7 +314,7 @@ class AnYTerminal(App):
             return [LIGHT_CONTRAST, *filters]
         return filters
 
-    def __init__(self, client, room=None):
+    def __init__(self, client, room=None, *, remote_host_ref=""):
         super().__init__()
         self.register_theme(TERMINAL_THEME)
         self.register_theme(TERMINAL_LIGHT_THEME)
@@ -321,6 +326,19 @@ class AnYTerminal(App):
         self.local_port = client.port if not getattr(client, "base", "") else 8765
         self.switching_host = False
         self.room = room
+        self.remote_host: dict[str, Any] | None = (
+            {"host_id": remote_host_ref, "label": remote_host_ref, "status": "online", "sharing_mode": "view_post", "rooms": [], "projects": []}
+            if remote_host_ref and room else None
+        )
+        self._initial_remote_host_ref = remote_host_ref
+        self.workspace_hosts: list[dict[str, Any]] = []
+        self.account_scope: str = "local"
+        self._remote_earliest: int | None = None
+        self._remote_has_more: bool = False
+        self._remote_view_gen: int = 0
+        self._remote_warning_shown: bool = False
+        self._remote_pending_request: dict[tuple[str, str, str], tuple[str, str]] = {}
+        self._force_directory_refresh: bool = False
         self.cursor = 0
         self.rooms = []
         self.projects = []
@@ -447,17 +465,31 @@ class AnYTerminal(App):
         info.update(f"v{CLI_VERSION}    {plain(location)}")
 
     def on_key(self, event):
-        if (self.room is None and self.screen is self.default_screen and self.focused is self.query_one("#rooms")
-                and event.is_printable and not event.character.isspace()):
-            event.stop()
-            event.prevent_default()
-            self.start_home_search(event.character)
+        if self.room is None and self.screen is self.default_screen:
+            search = self.query_one(HomeSearch)
+            if self.focused is self.query_one("#rooms") and event.is_printable and not event.character.isspace():
+                event.stop()
+                event.prevent_default()
+                self.start_home_search(event.character, append=search.display)
 
-    def start_home_search(self, text=""):
+    def on_paste(self, event):
+        if (self.room is None and self.screen is self.default_screen
+                and self.focused is self.query_one("#rooms")):
+            pasted = (getattr(event, "text", "") or "").replace("\r", "").replace("\n", " ").strip()
+            if pasted:
+                event.stop()
+                event.prevent_default()
+                self.start_home_search(pasted, append=self.query_one(HomeSearch).display)
+
+    def start_home_search(self, text="", *, append=False):
         search = self.query_one(HomeSearch)
+        was_visible = search.display
         search.display = True
-        search.value = text
-        search.cursor_position = len(text)
+        if append and was_visible:
+            search.value = search.value + text
+        else:
+            search.value = text
+        search.cursor_position = len(search.value)
         search.focus()
 
     def close_home_search(self):
@@ -495,9 +527,44 @@ class AnYTerminal(App):
                 return
             self.close_home_search()
             self.send_message(Composer.Submitted(target))
+        elif target.startswith("ws-trust::"):
+            host_id = target[len("ws-trust::"):]
+            self.close_home_search()
+            self.open_workspace_trust(host_id)
+        elif target.startswith("ws::"):
+            parts = target.split("::", 2)
+            if len(parts) == 3:
+                self.open_remote_room(parts[1], parts[2])
+                self.action_compose_message()
         else:
             self.open_room(target)
             self.action_compose_message()
+
+    def _draft_key(self, room=None, host_id=None):
+        r = self.room if room is None else room
+        h = (self.remote_host["host_id"] if self.remote_host else "local") if host_id is None else host_id
+        if h == "local":
+            return r
+        return (self.account_scope or "local", h, r)
+
+    def open_workspace_trust(self, host_id: str):
+        host = next((h for h in self.workspace_hosts if str(h.get("host_id")) == host_id), None)
+        label = (host or {}).get("label") or host_id
+
+        def after_trust(ok):
+            if ok:
+                self.notify(f"已完成对「{plain(label)}」的设备信任验证，正在加载会话…", markup=False)
+                self._force_directory_refresh = True
+            self.focus_main()
+
+        self.push_screen(WorkspaceTrustModal(self.client, host_id, label), after_trust)
+
+    def open_remote_room(self, host_id: str, room_id: str):
+        host = next((h for h in self.workspace_hosts if str(h.get("host_id")) == host_id), None)
+        if host is None:
+            host = {"host_id": host_id, "label": host_id, "status": "online", "sharing_mode": "view_only", "rooms": [], "projects": []}
+        self.select_room(room_id, remote_host=host)
+        self.render_rooms({"rooms": self.rooms, "projects": self.projects}, force=True)
 
     def action_debate_details(self):
         self.toggle_debate_bar()
@@ -570,11 +637,18 @@ class AnYTerminal(App):
             raise CliError("未找到对应的本机程序或接入方式，请用 /scan 查看可用接入。")
         return await self.request("/api/discovery/connect", {"id": pid, "via": via})
 
-    def select_room(self, room):
-        if room == self.room:
+    def select_room(self, room, *, remote_host=None):
+        target_host_id = remote_host["host_id"] if isinstance(remote_host, dict) else "local"
+        cur_host_id = self.remote_host["host_id"] if isinstance(self.remote_host, dict) else "local"
+        if room == self.room and target_host_id == cur_host_id:
             return
-        self.drafts[self.room] = self.composer.prompt.text
+        self.drafts[self._draft_key()] = self.composer.prompt.text
         self.room = room
+        self.remote_host = dict(remote_host) if (room is not None and isinstance(remote_host, dict)) else None
+        self._remote_view_gen += 1
+        self._remote_earliest = None
+        self._remote_has_more = False
+        self._remote_warning_shown = False
         self.close_home_search()
         self.query_one("#terminal-footer").display = room is None
         self.query_one("#layout").set_class(room is None, "home")
@@ -595,16 +669,25 @@ class AnYTerminal(App):
         self._render_live_preview({})
         self._sync_approval_bar()
         self._sync_quote_bar()
-        title = next((item["title"] for item in self.rooms if item["id"] == room), room)
-        self.query_one("#title", Static).update(plain(title or "AnY"))
+        if self.remote_host:
+            hlabel = plain(self.remote_host.get("label") or self.remote_host.get("host_id") or "远程主机")
+            rm_meta: dict[str, Any] = next((item for item in (self.remote_host.get("rooms") or []) if item.get("id") == room), {})
+            rtitle = plain(rm_meta.get("title") or room or "AnY")
+            mode_tag = "只读" if self.remote_host.get("sharing_mode") == "view_only" else "可发言"
+            self.query_one("#title", Static).update(Text.assemble((f"[{hlabel} · {mode_tag}] ", f"bold {MINT}"), (rtitle, f"bold {PAPER}")))
+            self.query_one("#meeting-mode", Static).update(Text(f" {mode_tag} ", style=f"bold {INK} on {SILVER}"))
+            self.query_one("#roster", Static).update(f"远程主机：{hlabel}（Esc/F2 返回目录 · /more 加载更早消息）")
+        else:
+            title = next((item["title"] for item in self.rooms if item["id"] == room), room)
+            self.query_one("#title", Static).update(plain(title or "AnY"))
+            self.query_one("#roster", Static).update("你")
         self.query_one(ReplyActivity).show([])
         self.query_one("#details", Static).update("")
         self.query_one("#board-scroll").scroll_home(animate=False)
         self.query_one("#debate-bar").display = False
-        self.query_one("#roster", Static).update("你")
         self.composer.set_history([])
         self.composer.dismissed = None
-        self.composer.set_text(self.drafts.get(room, ""))
+        self.composer.set_text(self.drafts.get(self._draft_key(), ""))
 
     @on(OptionList.OptionSelected, "#rooms")
     def choose_room(self, event):
@@ -632,13 +715,83 @@ class AnYTerminal(App):
                     self.connected = True
                     self.update_masthead()
                     lease_due = now + 30
-                if now >= rooms_due:
-                    rooms_payload = await self.request("/api/rooms")
-                    if not self.is_running:
-                        break
-                    self.render_rooms(rooms_payload)
+                if now >= rooms_due or self._force_directory_refresh:
+                    force_dir = self._force_directory_refresh
+                    self._force_directory_refresh = False
+                    if not getattr(self.client, "base", ""):
+                        try:
+                            dir_payload = await self.request("/api/workspace/directory" + ("?refresh=1" if force_dir else ""))
+                        except CliError:
+                            dir_payload = None
+                        if not self.is_running:
+                            break
+                        if isinstance(dir_payload, dict) and isinstance(dir_payload.get("hosts"), list):
+                            new_scope = str(dir_payload.get("account_scope") or "local")
+                            if new_scope != self.account_scope:
+                                self.account_scope = new_scope
+                                if self.remote_host is not None:
+                                    self.notify("云账号状态已变化，已返回本机目录。", severity="warning")
+                                    self.select_room(None)
+                            self.workspace_hosts = list(dir_payload["hosts"])
+                            local_host = next((h for h in self.workspace_hosts if h.get("is_local")), None)
+                            if local_host is not None:
+                                rooms_payload = {
+                                    "rooms": local_host.get("rooms") or [],
+                                    "projects": local_host.get("projects") or [],
+                                    "last": local_host.get("last") or self.last_room,
+                                }
+                                self.render_rooms(rooms_payload)
+                            else:
+                                rooms_payload = await self.request("/api/rooms")
+                                self.render_rooms(rooms_payload, force=True)
+                        else:
+                            rooms_payload = await self.request("/api/rooms")
+                            self.render_rooms(rooms_payload)
+                    else:
+                        rooms_payload = await self.request("/api/rooms")
+                        if not self.is_running:
+                            break
+                        self.render_rooms(rooms_payload)
                     rooms_due = now + 5
                 room = self.room
+                rhost = self.remote_host
+                if room is not None and rhost is not None:
+                    view_gen = self._remote_view_gen
+                    hid = str(rhost.get("host_id") or "")
+                    try:
+                        from urllib.parse import quote as _quote
+                        if self.cursor == 0 and not self._transcript_items:
+                            rpath = f"/api/workspace/remote/{_quote(hid, safe='')}/rooms/{_quote(room, safe='')}/messages?limit=50"
+                        else:
+                            rpath = f"/api/workspace/remote/{_quote(hid, safe='')}/rooms/{_quote(room, safe='')}/messages?since={self.cursor}&limit=50"
+                        batch = await self.request(rpath)
+                        if not self.is_running:
+                            break
+                        if self._remote_view_gen == view_gen and self.room == room and self.remote_host:
+                            if isinstance(batch.get("scope"), dict):
+                                self.remote_host["sharing_mode"] = batch["scope"].get("sharing_mode", self.remote_host.get("sharing_mode"))
+                                self.remote_host["allow_ai"] = bool(batch["scope"].get("allow_ai"))
+                            if self._remote_earliest is None and batch.get("messages"):
+                                self._remote_earliest = int(batch["messages"][0].get("id") or 0)
+                                self._remote_has_more = bool(batch.get("has_more"))
+                            if batch.get("room") and isinstance(batch["room"], dict):
+                                rtitle = plain(batch["room"].get("title") or room)
+                                hlabel = plain(batch.get("host_label") or rhost.get("label") or hid)
+                                mode_tag = "只读" if self.remote_host.get("sharing_mode") == "view_only" else "可发言"
+                                self.query_one("#title", Static).update(Text.assemble((f"[{hlabel} · {mode_tag}] ", f"bold {MINT}"), (rtitle, f"bold {PAPER}")))
+                                self.query_one("#meeting-mode", Static).update(Text(f" {mode_tag} ", style=f"bold {INK} on {SILVER}"))
+                            self.render_messages({"messages": batch.get("messages") or [], "next": int(batch.get("next") or self.cursor), "recalled": [], "live": {}})
+                            self._remote_warning_shown = False
+                    except CliError as rerr:
+                        if not self.is_running:
+                            break
+                        if self._remote_view_gen == view_gen and self.room == room:
+                            self.status(f"远程主机异常：{rerr}")
+                            if not self._remote_warning_shown:
+                                self.notify(plain(rerr), title="远程主机连接异常", severity="warning", markup=False)
+                                self._remote_warning_shown = True
+                    await asyncio.sleep(1.0)
+                    continue
                 pending, self.pending_open = self.pending_open, None
                 if pending is not None and pending == room:
                     await self.request(room_path(pending, "open"), {})

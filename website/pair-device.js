@@ -98,13 +98,233 @@
       : pairing ? '配对码有效，请选择登录方式。' : '请选择登录方式。';
   }
 
+  const wsViewer = get('mobile-workspace-viewer');
+  const wsTitle = get('mobile-ws-title');
+  const wsStatus = get('mobile-ws-status');
+  const wsRoomsEl = get('mobile-ws-rooms');
+  const wsChat = get('mobile-ws-chat');
+  const wsMessagesEl = get('mobile-ws-messages');
+  const wsMoreBtn = get('mobile-ws-more');
+  const wsForm = get('mobile-ws-form');
+  const wsInput = get('mobile-ws-input');
+  const wsSendBtn = get('mobile-ws-send');
+  const trustDialog = get('trust-dialog');
+  const trustTarget = get('trust-target');
+  const trustSendBtn = get('trust-send');
+  const trustCode = get('trust-code');
+  const trustSubmit = get('trust-submit');
+  const trustCancel = get('trust-cancel');
+  const trustStatus = get('trust-status');
+  let trustHost = null;
+  let activeMobileWs = null; // { host, wsToken, base, scope, roomId, cursor, earliest, hasMore, pendingReqId, pendingText }
+
+  async function hostWsJson(base, path, { method = 'GET', body = null, wsToken = '' } = {}) {
+    const headers = { Accept: 'application/json' };
+    if (wsToken) headers['X-AnY-Workspace-Token'] = wsToken;
+    if (body !== null) headers['Content-Type'] = 'application/json';
+    const resp = await fetch(base.replace(/\/$/, '') + path, {
+      method,
+      headers,
+      body: body !== null ? JSON.stringify(body) : undefined,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(12000),
+    });
+    const data = await resp.json().catch(() => ({}));
+    return { ok: resp.ok, status: resp.status, data };
+  }
+
+  function closeMobileWs() {
+    if (activeMobileWs?.wsToken && activeMobileWs?.base) {
+      void hostWsJson(activeMobileWs.base, '/api/workspace/session/logout', { method: 'POST', body: {}, wsToken: activeMobileWs.wsToken }).catch(() => {});
+    }
+    activeMobileWs = null;
+    if (wsViewer) wsViewer.hidden = true;
+    if (wsChat) wsChat.hidden = true;
+    if (wsRoomsEl) wsRoomsEl.replaceChildren();
+    if (wsMessagesEl) wsMessagesEl.replaceChildren();
+  }
+  if (get('mobile-ws-back')) get('mobile-ws-back').onclick = closeMobileWs;
+
+  async function openMobileWorkspaceHost(host) {
+    const target = workspaceUrl(host && (host.route_url || host.relay_url || host.public_url));
+    if (!target || target.protocol !== 'https:') return;
+    closeMobileWs();
+    if (wsViewer) wsViewer.hidden = false;
+    if (wsTitle) wsTitle.textContent = String(host.label || 'AnY 主机');
+    if (wsStatus) wsStatus.textContent = '正在建立临时会话…';
+    const issued = await api('workspace_access_issue', { host_id: host.host_id }, token);
+    if (!issued.ok || !issued.ticket) {
+      if (wsStatus) wsStatus.textContent = issued.message || messages[issued.error] || '无法签发临时访问票据。';
+      return;
+    }
+    try {
+      const redeemed = await hostWsJson(target.origin, '/api/workspace/session', { method: 'POST', body: { ticket: issued.ticket } });
+      if (!redeemed.ok || !redeemed.data?.token) {
+        if (wsStatus) wsStatus.textContent = redeemed.data?.error || '主机拒绝了临时会话请求。';
+        return;
+      }
+      const rawScope = redeemed.data.scope;
+      const scopeObj = typeof rawScope === 'object' && rawScope ? rawScope : {
+        sharing_mode: String(rawScope || 'view_only'),
+        allow_ai: Boolean(redeemed.data.allow_ai),
+        allow_create: Boolean(redeemed.data.allow_create),
+      };
+      activeMobileWs = {
+        host,
+        base: target.origin,
+        wsToken: redeemed.data.token,
+        scope: scopeObj,
+        roomId: '',
+        cursor: 0,
+        earliest: null,
+        hasMore: false,
+        pendingReqId: '',
+        pendingText: '',
+      };
+      const cat = await hostWsJson(target.origin, '/api/workspace/rooms?limit=100', { wsToken: activeMobileWs.wsToken });
+      if (!cat.ok) {
+        if (wsStatus) wsStatus.textContent = cat.data?.error || '读取会话列表失败。';
+        return;
+      }
+      const rooms = (cat.data.rooms || []).map(r => ({ ...r, id: r.id || r.room_id, project: r.project ?? r.project_id ?? '' }));
+      const projMap = new Map((cat.data.projects || []).map(p => [p.id || p.project_id, p.name || p.id || p.project_id]));
+      wsRoomsEl.replaceChildren();
+      if (!rooms.length) {
+        if (wsStatus) wsStatus.textContent = '这台主机暂无可见会话。';
+        return;
+      }
+      if (wsStatus) wsStatus.textContent = (activeMobileWs.scope.sharing_mode === 'view_post' ? '可查看并发言' : '仅查看历史') + ' · 点击会话进入：';
+      for (const r of rooms) {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = (projMap.get(r.project) ? projMap.get(r.project) + ' / ' : '') + (r.title || r.id);
+        btn.onclick = () => void openMobileRoom(r);
+        li.append(btn);
+        wsRoomsEl.append(li);
+      }
+    } catch (_) {
+      if (wsStatus) wsStatus.textContent = '无法连接主机，请确认电脑在线并已开启云中继。';
+    }
+  }
+
+  function appendMobileMessages(rows, prepend = false) {
+    const build = m => {
+      const li = document.createElement('li');
+      const src = m.source_device?.label ? '（来自 ' + m.source_device.label + '）' : '';
+      li.textContent = `${m.speaker || ''}${src} [${m.time || ''}]: ${m.text || ''}`;
+      return li;
+    };
+    if (prepend) {
+      const frag = document.createDocumentFragment();
+      rows.forEach(m => frag.append(build(m)));
+      wsMessagesEl.prepend(frag);
+    } else {
+      rows.forEach(m => wsMessagesEl.append(build(m)));
+    }
+  }
+
+  async function openMobileRoom(room) {
+    if (!activeMobileWs) return;
+    activeMobileWs.roomId = room.id;
+    activeMobileWs.cursor = 0;
+    activeMobileWs.earliest = null;
+    activeMobileWs.hasMore = false;
+    wsMessagesEl.replaceChildren();
+    wsChat.hidden = false;
+    wsStatus.textContent = '正在加载「' + (room.title || room.id) + '」…';
+    const res = await hostWsJson(activeMobileWs.base, `/api/workspace/rooms/${encodeURIComponent(room.id)}/messages?limit=50`, { wsToken: activeMobileWs.wsToken });
+    if (!res.ok) {
+      wsStatus.textContent = res.data?.error || '读取消息失败。';
+      return;
+    }
+    const msgs = res.data.messages || [];
+    if (msgs.length) activeMobileWs.earliest = Number(msgs[0].id || 0);
+    activeMobileWs.cursor = Number(res.data.next || 0);
+    activeMobileWs.hasMore = Boolean(res.data.has_more);
+    appendMobileMessages(msgs, false);
+    wsMoreBtn.hidden = !activeMobileWs.hasMore;
+    const canPost = Boolean(res.data.capabilities ? res.data.capabilities.post : (activeMobileWs.scope.sharing_mode === 'view_post'));
+    wsForm.hidden = !canPost;
+    wsStatus.textContent = (room.title || room.id) + (canPost ? ' · 可发言' : ' · 只读');
+  }
+
+  if (wsMoreBtn) wsMoreBtn.onclick = async () => {
+    if (!activeMobileWs || !activeMobileWs.roomId || activeMobileWs.earliest === null) return;
+    const res = await hostWsJson(activeMobileWs.base, `/api/workspace/rooms/${encodeURIComponent(activeMobileWs.roomId)}/messages?before=${activeMobileWs.earliest}&limit=50`, { wsToken: activeMobileWs.wsToken });
+    if (!res.ok) return;
+    const msgs = res.data.messages || [];
+    if (msgs.length) {
+      activeMobileWs.earliest = Number(msgs[0].id || activeMobileWs.earliest);
+      appendMobileMessages(msgs, true);
+    }
+    activeMobileWs.hasMore = Boolean(res.data.has_more);
+    wsMoreBtn.hidden = !activeMobileWs.hasMore;
+  };
+
+  if (wsForm) wsForm.onsubmit = async event => {
+    event.preventDefault();
+    if (!activeMobileWs || !activeMobileWs.roomId) return;
+    const text = wsInput.value.trim();
+    if (!text) return;
+    const reqId = (activeMobileWs.pendingReqId && activeMobileWs.pendingText === text)
+      ? activeMobileWs.pendingReqId
+      : ('wsmsg_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10));
+    activeMobileWs.pendingReqId = reqId;
+    activeMobileWs.pendingText = text;
+    wsSendBtn.disabled = true;
+    try {
+      const res = await hostWsJson(activeMobileWs.base, `/api/workspace/rooms/${encodeURIComponent(activeMobileWs.roomId)}/send`, {
+        method: 'POST', body: { text, request_id: reqId }, wsToken: activeMobileWs.wsToken,
+      });
+      if (!res.ok) {
+        wsStatus.textContent = res.data?.error || '发送结果未确认，可重试（不会重复发送）。';
+        return;
+      }
+      activeMobileWs.pendingReqId = '';
+      activeMobileWs.pendingText = '';
+      wsInput.value = '';
+      if (res.data.message) appendMobileMessages([res.data.message], false);
+    } catch (_) {
+      wsStatus.textContent = '网络波动，发送结果未确认，请点击发送重试。';
+    } finally {
+      wsSendBtn.disabled = false;
+    }
+  };
+
+  if (trustCancel) trustCancel.onclick = () => trustDialog.close();
+  if (trustSendBtn) trustSendBtn.onclick = async () => {
+    if (!trustHost) return;
+    trustSendBtn.disabled = true;
+    trustStatus.textContent = '正在发送验证邮件…';
+    const res = await api('workspace_trust_send', { host_id: trustHost.host_id }, token);
+    trustSendBtn.disabled = false;
+    if (res.trusted) { trustDialog.close(); await loadHosts(); return; }
+    trustStatus.textContent = res.ok ? '验证码已发送，请查收邮箱。' : (res.message || messages[res.error] || '发送失败。');
+  };
+  if (get('trust-form')) get('trust-form').onsubmit = async event => {
+    event.preventDefault();
+    if (!trustHost) return;
+    const code = trustCode.value.trim();
+    if (!code) { trustStatus.textContent = '请输入验证码。'; return; }
+    trustSubmit.disabled = true;
+    const res = await api('workspace_trust_verify', { host_id: trustHost.host_id, code }, token);
+    trustSubmit.disabled = false;
+    if (!res.ok) { trustStatus.textContent = res.message || messages[res.error] || '验证失败。'; return; }
+    trustDialog.close();
+    await loadHosts();
+  };
+
   async function loadHosts() {
     if (!token || refreshHosts.disabled) return;
     const requestedToken = token;
     refreshHosts.disabled = true;
     hostsStatus.textContent = '正在查找同账号的主机…';
     let result;
-    try { result = await api('hosts', {}, requestedToken); }
+    try {
+      result = await api('workspace_hosts', {}, requestedToken);
+      if (result.error === 'invalid_action') result = await api('hosts', {}, requestedToken);
+    }
     finally { refreshHosts.disabled = false; }
     if (requestedToken !== localStorage.getItem(keys.token)) return;
     if (result.error === 'signed_out') return;
@@ -114,9 +334,10 @@
     }
     cloudHostsList.replaceChildren();
     let online = false;
+    const deviceTrusted = Boolean(result.trusted);
     for (const host of result.hosts) {
-      const target = workspaceUrl(host && host.public_url);
-      if (!target || target.protocol !== 'https:') continue;
+      if (host.current) continue;
+      const target = workspaceUrl(host && (host.route_url || host.relay_url || host.public_url));
       online ||= Boolean(host.online);
       const item = document.createElement('li');
       const meta = document.createElement('div');
@@ -124,23 +345,54 @@
       const title = document.createElement('strong');
       title.textContent = String(host.label || 'AnY 主机');
       const state = document.createElement('span');
+      const cloudSt = String(host.status || '').toUpperCase();
+      const tooOld = Boolean(host.client_too_old || host.error_code === 'CLIENT_TOO_OLD' || cloudSt === 'CLIENT_TOO_OLD');
+      const isTrusted = Boolean('trusted' in host ? host.trusted : (deviceTrusted || cloudSt === 'AUTHORIZED'));
+      const sharing = String(host.sharing_mode || 'local_only');
       state.className = host.online ? 'host-badge is-online' : 'host-badge';
-      state.textContent = host.online ? '在线' : '离线';
+      state.textContent = tooOld ? '电脑端需更新'
+        : !host.online ? '离线'
+        : sharing === 'local_only' ? '在线 · 未开启共享'
+        : !isTrusted ? '在线 · 需验证信任'
+        : (sharing === 'view_post' ? '在线 · 可发言' : '在线 · 仅查看');
       meta.append(title, state);
       item.append(meta);
-      if (host.online) {
+      if (host.online && !tooOld && sharing !== 'local_only') {
+        if (!isTrusted) {
+          const trustBtn = document.createElement('button');
+          trustBtn.type = 'button';
+          trustBtn.className = 'primary';
+          trustBtn.textContent = '验证信任';
+          trustBtn.onclick = () => {
+            trustHost = host;
+            if (trustTarget) trustTarget.textContent = String(host.label || host.host_id);
+            if (trustCode) trustCode.value = '';
+            if (trustStatus) trustStatus.textContent = '';
+            trustDialog?.showModal();
+          };
+          item.append(trustBtn);
+        } else if (target && target.protocol === 'https:') {
+          const browseBtn = document.createElement('button');
+          browseBtn.type = 'button';
+          browseBtn.className = 'primary';
+          browseBtn.textContent = '查看会话';
+          browseBtn.onclick = () => void openMobileWorkspaceHost(host);
+          item.append(browseBtn);
+        }
+      }
+      if (host.online && target && target.protocol === 'https:') {
         const link = document.createElement('a');
-        link.className = 'host-open primary';
+        link.className = 'host-open';
         link.href = target.origin + '/';
         link.rel = 'noreferrer';
-        link.textContent = '进入主机';
+        link.textContent = '进入完整主机';
         link.onclick = () => saveOrigins([target.origin, ...savedOrigins().filter(entry => entry !== target.origin)]);
         item.append(link);
       }
       cloudHostsList.append(item);
     }
     hostsStatus.textContent = online
-      ? '选择在线主机。首次连接时需要在主机上确认授权。'
+      ? '选择在线主机查看同账号会话；未开启共享的主机需先在电脑端开启共享。'
       : cloudHostsList.childElementCount
         ? '主机当前离线。请打开主机上的 AnY，然后重新查找。'
         : '暂无通过云中继连接的主机。请确认电脑端登录了同一账号并已开启云中继。';

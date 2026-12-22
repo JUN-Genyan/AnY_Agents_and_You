@@ -13,5 +13,7 @@ import '../app-meeting.js';
 import '../app-runtime.js';
 import '../update.js';
 import '../cloud-account.js';
+import './workspace-directory.js';
+import './contacts-wizard.js';
 import '../guide-center.js';
 import '../harness-ui.js';

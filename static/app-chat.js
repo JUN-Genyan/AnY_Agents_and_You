@@ -142,7 +142,8 @@ function add(m,existing){
   const tag=m.origin==='debate-summary'?'<span class="tag debate-summary">论道总结</span>':m.to_user?'<span class="tag">→ 用户</span>':'';
   const share=canShareRoomResult(m)?'<button type="button" class="share-result">确认分享</button>':'';
   const actions=m.recalled?'':'<span class="message-actions"><button type="button" class="mc" title="复制消息文字">复制</button><button type="button" class="rp" title="选中文字可引用片段">引用</button>'+(cls==='me'?'<button type="button" class="recall">撤回</button>':'')+share+'</span>';
-  const who=cls==='sys'?'':'<div class="who"><span class="nm">'+esc(speaker?.label||m.speaker)+'</span>'+(cls==='ai'?'<span class="speaker-kind">AI</span>':cls==='human'?'<span class="speaker-kind">成员</span>':'')+'<span class="tm">'+esc(m.time)+'</span>'+tag+actions+'</div>';
+  const srcTag=m.source_device&&m.source_device.label?'<span class="speaker-kind">来自 '+esc(m.source_device.label)+'</span>':'';
+  const who=cls==='sys'?'':'<div class="who"><span class="nm">'+esc(speaker?.label||m.speaker)+'</span>'+(cls==='ai'?'<span class="speaker-kind">AI</span>':cls==='human'?'<span class="speaker-kind">成员</span>':'')+srcTag+'<span class="tm">'+esc(m.time)+'</span>'+tag+actions+'</div>';
   const q=m.reply_to?'<div class="qt" data-to="'+m.reply_to.id+'">'+esc(m.reply_to.speaker)+'：'+(m.reply_to.part?'“'+esc(m.reply_to.text)+'”':esc(m.reply_to.text))+'</div>':'';
   d.dataset.id=m.id;msgById[m.id]=m;
   const md=cls==='ai'||cls==='human'||cls==='me';
