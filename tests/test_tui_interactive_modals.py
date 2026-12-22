@@ -198,20 +198,6 @@ class FakeInteractiveBackend:
             return dict(self.branches)
         if path.endswith("/dispatch/check"):
             return {"items": list(self.checks), "message": "基准一致"}
-        if path.startswith("/api/arch/graph"):
-            return {
-                "workspace_id": "ws1",
-                "workspace_epoch": 1,
-                "revision": 3,
-                "breadcrumbs": [],
-                "nodes": [
-                    {"id": "n1", "kind": "module", "title": "Bridge", "structure_state": "actual", "impl_state": "ready", "visible_in_degree": 1, "visible_out_degree": 2},
-                ],
-            }
-        if path == "/api/arch/scan":
-            return {"summary": {"total_files": 42, "untracked_files": 0, "scan_ms": 12}, "scale_tier": "small"}
-        if path == "/api/arch/commit":
-            return {"arch_file": ".any/arch.json", "module_count": 1, "edge_count": 0}
         return {"ok": True}
 
 
@@ -317,7 +303,6 @@ class InteractiveTuiModalsTests(unittest.TestCase):
         from bridge.terminal import AnYTerminal
         from bridge.terminal_pickers import (
             AgentsModal,
-            ArchModal,
             BoardTodoModal,
             BranchModal,
             CheckModal,
@@ -436,16 +421,6 @@ class InteractiveTuiModalsTests(unittest.TestCase):
                 app.composer.set_text("/check")
                 await pilot.press("enter")
                 await self.wait_for(pilot, lambda: isinstance(app.screen, CheckModal) and bool(app.screen.items))
-                await pilot.press("escape")
-
-                # /arch: opens ArchModal, press 's' scans, press 'c' commits
-                app.composer.set_text("/arch")
-                await pilot.press("enter")
-                await self.wait_for(pilot, lambda: isinstance(app.screen, ArchModal) and bool(app.screen.nodes))
-                await pilot.press("s")
-                await self.wait_for(pilot, lambda: any(p == "/api/arch/scan" for p, _ in backend.calls))
-                await pilot.press("c")
-                await self.wait_for(pilot, lambda: any(p == "/api/arch/commit" for p, _ in backend.calls))
                 await pilot.press("escape")
 
         with patch.dict(os.environ, ANY_NO_SPLASH="1"):

@@ -150,7 +150,6 @@ class AnYTerminal(App):
     _send_remote_workspace_message = terminal_commands._send_remote_workspace_message
     _load_more_remote_messages = terminal_commands._load_more_remote_messages
     _run_trash = terminal_commands._run_trash
-    _run_arch = terminal_commands._run_arch
     _run_claim = terminal_commands._run_claim
     _run_unclaim = terminal_commands._run_unclaim
     _confirm_archive = terminal_commands._confirm_archive

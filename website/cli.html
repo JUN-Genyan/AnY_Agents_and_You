@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070A0F">
-  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、78 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
+  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、77 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
   <title>CLI 终端使用文档 · AnY</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
   <link rel="stylesheet" href="style.css?v=2.8.100">
@@ -298,7 +298,6 @@ any --help</code></pre>
                   <tr data-doc-row><td><code>/account</code></td><td><code>/账号</code></td><td>查看当前后台 AnY 云账号状态</td></tr>
                   <tr data-doc-row><td><code>/login</code> / <code>/logout</code></td><td><code>/登录</code> / <code>/退出账号</code></td><td>选择 Google、Microsoft、GitHub 或邮箱验证码。无浏览器时，在手机或电脑打开终端显示的网址，输入 5 分钟内有效的设备码完成授权。</td></tr>
                   <tr data-doc-row><td><code>/settings [list|get 字段|set 字段 值]</code></td><td>主机设置</td><td>查看或保存与桌面共用的应用设置，仅限本机</td></tr>
-                  <tr data-doc-row><td><code>/arch scan|tree|reverse|create|group|split|ungroup|move</code></td><td><code>/工程空间</code></td><td>查看或编辑当前项目的工程空间拓扑、反向透视与规划模块</td></tr>
                   <tr data-doc-row><td><code>/join [链接]</code></td><td>加入主机或会议</td><td>粘贴配对链接、主机地址或受邀会议链接，也可在 F6 主机列表中添加</td></tr>
                   <tr data-doc-row><td><code>/hosts [别名|local]</code></td><td>主机列表</td><td>F6 选择或输入别名，支持「本次打开（不改默认）」与「设为默认并打开」，失败保留原会话</td></tr>
                   <tr data-doc-row><td><code>/rooms</code></td><td><code>/目录</code></td><td>刷新并返回跨设备项目与会话统一目录</td></tr>
@@ -358,8 +357,8 @@ any --help</code></pre>
             </div>
           </article>
 
-          <article class="doc-card" data-doc-block data-keywords="rooms send messages task arch 会话自动化 工程空间">
-            <h3>会话自动化与工程空间</h3>
+          <article class="doc-card" data-doc-block data-keywords="rooms send messages task 会话自动化">
+            <h3>会话自动化</h3>
             <div class="cli-table-wrap">
               <table class="cli-table">
                 <thead><tr><th>命令</th><th>说明与常用参数</th></tr></thead>
@@ -368,7 +367,6 @@ any --help</code></pre>
                   <tr data-doc-row><td><code>any send ROOM_ID "消息" [--preview] [--to 成员] [--silent] [--branch 编号]</code></td><td>向会话发送消息；支持预览、定向、仅记录与指定任务分支</td></tr>
                   <tr data-doc-row><td><code>any messages ROOM_ID [--since 游标]</code></td><td>读取会话消息并使用返回的 <code>next</code> 作为下次轮询游标</td></tr>
                   <tr data-doc-row><td><code>any task ROOM_ID branch|routing|takeover|check|semantic ...</code></td><td>脚本化管理串行任务分支、主答替补、增量复核与本地话题选人；参数与同名斜杠命令一致</td></tr>
-                  <tr data-doc-row><td><code>any arch workspaces|scan|tree|node|reverse|create|group|split|ungroup|move|connect|disconnect|undo|redo|commit</code></td><td>离线扫描并编辑项目工程空间；拓扑节点保留 ID，确认后无损落盘到 <code>.any/arch.json</code></td></tr>
                 </tbody>
               </table>
             </div>

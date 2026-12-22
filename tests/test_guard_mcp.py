@@ -39,6 +39,21 @@ class Guard(unittest.TestCase):
     def setUp(self):
         self.g = FileGuard(os.path.join(tempfile.mkdtemp(), "claims.json"))
 
+    def test_existing_architecture_metadata_is_protected(self):
+        manifest = F(os.path.join(".any", "arch.json"))
+        module = F(os.path.join(".any", "modules", "node.json"))
+        ai = ("会议1", "claude")
+
+        ok, hit = self.g.touch(ai, manifest)
+        self.assertFalse(ok)
+        self.assertEqual(hit["kind"], "protected_arch")
+        self.assertIn(".any/**", G.block_text(manifest, hit))
+
+        _, ok, hit = self.g.claim(ai, [module])[0]
+        self.assertFalse(ok)
+        self.assertEqual(hit["kind"], "protected_arch")
+        self.assertTrue(self.g.touch(("会议1", G.USER), manifest)[0])
+
     def test_auto_lease_and_turn_release(self):
         A, B = ("会议1", "claude"), ("会议2", "codex")
         self.assertEqual(self.g.touch(A, F("a.txt"), "一")[0], True)

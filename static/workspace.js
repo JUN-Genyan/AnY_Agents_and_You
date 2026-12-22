@@ -424,8 +424,7 @@ function drawRooms(){
     const expanded=expandFiltered||!collapsedProjects.has(p.id);
     const isRemote=typeof agCat!=='undefined'&&agCat&&agCat.local_workspace===false;
     const settings=isRemote?'':'<button data-project-edit="'+esc(p.id)+'" title="项目设置" aria-label="'+esc(p.name)+'的项目设置">⚙</button>';
-    const archEntry='<li class="project-arch-entry"><button type="button" class="project-arch-btn" data-project-arch="'+esc(p.id)+'" title="打开「'+esc(p.name)+'」的 AI 原生工程空间画布"><span>⊞ 工程空间</span><span class="arch-entry-badge">画布</span></button></li>';
-    return '<li class="project" data-project-drop="'+esc(p.id)+'"><div class="project-head"><button data-project-toggle="'+esc(p.id)+'" aria-expanded="'+expanded+'">'+uiIcon('folder')+' <span>'+esc(p.name)+'</span><span class="project-count">'+rooms.length+'</span></button>'+settings+'<button data-project-new="'+esc(p.id)+'" title="在此项目下新建会话" aria-label="新建会话">＋</button></div><ul class="rl project-rooms"'+(expanded?'':' hidden')+'>'+archEntry+rooms.map(row).join('')+'</ul></li>';
+    return '<li class="project" data-project-drop="'+esc(p.id)+'"><div class="project-head"><button data-project-toggle="'+esc(p.id)+'" aria-expanded="'+expanded+'">'+uiIcon('folder')+' <span>'+esc(p.name)+'</span><span class="project-count">'+rooms.length+'</span></button>'+settings+'<button data-project-new="'+esc(p.id)+'" title="在此项目下新建会话" aria-label="新建会话">＋</button></div><ul class="rl project-rooms"'+(expanded?'':' hidden')+'>'+rooms.map(row).join('')+'</ul></li>';
   }).join('');
   const emptyHtml=filtered.hasActiveFilter
     ?'<li class="nav-empty">没有匹配的项目或会话 <button type="button" class="nav-empty-reset" data-rf-reset="1">清空筛选</button></li>'

@@ -1,5 +1,5 @@
 """Exact routes grouped by authentication and request body phase."""
-from . import agents, arch, devices, projects, rooms, system
+from . import agents, devices, projects, rooms, system
 
 GET = {
     "/api/update/check": system.get_update_check,
@@ -21,10 +21,6 @@ GET = {
     "/api/agents": agents.get_agents,
     "/api/state": rooms.get_state,
     "/api/messages": rooms.get_state,
-    "/api/arch/workspaces": arch.get_arch_workspaces,
-    "/api/arch/graph": arch.get_arch_graph,
-    "/api/arch/node": arch.get_arch_node,
-    "/api/arch/reverse": arch.get_arch_reverse,
 }
 
 BEFORE_JSON = {
@@ -103,8 +99,4 @@ POST = {
     "/api/trash/purge": rooms.lifecycle,
     "/api/claims/release": rooms.lifecycle,
     "/api/claims/mine": rooms.lifecycle,
-    "/api/arch/scan": arch.post_arch_scan,
-    "/api/arch/edit": arch.post_arch_edit,
-    "/api/arch/view": arch.post_arch_view,
-    "/api/arch/commit": arch.post_arch_commit,
 }

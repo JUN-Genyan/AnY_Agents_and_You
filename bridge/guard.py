@@ -15,7 +15,6 @@ from itertools import chain
 
 from . import common
 from . import app_settings
-from .arch_model import is_protected_arch_abs_path
 from .common import get_logger, norm, now_str, read_json, write_json
 
 logger = get_logger(__name__)
@@ -155,7 +154,9 @@ class FileGuard:
                     del self.undo_paths[key]
 
     def _protected_arch_hit(self, who, path):
-        if who and len(who) > 1 and who[1] != USER and is_protected_arch_abs_path(path):
+        # Keep protecting metadata written by earlier versions of AnY.
+        parts = os.path.normcase(os.path.abspath(path)).replace(os.sep, "/").split("/")
+        if who and len(who) > 1 and who[1] != USER and ".any" in parts:
             return {
                 "key": self.key_of(path),
                 "shown": os.path.normpath(path),
@@ -279,7 +280,7 @@ class FileGuard:
 def block_text(path, hit):
     """挡下时给 AI 看的话。"""
     if hit["kind"] == "protected_arch":
-        return "文件护栏：%s 位于受保护的 .any/** 架构声明目录，AI 不得直接修改；请通过工程空间提案或由用户确认落盘。" % path
+        return "文件护栏：%s 位于受保护的 .any/** 架构声明目录，请由用户确认并修改。" % path
     if hit["kind"] == "undo":
         return "文件护栏：%s 正在撤回，完成后再改。" % path
     how = "这一轮自动占着" if hit["kind"] == "auto" else "明着占着（%s%s）" % (

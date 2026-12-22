@@ -97,7 +97,7 @@ python -m pip install -e ".[cli]"
 
 外部 Agent 的接入密钥与协议详情见 [联系人接入文档](CONTACTS.md#外部-harness-主动接入http--mcp)。
 
-## 任务协作与工程空间
+## 任务协作
 
 | 命令 | 用途 |
 | --- | --- |
@@ -105,9 +105,6 @@ python -m pip install -e ".[cli]"
 | `any task ROOM_ID routing lead 成员 [替补]` / `takeover ...` | 设置主答协作并在失败时确认预授权替补接替一次 |
 | `any task ROOM_ID check list\|record\|compare` | 登记并比对本机验证基准（只核对申报条件，不执行命令） |
 | `any task ROOM_ID semantic off\|shadow\|suggest [分工]` | 管理本地话题选人；默认关闭，shadow 只统计，suggest 在预览中给建议 |
-| `any arch workspaces` / `any arch scan\|tree\|node\|reverse` | 离线扫描并查看项目工程空间拓扑、节点详情和横向反向透视 |
-| `any arch create\|group\|split\|ungroup\|move\|connect\|disconnect` | 编辑工程空间节点与声明连线，保留子节点 ID 和文件归属 |
-| `any arch undo\|redo\|commit` | 撤销/重做架构编辑，确认后无损落盘到 `.any/arch.json` |
 
 ## 全屏终端（TUI）快捷键与斜杠命令
 
@@ -129,7 +126,7 @@ python -m pip install -e ".[cli]"
 在首页输入 `/contact-add`，按 ↑↓ 选择其他设备上的 Agent 或人类协作者，按 Enter 后填显示名称，再按 Enter 保存。进入会话后输入 `/invite` 加空格，从列表中选择联系人。本机 AI 用 `/scan` 查找，再用 `/connect` 接入。
 
 - **常用斜杠命令（输入 `/` 实时筛选，支持中文别名；`//` 发送普通斜杠开头消息）**：
-  - 会话与项目：`/new` `/resume` `/project` `/rename` `/archive` `/delete` `/trash` `/status` `/find` `/arch` `/quit`
+  - 会话与项目：`/new` `/resume` `/project` `/rename` `/archive` `/delete` `/trash` `/status` `/find` `/quit`
   - 成员与权限：`/scan` `/connect` `/agents` `/contact-add` `/invite` `/share` `/kick` `/perm` `/endpoint` `/skills`
   - 群聊派发：`/preview 消息`、`/to codex,claude 消息`、`/silent 消息`、`/routing free`、`/routing named`、`/routing lead codex`。用 `/status` 查看接力和补交候选，`/relay 消息编号 成员` 仅批准一次接力，`/adopt 消息编号` 采用指定发言并恢复论道。
   - 用 `/routing lead codex claude` 让 codex 主答，讨论时预授权本机 claude 替补。省略替补可取消预授权。输入 `/status` 查看可接替的失败记录，再用 `/takeover 失败消息编号 claude` 确认一次。

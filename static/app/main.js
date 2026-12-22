@@ -17,4 +17,3 @@ import './workspace-directory.js';
 import './contacts-wizard.js';
 import '../guide-center.js';
 import '../harness-ui.js';
-import '../arch/index.js';

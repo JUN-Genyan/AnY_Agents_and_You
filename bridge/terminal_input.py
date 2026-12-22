@@ -88,7 +88,6 @@ COMMANDS = {
     "archive": Command("归档当前会话"),
     "delete": Command("删除当前会话（移入回收站）"),
     "trash": Command("查看或恢复回收站会话", "[restore ID]", optional=True),
-    "arch": Command("工程空间：扫描、下钻、反向透视、建框、拆分、连线与落盘", "[scan|tree|reverse|create|group|split|ungroup|move|connect|disconnect|undo|redo|commit]", optional=True),
     "skills": Command("查看当前会话成员启用的技能与工具", "[成员]", optional=True),
     "compact": Command("压缩成员上下文", "[成员]", optional=True),
     "agents": Command("查看已配置的联系人"),

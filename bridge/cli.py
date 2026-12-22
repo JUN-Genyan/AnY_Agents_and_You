@@ -161,180 +161,6 @@ def _add_collaboration_commands(commands):
         permissions.add_argument("--read-only", action="store_true", help="访客只读")
         permissions.add_argument("--trigger", action="store_true", help="允许访客发言并唤起 AI")
 
-    arch = commands.add_parser("arch", help="查看或编辑项目工程空间（拓扑、扫描、反向透视、落盘）")
-    arch_actions = arch.add_subparsers(dest="arch_action", required=True)
-    arch_actions.add_parser("workspaces", help="列出可访问项目的工程空间工作区")
-    arch_scan = arch_actions.add_parser("scan", help="离线增量扫描项目结构")
-    arch_scan.add_argument("--project", default="", help="项目 ID")
-    arch_scan.add_argument("--workdir", default="", help="工作目录路径")
-    arch_scan.add_argument("--force", action="store_true", help="忽略缓存全量重扫")
-    arch_tree = arch_actions.add_parser("tree", help="查看当前层级节点与连线")
-    arch_tree.add_argument("--project", default="", help="项目 ID")
-    arch_tree.add_argument("--workdir", default="", help="工作目录路径")
-    arch_tree.add_argument("--parent", default="", help="父节点 ID（留空看顶层）")
-    arch_tree.add_argument("--roles", default="", help="文件角色过滤，逗号分隔，如 source,test")
-    arch_node = arch_actions.add_parser("node", help="查看节点详情与导出符号")
-    arch_node.add_argument("id", help="节点 ID")
-    arch_node.add_argument("--project", default="", help="项目 ID")
-    arch_node.add_argument("--workdir", default="", help="工作目录路径")
-    arch_rev = arch_actions.add_parser("reverse", help="横向反向透视：查看节点被谁依赖及依赖了谁")
-    arch_rev.add_argument("id", help="节点 ID")
-    arch_rev.add_argument("--project", default="", help="项目 ID")
-    arch_rev.add_argument("--workdir", default="", help="工作目录路径")
-    arch_create = arch_actions.add_parser("create", help="创建规划模块节点（支持空白工程先画布后代码）")
-    arch_create.add_argument("title", help="模块名称")
-    arch_create.add_argument("--project", default="", help="项目 ID")
-    arch_create.add_argument("--workdir", default="", help="工作目录路径")
-    arch_create.add_argument("--parent", default="", help="父节点 ID")
-    arch_create.add_argument("--kind", choices=("domain", "module", "group"), default="module", help="节点类型")
-    arch_group = arch_actions.add_parser("group", help="组合多个节点为新容器（保留原有子节点 node_id）")
-    arch_group.add_argument("title", help="新容器名称")
-    arch_group.add_argument("node_ids", nargs="+", help="至少两个子节点 ID")
-    arch_group.add_argument("--project", default="", help="项目 ID")
-    arch_group.add_argument("--workdir", default="", help="工作目录路径")
-    arch_split = arch_actions.add_parser("split", help="将容器内部分子节点拆出到新模块（保留原 node_id 与文件归属）")
-    arch_split.add_argument("id", help="源容器节点 ID")
-    arch_split.add_argument("move_ids", nargs="+", help="要拆出的子节点 ID")
-    arch_split.add_argument("--title", default="", help="新模块名称")
-    arch_split.add_argument("--project", default="", help="项目 ID")
-    arch_split.add_argument("--workdir", default="", help="工作目录路径")
-    arch_ungroup = arch_actions.add_parser("ungroup", help="拆散容器并保留或自动恢复关联声明边")
-    arch_ungroup.add_argument("id", help="容器节点 ID")
-    arch_ungroup.add_argument("--project", default="", help="项目 ID")
-    arch_ungroup.add_argument("--workdir", default="", help="工作目录路径")
-    arch_move = arch_actions.add_parser("move", help="移动节点到其他父容器并同步写入归属")
-    arch_move.add_argument("id", help="节点 ID")
-    arch_move.add_argument("--parent", default="", help="目标父节点 ID（留空移至顶层）")
-    arch_move.add_argument("--project", default="", help="项目 ID")
-    arch_move.add_argument("--workdir", default="", help="工作目录路径")
-    arch_connect = arch_actions.add_parser("connect", help="在两节点间创建架构声明连线")
-    arch_connect.add_argument("source", help="源节点 ID")
-    arch_connect.add_argument("target", help="目标节点 ID")
-    arch_connect.add_argument("--kind", default="planned", help="连线类型")
-    arch_connect.add_argument("--label", default="", help="连线说明")
-    arch_connect.add_argument("--project", default="", help="项目 ID")
-    arch_connect.add_argument("--workdir", default="", help="工作目录路径")
-    arch_disconnect = arch_actions.add_parser("disconnect", help="删除架构声明连线或待重连边")
-    arch_disconnect.add_argument("edge_id", help="声明边 ID")
-    arch_disconnect.add_argument("--project", default="", help="项目 ID")
-    arch_disconnect.add_argument("--workdir", default="", help="工作目录路径")
-    arch_undo = arch_actions.add_parser("undo", help="撤销上一步架构编辑")
-    arch_undo.add_argument("--project", default="", help="项目 ID")
-    arch_undo.add_argument("--workdir", default="", help="工作目录路径")
-    arch_redo = arch_actions.add_parser("redo", help="重做已撤销的架构编辑")
-    arch_redo.add_argument("--project", default="", help="项目 ID")
-    arch_redo.add_argument("--workdir", default="", help="工作目录路径")
-    arch_commit = arch_actions.add_parser("commit", help="将确认的架构声明无损落盘到 .any/arch.json")
-    arch_commit.add_argument("--project", default="", help="项目 ID")
-    arch_commit.add_argument("--workdir", default="", help="工作目录路径")
-    for sub_p in (arch_create, arch_group, arch_split, arch_ungroup, arch_move, arch_connect, arch_disconnect, arch_undo, arch_redo, arch_commit):
-        sub_p.add_argument("--base-revision", type=int, default=None, help="并发基线版本号（省略时自动读取最新）")
-        sub_p.add_argument("--epoch", type=int, default=None, help="并发工作区 Epoch（省略时自动读取最新）")
-        sub_p.add_argument("--request-id", default="", help="幂等请求 ID（省略时自动生成）")
-
-
-def _arch_write_envelope(call, project: str, workdir: str, args) -> dict[str, object]:
-    base_rev = getattr(args, "base_revision", None)
-    epoch = getattr(args, "epoch", None)
-    req_id = getattr(args, "request_id", "") or f"cli-{token_hex(8)}"
-    ws_id = getattr(args, "workspace_id", "") or ""
-    if not ws_id or base_rev is None or epoch is None:
-        params = []
-        if project:
-            params.append(f"project={quote(project, safe='')}")
-        if workdir:
-            params.append(f"workdir={quote(workdir, safe='')}")
-        snap = call("/api/arch/graph" + (("?" + "&".join(params)) if params else ""))
-        ws_id = ws_id or (snap.get("workspace_id") or "")
-        if base_rev is None:
-            base_rev = snap.get("revision")
-        if epoch is None:
-            epoch = snap.get("workspace_epoch")
-    return {
-        "project": project,
-        "workdir": workdir,
-        "workspace_id": ws_id,
-        "workspace_epoch": epoch,
-        "base_revision": base_rev,
-        "request_id": req_id,
-    }
-
-
-def _run_arch_command(call, args):
-    act = args.arch_action
-    if act == "workspaces":
-        return call("/api/arch/workspaces")
-    project = getattr(args, "project", "") or ""
-    workdir = getattr(args, "workdir", "") or ""
-    if act == "scan":
-        return call("/api/arch/scan", {"project": project, "workdir": workdir, "force": bool(args.force)})
-    if act == "tree":
-        params = []
-        if project:
-            params.append(f"project={quote(project, safe='')}")
-        if workdir:
-            params.append(f"workdir={quote(workdir, safe='')}")
-        if args.parent:
-            params.append(f"parent={quote(args.parent, safe='')}")
-        if args.roles:
-            params.append(f"roles={quote(args.roles, safe='')}")
-        qs = ("?" + "&".join(params)) if params else ""
-        return call("/api/arch/graph" + qs)
-    if act in ("node", "reverse"):
-        params = [f"id={quote(args.id, safe='')}"]
-        if project:
-            params.append(f"project={quote(project, safe='')}")
-        if workdir:
-            params.append(f"workdir={quote(workdir, safe='')}")
-        endpoint = "/api/arch/node" if act == "node" else "/api/arch/reverse"
-        return call(endpoint + "?" + "&".join(params))
-    env = _arch_write_envelope(call, project, workdir, args)
-    if act == "create":
-        return call("/api/arch/edit", {
-            **env,
-            "action": "create_node",
-            "title": args.title,
-            "kind": args.kind,
-            "parent_id": args.parent or None,
-            "structure_state": "planned",
-            "impl_state": "missing",
-        })
-    if act == "group":
-        return call("/api/arch/edit", {
-            **env,
-            "action": "group",
-            "title": args.title,
-            "node_ids": list(args.node_ids),
-        })
-    if act == "split":
-        return call("/api/arch/edit", {
-            **env,
-            "action": "split",
-            "id": args.id,
-            "move_ids": list(args.move_ids),
-            "new_title": args.title or "",
-        })
-    if act == "ungroup":
-        return call("/api/arch/edit", {**env, "action": "ungroup", "id": args.id})
-    if act == "move":
-        return call("/api/arch/edit", {**env, "action": "move", "id": args.id, "parent_id": args.parent or None})
-    if act == "connect":
-        return call("/api/arch/edit", {
-            **env,
-            "action": "connect",
-            "source": args.source,
-            "target": args.target,
-            "kind": args.kind,
-            "label": args.label,
-        })
-    if act == "disconnect":
-        return call("/api/arch/edit", {**env, "action": "disconnect", "edge_id": args.edge_id})
-    if act in ("undo", "redo"):
-        return call("/api/arch/edit", {**env, "action": act})
-    if act == "commit":
-        return call("/api/arch/commit", env)
-    raise CliError(f"不支持的 arch 子命令：{act}")
-
 
 def _run_room_command(call, args):
     sharing_existing = args.room_action == "share"
@@ -1416,7 +1242,7 @@ def main(argv=None):
             return run_account(LocalClient(args.port), args)
         client: LocalClient | cli_remote.RemoteClient = remote_client if remote_client is not None else LocalClient(args.port)
         is_local = remote_client is None
-        if is_local and args.command in ("status", "settings", "device", "network", "rooms", "messages", "send", "task", "agents", "contact", "friend", "room", "arch"):
+        if is_local and args.command in ("status", "settings", "device", "network", "rooms", "messages", "send", "task", "agents", "contact", "friend", "room"):
             from .cli_autostart import discover_port, server_ready
             if not server_ready(client.port):
                 state, found_port = discover_port(client.port)
@@ -1504,8 +1330,6 @@ def main(argv=None):
                 raise CliError("未知好友操作")
         elif args.command == "room":
             result = _run_room_command(client.call, args)
-        elif args.command == "arch":
-            result = _run_arch_command(client.call, args)
         elif args.command == "agents":
             result = _run_agents(client, args)
             if result is None:
