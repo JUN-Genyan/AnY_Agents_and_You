@@ -6,6 +6,7 @@ import os
 from pathlib import Path, PurePosixPath
 import platform
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -494,8 +495,20 @@ def cancel_download():
         return status()
 
 
+def _create_stage_dir(app_dir: Path, prefix: str = '.stage-') -> Path:
+    """Create a unique staging directory inheriting parent ACLs (avoid mkdtemp 0o700 on Windows)."""
+    for _ in range(32):
+        candidate = app_dir / f'{prefix}{secrets.token_hex(4)}'
+        try:
+            candidate.mkdir(exist_ok=False)
+            return candidate
+        except FileExistsError:
+            continue
+    raise FileExistsError(f'无法在 {app_dir} 下创建临时更新目录')
+
+
 def _extract_bundle_zip(zip_path: Path, app_dir: Path, expected_sha256: str, version_str: str, runtime_abi: int) -> Path:
-    stage = Path(tempfile.mkdtemp(prefix='.stage-', dir=app_dir))
+    stage = _create_stage_dir(app_dir, prefix='.stage-')
     try:
         with zipfile.ZipFile(zip_path, 'r') as archive:
             for info in archive.infolist():

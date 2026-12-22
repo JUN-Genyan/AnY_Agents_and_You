@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import subprocess
@@ -185,6 +186,25 @@ def check(package_file: str | Path | None = None) -> dict[str, Any]:
         }
 
 
+def _create_generation_dir(root: Path, prefix: str) -> Path:
+    """Create a unique generation directory inheriting parent ACLs.
+
+    Avoid ``tempfile.mkdtemp`` here: on Windows Python 3.12+, ``mkdtemp`` uses
+    ``mode=0o700`` which strips inherited parent ACLs and sets an explicit
+    owner-only DACL. If an update runs from an elevated process, the owner
+    becomes ``BUILTIN\\Administrators`` and normal (non-elevated) terminals
+    subsequently fail with ``Access is denied.`` when launching ``any``.
+    """
+    for _ in range(32):
+        candidate = root / f"{prefix}{secrets.token_hex(4)}"
+        try:
+            candidate.mkdir(exist_ok=False)
+            return candidate
+        except FileExistsError:
+            continue
+    raise FileExistsError(f"无法在 {root} 下创建唯一的 CLI 版本目录")
+
+
 def _python_in(generation: Path) -> Path:
     return generation / ("venv/Scripts/python.exe" if sys.platform == "win32" else "venv/bin/python")
 
@@ -292,7 +312,7 @@ def install_update(release: dict[str, Any], package_file: str | Path | None = No
     if len(bundle) != release["size"] or hashlib.sha256(bundle).hexdigest() != release["sha256"]:
         raise ValueError("CLI 更新包校验未通过，已放弃安装")
 
-    generation = Path(tempfile.mkdtemp(prefix=f"release-{release['commit'][:12]}-", dir=root))
+    generation = _create_generation_dir(root, f"release-{release['commit'][:12]}-")
     interpreter = _python_in(generation)
     try:
         _extract_source(bundle, generation)
@@ -305,7 +325,11 @@ def install_update(release: dict[str, Any], package_file: str | Path | None = No
 
     # Prune inactive older generations while keeping the currently running process's directory intact.
     for stale in root.glob("release-*"):
-        if stale.is_dir() and stale != generation and stale != current_gen:
+        try:
+            is_dir = stale.is_dir()
+        except OSError:
+            continue
+        if is_dir and stale != generation and stale != current_gen:
             shutil.rmtree(stale, ignore_errors=True)
 
     return {

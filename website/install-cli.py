@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import subprocess
@@ -128,19 +129,34 @@ def _setup_venv(generation, interpreter):
                        cwd=source_dir, check=True, stdout=sys.stderr)
 
 
+def _create_generation_dir(root, prefix):
+    """Create a unique generation directory inheriting parent ACLs (avoid mkdtemp 0o700 on Windows)."""
+    for _ in range(32):
+        candidate = root / f"{prefix}{secrets.token_hex(4)}"
+        try:
+            candidate.mkdir(exist_ok=False)
+            return candidate
+        except FileExistsError:
+            continue
+    raise FileExistsError(f"无法在 {root} 下创建唯一的 CLI 版本目录")
+
+
 def install(root):
     root.mkdir(parents=True, exist_ok=True)
     commit, digest, size = source_manifest()
     for ready in sorted(root.glob(f"release-{commit[:12]}-*/.complete")):
-        interpreter = python_in(ready.parent)
-        if interpreter.is_file() and ready.read_text(encoding="utf-8") == digest:
-            return interpreter, write_launcher(root, interpreter)
+        try:
+            interpreter = python_in(ready.parent)
+            if interpreter.is_file() and ready.read_text(encoding="utf-8") == digest:
+                return interpreter, write_launcher(root, interpreter)
+        except OSError:
+            continue
 
     print("正在下载并安装 AnY CLI…", file=sys.stderr, flush=True)
     bundle = download(f"cli/any-cli-{commit}.tar.gz", size)
     if len(bundle) != size or hashlib.sha256(bundle).hexdigest() != digest:
         raise ValueError("CLI 安装文件的校验未通过，请重试。")
-    generation = Path(tempfile.mkdtemp(prefix=f"release-{commit[:12]}-", dir=root))
+    generation = _create_generation_dir(root, f"release-{commit[:12]}-")
     interpreter = python_in(generation)
     try:
         extract_source(bundle, generation)

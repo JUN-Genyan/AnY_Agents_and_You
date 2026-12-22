@@ -237,6 +237,32 @@ vm.runInContext(fs.readFileSync('static/update.js','utf8'),ctx);
             self.assertEqual(generated["version"], "2.8.40")
             self.assertEqual(generated["notes"], "测试 CLI 说明")
 
+    def test_generation_and_stage_dirs_inherit_parent_acls_without_mkdtemp_lockdown(self):
+        from bridge import updater
+
+        installer_spec = importlib.util.spec_from_file_location("any_cli_installer_acl", ROOT / "website" / "install-cli.py")
+        self.assertIsNotNone(installer_spec)
+        installer_mod = importlib.util.module_from_spec(installer_spec)
+        installer_spec.loader.exec_module(installer_mod)
+
+        # Create a normal parent directory (not tempfile.mkdtemp) so it inherits normal ACLs.
+        parent = Path(tempfile.gettempdir()) / f"any-acl-check-{os.getpid()}"
+        parent.mkdir(exist_ok=True)
+        try:
+            gen_dir = cli_updater._create_generation_dir(parent, "release-0123456789ab-")
+            inst_dir = installer_mod._create_generation_dir(parent, "release-0123456789ab-")
+            stage_dir = updater._create_stage_dir(parent, ".stage-")
+            self.assertTrue(cli_updater._SAFE_SUBDIR_RE.match(gen_dir.name))
+            self.assertTrue(cli_updater._SAFE_SUBDIR_RE.match(inst_dir.name))
+            self.assertTrue(stage_dir.name.startswith(".stage-"))
+            if sys.platform == "win32":
+                for created in (gen_dir, inst_dir, stage_dir):
+                    acl = subprocess.check_output(["icacls", str(created)], text=True, encoding="utf-8", errors="replace")
+                    self.assertNotIn("OWNER RIGHTS:", acl, f"{created} unexpectedly stripped inherited ACLs:\n{acl}")
+                    self.assertIn("(I)", acl, f"{created} should inherit parent ACLs:\n{acl}")
+        finally:
+            shutil.rmtree(parent, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()
