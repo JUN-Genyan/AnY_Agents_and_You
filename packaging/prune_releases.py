@@ -11,12 +11,14 @@ Retention policy (default):
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -188,11 +190,46 @@ def _gh_json(endpoint: str) -> list[Any]:
     return items
 
 
-def _gh_delete(endpoint: str) -> None:
-    subprocess.check_call(
-        ["gh", "api", "-X", "DELETE", endpoint],
-        stdout=subprocess.DEVNULL,
-    )
+def _gh_delete(endpoint: str, *, retries: int = 3) -> None:
+    last_err: Exception | None = None
+    for attempt in range(1, retries + 1):
+        try:
+            subprocess.check_call(
+                ["gh", "api", "-X", "DELETE", endpoint],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return
+        except subprocess.CalledProcessError as exc:
+            last_err = exc
+            if attempt < retries:
+                time.sleep(1.5 * attempt)
+    if last_err is not None:
+        raise last_err
+
+
+def _delete_tags_batch(tags: list[str], *, chunk_size: int = 40) -> int:
+    """Delete remote git tags in batches via git push (far faster than 1 REST call per tag)."""
+    errors = 0
+    for i in range(0, len(tags), chunk_size):
+        chunk = tags[i : i + chunk_size]
+        try:
+            subprocess.check_call(
+                ["git", "push", "origin", "--delete", *chunk],
+                cwd=ROOT,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            print(f"  Deleted tags: {min(i + chunk_size, len(tags))}/{len(tags)}", flush=True)
+        except subprocess.CalledProcessError:
+            # Fall back to single-tag deletion for this chunk (handles race/already-deleted tags).
+            for tag in chunk:
+                try:
+                    _gh_delete(f"repos/{DEFAULT_REPO}/git/refs/tags/{tag}")
+                except subprocess.CalledProcessError as exc:
+                    errors += 1
+                    print(f"  [ERR] tag {tag}: {exc}", file=sys.stderr, flush=True)
+    return errors
 
 
 def _fmt_gb(num_bytes: int) -> str:
@@ -210,6 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep-minor", type=int, default=7, help="Keep N newest X.Y.Z (Z>0) minor/patch updates")
     parser.add_argument("--delete-tag", action="append", default=[], help="Extra non-semver tag to delete")
     parser.add_argument("--delete-artifacts", action="store_true", help="Delete all GitHub Actions artifacts")
+    parser.add_argument("--workers", type=int, default=6, help="Concurrent delete workers for releases/artifacts")
     parser.add_argument("--apply", action="store_true", help="Actually delete; default is dry-run")
     args = parser.parse_args(argv)
 
@@ -268,35 +306,43 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     errors = 0
-    for i, rel in enumerate(del_rels, 1):
-        rid = rel["id"]
-        tag = rel["tag_name"]
-        try:
-            _gh_delete(f"repos/{args.repo}/releases/{rid}")
-            if i % 20 == 0 or i == len(del_rels):
-                print(f"  Deleted releases: {i}/{len(del_rels)} (last: {tag})", flush=True)
-        except subprocess.CalledProcessError as exc:
-            errors += 1
-            print(f"  [ERR] release {tag} ({rid}): {exc}", file=sys.stderr, flush=True)
+    workers = max(1, min(12, args.workers))
 
-    for i, tag in enumerate(del_tags, 1):
-        try:
-            _gh_delete(f"repos/{args.repo}/git/refs/tags/{tag}")
-            if i % 25 == 0 or i == len(del_tags):
-                print(f"  Deleted tags: {i}/{len(del_tags)} (last: {tag})", flush=True)
-        except subprocess.CalledProcessError as exc:
-            errors += 1
-            print(f"  [ERR] tag {tag}: {exc}", file=sys.stderr, flush=True)
+    def _run_parallel_deletes(label: str, items: list[tuple[str, str]]) -> int:
+        if not items:
+            return 0
+        errs = 0
+        done = 0
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = {pool.submit(_gh_delete, ep): name for name, ep in items}
+            for fut in as_completed(futs):
+                name = futs[fut]
+                done += 1
+                try:
+                    fut.result()
+                except subprocess.CalledProcessError as exc:
+                    errs += 1
+                    print(f"  [ERR] {label} {name}: {exc}", file=sys.stderr, flush=True)
+                if done % 25 == 0 or done == len(items):
+                    print(f"  Deleted {label}: {done}/{len(items)}", flush=True)
+        return errs
 
-    for i, art in enumerate(del_artifacts, 1):
-        aid = art["id"]
-        try:
-            _gh_delete(f"repos/{args.repo}/actions/artifacts/{aid}")
-            if i % 30 == 0 or i == len(del_artifacts):
-                print(f"  Deleted artifacts: {i}/{len(del_artifacts)}", flush=True)
-        except subprocess.CalledProcessError as exc:
-            errors += 1
-            print(f"  [ERR] artifact {aid}: {exc}", file=sys.stderr, flush=True)
+    errors += _run_parallel_deletes(
+        "releases",
+        [(str(r["tag_name"]), f"repos/{args.repo}/releases/{r['id']}") for r in del_rels],
+    )
+    if del_tags:
+        if args.repo == DEFAULT_REPO:
+            errors += _delete_tags_batch(del_tags)
+        else:
+            errors += _run_parallel_deletes(
+                "tags",
+                [(t, f"repos/{args.repo}/git/refs/tags/{t}") for t in del_tags],
+            )
+    errors += _run_parallel_deletes(
+        "artifacts",
+        [(str(a["id"]), f"repos/{args.repo}/actions/artifacts/{a['id']}") for a in del_artifacts],
+    )
 
     if errors:
         print(f"\nCompleted with {errors} errors.", file=sys.stderr)
