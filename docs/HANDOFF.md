@@ -1840,3 +1840,26 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
 - **Microsoft Store 重复提交**：`51127152173` 与 `51127152041` 两份 run 均成功提交同一 `AnY-2.8.102-win-x64.msix`（`CommitStarted`，17:47:50Z）。Partner Center 以最新待审提交为准，重复提交同一产物无实际影响；无法撤回，如实记录。
 - **产品 CI**：发布基线 `7d75e4a` 的产品 CI（run `51107211628`）Windows 与 Ubuntu 作业首轮即通过；macOS 两侧多轮重跑：`macos-15-intel` 首轮命中既有 `test_terminal_keyboard` 终端渲染时序抖动、第 2 轮命中既有 `test_owner_lifecycle` 0.15 秒宽限抖动（均为交接记录在案的既有抖动，第 3 轮重跑通过）；`macos-15`（Apple Silicon）作业曾连续 5 次被 GitHub 托管机容量排队取消（与当日构建/CLI 首轮被取消属同一容量事件，当日 `macos-15` 池持续拥堵），第 6 次重跑于容量恢复后通过。**至此该提交产品 CI 四平台全部通过**（期间 Apple Silicon 运行验证另由已通过的 `macos-26` 桌面构建 run `51107279539` 与 CLI 四平台校验 run `51107261845` 覆盖）。
 - **渠道口径**：Windows 安装包仍为未签名渠道，macOS 为 ad-hoc 签名未公证，MSIX 已提交商店认证待审；均延续既有渠道口径，非本轮回归。
+
+## 2026-12-23 20:51：AnY 2.8.104 / CLI 2.8.94 自动化全平台发布与核验
+
+- **发布基线提交**：`9d0fbf4dbae2dda0b05e804b9edcf92ef834c2ec`
+- **官网元数据提交**：`88e9f21f35c13c59db3f68fb6c7de11f28db54d3`
+- **本轮改动摘要**：本轮完成 AnY CLI 全屏终端视觉重构与详细外观配置工作台（暖糖轻盈默认主题、透明跟随终端背景、全站圆角与轻盈按钮/输入框、6 套预设 + 13 项实时热切与 ~/.any/appearance.json 持久化、Linux 16 色 ANSI 高对比修复、SettingsCenterModal/DeviceCenterModal 首屏 is_attached 加载修复），并同步更新全平台安装包、热更包、CLI 与官网清单（2.8.103 因新增 terminal_appearance.py 缺少一处 # Expected 注释未发布，已修复并递进至 2.8.104 / CLI 2.8.94 正式发布）。
+- **CI / Release 流水线**：
+  - CLI 4-OS 校验 (`cli-v2.8.94`, `apple_runner=macos-15`): run `51324852902` — PASS
+  - Bundle (`v2.8.104-bundle`): run `51316812296` — PUBLISHED
+  - Windows 构建 (`release-windows.yml`): run `51316853990`；发布 (`v2.8.104-unsigned-windows`): run `51335608862` — PUBLISHED（未签名，已验证升级与数据保留）
+  - macOS Electron 构建 (`build-macos.yml`, `macos-15` + Intel): run `51324860626`；发布 (`v2.8.104-macos-electron`): run `51335616877` — PUBLISHED（ad-hoc，未公证）
+  - Companion (`v2.8.104`): run `51335637894` — PUBLISHED
+  - GitHub Pages (`pages.yml`): run `51336045673` — DEPLOYED
+- **实测线上产物大小与 SHA-256**：
+  - `AnY-Setup-2.8.104.exe`: `158422832` bytes, `sha256: 095c77d0de84dbe1abdf052d67c7f43eb78dc75f59bd87c1b8238000adcae11d`
+  - `AnY-Portable-2.8.104.exe`: `16641251` bytes, `sha256: e4c2a64a2f5bf823f72dbbc09701add3afbd3ffb92196c1d5f584686f5bd7b0d`
+  - `AnY-App-2.8.104.zip`: `1998617` bytes, `sha256: 92543f14127d78dcf688c2fb44e9eac3eb7dce0d2c84b5bb05d44ffb2eba9d86`
+  - `AnY-2.8.104-macOS-arm64.dmg`: `138885622` bytes, `sha256: 17393a90f13706dffae1bdebab55f71fc1877f3fd1d2215a07aa5d1b7a19a300`
+  - `AnY-2.8.104-macOS-x86_64.dmg`: `145573012` bytes, `sha256: a9f6ce7e4741ae7d4807f7039befa19da78b3e71ffb978b3e50afdc4bc3f5613`
+  - `AnY-2.8.104-macOS-Python.zip`: `3193141` bytes, `sha256: 65ab2963bba8354d2908b81b9583e15706c74c92119d5f71c01449ebdcbb8890`
+  - `AnY-MCP-2.8.104.zip`: `29720` bytes, `sha256: 39e283a1a97cec4a665cf6edf4e47de53173c4ff7780a99c578a33c94eddaf8f`
+  - `any-cli-9d0fbf4dbae2dda0b05e804b9edcf92ef834c2ec.tar.gz`: `1315954` bytes, `sha256: 6bf41a52b3c295017ee4f279490ed2d17861cdc49aa30f4dee672fb4942a86fe`
+- **线上验证**：已核对 `update.json`、`cli-release.json`、`cli/current.json`、`downloads/manifest.json`、CLI 归档完整 SHA-256 与各下载链接字节数，与 GitHub Release 一致。
