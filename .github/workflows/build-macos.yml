@@ -67,6 +67,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: any-macos-${{ matrix.runner }}
+          retention-days: 7
           path: |
             desktop_electron/dist/AnY-*-macOS-*.dmg
             desktop_electron/dist/AnY-*-macOS-*.zip

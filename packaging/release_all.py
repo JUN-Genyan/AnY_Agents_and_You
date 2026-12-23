@@ -101,6 +101,33 @@ def next_patch_version(version: str) -> str:
     return f"{m.group(1)}.{m.group(2)}.{int(m.group(3)) + 1}"
 
 
+def next_minor_version(version: str) -> str:
+    """Bump a major/milestone release to X.(Y+1).0."""
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version.strip())
+    if not m:
+        raise ValueError(f"无法解析语义版本号: {version!r}")
+    return f"{m.group(1)}.{int(m.group(2)) + 1}.0"
+
+
+def next_major_version(version: str) -> str:
+    """Bump a breaking major release to (X+1).0.0."""
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version.strip())
+    if not m:
+        raise ValueError(f"无法解析语义版本号: {version!r}")
+    return f"{int(m.group(1)) + 1}.0.0"
+
+
+def next_version(version: str, bump: str = "patch") -> str:
+    """Compute the next version string for ``patch`` (小改), ``minor`` (大改), or ``major`` (跨代大改)."""
+    if bump == "patch":
+        return next_patch_version(version)
+    if bump == "minor":
+        return next_minor_version(version)
+    if bump == "major":
+        return next_major_version(version)
+    raise ValueError(f"未知版本递增类型: {bump!r}")
+
+
 def _replace_exact_token(text: str, old: str, new: str) -> tuple[str, int]:
     pattern = re.compile(rf"(?<![0-9.]){re.escape(old)}(?![0-9]|\.[0-9])")
     return pattern.subn(new, text)
@@ -795,8 +822,9 @@ def _step_handoff(root: Path, state: ReleaseState) -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="", help="Target desktop version (default: current patch + 1)")
-    parser.add_argument("--cli-version", default="", help="Target CLI version (default: current CLI patch + 1)")
+    parser.add_argument("--version", default="", help="Target desktop version (overrides --bump)")
+    parser.add_argument("--cli-version", default="", help="Target CLI version (overrides --bump)")
+    parser.add_argument("--bump", choices=("patch", "minor", "major"), default="patch", help="Release kind: patch (小改 X.Y.Z), minor (大改 X.Y.0), major (X.0.0)")
     parser.add_argument("--notes", default="修复问题并改进全平台使用体验。", help="Release notes for update.json")
     parser.add_argument("--cli-notes", default="", help="Release notes for cli-release.json (defaults to --notes)")
     parser.add_argument("--handoff-summary", default="", help="Short summary recorded in docs/HANDOFF.md")
@@ -816,8 +844,8 @@ def main(argv: list[str] | None = None) -> int:
         state = ReleaseState.load(args.state_file)
     else:
         cur = read_current_versions(ROOT)
-        new_ver = args.version or next_patch_version(cur["version"])
-        new_cli = args.cli_version or next_patch_version(cur["cli_version"])
+        new_ver = args.version or next_version(cur["version"], args.bump)
+        new_cli = args.cli_version or next_version(cur["cli_version"], args.bump)
         state = ReleaseState(
             old_version=cur["version"],
             new_version=new_ver,

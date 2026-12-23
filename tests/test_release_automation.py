@@ -25,14 +25,51 @@ def _load(rel: str, name: str):
 RELEASE_ALL = _load("packaging/release_all.py", "any_release_all")
 OPENCODE_RELEASE = _load("packaging/release_with_opencode.py", "any_release_with_opencode")
 CHECK_VERSIONS = _load("packaging/check_versions.py", "any_check_versions")
+PRUNE_RELEASES = _load("packaging/prune_releases.py", "any_prune_releases")
 
 
 class ReleaseAutomationTests(unittest.TestCase):
-    def test_next_patch_version(self):
+    def test_next_version_kinds(self):
         self.assertEqual(RELEASE_ALL.next_patch_version("2.8.98"), "2.8.99")
         self.assertEqual(RELEASE_ALL.next_patch_version("2.8.99"), "2.8.100")
+        self.assertEqual(RELEASE_ALL.next_version("2.8.104", "patch"), "2.8.105")
+        self.assertEqual(RELEASE_ALL.next_version("2.8.104", "minor"), "2.9.0")
+        self.assertEqual(RELEASE_ALL.next_version("2.8.104", "major"), "3.0.0")
         with self.assertRaises(ValueError):
             RELEASE_ALL.next_patch_version("2.8")
+        with self.assertRaises(ValueError):
+            RELEASE_ALL.next_version("2.8.104", "huge")
+
+    def test_prune_releases_keeps_3_major_and_7_minor_plus_protected(self):
+        majors = ["3.0.0", "2.9.0", "2.8.0", "2.7.0"]
+        minors = [f"2.8.{p}" for p in (104, 102, 101, 100, 99, 98, 97, 96, 95)]
+        releases = []
+        for v in majors + minors:
+            releases.append({"id": len(releases) + 1, "tag_name": f"v{v}", "draft": False, "assets": []})
+        releases.append({"id": 999, "tag_name": "v2.8.63-unsigned-windows", "draft": True, "assets": []})
+        keep_rels, del_rels, kept_vers = PRUNE_RELEASES.plan_release_cleanup(
+            releases, keep_major=3, keep_minor=7, protected_versions={"2.7.0"}
+        )
+        # 3 newest majors (3.0.0, 2.9.0, 2.8.0) + protected (2.7.0) + 7 newest minors (104..97)
+        self.assertIn("3.0.0", kept_vers)
+        self.assertIn("2.9.0", kept_vers)
+        self.assertIn("2.8.0", kept_vers)
+        self.assertIn("2.7.0", kept_vers)
+        self.assertIn("2.8.97", kept_vers)
+        self.assertNotIn("2.8.96", kept_vers)
+        self.assertNotIn("2.8.95", kept_vers)
+        del_tags = {r["tag_name"] for r in del_rels}
+        self.assertEqual(del_tags, {"v2.8.96", "v2.8.95", "v2.8.63-unsigned-windows"})
+        self.assertEqual(len(keep_rels), 11)
+
+        keep_tags, del_tags_only = PRUNE_RELEASES.plan_tag_cleanup(
+            ["v3.0.0", "v2.8.96", "cli-v2.8.94", "cli-v2.8.10", "archive-gh-pages-2026-11-12"],
+            kept_desktop_versions={"3.0.0"},
+            kept_cli_versions={"2.8.94"},
+            delete_non_semver_tags={"archive-gh-pages-2026-11-12"},
+        )
+        self.assertEqual(set(keep_tags), {"v3.0.0", "cli-v2.8.94"})
+        self.assertEqual(set(del_tags_only), {"v2.8.96", "cli-v2.8.10", "archive-gh-pages-2026-11-12"})
 
     def test_bump_and_website_sync_pass_check_versions_published(self):
         with tempfile.TemporaryDirectory() as tmp:

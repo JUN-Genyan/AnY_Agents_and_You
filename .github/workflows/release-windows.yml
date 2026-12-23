@@ -214,6 +214,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: any-${{ steps.meta.outputs.version }}-windows
+          retention-days: 7
           path: |
             dist/${{ steps.meta.outputs.installer }}
             dist/AnY-${{ steps.meta.outputs.version }}-win-x64.msix

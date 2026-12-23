@@ -11,5 +11,13 @@ AnY **桌面端更新** 与 **CLI 端更新** 完全分离：
 
 ## 发布新版本
 
+- **大小版本规则**：
+  - **小改（patch）**：`X.Y.Z`（`Z > 0`），日常修复与小功能迭代（如 `2.8.104` → `2.8.105`）。
+  - **大改（minor / major）**：`X.Y.0` 或 `X.0.0`，阶段性功能升级或架构变更（如 `2.8.104` → `2.9.0` / `3.0.0`）。
+  - `packaging/release_all.py` 支持 `--bump patch|minor|major`（也可直接传 `--version` / `--cli-version`）。
+- **发行保留策略（3 大 7 小）**：
+  - GitHub Releases 与远端标签默认只保留**最近 3 个大改版本（`X.Y.0`）**和**最近 7 个小改版本（`X.Y.Z`，`Z > 0`）**，并始终保护官网 `website/update.json` 与 `website/cli-release.json` 当前指向的版本。
+  - GitHub Actions 构建产物（`upload-artifact`）统一配置 `retention-days: 7`，防止仓库产物无限堆积。
+  - 可先预览再执行清理：`python packaging/prune_releases.py`（加 `--apply` 实际删除，`--delete-artifacts` 一并清理 Actions 构建产物）。
 - **发布桌面端**：同时更新 `bridge/version.py`（`VERSION`）、`pyproject.toml`、`desktop_electron/package.json`、`desktop_electron/package-lock.json` 与 `packaging/any-desktop.iss`。用 `build_exe.ps1`、`build_electron.ps1` 构建核心和桌面入口并编译安装器；运行 `python packaging/make_update_manifest.py --notes "更新内容"`，连同安装包与 `website/update.json` 发布。
 - **发布 CLI 端**：更新 `bridge/version.py` 的 `CLI_VERSION`，运行 `python packaging/make_cli_manifest.py --notes "CLI 更新内容"` 更新 `website/cli-release.json`（可按需打 `cli-v<CLI_VERSION>` 标签）；Pages 构建会独立生成 `_site/cli/current.json` 与源码归档包，无需触发桌面端重打包。
