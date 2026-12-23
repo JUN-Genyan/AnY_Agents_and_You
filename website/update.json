@@ -1,28 +1,28 @@
 {
   "app": "AnY",
-  "version": "2.8.102",
-  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.102.exe",
-  "sha256": "67a51c2b90451c9dcc66fff632e9ef55e3e2ed9defd1bf1ffd66c0303ed30320",
-  "size": 158396661,
-  "notes": "合并 2.8.101 发布线清理改动并修复跨设备活跃会话列表（active_sessions）类型处理，解决有活跃跨设备会话时终端 /settings、/workspace、any host status 崩溃及桌面端显示异常问题；全平台（Windows 安装版/便携版/热更包/Microsoft Store MSIX 认证、macOS 双架构、成员连接端、MCP 与 CLI 2.8.92）同步发布。",
-  "windows_release": "v2.8.102-unsigned-windows",
-  "companion_version": "2.8.102",
-  "macos_version": "2.8.102",
-  "macos_release": "v2.8.102-macos-electron",
+  "version": "2.8.104",
+  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.104.exe",
+  "sha256": "095c77d0de84dbe1abdf052d67c7f43eb78dc75f59bd87c1b8238000adcae11d",
+  "size": 158422832,
+  "notes": "CLI 终端视觉焕新（暖糖轻盈圆角风格与默认透明背景）、新增带实时预览的详细外观配置中心（/appearance、/theme），并修复 Linux ANSI 选中对比度及设置页首屏加载竞态。",
+  "windows_release": "v2.8.104-unsigned-windows",
+  "companion_version": "2.8.104",
+  "macos_version": "2.8.104",
+  "macos_release": "v2.8.104-macos-electron",
   "runtime_abi": 6,
   "portable": {
-    "version": "2.8.102",
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.102.exe",
-    "sha256": "ad17b7d3bfd2070448d63d62064f5308c42ceb44b5cce1ba044fc43288599ecb",
-    "size": 16627391
+    "version": "2.8.104",
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.104.exe",
+    "sha256": "e4c2a64a2f5bf823f72dbbc09701add3afbd3ffb92196c1d5f584686f5bd7b0d",
+    "size": 16641251
   },
   "bundle": {
-    "version": "2.8.102",
+    "version": "2.8.104",
     "api_revision": 3,
     "runtime_abi": 6,
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.102.zip",
-    "sha256": "768ccc82cf92ad1075431ff30574f8dbd81a9bf68a0061e948aa3e813387d449",
-    "size": 1972060,
-    "notes": "适用于 ABI 6。终端可通过 any update 更新到 CLI 2.8.92。"
+    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.104.zip",
+    "sha256": "92543f14127d78dcf688c2fb44e9eac3eb7dce0d2c84b5bb05d44ffb2eba9d86",
+    "size": 1998617,
+    "notes": "适用于 ABI 6。终端可通过 any update 更新到 CLI 2.8.94。"
   }
 }

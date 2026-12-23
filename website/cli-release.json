@@ -1,5 +1,5 @@
 {
   "app": "AnY-CLI",
-  "version": "2.8.92",
-  "notes": "修复有活跃跨设备会话时 active_sessions 列表导致 /settings、/workspace、any host status 报错与计数显示异常的问题，并合并发布线最新改动。"
+  "version": "2.8.94",
+  "notes": "CLI 终端视觉焕新（暖糖轻盈圆角风格与默认透明背景）、新增带实时预览的详细外观配置中心（/appearance、/theme），并修复 Linux ANSI 选中对比度及设置页首屏加载竞态。"
 }
