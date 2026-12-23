@@ -117,7 +117,8 @@ COMMANDS = {
     "find": Command("在当前会话中搜索消息", "关键词"),
     "session-reset": Command("重置成员底层上下文会话", "[成员]", optional=True),
     "endpoint": Command("切换成员执行端（cli / desktop）", "[成员 cli|desktop]", optional=True),
-    "theme": Command("切换终端主题（dark / light / ansi）", "[dark|light|ansi]", optional=True),
+    "theme": Command("配置外观与主题预设", "[cozy|light|sky|clay|midnight|ansi]", optional=True),
+    "appearance": Command("打开详细外观配置（圆角/透明底/配色/图标/密度）", "[reset|border|transparent|accent]", optional=True),
     "account": Command("账号、主机授权与云登录设备"),
     "settings": Command("查看或修改本机应用设置", "[list|get 字段|set 字段 值]", optional=True),
     "hosts": Command("选择并切换主机，成功后设为默认（F6）", "[别名|local]", optional=True),
@@ -192,6 +193,8 @@ COMMAND_ALIASES = {
     "重置会话": "session-reset",
     "执行端": "endpoint",
     "主题": "theme",
+    "外观": "appearance",
+    "配色": "appearance",
     "账号": "account",
     "设备": "device",
     "网络": "network",
@@ -237,7 +240,7 @@ class Completion:
 
 
 HOME_TOOLS = ("update", "account", "device", "workspace", "network", "settings", "hosts", "rooms", "refresh", "join", "agents", "contact-add", "contacts", "friends",
-              "scan", "connect", "theme", "trash", "login", "logout")
+              "scan", "connect", "theme", "appearance", "trash", "login", "logout")
 HOME_COMMANDS = ("new", "resume", "project", *HOME_TOOLS, "help", "quit")
 FREQUENT = ("new", "resume", "model", "mode", "board", "todo", "invite", "debate", "help")
 

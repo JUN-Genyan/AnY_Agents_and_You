@@ -297,7 +297,11 @@ class InteractiveTuiModalsTests(unittest.TestCase):
                     await self.wait_for(pilot, lambda: mock_install.called)
 
         with patch.dict(os.environ, ANY_NO_SPLASH="1"):
-            asyncio.run(run())
+            import tempfile
+        with tempfile.TemporaryDirectory() as tmp_home:
+            with patch.dict(os.environ, {"ANY_CLI_HOME": tmp_home}, clear=False):
+                os.environ.pop("ANY_CLI_THEME", None)
+                asyncio.run(run())
 
     def test_batch2_and_batch3_interactive_modals(self):
         from bridge.terminal import AnYTerminal
@@ -424,7 +428,11 @@ class InteractiveTuiModalsTests(unittest.TestCase):
                 await pilot.press("escape")
 
         with patch.dict(os.environ, ANY_NO_SPLASH="1"):
-            asyncio.run(run())
+            import tempfile
+        with tempfile.TemporaryDirectory() as tmp_home:
+            with patch.dict(os.environ, {"ANY_CLI_HOME": tmp_home}, clear=False):
+                os.environ.pop("ANY_CLI_THEME", None)
+                asyncio.run(run())
 
 
 if __name__ == "__main__":

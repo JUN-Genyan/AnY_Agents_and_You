@@ -65,7 +65,7 @@ class HomeResult(ModalScreen):
     DEFAULT_CSS = """
     HomeResult { align: center middle; }
     #result-panel { width: 82; max-width: 94%; height: auto; max-height: 88%;
-                    background: $surface; border: solid $panel; padding: 1 2; }
+                    background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
     #result-scroll { height: auto; max-height: 60vh; margin: 1 0; }
     #result-hint { color: $text-muted; }
     """
@@ -90,8 +90,8 @@ class ContactForm(ModalScreen):
     BINDINGS = [("escape", "back")]
     DEFAULT_CSS = """
     ContactForm { align: center middle; }
-    #contact-panel { width: 64; max-width: 96%; height: auto; background: $surface;
-                     border: solid $panel; padding: 1 2; }
+    #contact-panel { width: 64; max-width: 96%; height: auto; background: $any-modal-bg;
+                     border: $any-border $any-border-color; padding: 1 2; }
     #contact-type { border: none; height: 4; margin: 1 0; }
     #contact-name { margin: 1 0; }
     #contact-hint { color: $text-muted; }
@@ -175,8 +175,8 @@ class BoardSettings(ModalScreen):
     DEFAULT_CSS = """
     BoardSettings { align: center middle; }
     #board-settings { width: 56; max-width: 96%; height: 20; max-height: 95%;
-                      padding: 1 2; background: $surface; }
-    #board-fields { height: 1fr; margin: 1 0; background: $surface; border: none; }
+                      padding: 1 2; background: $any-modal-bg; border: $any-border $any-border-color; }
+    #board-fields { height: 1fr; margin: 1 0; background: $any-modal-bg; border: none; }
     #board-fields:focus { border: none; }
     """
 
@@ -749,7 +749,7 @@ class HostPicker(ModalScreen):
     DEFAULT_CSS = """
     HostPicker { align: center middle; }
     #host-picker { width: 82; max-width: 96%; height: 22; max-height: 96%;
-                   border: round #9f7523; background: $surface; padding: 0 1; }
+                   border: $any-border $any-border-color; background: $any-modal-bg; padding: 0 1; }
     #host-options { height: 1fr; }
     #host-link { height: 3; }
     #host-actions { height: auto; margin: 1 0 0 0; }
@@ -1020,7 +1020,7 @@ class GuestRoom(ModalScreen):
     BINDINGS = [("escape", "back", "返回")]
     DEFAULT_CSS = """
     GuestRoom { align: center middle; }
-    #guest-room { width: 94%; height: 92%; border: round $primary; padding: 0 1; background: $surface; }
+    #guest-room { width: 94%; height: 92%; border: $any-border $any-border-focus; padding: 0 1; background: $any-modal-bg; }
     #guest-options { height: auto; max-height: 5; }
     #guest-feed { height: 1fr; }
     """

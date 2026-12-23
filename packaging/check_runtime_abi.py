@@ -22,6 +22,7 @@ _EXTRA_STDLIB = frozenset({
 })
 _CLI_ONLY_FILES = frozenset({
     "terminal.py",
+    "terminal_appearance.py",
     "terminal_commands.py",
     "terminal_device_center.py",
     "terminal_modals.py",

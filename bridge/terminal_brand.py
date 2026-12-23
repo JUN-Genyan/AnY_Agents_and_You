@@ -12,59 +12,59 @@ from textual.filter import LineFilter
 from textual.app import ComposeResult
 from textual.containers import Center, Vertical
 from textual.screen import Screen
-from textual.theme import Theme
 from textual.widgets import Static
+
+from .terminal_appearance import (
+    AppearanceConfig,
+    PRESETS,
+    build_theme,
+    default_appearance,
+    resolve_palette,
+)
 
 logger = logging.getLogger(__name__)
 
-INK = "#0b0e13"
-PAPER = "#e6eef6"
-SILVER = "#b7d0dc"
-GOLD = "#e4a832"
-CORAL = "#ff977a"
-RED = "#ff7a85"
-MINT = "#88d3b8"
-MUTED_TEXT = "#a6b6c7"
-AGENT_FALLBACKS = ("#8ebdf4", "#e995b4", "#9ac986", "#c8b6ff", MINT)
-GOLD_HI = "#faf1c4"
-GOLD_DEEP = "#bc7e14"
-CHROME_HI = "#e6eef6"
-CHROME_LO = "#8e9bab"
-RAISED = "#12171f"
+_COZY = PRESETS["any"]
+INK = _COZY.background
+PAPER = _COZY.foreground
+SILVER = _COZY.secondary
+GOLD = _COZY.primary
+CORAL = _COZY.coral
+RED = _COZY.error
+MINT = _COZY.success
+MUTED_TEXT = _COZY.muted
+AGENT_FALLBACKS = _COZY.agent_fallbacks
+GOLD_HI = "#fff0d4"
+GOLD_DEEP = "#d97543"
+CHROME_HI = _COZY.foreground
+CHROME_LO = _COZY.muted
+RAISED = _COZY.surface
 
-TERMINAL_THEME = Theme(
-    name="any", primary=SILVER, accent=SILVER, success=MINT,
-    warning=CORAL, error=RED, foreground=PAPER,
-    background=INK, surface=RAISED, panel="#283442",
-)
-TERMINAL_LIGHT_THEME = Theme(
-    name="any-light", primary="#1d1c1a", accent="#8f6505", success="#2c6e49",
-    warning="#9a5b13", error="#c24e3a", foreground="#1d1c1a",
-    background="#ffffff", surface="#f4f3f0", panel="#dcdad3", dark=False,
-)
-TERMINAL_ANSI_THEME = Theme(
-    name="any-ansi", primary="ansi_cyan", accent="ansi_yellow", success="ansi_green",
-    warning="ansi_yellow", error="ansi_red", foreground="ansi_default",
-    background="ansi_default", surface="ansi_default", panel="ansi_bright_black",
-)
+TERMINAL_THEME = build_theme(AppearanceConfig(preset="any"), name="any")
+TERMINAL_LIGHT_THEME = build_theme(AppearanceConfig(preset="any-light"), name="any-light")
+TERMINAL_ANSI_THEME = build_theme(AppearanceConfig(preset="any-ansi"), name="any-ansi")
 
 # RichLog keeps rendered segments across theme changes. Translate their brand
 # colors at paint time so that history, live output and the sidebar switch together.
 _LIGHT_COLORS = {
-    PAPER: "#1d2835", SILVER: "#24546a", GOLD: "#795000", CORAL: "#913715",
-    RED: "#a42731", MINT: "#136046", MUTED_TEXT: "#455565",
+    PAPER: "#2b241e", SILVER: "#257a6c", GOLD: "#a86212", CORAL: "#c24e3a",
+    RED: "#b83b4b", MINT: "#227966", MUTED_TEXT: "#6e6155",
+    "#e6eef6": "#1d2835", "#b7d0dc": "#24546a", "#e4a832": "#795000",
+    "#ff977a": "#913715", "#ff7a85": "#a42731", "#88d3b8": "#136046",
+    "#a6b6c7": "#455565",
 }
 
 
 @lru_cache(maxsize=1024)
 def _light_style(style, background):
-    bg = style.bgcolor.get_truecolor() if style.bgcolor else background
-    if bg.hex == RAISED:
-        style += Style(bgcolor="#eaf0f4")
-    elif sum(bg) < 510:
+    has_explicit_bg = bool(style.bgcolor and not style.bgcolor.is_default)
+    bg = style.bgcolor.get_truecolor() if has_explicit_bg else background
+    if has_explicit_bg and bg.hex in (RAISED, "#12171f"):
+        style += Style(bgcolor="#efe7db")
+    elif has_explicit_bg and sum(bg) < 510:
         # Keep dark code blocks, reverse badges and the splash artwork intact.
         return style
-    if style.color:
+    if style.color and not style.color.is_default:
         rgb = style.color.get_truecolor()
         color = _LIGHT_COLORS.get(rgb.hex)
         if not color and (rgb.red * 299 + rgb.green * 587 + rgb.blue * 114) > 90000:
@@ -238,7 +238,12 @@ class WelcomeMark(Static):
         if getattr(app, "no_color", False):
             self.update(Text("AnY", style="bold"))
         elif self.compact:
-            self.update(Text.assemble(("A", f"bold {GOLD}"), ("n", MUTED_TEXT), ("Y", f"bold {CHROME_HI}")))
+            pal = getattr(app, "palette", None) or resolve_palette(default_appearance())
+            self.update(Text.assemble(
+                ("A", f"bold {pal.primary}"),
+                ("n", pal.muted),
+                ("Y", f"bold {pal.paper}"),
+            ))
         else:
             self.update(logo_art(18, 8))
 
@@ -306,6 +311,9 @@ class Splash(Screen):
 
 def splash_enabled(app):
     if os.environ.get("ANY_NO_SPLASH") or os.environ.get("ANY_SPLASH") == "0":
+        return False
+    cfg = getattr(app, "appearance", None)
+    if cfg is not None and (not cfg.splash or cfg.motion == "none"):
         return False
     if getattr(app, "no_color", False) or app.animation_level == "none":
         return False

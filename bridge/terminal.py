@@ -39,6 +39,17 @@ from .cli import (
     target_label,
 )
 from .terminal_account import ACCOUNT_LABELS, AccountScreen, account_label, account_state
+from .terminal_appearance import (
+    AppearanceConfig,
+    PRESETS,
+    appearance_classes,
+    default_theme_variables,
+    read_appearance,
+    register_all_themes,
+    resolve_glyphs,
+    resolve_palette,
+    save_appearance,
+)
 from .terminal_brand import (
     AGENT_FALLBACKS,
     CORAL,
@@ -160,6 +171,7 @@ class AnYTerminal(App):
     show_status = terminal_commands.show_status
     _sync_quote_bar = terminal_commands._sync_quote_bar
     _switch_theme = terminal_commands._switch_theme
+    _configure_appearance = terminal_commands._configure_appearance
     _run_find = terminal_commands._run_find
     _run_copy = terminal_commands._run_copy
     _set_reply = terminal_commands._set_reply
@@ -212,101 +224,148 @@ class AnYTerminal(App):
         Binding("f7", "approve_pending", show=False), Binding("f8", "reject_pending", show=False),
     ]
     CSS = """
-    #layout { height: 1fr; }
-    #navigation { display: none; width: 100%; max-width: 94; padding: 1 3; }
+    Screen { background: $any-screen-bg; }
+    OptionList > .option-list--option-highlighted,
+    OptionList:focus > .option-list--option-highlighted {
+        background: $any-select-bg;
+        color: $any-select-fg;
+        text-style: $any-select-style;
+    }
+    #layout { height: 1fr; background: $any-screen-bg; }
+    #navigation { display: none; width: 100%; max-width: 96; padding: 1 3; background: $any-screen-bg; }
+    App.-density-balanced #navigation { padding: 1 2; }
+    App.-density-compact #navigation { padding: 0 1; }
     #layout.home { align-horizontal: center; }
     #layout.home #navigation { display: block; }
     #layout.home #chat, #layout.home #details-pane { display: none; }
     #layout.compact #navigation { padding: 0 1; }
     #masthead { height: auto; margin: 1 0; }
+    App.-density-compact #masthead { margin: 0 0 1 0; }
     #welcome { width: auto; height: 1; padding: 0 2 0 1; }
     #masthead-info { width: 1fr; height: 1; color: $text-muted; text-overflow: ellipsis; }
     #home-search { display: none; }
-    #home-search, #home-search:focus { border: none; border-left: thick $accent;
-        background: $surface; padding: 1 2; height: 3; }
+    #home-search, #home-search:focus { border: $any-border $any-border-focus;
+        background: $any-input-bg; padding: 0 1; height: 3; }
+    App.-input-underline #home-search, App.-input-underline #home-search:focus {
+        border: none; border-top: hkey $any-border-color; border-bottom: hkey $any-border-focus;
+        padding: 0 1; height: 3; }
+    App.-input-bar #home-search, App.-input-bar #home-search:focus {
+        border: none; border-left: thick $any-border-focus; padding: 1 2; height: 3; }
     #projects-heading { height: 1; width: 1fr; }
     #project-actions { height: 1; margin: 1 0; }
-    #rooms, #rooms:focus { height: 1fr; border: none; padding: 0; background: $background;
+    App.-density-compact #project-actions { margin: 0; }
+    #rooms, #rooms:focus { height: 1fr; border: none; padding: 0; background: $any-list-bg;
         background-tint: transparent; scrollbar-size-vertical: 1; }
     #rooms > .option-list--option-disabled { color: $text-muted; text-style: bold; }
     #rooms > .option-list--option-highlighted, #completion > .option-list--option-highlighted {
-        background: $primary 18%; color: $text; text-style: bold; }
+        background: $any-select-bg; color: $any-select-fg; text-style: $any-select-style; }
     #layout.wide #rooms > .option-list--option-disabled { padding: 1 1 0 1; }
+    App.-density-compact #layout.wide #rooms > .option-list--option-disabled { padding: 0 1; }
     #home-tools { height: 1; padding: 0 1; color: $text-muted; text-overflow: ellipsis; }
     #home-tools.hidden, #layout.compact #home-tools { display: none; }
     #home-help { height: 1; padding: 0 1; color: $text-muted; text-overflow: ellipsis; }
-    #chat { width: 1fr; min-width: 10; }
-    #transcript { height: 1fr; min-height: 2; padding: 1 2 0 2; background: $background; overflow-x: hidden; scrollbar-size-vertical: 1; }
-    #details-pane { display: none; width: 38%; min-width: 39; max-width: 54; background: $surface; border-left: solid $panel; }
+    #chat { width: 1fr; min-width: 10; background: $any-screen-bg; }
+    #transcript { height: 1fr; min-height: 2; padding: 1 2 0 2; background: $any-screen-bg; overflow-x: hidden; scrollbar-size-vertical: 1; }
+    App.-density-compact #transcript { padding: 0 1; }
+    #details-pane { display: none; width: 38%; min-width: 39; max-width: 54; background: $any-surface; border-left: solid $any-border-color; }
+    App.-border-none #details-pane { border-left: none; }
     #layout.expanded #details-pane { display: block; }
     #layout.expanded.narrow #chat { display: none; }
     #layout.expanded.narrow #details-pane { width: 1fr; min-width: 0; max-width: 100%; border: none; }
     #details { padding: 1 1 1 2; }
-    #board-scroll, #board-scroll:focus { border: none; scrollbar-size-vertical: 1; }
+    #board-scroll, #board-scroll:focus { border: none; scrollbar-size-vertical: 1; background: $any-surface; }
     #board-help { height: 1; color: $text-muted; padding: 0 1; }
 
     .heading { color: $text; padding: 0 1; height: 1; text-style: bold; }
     #chat-heading, #details-heading, #roster-bar { height: 1; }
-    #chat-heading, #details-heading { margin: 0; padding: 0 1; background: $background; }
-    #details-heading { background: $surface; }
+    #chat-heading, #details-heading { margin: 0; padding: 0 1; background: $any-screen-bg; }
+    #details-heading { background: $any-surface; }
     #chat-heading, #details-heading { margin-top: 1; }
-    #layout.compact #chat-heading, #layout.compact #details-heading { margin-top: 0; }
+    #layout.compact #chat-heading, #layout.compact #details-heading,
+    App.-density-compact #chat-heading, App.-density-compact #details-heading { margin-top: 0; }
     #title, #details-label { width: 1fr; height: 1; text-overflow: ellipsis; }
-    #meeting-mode { width: auto; height: 1; padding: 0; background: $background; }
-    #roster-bar { height: 1; padding: 0 1; background: $background; }
+    #meeting-mode { width: auto; height: 1; padding: 0; background: $any-screen-bg; }
+    #roster-bar { height: 1; padding: 0 1; background: $any-screen-bg; }
     #roster-scroll { width: 1fr; height: 1; overflow-x: auto; scrollbar-size-horizontal: 0; }
     #roster { width: auto; height: 1; }
-    #debate-bar { display: none; height: auto; padding: 0 1; background: $surface; border-bottom: solid $panel; }
+    #debate-bar { display: none; height: auto; padding: 0 1; background: $any-surface; border-bottom: solid $any-border-color; }
     #debate-bar-head { height: 1; }
     #debate-bar-summary { width: 1fr; height: 1; text-overflow: ellipsis; color: $text; }
     #debate-bar-body { display: none; height: auto; max-height: 8; overflow-y: auto; padding: 0 1 1 1; color: $text-muted; }
     #debate-bar.expanded #debate-bar-body { display: block; }
-    .link-button { width: auto; min-width: 0; height: 1; padding: 0 1; }
+    .link-button {
+        width: auto; min-width: 0; height: 1; padding: 0 1; margin-left: 1;
+        border: none; background: $any-btn-bg; color: $any-btn-fg; text-style: none;
+    }
+    .link-button:hover, .link-button:focus {
+        background: $any-btn-hover-bg; color: $any-btn-hover-fg; text-style: $any-btn-hover-style;
+    }
+    #back-projects { margin-left: 0; margin-right: 1; }
     #status, #activity { padding: 0 2; height: auto; color: $text-muted; }
-    #status { max-height: 1; text-overflow: ellipsis; background: $background; color: $text-muted; }
-    #terminal-footer { height: 1; }
+    #status { max-height: 1; text-overflow: ellipsis; background: $any-screen-bg; color: $text-muted; }
+    #terminal-footer { height: 1; background: $any-screen-bg; }
     #status { width: 1fr; }
     #terminal-account { dock: right; }
     #activity { max-height: 4; }
-    #approval-bar { display: none; height: auto; padding: 0 2; background: $surface; border-top: solid #d97557; align-vertical: middle; }
-    #approval-text { width: 1fr; height: auto; color: #f6b39b; }
+    #approval-bar { display: none; height: auto; padding: 0 2; background: $any-surface; border-top: solid $any-approval-border; align-vertical: middle; }
+    #approval-text { width: 1fr; height: auto; color: $any-approval-fg; }
     #approval-allow, #approval-deny { min-width: 8; height: 1; margin-left: 1; }
-    #live-preview { display: none; height: auto; max-height: 8; padding: 0 2; background: $surface; border-top: solid $panel; color: $text; }
-    #quote-bar { display: none; height: auto; padding: 0 2; background: $surface; color: $text-muted; border-top: solid $panel; }
+    #live-preview { display: none; height: auto; max-height: 8; padding: 0 2; background: $any-surface; border-top: solid $any-border-color; color: $text; }
+    #quote-bar { display: none; height: auto; padding: 0 2; background: $any-surface; color: $text-muted; border-top: solid $any-border-color; }
     #new-members { height: auto; max-height: 6; margin-bottom: 1; }
-    #composer { height: auto; padding: 0 1; }
-    #message, #message:focus { height: 3; border: none; border-left: thick $panel;
-        background: $surface; padding: 1 2; }
-    #message:focus { border-left: thick $accent; }
-    #completion { display: none; width: 100%; padding: 1; background: $surface;
-        border: none; margin-bottom: 1; scrollbar-size-vertical: 1; }
+    #composer { height: auto; padding: 0 1; background: $any-screen-bg; }
+    #message, #message:focus {
+        height: 3; border: $any-border $any-border-color;
+        background: $any-input-bg; padding: 0 1;
+    }
+    #message:focus { border: $any-border $any-border-focus; }
+    App.-border-none #message, App.-border-none #message:focus {
+        border: none; border-top: hkey $any-border-color; border-bottom: hkey $any-border-focus; padding: 0 1;
+    }
+    App.-input-underline #message {
+        border: none; border-top: hkey $any-border-color; border-bottom: hkey $any-border-color; padding: 0 1;
+    }
+    App.-input-underline #message:focus {
+        border: none; border-top: hkey $any-border-color; border-bottom: hkey $any-border-focus; padding: 0 1;
+    }
+    App.-input-bar #message {
+        border: none; border-left: thick $any-border-color; padding: 1 2;
+    }
+    App.-input-bar #message:focus {
+        border: none; border-left: thick $any-border-focus; padding: 1 2;
+    }
+    #completion { display: none; width: 100%; padding: 0 1; background: $any-surface;
+        border: $any-border $any-border-color; margin-bottom: 1; scrollbar-size-vertical: 1; }
     #prompt-hint { padding: 0 1; height: 1; color: $text-muted; text-overflow: ellipsis; }
     HelpModal, ConfirmModal, CreateForm, SessionPicker, DebateForm, DebateResumeForm, WorkspaceTrustModal { align: center middle; }
-    #help-box { width: 78; max-width: 96%; height: 28; max-height: 92%; border: solid $panel; background: $surface; padding: 1 2; }
+    #help-box { width: 78; max-width: 96%; height: 28; max-height: 92%; border: $any-border $any-border-color; background: $any-modal-bg; padding: 1 2; }
     #help-body { margin: 1 0; height: auto; }
-    #confirm-box { width: 64; max-width: 95%; height: auto; max-height: 85%; border: solid $panel; background: $surface; padding: 1 2; }
+    #confirm-box { width: 64; max-width: 95%; height: auto; max-height: 85%; border: $any-border $any-border-color; background: $any-modal-bg; padding: 1 2; }
     #confirm-body { margin: 1 0; height: auto; max-height: 16; overflow-y: auto; }
     #confirm-actions { height: auto; }
-    #session-picker { width: 72; max-width: 95%; height: 18; max-height: 90%; border: solid $panel; background: $surface; }
+    #session-picker { width: 72; max-width: 95%; height: 18; max-height: 90%; border: $any-border $any-border-color; background: $any-modal-bg; padding: 1 2; }
     ModelPicker { align: center middle; }
-    #model-picker { width: 66; max-width: 95%; height: auto; max-height: 88%; border: solid $panel; background: $surface; padding: 1 1 0 1; }
+    #model-picker { width: 66; max-width: 95%; height: auto; max-height: 88%; border: $any-border $any-border-color; background: $any-modal-bg; padding: 1 2 0 2; }
     #mp-sub { height: 1; padding: 0 1; color: $text-muted; }
-    #mp-options { height: auto; max-height: 14; border: none; margin-top: 1; }
+    #mp-options { height: auto; max-height: 14; border: none; margin-top: 1; background: $any-modal-bg; }
     #mp-hint { height: 1; padding: 0 1; color: $text-muted; }
-    #session-results { height: 1fr; border: none; }
-    #new-form { width: 66; max-width: 95%; height: auto; max-height: 96%; border: solid $panel; background: $surface; padding: 1 2; }
+    #session-results { height: 1fr; border: none; background: $any-modal-bg; }
+    #new-form { width: 66; max-width: 95%; height: auto; max-height: 96%; border: $any-border $any-border-color; background: $any-modal-bg; padding: 1 2; }
     #new-actions { height: auto; }
-    #debate-form, #debate-resume-form { width: 64; max-width: 95%; height: auto; max-height: 96%; border: solid $panel; background: $surface; padding: 1; }
+    #debate-form, #debate-resume-form { width: 64; max-width: 95%; height: auto; max-height: 96%; border: $any-border $any-border-color; background: $any-modal-bg; padding: 1 2; }
     #debate-rounds { height: 4; }
     #debate-members, #debate-resume-members { height: auto; max-height: 9; }
     #debate-actions, #debate-resume-actions { height: 3; }
-    Splash { background: #0b0e13; }
+    Splash { background: $any-screen-bg; }
     #splash-center { width: 100%; height: 100%; align: center middle; }
     #splash-box { width: auto; height: auto; }
     #splash-art { width: auto; height: auto; }
     #splash-word { width: 34; height: 1; margin-top: 1; text-align: center; }
     #splash-tag { width: 34; height: 1; text-align: center; }
     """
+
+    def get_theme_variable_defaults(self) -> dict[str, str]:
+        return default_theme_variables()
 
     def get_line_filters(self):
         filters = super().get_line_filters()
@@ -316,12 +375,13 @@ class AnYTerminal(App):
 
     def __init__(self, client, room=None, *, remote_host_ref=""):
         super().__init__()
-        self.register_theme(TERMINAL_THEME)
-        self.register_theme(TERMINAL_LIGHT_THEME)
-        self.register_theme(TERMINAL_ANSI_THEME)
-        theme_pref = (os.environ.get("ANY_CLI_THEME") or "").strip().lower()
-        theme_map = {"dark": "any", "light": "any-light", "ansi": "any-ansi"}
-        self.theme = theme_map.get(theme_pref, TERMINAL_THEME.name)
+        self.appearance: AppearanceConfig = read_appearance()
+        self.palette = resolve_palette(self.appearance)
+        self.glyphs = resolve_glyphs(self.appearance)
+        self._applying_appearance = False
+        register_all_themes(self, self.appearance)
+        self.theme = self.appearance.preset
+        self.update_classes(appearance_classes(self.appearance), update=False)
         self.client = client
         self.local_port = client.port if not getattr(client, "base", "") else 8765
         self.switching_host = False
@@ -370,6 +430,55 @@ class AnYTerminal(App):
         self.updating_cli = False
         self._debate_bar_open: dict[str, bool] = {}
 
+    def _refresh_appearance_views(self) -> None:
+        if not self.is_running:
+            return
+        with suppress(Exception):
+            self.query_one("#welcome", WelcomeMark).redraw()
+        with suppress(Exception):
+            if self.rooms or self.projects or self.workspace_hosts:
+                self.render_rooms({"rooms": self.rooms, "projects": self.projects}, force=True)
+        with suppress(Exception):
+            if self.state and self.room is not None:
+                self.render_state(self.state)
+        with suppress(Exception):
+            if self._transcript_items:
+                self._rebuild_transcript(restyle=True)
+
+    def apply_appearance(self, config: AppearanceConfig, *, persist: bool = True) -> None:
+        self._applying_appearance = True
+        try:
+            self.appearance = config
+            self.palette = resolve_palette(config)
+            self.glyphs = resolve_glyphs(config)
+            if persist:
+                try:
+                    save_appearance(config)
+                except OSError as exc:
+                    self.notify(f"外观已应用但无法写入配置 · {exc}", severity="warning", markup=False)
+            register_all_themes(self, config)
+            self.update_classes(appearance_classes(config), update=False)
+            if self.theme != config.preset:
+                self.theme = config.preset
+            else:
+                self.refresh_css(animate=False)
+            self._refresh_appearance_views()
+        finally:
+            self._applying_appearance = False
+
+    def watch_theme(self, theme_name: str) -> None:
+        if getattr(self, "_applying_appearance", False):
+            return
+        if not hasattr(self, "appearance"):
+            return
+        if theme_name in PRESETS and self.appearance.preset != theme_name:
+            from dataclasses import replace as _dc_replace
+            self.appearance = _dc_replace(self.appearance, preset=theme_name)
+            self.palette = resolve_palette(self.appearance)
+            self.glyphs = resolve_glyphs(self.appearance)
+            self.update_classes(appearance_classes(self.appearance), update=False)
+            self._refresh_appearance_views()
+
     @property
     def composer(self):
         return self.query_one(Composer)
@@ -386,7 +495,7 @@ class AnYTerminal(App):
                     yield Button("刷新 F5", id="home-refresh", compact=True, classes="link-button")
                     yield Button("新建会话 Ctrl+N", id="home-new", compact=True, classes="link-button")
                     yield Button("新建项目", id="home-project", compact=True, classes="link-button")
-                yield Static("/update 更新    /contact-add 添加联系人    /settings 设置    /network 网络",
+                yield Static("/theme 外观    /settings 设置    /contact-add 联系人    /network 网络    /update 更新",
                              id="home-tools")
                 yield OptionList(id="rooms", compact=True)
                 yield Static("↑↓ 选择    Enter 打开    F5 刷新    / 命令    F4 账号    F6 主机    F1 帮助", id="home-help")

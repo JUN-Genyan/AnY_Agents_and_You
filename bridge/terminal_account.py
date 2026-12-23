@@ -60,7 +60,7 @@ class DeviceVerificationScreen(ModalScreen):
     DeviceVerificationScreen { align: center middle; }
     DeviceVerificationScreen > Vertical {
         width: 56; max-width: 94%; height: auto; padding: 1 2;
-        background: $surface; border: solid $panel;
+        background: $any-modal-bg; border: $any-border $any-border-color;
     }
     DeviceVerificationScreen Horizontal { height: auto; }
     """
@@ -93,23 +93,27 @@ class AccountScreen(ModalScreen):
     DEFAULT_CSS = """
     AccountScreen { align: center middle; }
     #account-dialog { width: 70; max-width: 96%; height: auto; max-height: 96%;
-                      border: solid $panel; background: $surface; padding: 1 2; }
+                      border: $any-border $any-border-color; background: $any-modal-bg; padding: 1 2; }
     #account-heading { text-style: bold; color: $text; }
     #account-host, #account-help, #account-device-list { color: $text-muted; height: auto; }
     #account-tabs, #account-actions { height: auto; margin-top: 1; }
     #account-dialog Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1; }
-    #account-tabs Button { background: $surface; color: $text-muted; }
-    #account-tabs Button.active, #account-tabs Button:focus { background: $primary 22%; color: $text; }
-    #account-provider { height: auto; max-height: 5; border: none; padding: 0; }
+    #account-tabs Button { background: $any-tab-bg; color: $any-tab-fg; border: none; }
+    #account-tabs Button.active, #account-tabs Button:focus {
+        background: $any-tab-active-bg; color: $any-tab-active-fg; text-style: $any-tab-active-style;
+    }
+    #account-provider { height: auto; max-height: 5; border: none; padding: 0; background: $any-list-bg; }
     #account-feedback { height: auto; color: $warning; }
     #account-device-list { margin: 1 0; }
     #account-revoke-list, #account-revoke-list:focus,
     #account-overview-actions, #account-overview-actions:focus,
-    #account-sharing-list, #account-sharing-list:focus { border: none; background: $surface;
+    #account-sharing-list, #account-sharing-list:focus { border: none; background: $any-modal-bg;
                       height: auto; max-height: 10; padding: 0; scrollbar-size-vertical: 1; }
     #account-revoke-list > .option-list--option-highlighted,
     #account-overview-actions > .option-list--option-highlighted,
-    #account-sharing-list > .option-list--option-highlighted { color: $text; background: $primary 18%; }
+    #account-sharing-list > .option-list--option-highlighted {
+        color: $any-select-fg; background: $any-select-bg; text-style: $any-select-style;
+    }
     #account-help { margin-top: 1; }
     """
 
@@ -129,6 +133,8 @@ class AccountScreen(ModalScreen):
         self.ws_policy: dict[str, object] = {}
 
     def compose(self):
+        pal = getattr(self.app, "palette", None)
+        danger_style = f"bold {pal.red}" if pal is not None else "bold red"
         with VerticalScroll(id="account-dialog"):
             yield Static(ACCOUNT_LABELS["loading"], id="account-heading", markup=False)
             yield Static(target_label(self.client), id="account-host", markup=False)
@@ -143,7 +149,7 @@ class AccountScreen(ModalScreen):
                 Option(Text.assemble(("  账号登录设备", "bold"), "    查看或下线其他已登录设备"), id="go:cloud"),
                 Option(Text.assemble(("  跨设备共享", "bold"), "      控制同账号跨设备查看与发言"), id="go:sharing"),
                 Option(Text.assemble(("  完整设备中心", "bold"), "    配对添加、审批与执行设备 (/device)"), id="open:device"),
-                Option(Text.assemble(("  退出 AnY 账号", "bold red"), "   退出当前后台的云账号登录"), id="action:logout"),
+                Option(Text.assemble(("  退出 AnY 账号", danger_style), "   退出当前后台的云账号登录"), id="action:logout"),
                 id="account-overview-actions",
                 compact=True,
             )

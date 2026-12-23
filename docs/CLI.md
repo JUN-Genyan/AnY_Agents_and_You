@@ -121,7 +121,7 @@ python -m pip install -e ".[cli]"
 | 协作 | F7 批准、F8 拒绝待审工具操作。论道时 F9 展开议题。先收起候选项和看板，再双按 Esc 停止生成。 |
 | 其他 | Ctrl+F 搜索消息，F1 查看帮助，Ctrl+Q 退出。 |
 
-按 F2 回到首页，用 `/update` 检查更新，`/update install` 安装更新。`/settings`、`/network` 和 `/device pending` 的结果在独立面板显示，Esc 返回。用 `/theme light` 切换浅色主题。会话内的命令菜单只显示协作和导航操作。
+按 F2 回到首页，用 `/update` 检查更新，`/update install` 安装更新。`/settings`、`/network` 和 `/device pending` 的结果在独立面板显示，Esc 返回。用 `/appearance` 或 `/theme` 打开带实时预览的外观配置工作台（可细调主题预设、透明背景、主强调色、圆角/直线边框、输入框风格、选中条风格、图标集、消息样式、密度、Linux 16 色高对比与代码高亮），配置持久化保存在 `~/.any/appearance.json`；也可用 `/theme cozy|light|sky|clay|midnight|ansi` 快捷切换。会话内的命令菜单只显示协作和导航操作。
 
 在首页输入 `/contact-add`，按 ↑↓ 选择其他设备上的 Agent 或人类协作者，按 Enter 后填显示名称，再按 Enter 保存。进入会话后输入 `/invite` 加空格，从列表中选择联系人。本机 AI 用 `/scan` 查找，再用 `/connect` 接入。
 

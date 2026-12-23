@@ -369,7 +369,21 @@ def argument_values(self: "AnYTerminal", command, args, index, participants):
         if command in ("handoff", "return", "stop", "compact", "skills", "retry", "kick", "perm", "session-reset", "endpoint"):
             return participants, ""
         if command == "theme":
-            return {"dark": "深色主题", "light": "浅色主题", "ansi": "终端原生 ANSI"}, ""
+            return {
+                "cozy": "暖糖轻盈（默认）",
+                "light": "奶油浅色",
+                "sky": "晴空马卡龙",
+                "clay": "陶土暖阳",
+                "midnight": "经典暗夜",
+                "ansi": "终端原生 ANSI（Linux 安全）",
+            }, ""
+        if command == "appearance":
+            return {
+                "reset": "恢复默认外观",
+                "transparent": "切换透明背景（on / off / full）",
+                "border": "切换边框风格（round / solid / double / heavy / none）",
+                "accent": "设置主强调色（peach / mint / sky / #RRGGBB）",
+            }, " "
         if command in ("approve", "reject"):
             return {member: approval.get("title", "等待确认") for member, approval in self._pending_approvals()}, ""
         if command in ("done", "undone", "board-del"):
@@ -536,14 +550,16 @@ def send_message(self: "AnYTerminal", event):
         self.composer.set_text("")
         self.run_cli_update(install=(sub == "install"))
         return
-    if command == "theme":
+    if command in ("theme", "appearance"):
         self.composer.set_text("")
-        arg = argument.strip().lower()
+        arg = argument.strip()
         if not arg:
             from .terminal_settings import SettingsCenterModal
             self.push_screen(SettingsCenterModal(self.client, initial_tab="theme"))
+        elif command == "theme":
+            self._switch_theme(arg.lower())
         else:
-            self._switch_theme(arg)
+            self._configure_appearance(arg)
         return
     if command == "trash":
         self.composer.set_text("")
@@ -1697,17 +1713,70 @@ def _sync_quote_bar(self: "AnYTerminal"):
 
 
 def _switch_theme(self: "AnYTerminal", name: str):
-    mapping = {"dark": "any", "light": "any-light", "ansi": "any-ansi"}
-    if not name:
-        order = ["any", "any-light", "any-ansi"]
-        nxt = order[(order.index(self.theme) + 1) % len(order)] if self.theme in order else "any"
-        self.theme = nxt
-    elif name in mapping:
-        self.theme = mapping[name]
+    from dataclasses import replace as _dc_replace
+    from .terminal_appearance import PRESETS, PRESET_ORDER, THEME_ALIASES
+
+    key = (name or "").strip().lower()
+    if not key:
+        cur = self.appearance.preset
+        nxt = PRESET_ORDER[(PRESET_ORDER.index(cur) + 1) % len(PRESET_ORDER)] if cur in PRESET_ORDER else "any"
+        target = nxt
+    elif key in THEME_ALIASES:
+        target = THEME_ALIASES[key]
     else:
-        self.notify("用法 /theme dark | light | ansi", severity="warning")
+        self.notify("用法 /theme cozy | light | sky | clay | midnight | ansi", severity="warning")
         return
-    self.notify(f"已切换终端主题：{self.theme}", timeout=3)
+    self.apply_appearance(_dc_replace(self.appearance, preset=target), persist=True)
+    self.notify(f"已切换终端主题：{PRESETS[target].label}", timeout=3)
+
+
+def _configure_appearance(self: "AnYTerminal", argument: str):
+    from dataclasses import replace as _dc_replace
+    import re as _re
+    from .terminal_appearance import (
+        ACCENT_SWATCHES,
+        BORDER_STYLES,
+        default_appearance,
+        format_accent_label,
+        format_option_label,
+    )
+
+    parts = argument.split()
+    sub = (parts[0].lower() if parts else "")
+    val = (parts[1].lower() if len(parts) > 1 else "")
+    if sub == "reset":
+        self.apply_appearance(default_appearance(), persist=True)
+        self.notify("已恢复默认外观配置。", timeout=3)
+        return
+    if sub == "transparent":
+        mode_map = {"on": "transparent", "true": "transparent", "1": "transparent",
+                    "off": "solid", "false": "solid", "0": "solid", "solid": "solid",
+                    "full": "full_transparent"}
+        if val not in mode_map:
+            self.notify("用法 /appearance transparent on | off | full", severity="warning")
+            return
+        self.apply_appearance(_dc_replace(self.appearance, bg_mode=mode_map[val]), persist=True)
+        self.notify(f"已更新背景模式：{mode_map[val]}", timeout=3)
+        return
+    if sub == "border":
+        allowed = {k for k, _ in BORDER_STYLES}
+        if val not in allowed:
+            self.notify("用法 /appearance border round | solid | double | heavy | none", severity="warning")
+            return
+        self.apply_appearance(_dc_replace(self.appearance, border_style=val), persist=True)
+        self.notify(f"已更新边框风格：{format_option_label(BORDER_STYLES, val)}", timeout=3)
+        return
+    if sub == "accent":
+        swatch_keys = {k for k, _, _ in ACCENT_SWATCHES}
+        if val and not val.startswith("#") and len(val) == 6 and _re.fullmatch(r"[0-9a-f]{6}", val):
+            val = "#" + val
+        if val not in swatch_keys and not _re.fullmatch(r"#[0-9a-f]{6}", val):
+            self.notify("用法 /appearance accent auto|peach|sakura|mint|sky|lavender|honey|#RRGGBB", severity="warning")
+            return
+        self.apply_appearance(_dc_replace(self.appearance, accent=val), persist=True)
+        self.notify(f"已更新主强调色：{format_accent_label(val)}", timeout=3)
+        return
+    self.notify("用法 /appearance [reset | transparent on|off|full | border round|solid|double|heavy|none | accent 颜色]", severity="warning")
 
 
 def _run_find(self: "AnYTerminal", keyword: str):

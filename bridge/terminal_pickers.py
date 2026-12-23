@@ -26,9 +26,9 @@ class ChoicePickerModal(ModalScreen[str | None]):
     DEFAULT_CSS = """
     ChoicePickerModal { align: center middle; }
     #cp-box { width: 76; max-width: 94%; height: auto; max-height: 88%;
-              background: $surface; border: solid $panel; padding: 1 2; }
+              background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
     #cp-sub { color: $text-muted; margin: 0 0 1 0; height: auto; }
-    #cp-list { height: auto; max-height: 18; border: none; background: $background; }
+    #cp-list { height: auto; max-height: 18; border: none; background: $any-modal-bg; }
     #cp-hint { color: $text-muted; margin-top: 1; }
     """
 
@@ -92,9 +92,9 @@ class MultiSelectPickerModal(ModalScreen[list[str] | None]):
     DEFAULT_CSS = """
     MultiSelectPickerModal { align: center middle; }
     #ms-box { width: 72; max-width: 94%; height: auto; max-height: 88%;
-              background: $surface; border: solid $panel; padding: 1 2; }
+              background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
     #ms-sub { color: $text-muted; margin: 0 0 1 0; height: auto; }
-    #ms-list { height: auto; max-height: 16; border: none; background: $background; margin-bottom: 1; }
+    #ms-list { height: auto; max-height: 16; border: none; background: $any-modal-bg; margin-bottom: 1; }
     #ms-hint { color: $text-muted; }
     """
 
@@ -141,8 +141,8 @@ class TrashModal(ModalScreen[bool]):
     DEFAULT_CSS = """
     TrashModal { align: center middle; }
     #tr-box { width: 78; max-width: 94%; height: auto; max-height: 88%;
-              background: $surface; border: solid $panel; padding: 1 2; }
-    #tr-list { height: auto; max-height: 18; border: none; background: $background; margin: 1 0; }
+              background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
+    #tr-list { height: auto; max-height: 18; border: none; background: $any-modal-bg; margin: 1 0; }
     #tr-status { color: $warning; height: auto; }
     #tr-hint { color: $text-muted; margin-top: 1; }
     """
@@ -214,8 +214,8 @@ class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
     DEFAULT_CSS = """
     ScanConnectModal { align: center middle; }
     #scn-box { width: 80; max-width: 94%; height: auto; max-height: 88%;
-               background: $surface; border: solid $panel; padding: 1 2; }
-    #scn-list { height: auto; max-height: 16; border: none; background: $background; margin: 1 0; }
+               background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
+    #scn-list { height: auto; max-height: 16; border: none; background: $any-modal-bg; margin: 1 0; }
     #scn-status { color: $warning; height: auto; }
     #scn-hint { color: $text-muted; margin-top: 1; }
     """
@@ -318,8 +318,8 @@ class AgentsModal(ModalScreen[dict[str, str] | None]):
     DEFAULT_CSS = """
     AgentsModal { align: center middle; }
     #ag-box { width: 80; max-width: 94%; height: auto; max-height: 88%;
-              background: $surface; border: solid $panel; padding: 1 2; }
-    #ag-list { height: auto; max-height: 18; border: none; background: $background; margin: 1 0; }
+              background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
+    #ag-list { height: auto; max-height: 18; border: none; background: $any-modal-bg; margin: 1 0; }
     #ag-hint { color: $text-muted; margin-top: 1; }
     """
 
@@ -405,8 +405,8 @@ class BoardTodoModal(ModalScreen):
     DEFAULT_CSS = """
     BoardTodoModal { align: center middle; }
     #bt-box { width: 80; max-width: 94%; height: auto; max-height: 88%;
-              background: $surface; border: solid $panel; padding: 1 2; }
-    #bt-list { height: auto; max-height: 18; border: none; background: $background; margin: 1 0; }
+              background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
+    #bt-list { height: auto; max-height: 18; border: none; background: $any-modal-bg; margin: 1 0; }
     #bt-status { color: $warning; height: auto; }
     #bt-hint { color: $text-muted; margin-top: 1; }
     """
@@ -547,12 +547,12 @@ class PermissionsModal(ModalScreen):
     DEFAULT_CSS = """
     PermissionsModal { align: center middle; }
     #pm-box { width: 80; max-width: 94%; height: auto; max-height: 88%;
-              background: $surface; border: solid $panel; padding: 1 2; }
+              background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
     #pm-tabs { height: auto; margin: 1 0; }
     #pm-tabs Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1;
-                      background: $surface; color: $text-muted; }
-    #pm-tabs Button.active { background: $primary 22%; color: $text; text-style: bold; }
-    #pm-list { height: auto; max-height: 10; border: none; background: $background; }
+                      background: $any-tab-bg; color: $any-tab-fg; border: none; }
+    #pm-tabs Button.active { background: $any-tab-active-bg; color: $any-tab-active-fg; text-style: $any-tab-active-style; }
+    #pm-list { height: auto; max-height: 10; border: none; background: $any-modal-bg; }
     #pm-status { color: $warning; height: auto; margin-top: 1; }
     #pm-hint { color: $text-muted; margin-top: 1; }
     """
@@ -672,13 +672,13 @@ class FriendsModal(ModalScreen):
     DEFAULT_CSS = """
     FriendsModal { align: center middle; }
     #fr-box { width: 84; max-width: 96%; height: 88%; max-height: 92%;
-              background: $surface; border: solid $panel; padding: 1 2; }
+              background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
     #fr-tabs { height: auto; margin: 1 0; }
     #fr-tabs Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1;
-                      background: $surface; color: $text-muted; }
-    #fr-tabs Button.active { background: $primary 22%; color: $text; text-style: bold; }
+                      background: $any-tab-bg; color: $any-tab-fg; border: none; }
+    #fr-tabs Button.active { background: $any-tab-active-bg; color: $any-tab-active-fg; text-style: $any-tab-active-style; }
     #fr-summary { color: $text-muted; height: auto; margin-bottom: 1; }
-    #fr-list { height: 1fr; border: none; background: $background; }
+    #fr-list { height: 1fr; border: none; background: $any-modal-bg; }
     #fr-add-pane { height: auto; }
     #fr-add-pane Input { margin-bottom: 1; }
     #fr-status { color: $warning; height: auto; margin-top: 1; }
@@ -873,8 +873,8 @@ class RoutingModal(ModalScreen[dict[str, Any] | None]):
     DEFAULT_CSS = """
     RoutingModal { align: center middle; }
     #rt-box { width: 76; max-width: 94%; height: auto; max-height: 88%;
-              background: $surface; border: solid $panel; padding: 1 2; }
-    #rt-list { height: auto; max-height: 12; border: none; background: $background; margin: 1 0; }
+              background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
+    #rt-list { height: auto; max-height: 12; border: none; background: $any-modal-bg; margin: 1 0; }
     #rt-hint { color: $text-muted; }
     """
 
@@ -958,9 +958,9 @@ class SemanticModal(ModalScreen):
     DEFAULT_CSS = """
     SemanticModal { align: center middle; }
     #sm-box { width: 82; max-width: 94%; height: auto; max-height: 88%;
-              background: $surface; border: solid $panel; padding: 1 2; }
+              background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
     #sm-summary { color: $text-muted; height: auto; margin-bottom: 1; }
-    #sm-list { height: auto; max-height: 16; border: none; background: $background; }
+    #sm-list { height: auto; max-height: 16; border: none; background: $any-modal-bg; }
     #sm-status { color: $warning; height: auto; margin-top: 1; }
     #sm-hint { color: $text-muted; margin-top: 1; }
     """
@@ -1085,8 +1085,8 @@ class BranchModal(ModalScreen):
     DEFAULT_CSS = """
     BranchModal { align: center middle; }
     #br-box { width: 80; max-width: 94%; height: auto; max-height: 88%;
-              background: $surface; border: solid $panel; padding: 1 2; }
-    #br-list { height: auto; max-height: 16; border: none; background: $background; margin: 1 0; }
+              background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
+    #br-list { height: auto; max-height: 16; border: none; background: $any-modal-bg; margin: 1 0; }
     #br-status { color: $warning; height: auto; }
     #br-hint { color: $text-muted; margin-top: 1; }
     """
@@ -1201,8 +1201,8 @@ class CheckModal(ModalScreen):
     DEFAULT_CSS = """
     CheckModal { align: center middle; }
     #ck-box { width: 82; max-width: 94%; height: auto; max-height: 88%;
-              background: $surface; border: solid $panel; padding: 1 2; }
-    #ck-list { height: auto; max-height: 16; border: none; background: $background; margin: 1 0; }
+              background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
+    #ck-list { height: auto; max-height: 16; border: none; background: $any-modal-bg; margin: 1 0; }
     #ck-status { color: $warning; height: auto; }
     #ck-hint { color: $text-muted; margin-top: 1; }
     """

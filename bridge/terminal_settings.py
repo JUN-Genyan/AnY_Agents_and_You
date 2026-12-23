@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
+from dataclasses import replace
+import re
 from typing import Any
 
 from rich.text import Text
@@ -14,7 +16,32 @@ from textual.widgets.option_list import Option
 
 from . import app_settings
 from .cli import CliError, target_label
+from .terminal_appearance import (
+    ACCENT_SWATCHES,
+    BG_MODES,
+    BORDER_STYLES,
+    BUTTON_STYLES,
+    CODE_THEMES,
+    COLOR_MODES,
+    DENSITIES,
+    ICON_PACKS,
+    INPUT_STYLES,
+    MESSAGE_STYLES,
+    MOTION_MODES,
+    PRESETS,
+    PRESET_ORDER,
+    SELECT_STYLES,
+    AppearanceConfig,
+    appearance_path,
+    build_preview_panel,
+    default_appearance,
+    format_accent_label,
+    format_option_label,
+    sanitize_appearance,
+)
 from .terminal_input import plain
+
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 _LANG_CHOICES: list[tuple[str, str]] = [
     ("auto", "自动跟随对话"),
@@ -60,9 +87,21 @@ _SHARING_MODES: list[tuple[str, str]] = [
 ]
 
 _THEME_ITEMS: list[tuple[str, str, str]] = [
-    ("any", "深色主题 (dark)", "AnY 默认深色配色"),
-    ("any-light", "浅色主题 (light)", "适合亮色终端背景"),
-    ("any-ansi", "终端原生 ANSI (ansi)", "跟随终端调色板"),
+    (pid, PRESETS[pid].label, PRESETS[pid].desc) for pid in PRESET_ORDER
+]
+
+_APPEARANCE_CYCLE_FIELDS: list[tuple[str, str, list[tuple[str, str]]]] = [
+    ("bg_mode", "背景模式", BG_MODES),
+    ("border_style", "边框形状", BORDER_STYLES),
+    ("input_style", "输入框风格", INPUT_STYLES),
+    ("select_style", "选中高亮风格", SELECT_STYLES),
+    ("button_style", "按钮风格", BUTTON_STYLES),
+    ("icon_pack", "图标字符集", ICON_PACKS),
+    ("message_style", "消息呈现风格", MESSAGE_STYLES),
+    ("density", "界面留白密度", DENSITIES),
+    ("color_mode", "色彩兼容模式", COLOR_MODES),
+    ("motion", "动效风格", MOTION_MODES),
+    ("code_theme", "代码高亮主题", CODE_THEMES),
 ]
 
 
@@ -87,7 +126,7 @@ class TextPromptModal(ModalScreen[str | None]):
     DEFAULT_CSS = """
     TextPromptModal { align: center middle; }
     #tp-panel { width: 68; max-width: 94%; height: auto;
-                background: $surface; border: solid $panel; padding: 1 2; }
+                background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
     #tp-subtitle { color: $text-muted; margin: 0 0 1 0; height: auto; }
     #tp-input { margin: 0 0 1 0; }
     #tp-actions { height: auto; }
@@ -157,20 +196,21 @@ class SettingsCenterModal(ModalScreen):
         "app": "本机设置",
         "network": "网络接入",
         "workspace": "跨设备共享",
-        "theme": "终端主题",
+        "theme": "外观与主题",
     }
     DEFAULT_CSS = """
     SettingsCenterModal { align: center middle; }
-    #sc-box { width: 84; max-width: 96%; height: 90%; max-height: 94%;
-              border: solid $panel; background: $surface; padding: 1 2; }
-    #sc-tabs { height: auto; margin: 1 0; }
+    #sc-box { width: 88; max-width: 96%; height: 92%; max-height: 96%;
+              border: $any-border $any-border-color; background: $any-modal-bg; padding: 0 2; }
+    #sc-tabs { height: auto; margin: 1 0 0 0; }
     #sc-tabs Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1;
-                      background: $surface; color: $text-muted; }
-    #sc-tabs Button.active { background: $primary 22%; color: $text; text-style: bold; }
-    #sc-summary { height: auto; color: $text-muted; margin: 0 0 1 0; }
-    #sc-list { height: 1fr; border: none; background: $background; }
-    #sc-status { height: auto; color: $warning; margin: 1 0 0 0; }
-    #sc-hint { height: auto; color: $text-muted; margin-top: 1; }
+                      background: $any-tab-bg; color: $any-tab-fg; border: none; }
+    #sc-tabs Button.active { background: $any-tab-active-bg; color: $any-tab-active-fg; text-style: $any-tab-active-style; }
+    #sc-summary { height: auto; color: $text-muted; margin: 0; }
+    #sc-preview { display: none; height: auto; margin: 0; background: $any-modal-bg; }
+    #sc-list { height: 1fr; border: none; background: $any-modal-bg; }
+    #sc-status { height: auto; color: $warning; margin: 0; }
+    #sc-hint { height: auto; color: $text-muted; margin-top: 0; }
     """
 
     def __init__(self, client, *, initial_tab: str = "app"):
@@ -196,6 +236,7 @@ class SettingsCenterModal(ModalScreen):
                 for tab_id in self.TABS:
                     yield Button(self.TAB_LABELS[tab_id], id=f"sc-tab-{tab_id}", compact=True)
             yield Static("正在加载设置…", id="sc-summary", markup=False)
+            yield Static("", id="sc-preview")
             yield OptionList(id="sc-list", compact=True)
             yield Static("", id="sc-status", markup=False)
             yield Static("← → 切分类    ↑↓ 选项目    Enter / 空格 切换或编辑    Esc 关闭", id="sc-hint")
@@ -203,20 +244,26 @@ class SettingsCenterModal(ModalScreen):
     def on_mount(self):
         self._sync_tab_buttons()
         self.query_one("#sc-list", OptionList).focus()
-        self.reload_tab()
+        if self.tab == "theme":
+            self._tab_loaded.add("theme")
+            self._render_current_tab()
+        else:
+            self.reload_tab()
 
     def _sync_tab_buttons(self):
         for tab_id in self.TABS:
             self.query_one(f"#sc-tab-{tab_id}", Button).set_class(self.tab == tab_id, "active")
 
     def _set_status(self, msg: str):
-        if self.is_mounted:
-            self.query_one("#sc-status", Static).update(plain(msg))
+        if self.is_attached:
+            with suppress(Exception):
+                self.query_one("#sc-status", Static).update(plain(msg))
 
     def _set_summary(self, msg: str):
         self._last_summary = plain(msg)
-        if self.is_mounted:
-            self.query_one("#sc-summary", Static).update(self._last_summary)
+        if self.is_attached:
+            with suppress(Exception):
+                self.query_one("#sc-summary", Static).update(self._last_summary)
 
     def _switch_tab(self, tab_id: str):
         if tab_id not in self.TABS:
@@ -267,10 +314,10 @@ class SettingsCenterModal(ModalScreen):
                 res = await asyncio.to_thread(self.client.call, "/api/workspace/policy")
                 pol = res.get("policy") if isinstance(res, dict) and isinstance(res.get("policy"), dict) else res
                 self.ws_cfg = dict(pol) if isinstance(pol, dict) else {}
-        except CliError as error:
+        except Exception as error:
             if self.tab == tab:
                 self._set_status(str(error))
-        if not self.is_mounted or self.tab != tab:
+        if not self.is_attached or self.tab != tab:
             return
         self._tab_loaded.add(tab)
         self._render_current_tab(preserve_id=preserve_id)
@@ -354,15 +401,41 @@ class SettingsCenterModal(ModalScreen):
                 id="ws:revoke",
             ))
 
-        elif self.tab == "theme":
-            cur = str(getattr(self.app, "theme", "any") or "any")
-            self._set_summary(f"当前终端主题：{cur} · 按 ↑↓ 选择，Enter 立即切换")
+        preview = self.query_one("#sc-preview", Static)
+        preview.display = (self.tab == "theme")
+        if self.tab == "theme":
+            cfg = self._current_appearance()
+            preview.update(build_preview_panel(cfg))
+            cur = str(getattr(self.app, "theme", cfg.preset) or cfg.preset)
+            self._set_summary(
+                f"当前：{PRESETS.get(cur, PRESETS['any']).label} · 实时保存至 {appearance_path().name}（Enter/空格 切换）"
+            )
             for t_id, t_label, t_desc in _THEME_ITEMS:
                 mark = "● " if t_id == cur else "○ "
                 options.append(Option(
                     Text.assemble((mark + t_label, "bold" if t_id == cur else ""), f"  ·  {t_desc}"),
                     id=f"theme:{t_id}",
                 ))
+            options.append(Option(Text("── 细节外观定制 ──", style="dim"), disabled=True))
+            options.append(Option(
+                Text.assemble((f"{'主强调色':<16}", "bold"), f"  {format_accent_label(cfg.accent)}"),
+                id="appearance:accent",
+            ))
+            options.append(Option(
+                Text.assemble((f"{'自定义强调色':<16}", "bold"), "  输入 #RRGGBB 十六进制色"),
+                id="appearance:accent_custom",
+            ))
+            for field_name, label, choices in _APPEARANCE_CYCLE_FIELDS:
+                val = str(getattr(cfg, field_name))
+                options.append(Option(
+                    Text.assemble((f"{label:<16}", "bold"), f"  {format_option_label(choices, val)}"),
+                    id=f"appearance:{field_name}",
+                ))
+            options.append(Option(
+                Text.assemble((f"{'启动动画':<16}", "bold"), f"  {'✓ 开启' if cfg.splash else '✗ 关闭'}"),
+                id="appearance:splash",
+            ))
+            options.append(Option(Text("↺ 恢复默认外观（暖糖轻盈 + 透明底 + 圆角）", style="bold yellow"), id="appearance:__reset__"))
 
         ol.set_options(options)
         target_idx = 0
@@ -493,9 +566,88 @@ class SettingsCenterModal(ModalScreen):
 
         if oid.startswith("theme:"):
             theme_id = oid[len("theme:"):]
-            self.app.theme = theme_id
-            self._set_status(f"已切换终端主题：{theme_id}")
-            self._render_current_tab(preserve_id=oid)
+            cfg = replace(self._current_appearance(), preset=theme_id)
+            self._apply_appearance_update(cfg, f"已切换外观预设：{PRESETS.get(theme_id, PRESETS['any']).label}", preserve_id=oid)
+            return
+
+        if oid == "appearance:__reset__":
+            self._apply_appearance_update(default_appearance(), "已恢复默认外观配置。", preserve_id=oid)
+            return
+
+        if oid == "appearance:splash":
+            cfg = self._current_appearance()
+            nxt_cfg = replace(cfg, splash=not cfg.splash)
+            self._apply_appearance_update(nxt_cfg, f"启动动画：{'开启' if nxt_cfg.splash else '关闭'}", preserve_id=oid)
+            return
+
+        if oid == "appearance:accent":
+            cfg = self._current_appearance()
+            swatch_keys = [k for k, _, _ in ACCENT_SWATCHES]
+            nxt = swatch_keys[(swatch_keys.index(cfg.accent) + 1) % len(swatch_keys)] if cfg.accent in swatch_keys else swatch_keys[1]
+            nxt_cfg = replace(cfg, accent=nxt)
+            self._apply_appearance_update(nxt_cfg, f"主强调色：{format_accent_label(nxt)}", preserve_id=oid)
+            return
+
+        if oid == "appearance:accent_custom":
+            cfg = self._current_appearance()
+
+            def on_hex(val: str | None):
+                if val is None:
+                    self.query_one("#sc-list", OptionList).focus()
+                    return
+                cleaned = val.strip().lower()
+                if not cleaned:
+                    self._apply_appearance_update(replace(cfg, accent="auto"), "主强调色已恢复跟随主题。", preserve_id="appearance:accent")
+                    return
+                if not cleaned.startswith("#") and len(cleaned) == 6:
+                    cleaned = "#" + cleaned
+                if not _HEX_COLOR_RE.match(cleaned):
+                    self._set_status("请输入 6 位十六进制颜色，例如 #ff9e6d 或留空恢复自动。")
+                    self.query_one("#sc-list", OptionList).focus()
+                    return
+                self._apply_appearance_update(replace(cfg, accent=cleaned), f"已设置自定义强调色：{cleaned}", preserve_id="appearance:accent")
+
+            self.app.push_screen(
+                TextPromptModal(
+                    "自定义主强调色",
+                    subtitle="输入 #RRGGBB（例如 #ff9e6d 蜜桃橙、#7cc6fe 晴空蓝），留空恢复跟随主题",
+                    initial=cfg.accent if cfg.accent.startswith("#") else "",
+                    placeholder="#ff9e6d",
+                    allow_empty=True,
+                ),
+                on_hex,
+            )
+            return
+
+        if oid.startswith("appearance:"):
+            field_name = oid[len("appearance:"):]
+            field_spec = next((item for item in _APPEARANCE_CYCLE_FIELDS if item[0] == field_name), None)
+            if not field_spec:
+                return
+            _, label, choices = field_spec
+            cfg = self._current_appearance()
+            keys = [k for k, _ in choices]
+            cur_val = str(getattr(cfg, field_name))
+            nxt_val = keys[(keys.index(cur_val) + 1) % len(keys)] if cur_val in keys else keys[0]
+            nxt_cfg = sanitize_appearance({**cfg.to_dict(), field_name: nxt_val})
+            self._apply_appearance_update(
+                nxt_cfg,
+                f"{label}：{format_option_label(choices, nxt_val)}",
+                preserve_id=oid,
+            )
+
+    def _current_appearance(self) -> AppearanceConfig:
+        cfg = getattr(self.app, "appearance", None)
+        return cfg if isinstance(cfg, AppearanceConfig) else default_appearance()
+
+    def _apply_appearance_update(self, cfg: AppearanceConfig, status_msg: str, *, preserve_id: str = ""):
+        apply_fn = getattr(self.app, "apply_appearance", None)
+        if callable(apply_fn):
+            apply_fn(cfg, persist=True)
+        else:
+            self.app.theme = cfg.preset
+        self._set_status(status_msg)
+        self._render_current_tab(preserve_id=preserve_id)
 
     @work(group="sc-save")
     async def _save_app_setting(self, key: str, value: Any, preserve_id: str):
@@ -507,7 +659,7 @@ class SettingsCenterModal(ModalScreen):
             else:
                 self.app_cfg[key] = value
             self._set_status(f"已保存：{key}")
-            if self.is_mounted and self.tab == "app":
+            if self.is_attached and self.tab == "app":
                 self._render_current_tab(preserve_id=preserve_id)
         except CliError as error:
             self._set_status(str(error))
@@ -526,7 +678,7 @@ class SettingsCenterModal(ModalScreen):
             else:
                 self.app_cfg = dict(app_settings.DEFAULTS)
             self._set_status("已恢复全部默认设置。")
-            if self.is_mounted and self.tab == "app":
+            if self.is_attached and self.tab == "app":
                 self._render_current_tab()
         except CliError as error:
             self._set_status(str(error))
@@ -555,7 +707,7 @@ class SettingsCenterModal(ModalScreen):
             if isinstance(pol, dict):
                 self.ws_cfg = dict(pol)
             self._set_status("已保存跨设备共享策略。")
-            if self.is_mounted and self.tab == "workspace":
+            if self.is_attached and self.tab == "workspace":
                 self._render_current_tab(preserve_id=preserve_id)
         except CliError as error:
             self._set_status(str(error))
@@ -582,9 +734,9 @@ class UpdateModal(ModalScreen[bool]):
     DEFAULT_CSS = """
     UpdateModal { align: center middle; }
     #upd-panel { width: 72; max-width: 94%; height: auto;
-                 background: $surface; border: solid $panel; padding: 1 2; }
+                 background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
     #upd-body { height: auto; margin: 1 0; color: $text; }
-    #upd-list { height: auto; max-height: 4; border: none; background: $background; }
+    #upd-list { height: auto; max-height: 4; border: none; background: $any-list-bg; }
     #upd-hint { color: $text-muted; margin-top: 1; }
     """
 

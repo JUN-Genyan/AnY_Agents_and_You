@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from datetime import datetime
 from typing import Any
 
@@ -37,12 +38,12 @@ class DeviceCenterModal(ModalScreen):
     DEFAULT_CSS = """
     DeviceCenterModal { align: center middle; }
     #dc-box { width: 84; max-width: 96%; height: 90%; max-height: 94%;
-              border: solid $panel; background: $surface; padding: 1 2; }
+              border: $any-border $any-border-color; background: $any-modal-bg; padding: 1 2; }
     #dc-tabs { height: auto; margin: 1 0; }
-    #dc-tabs Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1; background: $surface; color: $text-muted; }
-    #dc-tabs Button.active { background: $primary 22%; color: $text; text-style: bold; }
+    #dc-tabs Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1; background: $any-tab-bg; color: $any-tab-fg; border: none; }
+    #dc-tabs Button.active { background: $any-tab-active-bg; color: $any-tab-active-fg; text-style: $any-tab-active-style; }
     #dc-body { height: 1fr; }
-    #dc-list, #dc-pending-list, #dc-worker-list { height: auto; max-height: 10; border: none; background: $background; margin: 1 0; }
+    #dc-list, #dc-pending-list, #dc-worker-list { height: auto; max-height: 10; border: none; background: $any-list-bg; margin: 1 0; }
     #dc-status { height: auto; color: $warning; margin: 1 0 0 0; }
     .dc-row { height: auto; margin: 1 0; }
     .dc-row Button { margin-right: 1; }
@@ -153,11 +154,12 @@ class DeviceCenterModal(ModalScreen):
         self.reload_all()
 
     def _set_status(self, text: str):
-        if self.is_mounted:
-            self.query_one("#dc-status", Static).update(plain(text))
+        if self.is_attached:
+            with suppress(Exception):
+                self.query_one("#dc-status", Static).update(plain(text))
 
     def _focus_active_tab(self):
-        if not self.is_mounted:
+        if not self.is_attached:
             return
         target_map = {
             "host": "#dc-list",
@@ -556,9 +558,9 @@ class ExternalAgentWizardModal(ModalScreen):
     DEFAULT_CSS = """
     ExternalAgentWizardModal { align: center middle; }
     #ew-box { width: 84; max-width: 96%; height: 90%; max-height: 94%;
-              border: solid $panel; background: $surface; padding: 1 2; }
-    #ew-list { height: auto; max-height: 10; border: none; background: $background; margin: 1 0; }
-    #ew-cmd { height: auto; padding: 1; background: $background; color: $text; margin: 1 0; }
+              border: $any-border $any-border-color; background: $any-modal-bg; padding: 1 2; }
+    #ew-list { height: auto; max-height: 10; border: none; background: $any-list-bg; margin: 1 0; }
+    #ew-cmd { height: auto; padding: 1; background: $any-list-bg; color: $text; margin: 1 0; }
     #ew-status { height: auto; color: $warning; margin: 1 0 0 0; }
     .ew-row { height: auto; margin: 1 0; }
     .ew-row Button { margin-right: 1; }

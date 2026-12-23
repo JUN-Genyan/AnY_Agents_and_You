@@ -237,7 +237,13 @@ class CliBatch3Tests(unittest.TestCase):
                 exec_calls = [d for p, d in backend.calls if p.endswith("/execution")]
                 self.assertEqual(exec_calls[-1], {"ai": "claude", "endpoint": "desktop", "version": 3})
 
-        asyncio.run(run())
+        import os
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp_home:
+            with patch.dict(os.environ, {"ANY_CLI_HOME": tmp_home}, clear=False):
+                os.environ.pop("ANY_CLI_THEME", None)
+                asyncio.run(run())
 
 
 if __name__ == '__main__':
