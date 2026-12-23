@@ -481,6 +481,7 @@ def read_appearance(*, apply_env: bool = True) -> AppearanceConfig:
         raw = json.loads(path.read_text(encoding="utf8"))
         cfg = sanitize_appearance(raw)
     except FileNotFoundError:
+        # Expected: first launch has no persisted appearance.json yet
         pass
     except (OSError, ValueError) as exc:
         logger.warning("无法读取外观设置，使用默认配置 · %s", exc)
