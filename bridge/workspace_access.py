@@ -263,7 +263,7 @@ def update_policy(data: dict[str, Any]) -> dict[str, Any]:
             _notify_workspace_revoked(sid)
 
     if cloud_account.is_signed_in():
-        sync_host_registration(rebind=bool(data.get("rebind")))
+        sync_host_registration()
     return get_policy()
 
 
@@ -376,6 +376,9 @@ def trigger_sync_async(*, rebind: bool = False, timeout: float = 5.0) -> None:
 
 
 def sync_host_registration(*, offline: bool = False, rebind: bool = False, timeout: float = 5.0) -> tuple[int, dict[str, Any]]:
+    # ``rebind`` is kept as a deprecated keyword argument for compatibility; cross-account
+    # host_id transfer is intentionally never requested without out-of-band proof (CWE-639).
+    _ = rebind
     if not cloud_account.is_signed_in():
         return 401, {"error": "signed_out"}
     hid = host_id()
@@ -393,7 +396,6 @@ def sync_host_registration(*, offline: bool = False, rebind: bool = False, timeo
             "api_revision": API_REVISION,
             "capabilities": {"workspace_sessions": True, "pagination": True, "sse": True},
             "route_url": _resolve_route_url(),
-            "rebind": rebind,
         }
     status, res = cloud_account.workspace_request("workspace_host_register", payload, timeout=timeout)
     if status == 200 and isinstance(res, dict) and res.get("ok"):

@@ -92,10 +92,7 @@ class FakeCloudServer:
                             return self._send(400, {"error": "invalid_request"})
                         existing = cloud.workspace_hosts.get(hid)
                         if existing and existing["account"] != acc:
-                            if not data.get("rebind"):
-                                return self._send(400, {"error": "host_bound_other_account"})
-                            epoch = existing["account_epoch"] + 1
-                            prev_rev = existing["policy_revision"] + 1
+                            return self._send(400, {"error": "host_bound_other_account"})
                         elif existing:
                             epoch = existing["account_epoch"] + (1 if existing["installation"] != inst else 0)
                             prev_rev = existing["policy_revision"]
@@ -517,10 +514,17 @@ class WorkspaceAccessBatch1ATests(unittest.TestCase):
             self.assertEqual(st_l, 403)
             self.assertEqual(body_l.get("error_code"), "ROOM_FORBIDDEN")
 
-        # 9. Different account C cannot issue ticket for Host A
+        # 9. Different account C cannot issue ticket or hijack Host A via rebind=true (CWE-639)
         st_c, err_c = self._cloud_post(self.tok_c, "workspace_access_issue", {"host_id": self.host_id_a})
         self.assertEqual(st_c, 403)
         self.assertEqual(err_c["error"], "ACCESS_REVOKED")
+        st_hijack, err_hijack = self._cloud_post(
+            self.tok_c, "workspace_host_register",
+            {"host_id": self.host_id_a, "sharing_mode": "view_post", "rebind": True},
+        )
+        self.assertEqual(st_hijack, 400, err_hijack)
+        self.assertEqual(err_hijack.get("error"), "host_bound_other_account")
+        self.assertEqual(self.cloud.workspace_hosts[self.host_id_a]["account"], self.acc_a)
 
     def test_messages_pagination_dedup_source_device_and_ai_isolation(self):
         # Trust B via A (already trusted peer)

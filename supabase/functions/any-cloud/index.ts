@@ -628,6 +628,7 @@ async function handle(req: Request) {
     const sRes = await socialRpc(sub, token, data);
     const sCode = sRes?.error === "signed_out" ? 401
       : (sRes?.error === "account_mismatch" || sRes?.error === "blocked" || sRes?.error === "invite_revoked" || sRes?.error === "forbidden") ? 403
+      : sRes?.error === "invite_used" ? 409
       : sRes?.error ? 400 : 200;
     return json(sRes, sCode);
   }

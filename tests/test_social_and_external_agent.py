@@ -116,6 +116,7 @@ class FakeSocialCloud:
                             "room_id": str(data.get("room_id") or ""),
                             "scope": data.get("scope") or {"read": True, "post": True, "trigger": False},
                             "revoked": False,
+                            "redeemed": False,
                         }
                         return self._send(200, {"ok": True, "invite_id": iid})
                     if action == "social_directed_invite_redeem":
@@ -127,6 +128,9 @@ class FakeSocialCloud:
                             return self._send(403, {"error": "invite_revoked", "error_code": "ACCESS_REVOKED"})
                         if inv["to_account"] != acc:
                             return self._send(403, {"error": "account_mismatch", "error_code": "ACCOUNT_MISMATCH"})
+                        if inv.get("redeemed"):
+                            return self._send(409, {"error": "invite_used", "error_code": "INVITE_USED"})
+                        inv["redeemed"] = True
                         p = cloud.profiles.get(acc, {})
                         return self._send(200, {
                             "ok": True,
@@ -280,16 +284,28 @@ class SocialAndExternalAgentBatch3Tests(unittest.TestCase):
         self.assertEqual(st_dave, 403, body_dave)
         self.assertEqual(body_dave.get("error_code"), "ACCOUNT_MISMATCH")
 
-        # 4. Charlie redeems on Device 1 AND Device 2 -> SINGLE stable account_contact seat (no duplicate!)
+        # 4. Charlie redeems Device 1 with code; replaying same code MUST fail (CWE-863 single-use).
+        #    Adding Device 2 requires a fresh directed invite and STILL maps to the exact same single seat.
         st1, r1 = _http_req(
             self.base + "/api/social/invites/redeem", method="POST",
             data={"code": code, "device_label": "Charlie-Laptop"},
             headers={"Authorization": "Bearer " + self.tok_c},
         )
         self.assertEqual(st1, 200, r1)
+        st_replay, r_replay = _http_req(
+            self.base + "/api/social/invites/redeem", method="POST",
+            data={"code": code, "device_label": "Charlie-Replay"},
+            headers={"Authorization": "Bearer " + self.tok_c},
+        )
+        self.assertEqual(st_replay, 409, r_replay)
+        self.assertEqual(r_replay.get("error_code"), "INVITE_USED")
+
+        st_dinv2, dinv2 = self._owner_api("/api/social/invites/create", {"room": rid, "target": "charlie"})
+        self.assertEqual(st_dinv2, 200, dinv2)
+        code2 = dinv2["code"]
         st2, r2 = _http_req(
             self.base + "/api/social/invites/redeem", method="POST",
-            data={"code": code, "device_label": "Charlie-Phone"},
+            data={"code": code2, "device_label": "Charlie-Phone"},
             headers={"Authorization": "Bearer " + self.tok_c},
         )
         self.assertEqual(st2, 200, r2)
@@ -302,6 +318,45 @@ class SocialAndExternalAgentBatch3Tests(unittest.TestCase):
         self.assertEqual(st_p1, 200, body_p1)
         st_p2, body_p2 = _http_req(self.base + "/api/post", method="POST", data={"room": rid, "text": "Hi from Charlie Phone"}, headers={"Authorization": "Bearer " + r2["key"]})
         self.assertEqual(st_p2, 200, body_p2)
+
+        # 4b. Lowering permissions then redeeming a secondary invite must NOT restore original permissions
+        from bridge import room as R_mod, access as access_mod
+        room_obj = R_mod.rooms.get(rid)
+        self.assertIsNotNone(room_obj)
+        with room_obj.lock:
+            all_p = {a: access_mod.permissions(room_obj, a) for a in room_obj.ais}
+            all_p[r1["contact"]["id"]] = {"read": True, "post": False, "trigger": False}
+            self.assertTrue(room_obj.set_members(list(room_obj.ais), all_p)[0])
+        st_dinv3, dinv3 = self._owner_api("/api/social/invites/create", {
+            "room": rid, "target": "charlie", "permissions": {"read": True, "post": True, "trigger": True},
+        })
+        self.assertEqual(st_dinv3, 200, dinv3)
+        st3, r3 = _http_req(
+            self.base + "/api/social/invites/redeem", method="POST",
+            data={"code": dinv3["code"], "device_label": "Charlie-Tablet"},
+            headers={"Authorization": "Bearer " + self.tok_c},
+        )
+        self.assertEqual(st3, 200, r3)
+        self.assertEqual(r3["permissions"]["post"], False, r3)
+        self.assertEqual(access_mod.permissions(room_obj, r1["contact"]["id"])["post"], False)
+
+        # Removing Charlie and replaying the original invite code must remain blocked (409 INVITE_USED)
+        with room_obj.lock:
+            kept = [a for a in room_obj.ais if a != r1["contact"]["id"]]
+            all_p = {a: access_mod.permissions(room_obj, a) for a in kept}
+            self.assertTrue(room_obj.set_members(kept, all_p)[0])
+        st_rejoin, r_rejoin = _http_req(
+            self.base + "/api/social/invites/redeem", method="POST",
+            data={"code": code, "device_label": "Charlie-Rejoin"},
+            headers={"Authorization": "Bearer " + self.tok_c},
+        )
+        self.assertEqual(st_rejoin, 409, r_rejoin)
+        self.assertNotIn(r1["contact"]["id"], room_obj.ais)
+        # Re-add Charlie with read-only permissions so later revocation assertions stay clean
+        with room_obj.lock:
+            all_p = {a: access_mod.permissions(room_obj, a) for a in room_obj.ais}
+            all_p[r1["contact"]["id"]] = {"read": True, "post": False, "trigger": False}
+            self.assertTrue(room_obj.set_members(list(room_obj.ais) + [r1["contact"]["id"]], all_p)[0])
 
         # 5. Same-name temporary guest ("Charlie") joins via legacy invite -> MUST stay separate as `guest`, never merged!
         guest_inv = invites.create(rid, label="临时访客")

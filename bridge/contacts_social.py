@@ -15,6 +15,7 @@ from .common import is_archived, read_json, write_json
 
 logger = logging.getLogger(__name__)
 LOCK = threading.RLock()
+_REDEEMING_INVITES: set[str] = set()
 
 STAGE_LABELS = {
     "saved": "已保存",
@@ -80,6 +81,8 @@ def _social_rpc(action: str, data: dict[str, Any] | None = None, *, token_overri
             "account_mismatch": "此定向邀请仅限指定受邀账号使用。",
             "ACCOUNT_MISMATCH": "此定向邀请仅限指定受邀账号使用。",
             "invite_revoked": "该定向邀请已被撤销。",
+            "invite_used": "该定向邀请已使用，如需再次加入或添加其他设备请让房主重新邀请。",
+            "INVITE_USED": "该定向邀请已使用，如需再次加入或添加其他设备请让房主重新邀请。",
             "invite_expired": "该定向邀请已过期。",
             "blocked": "目标账号已限制接收邀请。",
             "user_not_found": "未找到目标账号。",
@@ -255,22 +258,51 @@ def redeem_directed_invite(
     with LOCK:
         rows = _directed_invites_load()
         inv = next((r for r in rows if secrets.compare_digest(str(r.get("code_hash") or ""), digest)), None)
-    if inv is None:
-        raise SocialError(404, "INVITE_INVALID", "定向邀请无效")
-    if inv.get("revoked"):
-        raise SocialError(403, "ACCESS_REVOKED", "该定向邀请已被撤销")
-    if int(inv.get("expires") or 0) <= time.time():
-        raise SocialError(410, "INVITE_EXPIRED", "该定向邀请已过期")
+        if inv is None:
+            raise SocialError(404, "INVITE_INVALID", "定向邀请无效")
+        if inv.get("revoked"):
+            raise SocialError(403, "ACCESS_REVOKED", "该定向邀请已被撤销")
+        if inv.get("redeemed_at"):
+            raise SocialError(409, "INVITE_USED", "该定向邀请已使用，如需再次加入或添加其他设备请让房主重新邀请")
+        if int(inv.get("expires") or 0) <= time.time():
+            raise SocialError(410, "INVITE_EXPIRED", "该定向邀请已过期")
+        inv_id = str(inv["id"])
+        if inv_id in _REDEEMING_INVITES:
+            raise SocialError(409, "INVITE_USED", "该定向邀请正在兑换中，请勿重复提交")
+        _REDEEMING_INVITES.add(inv_id)
+        inv = dict(inv)
 
-    # Verify caller's cloud token owns the invited account via cloud RPC
-    verified = _social_rpc("directed_invite_redeem", {"code": raw_code}, token_override=caller_cloud_token)
-    caller_account = str(verified.get("to_account") or "").strip()
-    if not caller_account or caller_account.lower() != str(inv["to_account"]).strip().lower():
-        raise SocialError(403, "ACCOUNT_MISMATCH", "当前登录账号与定向受邀账号不一致")
+    redeemed_ok = False
+    try:
+        # Verify caller's cloud token owns the invited account and atomically consume the invite on cloud
+        verified = _social_rpc("directed_invite_redeem", {"code": raw_code}, token_override=caller_cloud_token)
+        caller_account = str(verified.get("to_account") or "").strip()
+        if not caller_account or caller_account.lower() != str(inv["to_account"]).strip().lower():
+            raise SocialError(403, "ACCOUNT_MISMATCH", "当前登录账号与定向受邀账号不一致")
 
-    r = R.rooms.get(str(inv["room_id"]))
-    if r is None or is_archived(r.meta.get("status")):
-        raise SocialError(404, "ROOM_GONE", "目标会话不存在或已归档")
+        r = R.rooms.get(str(inv["room_id"]))
+        if r is None or is_archived(r.meta.get("status")):
+            raise SocialError(404, "ROOM_GONE", "目标会话不存在或已归档")
+
+        # Mark single-use invite consumed locally immediately after cloud verification succeeds
+        with LOCK:
+            rows = _directed_invites_load()
+            for row in rows:
+                if row.get("id") == inv_id:
+                    if row.get("revoked"):
+                        raise SocialError(403, "ACCESS_REVOKED", "该定向邀请已被撤销")
+                    if row.get("redeemed_at"):
+                        raise SocialError(409, "INVITE_USED", "该定向邀请已使用，如需再次加入或添加其他设备请让房主重新邀请")
+                    row["redeemed_at"] = int(time.time())
+                    row["redeemed_by"] = caller_account
+                    break
+            _directed_invites_save(rows)
+            redeemed_ok = True
+    finally:
+        with LOCK:
+            _REDEEMING_INVITES.discard(inv_id)
+
+    _ = redeemed_ok
 
     # Deterministic single seat per account_id (multi-device = 1 seat; NEVER merged with guest-* or person-*)
     cid = account_contact_id(caller_account)
@@ -309,14 +341,20 @@ def redeem_directed_invite(
         if not ok:
             raise SocialError(500, "save_failed", err or "无法更新账号联系人")
 
-    perms = dict(inv.get("permissions") or access.HUMAN_PERMISSIONS)
+    invite_perms = dict(inv.get("permissions") or access.HUMAN_PERMISSIONS)
     with r.lock:
-        ids = list(r.ais) if cid in r.ais else (list(r.ais) + [cid])
-        all_perms = {a: access.permissions(r, a) for a in r.ais}
-        all_perms[cid] = perms
-        ok, msg = r.set_members(ids, all_perms)
-        if not ok:
-            raise SocialError(409, "ROOM_FORBIDDEN", f"无法加入会话：{msg}")
+        if cid in r.ais:
+            # Preserve existing room permissions so redeeming a newer/secondary invite never reverses
+            # owner permission reductions made in the room.
+            effective_perms = access.permissions(r, cid)
+        else:
+            effective_perms = invite_perms
+            ids = list(r.ais) + [cid]
+            all_perms = {a: access.permissions(r, a) for a in r.ais}
+            all_perms[cid] = effective_perms
+            ok, msg = r.set_members(ids, all_perms)
+            if not ok:
+                raise SocialError(409, "ROOM_FORBIDDEN", f"无法加入会话：{msg}")
 
     device_key = access.issue_account_contact_key(cid, device_label=device_label)
     return {
@@ -329,7 +367,7 @@ def redeem_directed_invite(
         },
         "room": r.id,
         "room_title": r.title(),
-        "permissions": perms,
+        "permissions": effective_perms,
         "key": device_key,
     }
 
@@ -595,6 +633,25 @@ def revoke_external_agent(agent_id: str) -> dict[str, Any]:
         if cid in probes:
             probes.pop(cid, None)
             _probes_save(probes)
+        target_account = str(spec.get("account_id") or "").strip().lower()
+        cloud_ids_to_revoke: list[str] = []
+        if target_account:
+            rows = _directed_invites_load()
+            changed = False
+            for row in rows:
+                if str(row.get("to_account") or "").strip().lower() == target_account and not row.get("revoked"):
+                    row["revoked"] = True
+                    changed = True
+                    if row.get("cloud_invite_id"):
+                        cloud_ids_to_revoke.append(str(row["cloud_invite_id"]))
+            if changed:
+                _directed_invites_save(rows)
+    if cloud_ids_to_revoke and cloud_account.local_status().get("signed_in"):
+        for ciid in cloud_ids_to_revoke:
+            try:
+                _social_rpc("directed_invite_revoke", {"invite_id": ciid})
+            except SocialError as err:
+                logger.debug("Cloud directed invite revoke skipped on contact revoke: %s", err)
     try:
         access.credential(cid, revoke=True)
     except ValueError:
