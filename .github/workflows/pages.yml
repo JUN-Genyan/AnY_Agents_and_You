@@ -178,7 +178,7 @@ jobs:
             version = $bundleVer
             api_revision = $bundleApiRev
             runtime_abi = $bundleAbi
-            url = "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/downloads/AnY-App-$bundleVer.zip"
+            url = "https://$('${{ github.repository_owner }}'.ToLowerInvariant()).github.io/${{ github.event.repository.name }}/downloads/AnY-App-$bundleVer.zip"
             sha256 = $bundleHash
             size = $bundleSize
             notes = if ($manifest.bundle -and $manifest.bundle.notes) { [string]$manifest.bundle.notes } else { [string]$manifest.notes }
@@ -187,7 +187,7 @@ jobs:
           $siteManifest | Add-Member -NotePropertyName runtime_abi -NotePropertyValue $runtimeAbi -Force
           $siteManifest | Add-Member -NotePropertyName portable -NotePropertyValue @{
             version = $version
-            url = "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/downloads/AnY-Portable-$version.exe"
+            url = "https://$('${{ github.repository_owner }}'.ToLowerInvariant()).github.io/${{ github.event.repository.name }}/downloads/AnY-Portable-$version.exe"
             sha256 = $portableHash
             size = $portableSize
           } -Force
@@ -195,9 +195,9 @@ jobs:
           $siteManifest | ConvertTo-Json -Depth 6 | Set-Content _site/update.json -Encoding utf8NoBOM
 
           $installerName = Split-Path -Leaf $installer
-          $siteUrl = 'https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}'
+          $siteUrl = "https://$('${{ github.repository_owner }}'.ToLowerInvariant()).github.io/${{ github.event.repository.name }}"
           if ($manifest.url -cne "$siteUrl/downloads/$installerName") {
-            throw "Installer URL in update.json does not match the Pages artifact"
+            throw "Installer URL in update.json does not match the Pages artifact ($($manifest.url) vs $siteUrl/downloads/$installerName)"
           }
           foreach ($page in @('index.html', 'download.html')) {
             $path = "_site/$page"
