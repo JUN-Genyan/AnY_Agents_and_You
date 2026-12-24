@@ -3,7 +3,7 @@ const supabase = env("SUPABASE_URL");
 const service = env("SUPABASE_SERVICE_ROLE_KEY");
 const anon = env("SUPABASE_ANON_KEY");
 const official = supabase === "https://vyqpldzqagrcmcebrlye.supabase.co";
-const officialPage = "https://lugen4570-hash.github.io/AnY_Agents_and_You/pair-device.html";
+const officialPage = "https://jun-genyan.github.io/AnY_Agents_and_You/pair-device.html";
 const callback = env("ANY_WECHAT_TEST_CALLBACK_URL");
 const testKey = env("ANY_TEST_KEY");
 const wechatId = env("ANY_WECHAT_TEST_APP_ID");

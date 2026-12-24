@@ -9,3 +9,9 @@
 
 - 工作区发布约定中的目标仓库与官网地址也已迁移到新账号；“推”仍表示完整构建、发布、官网同步与验证。历史交接记录及原项目许可证保留原始署名。
 - 本工作区的 Git `origin` 仍指向旧仓库，且新仓库的项目快照与本地提交历史不同；本次未改写远程配置或强推。将来发布前应确认新仓库权限并安全协调两个历史，避免误推旧仓库或覆盖新仓库。
+
+## 2026-12：仓库转移至 `JUN-Genyan/AnY_Agents_and_You`
+
+- GitHub 仓库已由 `lugen4570-hash/AnY_Agents_and_You` 转移至 `JUN-Genyan/AnY_Agents_and_You`，4 个 Actions Environments 与既有 Release 一并迁移。
+- 官网地址切换为 `https://jun-genyan.github.io/AnY_Agents_and_You/`；源码更新器、安装脚本、CI、发布工具、文档、`AGENTS.md` 和云函数 `officialPage` 同步切换至 `JUN-Genyan` / `jun-genyan.github.io`。
+- 历史 `docs/HANDOFF.md`、旧执行记录及许可证保留原始署名与路径记录。

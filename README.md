@@ -8,9 +8,9 @@
 
 把 Claude Code、Codex、Gemini CLI、OpenCode、Cursor、Antigravity 等本机/远端 AI 和人类伙伴放进同一个项目会话里，讨论方案、互相 `@` 分工、安全改代码。
 
-[官网下载](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html) · [快速上手](docs/QUICKSTART.md) · [CLI 文档](docs/CLI.md) · [Releases](https://github.com/lugen4570-hash/AnY_Agents_and_You/releases)
+[官网下载](https://jun-genyan.github.io/AnY_Agents_and_You/download.html) · [快速上手](docs/QUICKSTART.md) · [CLI 文档](docs/CLI.md) · [Releases](https://github.com/JUN-Genyan/AnY_Agents_and_You/releases)
 
-![Latest Release](https://img.shields.io/github/v/release/lugen4570-hash/AnY_Agents_and_You?label=release&color=e08b5a)
+![Latest Release](https://img.shields.io/github/v/release/JUN-Genyan/AnY_Agents_and_You?label=release&color=e08b5a)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)
 
@@ -23,7 +23,7 @@
 **macOS / Linux（安装 CLI → 启动 → 打开首个多 AI 会话）：**
 
 ```sh
-curl -fsSL https://lugen4570-hash.github.io/AnY_Agents_and_You/install-cli.sh | bash
+curl -fsSL https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.sh | bash
 any
 # 自动识别本机已装 AI，回车创建项目并输入消息（@名称 点名，不写 @ 全员并行回复）
 ```
@@ -31,9 +31,9 @@ any
 **Windows PowerShell：**
 
 ```powershell
-irm https://lugen4570-hash.github.io/AnY_Agents_and_You/install-cli.ps1 | iex
+irm https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.ps1 | iex
 any
-# 桌面端用户可直接下载安装程序：https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html
+# 桌面端用户可直接下载安装程序：https://jun-genyan.github.io/AnY_Agents_and_You/download.html
 ```
 
 **从源码运行（Python 3.11+）：**

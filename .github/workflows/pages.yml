@@ -243,7 +243,7 @@ jobs:
             $macUpdate = @{
               app = 'AnY'
               version = $macVersion
-              url = "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/$stableName"
+              url = "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/$stableName"
               sha256 = $digest
               size = $dmgSize
               runtime_abi = $macAbi
@@ -293,7 +293,7 @@ jobs:
             app = "AnY-CLI"
             version = $cliVersion
             commit = $cliCommit
-            url = "https://lugen4570-hash.github.io/AnY_Agents_and_You/cli/any-cli-$cliCommit.tar.gz"
+            url = "https://jun-genyan.github.io/AnY_Agents_and_You/cli/any-cli-$cliCommit.tar.gz"
             sha256 = $cliHash
             size = (Get-Item -LiteralPath $cliArchive).Length
             notes = $cliNotes
@@ -316,7 +316,7 @@ jobs:
           @{
             app = 'AnY'
             version = $pythonVersion
-            url = "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/$($macArchive.Name)"
+            url = "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/$($macArchive.Name)"
             sha256 = $macHash
             size = $macArchive.Length
           } | ConvertTo-Json | Set-Content _site/macos-update.json -Encoding utf8NoBOM

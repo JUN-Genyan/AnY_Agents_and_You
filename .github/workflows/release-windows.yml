@@ -165,7 +165,7 @@ jobs:
             throw 'website/update.json must identify the deployed version used for the upgrade test'
           }
           $oldName = "AnY-Setup-$($previous.version).exe"
-          $oldUrl = "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/$oldName"
+          $oldUrl = "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/$oldName"
           if ($previous.url -cne $oldUrl) { throw 'Unexpected previous installer URL' }
           $oldTag = if ($previous.windows_release) { $previous.windows_release } else { "v$($previous.version)" }
           if ($oldTag -cnotin @("v$($previous.version)", "v$($previous.version)-unsigned-windows")) {

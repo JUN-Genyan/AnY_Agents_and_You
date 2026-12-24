@@ -1,7 +1,7 @@
 {
   "app": "AnY",
   "version": "2.8.104",
-  "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.104.exe",
+  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.104.exe",
   "sha256": "095c77d0de84dbe1abdf052d67c7f43eb78dc75f59bd87c1b8238000adcae11d",
   "size": 158422832,
   "notes": "CLI 终端视觉焕新（暖糖轻盈圆角风格与默认透明背景）、新增带实时预览的详细外观配置中心（/appearance、/theme），并修复 Linux ANSI 选中对比度及设置页首屏加载竞态。",
@@ -12,7 +12,7 @@
   "runtime_abi": 6,
   "portable": {
     "version": "2.8.104",
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.104.exe",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.104.exe",
     "sha256": "e4c2a64a2f5bf823f72dbbc09701add3afbd3ffb92196c1d5f584686f5bd7b0d",
     "size": 16641251
   },
@@ -20,7 +20,7 @@
     "version": "2.8.104",
     "api_revision": 3,
     "runtime_abi": 6,
-    "url": "https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.104.zip",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.104.zip",
     "sha256": "92543f14127d78dcf688c2fb44e9eac3eb7dce0d2c84b5bb05d44ffb2eba9d86",
     "size": 1998617,
     "notes": "适用于 ABI 6。终端可通过 any update 更新到 CLI 2.8.94。"

@@ -29,9 +29,9 @@ ai-bridge-doctor = "bridge.doctor:cli"
 any = "bridge.cli:main"
 
 [project.urls]
-Homepage = "https://lugen4570-hash.github.io/AnY_Agents_and_You/"
-Documentation = "https://github.com/lugen4570-hash/AnY_Agents_and_You/tree/main/docs"
-Repository = "https://github.com/lugen4570-hash/AnY_Agents_and_You"
+Homepage = "https://jun-genyan.github.io/AnY_Agents_and_You/"
+Documentation = "https://github.com/JUN-Genyan/AnY_Agents_and_You/tree/main/docs"
+Repository = "https://github.com/JUN-Genyan/AnY_Agents_and_You"
 
 [tool.setuptools]
 packages = ["bridge", "bridge.pal", "bridge.routes"]

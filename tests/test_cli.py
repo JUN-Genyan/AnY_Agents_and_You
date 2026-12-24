@@ -993,7 +993,7 @@ class CojamCliTest(unittest.TestCase):
                 os.environ["ANY_CLI_HOME"] = prev_home
 
     def test_cli_help_and_tui_help_modal_link_official_cli_docs(self):
-        expected_url = "https://lugen4570-hash.github.io/AnY_Agents_and_You/cli.html"
+        expected_url = "https://jun-genyan.github.io/AnY_Agents_and_You/cli.html"
         res = self.command("--help")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn(expected_url, res.stdout)

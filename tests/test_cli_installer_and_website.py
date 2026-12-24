@@ -47,7 +47,7 @@ class CliInstallerAndWebsiteTests(unittest.TestCase):
         self.assertIn('install-cli.ps1', html)
         self.assertIn('data-platform="cmd"', html)
         self.assertIn('data-cmd-command=', html)
-        self.assertIn('powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://lugen4570-hash.github.io/AnY_Agents_and_You/install-cli.ps1 | iex"', html)
+        self.assertIn('powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.ps1 | iex"', html)
         self.assertIn('data-install-guide', html)
         self.assertIn('data-wechat-banner', html)
 
@@ -120,7 +120,7 @@ class CliInstallerAndWebsiteTests(unittest.TestCase):
         Thread(target=server.serve_forever, daemon=True).start()
         try:
             cmd = match.group(1).replace(
-                'https://lugen4570-hash.github.io/AnY_Agents_and_You/install-cli.ps1',
+                'https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.ps1',
                 f'http://127.0.0.1:{server.server_port}/install-cli.ps1',
             )
             res = subprocess.run(f'cmd.exe /c {cmd}', capture_output=True, text=True)
@@ -179,7 +179,7 @@ class CliInstallerAndWebsiteTests(unittest.TestCase):
             content = (ROOT / 'website' / page).read_text(encoding='utf-8')
             self.assertIn('cli.html', content, f'website/{page} must link to cli.html')
         cli_md = (ROOT / 'docs' / 'CLI.md').read_text(encoding='utf-8')
-        self.assertIn('https://lugen4570-hash.github.io/AnY_Agents_and_You/cli.html', cli_md)
+        self.assertIn('https://jun-genyan.github.io/AnY_Agents_and_You/cli.html', cli_md)
         self.assertIn('local_only', cli_md)
         self.assertNotIn('any network mode <local|', cli_md)
         for cmd in ('any doctor', 'any agents', 'any device', 'any network', 'any connect', 'any join'):

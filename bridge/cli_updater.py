@@ -19,7 +19,7 @@ from typing import Any
 
 from .version import CLI_VERSION
 
-DEFAULT_BASE = "https://lugen4570-hash.github.io/AnY_Agents_and_You/"
+DEFAULT_BASE = "https://jun-genyan.github.io/AnY_Agents_and_You/"
 MANIFEST_PATH = "cli/current.json"
 MAX_MANIFEST = 65536
 MAX_BUNDLE = 30 * 1024 * 1024

@@ -1,6 +1,6 @@
 # macOS 下载与本机构建
 
-打开[官网下载中心](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html#macos)，根据「苹果菜单 → 关于本机」显示的芯片或处理器选择 Apple 芯片版或 Intel 版。
+打开[官网下载中心](https://jun-genyan.github.io/AnY_Agents_and_You/download.html#macos)，根据「苹果菜单 → 关于本机」显示的芯片或处理器选择 Apple 芯片版或 Intel 版。
 
 ## 从 DMG 安装
 

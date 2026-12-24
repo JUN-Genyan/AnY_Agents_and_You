@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 
-$BaseUrl = 'https://lugen4570-hash.github.io/AnY_Agents_and_You/'
+$BaseUrl = 'https://jun-genyan.github.io/AnY_Agents_and_You/'
 if ($env:ANY_CLI_TEST_SOURCE -match '^http://127\.0\.0\.1:[0-9]+/$') {
   $BaseUrl = $env:ANY_CLI_TEST_SOURCE
 }

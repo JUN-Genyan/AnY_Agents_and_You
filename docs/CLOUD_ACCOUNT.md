@@ -64,7 +64,7 @@ http://127.0.0.1:8765/cloud/oauth/callback/*
 官网的手机页为 `website/pair-device.html`，静态资源和它同目录。官网构建会复制桌面端的云账号测试协议和隐私政策。另行部署时也将 `static/cloud-terms.html` 和 `static/cloud-privacy.html` 复制到配对页同目录。将页面实际的 HTTPS 地址同时配置为 `ANY_CLOUD_PAIR_PAGE` 和 Supabase Redirect URLs 的精确回调地址。页面目前指向现有 Supabase 测试项目。使用其他项目时，把 HTML 中的公开函数 URL 和 CSP 的 `connect-src` 一起改为对应地址。Edge Function 只向配对页来源开放手机端接口。
 
 ```text
-https://lugen4570-hash.github.io/AnY_Agents_and_You/pair-device.html
+https://jun-genyan.github.io/AnY_Agents_and_You/pair-device.html
 ```
 
 配对码在链接片段中传递，数据库仅存摘要；重新生成会替换该电脑的旧码。只有服务端验证为相同 Supabase 用户、设备登记成功后才核销。手机会话凭据保存在浏览器，使用官网测试时与该域名下其他页面同源。正式上线时应将配对页放在独立域名或子域，并再次确认浏览器会话存储方案。

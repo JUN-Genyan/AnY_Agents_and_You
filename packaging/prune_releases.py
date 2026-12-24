@@ -22,7 +22,7 @@ import time
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REPO = "lugen4570-hash/AnY_Agents_and_You"
+DEFAULT_REPO = "JUN-Genyan/AnY_Agents_and_You"
 
 _SEMVER_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:-(.+))?$")
 _CLI_TAG_RE = re.compile(r"^cli-v(\d+)\.(\d+)\.(\d+)$")

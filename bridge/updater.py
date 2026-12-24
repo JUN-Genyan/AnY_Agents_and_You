@@ -26,8 +26,8 @@ from .version import API_REVISION, RUNTIME_ABI, VERSION
 
 logger = get_logger(__name__)
 
-MANIFEST = 'https://lugen4570-hash.github.io/AnY_Agents_and_You/update.json'
-DOWNLOAD_ROOT = 'https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/'
+MANIFEST = 'https://jun-genyan.github.io/AnY_Agents_and_You/update.json'
+DOWNLOAD_ROOT = 'https://jun-genyan.github.io/AnY_Agents_and_You/downloads/'
 MACOS_MANIFEST = MANIFEST.replace('/update.json', '/macos-update.json')
 MAX_INSTALLER = 256 * 1024 * 1024
 MAX_BUNDLE = 32 * 1024 * 1024
@@ -43,7 +43,7 @@ CHECK_REVISION = 0
 _BUSY_STATES = ('downloading', 'installing', 'restarting')
 _CANCEL_EVENT = threading.Event()
 _TRUSTED_REDIRECT_HOSTS = (
-    'lugen4570-hash.github.io',
+    'jun-genyan.github.io',
     'github.com',
     'objects.githubusercontent.com',
     'release-assets.githubusercontent.com',

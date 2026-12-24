@@ -1,14 +1,14 @@
 # AnY 终端客户端（CLI）
 
 > 完整网页版交互式 CLI 文档（含搜索、一键复制、全部 77 条斜杠命令与示例）
-> **https://lugen4570-hash.github.io/AnY_Agents_and_You/cli.html**
+> **https://jun-genyan.github.io/AnY_Agents_and_You/cli.html**
 
 ## 安装与启动
 
-打开 [官网下载页 · CLI 终端](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html#cli) 或 [CLI 使用文档](https://lugen4570-hash.github.io/AnY_Agents_and_You/cli.html)，复制对应系统的一行命令安装：
-- macOS / Linux：`curl -fsSL https://lugen4570-hash.github.io/AnY_Agents_and_You/install-cli.sh | bash`
-- Windows PowerShell：`irm https://lugen4570-hash.github.io/AnY_Agents_and_You/install-cli.ps1 | iex`
-- Windows CMD：`powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://lugen4570-hash.github.io/AnY_Agents_and_You/install-cli.ps1 | iex"`
+打开 [官网下载页 · CLI 终端](https://jun-genyan.github.io/AnY_Agents_and_You/download.html#cli) 或 [CLI 使用文档](https://jun-genyan.github.io/AnY_Agents_and_You/cli.html)，复制对应系统的一行命令安装：
+- macOS / Linux：`curl -fsSL https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.sh | bash`
+- Windows PowerShell：`irm https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.ps1 | iex`
+- Windows CMD：`powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.ps1 | iex"`
 
 本机缺少 Python 3.11+ 时，安装脚本会自动准备独立运行环境。macOS / Linux 若当前终端找不到 `any`，按提示将 `$HOME/.local/bin` 加入 `PATH`。
 

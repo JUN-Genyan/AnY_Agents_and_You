@@ -2,7 +2,7 @@
 (function(){
   const entry=document.getElementById('updateApp');
   if(!entry)return;
-  const officialDownloads='https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html#desktop';
+  const officialDownloads='https://jun-genyan.github.io/AnY_Agents_and_You/download.html#desktop';
   const VISIBLE_STATES=new Set(['available','downloading','downloaded','installing','restarting','installed']);
   let timer=null, bgTimer=null, latest=null;
   function formatSize(bytes){

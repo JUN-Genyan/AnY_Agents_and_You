@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BASE="https://lugen4570-hash.github.io/AnY_Agents_and_You/"
+BASE="https://jun-genyan.github.io/AnY_Agents_and_You/"
 if [[ ${ANY_CLI_TEST_SOURCE:-} =~ ^http://127\.0\.0\.1:[0-9]+/$ ]]; then
   BASE=$ANY_CLI_TEST_SOURCE
 fi

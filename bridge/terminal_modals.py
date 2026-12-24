@@ -425,7 +425,7 @@ class HelpModal(ModalScreen):
             "对话",
             "  会话内：Enter 发送 · Shift+Enter 换行 · F7 批准 / F8 拒绝 · 双按 Esc 停止",
             "  跨设备会话：首页直接打开同账号主机上的会话，不影响默认主机（any use）",
-            "  完整 CLI 使用文档：https://lugen4570-hash.github.io/AnY_Agents_and_You/cli.html",
+            "  完整 CLI 使用文档：https://jun-genyan.github.io/AnY_Agents_and_You/cli.html",
             "",
             "系统命令行（在普通 Shell 中运行，而非终端内 / 命令）",
             "  any rooms --all-hosts              — 查看本机与同账号所有主机的会话",

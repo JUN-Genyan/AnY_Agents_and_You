@@ -11,8 +11,8 @@
 ## 下载与准备
 
 1. 从官方地址下载 `AnY-MCP.zip`，核对同目录下的 SHA-256；解压后把其中的 `any-mcp.pyz` 放到固定位置。
-   - 下载 https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-MCP.zip
-   - 校验 https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/AnY-MCP.zip.sha256
+   - 下载 https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-MCP.zip
+   - 校验 https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-MCP.zip.sha256
 2. 找到 Python 3.11 或更高版本的可执行文件。此包只用 Python 标准库。在桌面 Harness 配置中优先使用 Python 的完整路径。
 3. 在 AnY 左侧「联系人 → ＋ 接入 → Harness 接入」中按设备位置选择「桌面端」（跨设备先填写可达的 AnY 地址），生成 MCP 地址与联系人接入密钥，并分配会话和权限。将 AnY 显示的 MCP 地址和联系人接入密钥填入运行 Harness 的设备上的配置。同一台电脑用 AnY 显示的本机地址（默认 `http://127.0.0.1:8765/mcp`）。
 

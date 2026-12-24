@@ -10,7 +10,7 @@ import tomllib
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-DOWNLOAD_ROOT = 'https://lugen4570-hash.github.io/AnY_Agents_and_You/downloads/'
+DOWNLOAD_ROOT = 'https://jun-genyan.github.io/AnY_Agents_and_You/downloads/'
 
 
 def _read_version_meta(root: Path) -> tuple[str, int, int]:

@@ -91,7 +91,7 @@ function renderConnectionWizard() {
   else if (w.step === 3) renderConnectionAssignment(w);
   else renderConnectionComplete(w);
 }
-const ANY_MCP_PAGE = 'https://lugen4570-hash.github.io/AnY_Agents_and_You/mcp.html';
+const ANY_MCP_PAGE = 'https://jun-genyan.github.io/AnY_Agents_and_You/mcp.html';
 function connectionProgramRows(items, selected, customLabel) {
   return '<div class="connection-programs">' + [...items, {id:'__custom__', label:customLabel}].map(item =>
     '<button type="button" data-conn-program="' + esc(item.id) + '"'

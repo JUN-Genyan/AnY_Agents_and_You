@@ -31,8 +31,8 @@ from typing import Any
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO = "lugen4570-hash/AnY_Agents_and_You"
-SITE_BASE = "https://lugen4570-hash.github.io/AnY_Agents_and_You/"
+REPO = "JUN-Genyan/AnY_Agents_and_You"
+SITE_BASE = "https://jun-genyan.github.io/AnY_Agents_and_You/"
 DEFAULT_STATE_FILE = Path(tempfile.gettempdir()) / "any-release-state.json"
 
 ALL_STEPS = ("preflight", "bump", "build", "publish", "website", "verify", "handoff")

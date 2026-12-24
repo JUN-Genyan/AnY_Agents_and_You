@@ -956,7 +956,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="any",
         description="AnY 终端客户端",
-        epilog="完整 CLI 使用文档：https://lugen4570-hash.github.io/AnY_Agents_and_You/cli.html",
+        epilog="完整 CLI 使用文档：https://jun-genyan.github.io/AnY_Agents_and_You/cli.html",
     )
     parser.add_argument("--version", action="version", version=f"AnY CLI {CLI_VERSION}")
     parser.add_argument("--port", type=port_number, default=os.environ.get("ROUNDTABLE_PORT", "8765"),
