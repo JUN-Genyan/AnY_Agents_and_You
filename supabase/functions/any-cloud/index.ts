@@ -358,6 +358,7 @@ async function handle(req: Request) {
     return json({ wechat: allowed && wechat, sms: allowed && sms, email: supabaseAuth,
       device_reauth: supabaseAuth,
       workspace_access: Boolean(supabase && service),
+      agent_shares: Boolean(supabase && service),
       oauth: supabaseAuth ? oauthProviders : [], pairing: Boolean(supabaseAuth && pairPage),
       relay: relayEnabled, relay_regions: relayEnabled ? [relayRegion] : [],
       test: !official, consent_version: consentVersion });

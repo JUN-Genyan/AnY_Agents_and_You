@@ -384,6 +384,7 @@ def run_isolated_stage(
                 try:
                     os.chmod(dest, 0o444)
                 except OSError:
+                    # Expected: best-effort read-only bit on platforms/filesystems without POSIX chmod
                     pass
 
         baseline: dict[str, str] = {}
@@ -469,6 +470,7 @@ def run_isolated_stage(
                     proc.stdin.write(stdin_text)
                 proc.stdin.close()
             except OSError:
+                # Expected: child process may exit early before stdin write/close completes
                 pass
             deadline = time.monotonic() + max(5.0, float(timeout))
             while proc.poll() is None:
@@ -511,5 +513,6 @@ def run_isolated_stage(
                 os.chmod(path, 0o700)
                 func(path)
             except OSError:
+                # Expected: best-effort cleanup of temp sandbox files on Windows
                 pass
         shutil.rmtree(sandbox_root, onerror=_onerror)

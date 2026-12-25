@@ -457,6 +457,7 @@ def on_account_event(event: str) -> None:
         try:
             revoke_share(sid, by="account_" + event)
         except ShareError:
+            # Expected: share may already be revoked or removed concurrently
             pass
 
 
