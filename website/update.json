@@ -1,28 +1,28 @@
 {
   "app": "AnY",
-  "version": "2.8.104",
-  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.8.104.exe",
-  "sha256": "095c77d0de84dbe1abdf052d67c7f43eb78dc75f59bd87c1b8238000adcae11d",
-  "size": 158422832,
-  "notes": "CLI 终端视觉焕新（暖糖轻盈圆角风格与默认透明背景）、新增带实时预览的详细外观配置中心（/appearance、/theme），并修复 Linux ANSI 选中对比度及设置页首屏加载竞态。",
-  "windows_release": "v2.8.104-unsigned-windows",
-  "companion_version": "2.8.104",
-  "macos_version": "2.8.104",
-  "macos_release": "v2.8.104-macos-electron",
+  "version": "2.9.0",
+  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.9.0.exe",
+  "sha256": "726bc8011878335a877b5187fa777bd934b92297f92524a7b8a6a937080cc065",
+  "size": 158549893,
+  "notes": "升级会话成员权限预设与 Claude Code 写文件/跑命令真实拆分；新增跨账号三阶段 Agent 隔离共享（问答/只读文件/可审阅补丁与泄漏扫描）；修复 GitHub 20 项依赖漏洞、CWE-639/CWE-863 及 4 项权限与连接问题。",
+  "windows_release": "v2.9.0-unsigned-windows",
+  "companion_version": "2.9.0",
+  "macos_version": "2.9.0",
+  "macos_release": "v2.9.0-macos-electron",
   "runtime_abi": 6,
   "portable": {
-    "version": "2.8.104",
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.8.104.exe",
-    "sha256": "e4c2a64a2f5bf823f72dbbc09701add3afbd3ffb92196c1d5f584686f5bd7b0d",
-    "size": 16641251
+    "version": "2.9.0",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.9.0.exe",
+    "sha256": "929aaee08440717a5e43ae79ff7c8dab5becacc0cf10503d4448f1530f758b34",
+    "size": 16735023
   },
   "bundle": {
-    "version": "2.8.104",
+    "version": "2.9.0",
     "api_revision": 3,
     "runtime_abi": 6,
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.8.104.zip",
-    "sha256": "92543f14127d78dcf688c2fb44e9eac3eb7dce0d2c84b5bb05d44ffb2eba9d86",
-    "size": 1998617,
-    "notes": "适用于 ABI 6。终端可通过 any update 更新到 CLI 2.8.94。"
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.9.0.zip",
+    "sha256": "1807e852d232e65233f5dcab3fd378d6e08242e8cbcad5731a44eb4356be7aa2",
+    "size": 2063230,
+    "notes": "适用于 ABI 6。终端可通过 any update 更新到 CLI 2.9.0。"
   }
 }
