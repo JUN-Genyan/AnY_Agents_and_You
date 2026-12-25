@@ -25,6 +25,16 @@
 
 只提交本次工作相关文件；保留用户无关的未提交修改，不上传本机会议数据、凭据、临时测试目录或研究过程产物。
 
+## 工作区目录与归类规则（所有 Harness 必读）
+
+所有厂商的 Agent（Antigravity、Claude Code、Codex、Gemini CLI、OpenCode 等）在本仓库工作时，必须遵守 [docs/WORKSPACE_LAYOUT.md](docs/WORKSPACE_LAYOUT.md)：
+
+- **主仓库保持干净**：禁止在仓库根目录或 `bridge/`、`static/`、`tests/` 下遗留 `.testtmp*`、`*.log`、`probe*.py`、`nul`、已移除功能的未跟踪副本。
+- **本地非 Git 资料统一放 `_local/`**：研究笔记 → `_local/notes/`，品牌探索 → `_local/brand/`，实验原型 → `_local/prototypes/`，本机运维排查 → `_local/ops/`，草稿/协作记录 → `_local/drafts/`，轻量验证截图 → `_local/reports/`，一次性脚本 → `_local/scratch/`（优先使用系统临时目录）。
+- **不囤积旧构建与大包**：验证完成后清理 `build/`、`dist/`、下载的旧安装包副本；已合并进 `main` 的 `.worktrees/` 及时移除（保留未合并工作树）。
+- **安装目录不混放开发文件**：`D:\AnY\` 仅用于已安装客户端运行与 `data/`/`cli/`，不要在其中创建缓存或源码文件。
+- **收尾自检**：完成较复杂任务或发布前运行 `python packaging/tidy_workspace.py`（只读预览；安全清理加 `--apply`）。脚本绝不删除 `data/`、`_local/`、`.git/` 或正式源码。
+
 ## 测试与验证约定
 
 - Python 测试要按文件单独运行（如 `cd tests && python -m unittest test_members`）。多个测试模块在同一进程混跑会因为各模块启动时改写的 `LOG_DIR` 互相串扰，产生文件不存在之类的假失败。
