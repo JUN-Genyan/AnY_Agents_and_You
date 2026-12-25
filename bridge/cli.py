@@ -143,6 +143,34 @@ def _add_collaboration_commands(commands):
     f_inv.add_argument("--trigger", action="store_true", help="允许唤起 AI")
     f_inv.add_argument("--json", action="store_true")
 
+    share_cmd = commands.add_parser("share", help="管理跨账号 Agent 共享授权与审批")
+    sh_actions = share_cmd.add_subparsers(dest="share_action", required=True)
+    sh_list = sh_actions.add_parser("list", help="列出我共享出的与收到的 Agent 及待审批队列")
+    sh_list.add_argument("--json", action="store_true")
+    sh_create = sh_actions.add_parser("create", help="创建 Agent 共享卡给好友")
+    sh_create.add_argument("--agent", required=True, help="本机 Agent ID（如 claude）")
+    sh_create.add_argument("--to", required=True, help="好友用户名或账号 ID")
+    sh_create.add_argument("--preset", choices=("qa_only", "qa_and_approve"), default="qa_and_approve")
+    sh_create.add_argument("--days", type=int, default=7, help="有效期天数（1-30）")
+    sh_create.add_argument("--daily-limit", type=int, default=20, help="每日调用次数上限")
+    sh_create.add_argument("--allow-handoff", action="store_true", help="允许对方房内 AI 自动转派")
+    sh_create.add_argument("--json", action="store_true")
+    sh_revoke = sh_actions.add_parser("revoke", help="立即撤销共享授权")
+    sh_revoke.add_argument("id", help="共享 ID (ashare_...)")
+    sh_revoke.add_argument("--json", action="store_true")
+    sh_app = sh_actions.add_parser("approve", help="批准或拒绝待审批请求")
+    sh_app.add_argument("id", help="任务 ID (stask_...)")
+    sh_app.add_argument("--deny", action="store_true", help="拒绝此次申请")
+    sh_app.add_argument("--path", action="append", default=[], help="允许读取的本机文件/目录路径，可重复")
+    sh_app.add_argument("--json", action="store_true")
+    sh_deliv = sh_actions.add_parser("deliver", help="审核并发送或丢弃待审核结果/补丁")
+    sh_deliv.add_argument("id", help="任务 ID (stask_...)")
+    sh_deliv.add_argument("--discard", action="store_true", help="丢弃结果不发送")
+    sh_deliv.add_argument("--json", action="store_true")
+    sh_aud = sh_actions.add_parser("audit", help="查看跨账号共享审计日志")
+    sh_aud.add_argument("--limit", type=int, default=30)
+    sh_aud.add_argument("--json", action="store_true")
+
     room = commands.add_parser("room", help="新建会话或生成分享链接")
     room_actions = room.add_subparsers(dest="room_action", required=True)
     new = room_actions.add_parser("new", help="新建会话，可同时生成邀请链接")
@@ -1332,6 +1360,29 @@ def main(argv=None):
                 })
             else:
                 raise CliError("未知好友操作")
+        elif args.command == "share":
+            sa = args.share_action
+            if sa == "list":
+                result = client.call("/api/shares")
+            elif sa == "create":
+                result = client.call("/api/shares/create", {
+                    "agent_id": args.agent,
+                    "target": args.to,
+                    "preset": args.preset,
+                    "expires_days": args.days,
+                    "daily_limit": args.daily_limit,
+                    "allow_handoff": bool(args.allow_handoff),
+                })
+            elif sa == "revoke":
+                result = client.call("/api/shares/revoke", {"id": args.id})
+            elif sa == "approve":
+                result = client.call("/api/shares/approve", {"id": args.id, "allow": not args.deny, "approved_paths": list(args.path or [])})
+            elif sa == "deliver":
+                result = client.call("/api/shares/deliver", {"id": args.id, "deliver": not args.discard, "include_text": True})
+            elif sa == "audit":
+                result = client.call(f"/api/shares/audit?limit={int(args.limit or 30)}")
+            else:
+                raise CliError("未知共享操作")
         elif args.command == "room":
             result = _run_room_command(client.call, args)
         elif args.command == "agents":

@@ -6,7 +6,7 @@ function agentInput(id, label, value, extra = '') {
   return '<label for="'+id+'">'+label+'</label><input id="'+id+'" value="'+esc(value || '')+'" '+extra+'>';
 }
 function agentPermissionFields(values, attribute) {
-  const defaults = {read:true,post:true,trigger:true,board:false,files:false,work:false};
+  const defaults = {read:true,post:true,trigger:true,board:false,files:true,work:false};
   return '<div class="perm-grid">'+Object.entries(PERM_LABELS).map(([key,label])=>'<label><input type="checkbox" '+attribute+'="'+key+'"'+((values[key] === undefined ? defaults[key] : values[key])?' checked':'')+'>'+esc(label)+'</label>').join('')+'</div>';
 }
 function agentListRow(value, placeholder) {
@@ -291,7 +291,7 @@ function collectAgentSettings(root, config) {
   const join=get('agentDefaultJoin').value;
   put('default_join',join==='auto'?null:join==='yes');
   const permissions=Object.fromEntries([...root.querySelectorAll('[data-agent-default-permission]')].map(i=>[i.dataset.agentDefaultPermission,i.checked]));
-  const defaults={read:true,post:true,trigger:true,board:false,files:false,work:false,...v.default_permissions};
+  const defaults={read:true,post:true,trigger:true,board:false,files:true,work:false,...v.default_permissions};
   if(JSON.stringify(permissions)!==JSON.stringify(defaults))put('default_permissions',permissions);
   const models=[], perModel={...v.model_efforts}, perModelCtx={...(v.model_context_windows || {})};
   root.querySelectorAll('.agent-model-row').forEach(row=>{

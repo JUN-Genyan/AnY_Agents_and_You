@@ -526,55 +526,96 @@ class BoardTodoModal(ModalScreen):
 
 
 _PERM_DEFS: list[tuple[str, str, str]] = [
-    ("read", "阅读会话 (read)", "查看聊天记录与上下文"),
-    ("post", "公开发言 (post)", "向会话发送回复消息"),
-    ("trigger", "响应唤醒 (trigger)", "被 @ 或自由讨论规则触发回复"),
-    ("board", "修改看板 (board)", "新增或更新待办与公告"),
-    ("files", "读写文件 (files)", "访问和读取项目工作区文件"),
-    ("work", "干活执行 (work)", "允许运行工具与修改代码"),
+    ("read", "阅读消息 (read)", "查看本会话消息与上下文"),
+    ("post", "公开发言 (post)", "在会话中发送回复"),
+    ("trigger", "转派/唤起其他 AI", "回复中 @ 其他成员时继续触发接力"),
+    ("board", "修改看板 (board)", "新增或更新看板待办与公告"),
+    ("files", "分享本机附件 (files)", "把工作区文件作为附件发到会话"),
+    ("work", "允许干活 (work)", "干活模式下改文件/跑命令（按 p 可切预设）"),
+]
+
+_HUMAN_PERM_DEFS: list[tuple[str, str, str]] = [
+    ("read", "阅读消息 (read)", "查看获准范围的会话消息"),
+    ("post", "公开发言 (post)", "在会话中发消息"),
+    ("trigger", "点名调用开放 AI", "允许 @ 获准开放的 Agent"),
 ]
 
 
 class PermissionsModal(ModalScreen):
-    """Interactive per-member permission matrix (`/perm`): `← →` switch member, `↑↓` pick perm, `Space/Enter` toggle."""
+    """Interactive per-member permission & preset manager (`/perm`): `← →` switch member, `p` cycle preset, `Space/Enter` toggle."""
 
     BINDINGS = [
         ("escape", "close", "返回"),
         ("left", "prev_member", "上一成员"),
         ("right", "next_member", "下一成员"),
         ("space", "toggle_current", "开关权限"),
+        ("p", "cycle_preset", "切换预设"),
     ]
     DEFAULT_CSS = """
     PermissionsModal { align: center middle; }
-    #pm-box { width: 80; max-width: 94%; height: auto; max-height: 88%;
+    #pm-box { width: 82; max-width: 96%; height: auto; max-height: 90%;
               background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
     #pm-tabs { height: auto; margin: 1 0; }
     #pm-tabs Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1;
                       background: $any-tab-bg; color: $any-tab-fg; border: none; }
     #pm-tabs Button.active { background: $any-tab-active-bg; color: $any-tab-active-fg; text-style: $any-tab-active-style; }
-    #pm-list { height: auto; max-height: 10; border: none; background: $any-modal-bg; }
+    #pm-preset { color: $accent; height: auto; margin-bottom: 1; }
+    #pm-list { height: auto; max-height: 12; border: none; background: $any-modal-bg; }
     #pm-status { color: $warning; height: auto; margin-top: 1; }
     #pm-hint { color: $text-muted; margin-top: 1; }
     """
 
-    def __init__(self, client, room_id: str, participants: list[str], permissions: dict[str, dict[str, Any]], *, initial_member: str = ""):
+    def __init__(
+        self,
+        client,
+        room_id: str,
+        participants: list[str],
+        permissions: dict[str, dict[str, Any]],
+        *,
+        initial_member: str = "",
+        agents_meta: list[dict[str, Any]] | None = None,
+        driver_caps: dict[str, dict[str, Any]] | None = None,
+    ):
         super().__init__()
         self.client = client
         self.room_id = room_id
         self.participants = list(participants)
         self.permissions = {pid: dict(permissions.get(pid) or {}) for pid in self.participants}
+        self.agents_by_id = {str(a.get("id") or ""): dict(a) for a in (agents_meta or []) if a.get("id")}
+        self.driver_caps = dict(driver_caps or {})
         self.member = initial_member if initial_member in self.participants else (self.participants[0] if self.participants else "")
         self.busy = False
 
+    def _is_human(self, pid: str) -> bool:
+        return (self.agents_by_id.get(pid) or {}).get("kind") == "user"
+
+    def _can_split_work(self, pid: str) -> bool:
+        caps = self.driver_caps.get(pid) or {}
+        if "split_write_exec" in caps:
+            return bool(caps["split_write_exec"])
+        return (self.agents_by_id.get(pid) or {}).get("driver") == "claude"
+
+    def _preset_label(self, pid: str, cfg: dict[str, Any]) -> str:
+        if self._is_human(pid):
+            if not cfg.get("post", True):
+                return "仅旁观"
+            return "可提问指定 AI" if cfg.get("trigger") else "参与讨论"
+        if not cfg.get("work"):
+            return "仅讨论"
+        if cfg.get("ws_write") is True and cfg.get("ws_exec") is False:
+            return "只改代码（禁命令）"
+        return "完整干活"
+
     def compose(self):
         with Vertical(id="pm-box"):
-            yield Label("会话成员权限设置", classes="heading")
+            yield Label("会话成员与权限（预设 + 细项）", classes="heading")
             with Horizontal(id="pm-tabs"):
                 for i, pid in enumerate(self.participants):
                     yield Button(f"@{pid}", id=f"pm-tab-{i}", compact=True)
+            yield Static("", id="pm-preset", markup=False)
             yield OptionList(id="pm-list", compact=True)
             yield Static("", id="pm-status", markup=False)
-            yield Static("← → 切换成员    ↑↓ 选择权限项    Enter / 空格 即时开关    Esc 返回", id="pm-hint")
+            yield Static("← → 切成员   p 切角色预设   ↑↓ 选细项   Space/Enter 即时开关   Esc 返回", id="pm-hint")
 
     def on_mount(self):
         self._render_member()
@@ -584,17 +625,30 @@ class PermissionsModal(ModalScreen):
             with suppress(Exception):
                 self.query_one(f"#pm-tab-{i}", Button).set_class(pid == self.member, "active")
         ol = self.query_one("#pm-list", OptionList)
+        preset_el = self.query_one("#pm-preset", Static)
         if not self.member:
+            preset_el.update("")
             ol.set_options([Option("当前会话暂无成员。", disabled=True)])
             ol.focus()
             return
         cfg = self.permissions.get(self.member) or {}
+        is_human = self._is_human(self.member)
+        note = str((self.driver_caps.get(self.member) or {}).get("note") or "")
+        kind_tag = "外部成员" if is_human else "Agent"
+        preset_el.update(f"当前预设：[{self._preset_label(self.member, cfg)}] · {kind_tag}" + (f" · {note}" if note else ""))
+        defs = _HUMAN_PERM_DEFS if is_human else _PERM_DEFS
         opts = []
-        for key, label, desc in _PERM_DEFS:
+        for key, label, desc in defs:
             on_flag = bool(cfg.get(key))
             opts.append(Option(
                 Text.assemble(("✓ " if on_flag else "✗ ", "bold green" if on_flag else "dim"), (f"{label:<22}", "bold"), f"  ·  {desc}"),
                 id=key,
+            ))
+        if not is_human and self._can_split_work(self.member):
+            split_on = bool(cfg.get("work")) and cfg.get("ws_write") is True and cfg.get("ws_exec") is False
+            opts.append(Option(
+                Text.assemble(("✓ " if split_on else "✗ ", "bold yellow" if split_on else "dim"), ("只改代码禁Shell       ", "bold"), "  ·  Claude 专用：可编辑文件但禁用 Bash 命令"),
+                id="code_only_toggle",
             ))
         ol.set_options(opts)
         idx = next((i for i, o in enumerate(opts) if o.id == preserve_key), 0)
@@ -631,14 +685,36 @@ class PermissionsModal(ModalScreen):
             self._toggle_perm(str(opt.id))
 
     @work(group="pm-save")
-    async def _toggle_perm(self, key: str):
+    async def action_cycle_preset(self):
         if self.busy or not self.member:
             return
         self.busy = True
         member = self.member
-        cfg = self.permissions.setdefault(member, {"read": True, "post": True, "trigger": True})
-        new_val = not bool(cfg.get(key))
-        cfg[key] = new_val
+        cfg = self.permissions.setdefault(member, {"read": True, "post": True, "trigger": not self._is_human(member)})
+        prev = dict(cfg)
+        if self._is_human(member):
+            if not cfg.get("post", True):
+                cfg.update(read=True, post=True, trigger=False)
+            elif not cfg.get("trigger"):
+                cfg.update(read=True, post=True, trigger=True)
+            else:
+                cfg.update(read=True, post=False, trigger=False)
+        else:
+            if not cfg.get("work"):
+                if self._can_split_work(member):
+                    cfg.update(read=True, post=True, work=True, ws_write=True, ws_exec=False)
+                else:
+                    cfg.update(read=True, post=True, work=True)
+                    cfg.pop("ws_write", None)
+                    cfg.pop("ws_exec", None)
+            elif cfg.get("ws_write") is True and cfg.get("ws_exec") is False:
+                cfg.update(read=True, post=True, work=True)
+                cfg.pop("ws_write", None)
+                cfg.pop("ws_exec", None)
+            else:
+                cfg.update(work=False)
+                cfg.pop("ws_write", None)
+                cfg.pop("ws_exec", None)
         try:
             await asyncio.to_thread(
                 self.client.call,
@@ -646,14 +722,229 @@ class PermissionsModal(ModalScreen):
                 {"participants": list(self.participants), "permissions": self.permissions},
             )
             if self.is_mounted:
-                self.query_one("#pm-status", Static).update(f"已更新 @{member} · {key} → {'开启' if new_val else '关闭'}")
-                self._render_member(preserve_key=key)
+                self.query_one("#pm-status", Static).update(f"已切换 @{member} 预设 → {self._preset_label(member, cfg)}")
+                self._render_member()
         except CliError as error:
-            cfg[key] = not new_val
+            self.permissions[member] = prev
             if self.is_mounted:
                 self.query_one("#pm-status", Static).update(plain(error))
         finally:
             self.busy = False
+
+    @work(group="pm-save")
+    async def _toggle_perm(self, key: str):
+        if self.busy or not self.member:
+            return
+        self.busy = True
+        member = self.member
+        cfg = self.permissions.setdefault(member, {"read": True, "post": True, "trigger": not self._is_human(member)})
+        prev = dict(cfg)
+        if key == "code_only_toggle":
+            split_on = bool(cfg.get("work")) and cfg.get("ws_write") is True and cfg.get("ws_exec") is False
+            if split_on:
+                cfg.update(work=False)
+                cfg.pop("ws_write", None)
+                cfg.pop("ws_exec", None)
+            else:
+                cfg.update(work=True, ws_write=True, ws_exec=False)
+            status_text = f"已更新 @{member} · 只改代码（禁命令）→ {'开启' if not split_on else '关闭'}"
+        else:
+            new_val = not bool(cfg.get(key))
+            cfg[key] = new_val
+            if key == "work":
+                cfg.pop("ws_write", None)
+                cfg.pop("ws_exec", None)
+            status_text = f"已更新 @{member} · {key} → {'开启' if new_val else '关闭'}"
+        try:
+            await asyncio.to_thread(
+                self.client.call,
+                room_path(self.room_id, "members"),
+                {"participants": list(self.participants), "permissions": self.permissions},
+            )
+            if self.is_mounted:
+                self.query_one("#pm-status", Static).update(status_text)
+                self._render_member(preserve_key=key)
+        except CliError as error:
+            self.permissions[member] = prev
+            if self.is_mounted:
+                self.query_one("#pm-status", Static).update(plain(error))
+        finally:
+            self.busy = False
+
+    def action_close(self):
+        self.dismiss(True)
+
+
+class ShareApprovalsModal(ModalScreen):
+    """Keyboard-first cross-account share & approvals center (`/approvals`, `/share-agent`)."""
+
+    BINDINGS = [
+        ("escape", "close", "返回"),
+        ("left", "prev_tab", "上一页"),
+        ("right", "next_tab", "下一页"),
+    ]
+    TABS = ("approvals", "issued", "received")
+    TAB_LABELS = {"approvals": "待审批/审核", "issued": "我共享出的", "received": "我收到的"}
+    DEFAULT_CSS = """
+    ShareApprovalsModal { align: center middle; }
+    #sa-box { width: 84; max-width: 96%; height: 88%; max-height: 92%;
+              background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
+    #sa-tabs { height: auto; margin: 1 0; }
+    #sa-tabs Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1;
+                      background: $any-tab-bg; color: $any-tab-fg; border: none; }
+    #sa-tabs Button.active { background: $any-tab-active-bg; color: $any-tab-active-fg; text-style: $any-tab-active-style; }
+    #sa-summary { color: $text-muted; height: auto; margin-bottom: 1; }
+    #sa-list { height: 1fr; border: none; background: $any-modal-bg; }
+    #sa-status { color: $warning; height: auto; margin-top: 1; }
+    #sa-hint { color: $text-muted; margin-top: 1; }
+    """
+
+    def __init__(self, client, *, initial_tab: str = "approvals"):
+        super().__init__()
+        self.client = client
+        self.tab = initial_tab if initial_tab in self.TABS else "approvals"
+        self.approvals: list[dict[str, Any]] = []
+        self.issued: list[dict[str, Any]] = []
+        self.received: list[dict[str, Any]] = []
+
+    def compose(self):
+        with Vertical(id="sa-box"):
+            yield Label("跨账号 Agent 共享与审批中心", classes="heading")
+            with Horizontal(id="sa-tabs"):
+                for tid in self.TABS:
+                    yield Button(self.TAB_LABELS[tid], id=f"sa-tab-{tid}", compact=True)
+            yield Static("正在加载共享与审批记录…", id="sa-summary", markup=False)
+            yield OptionList(id="sa-list", compact=True)
+            yield Static("", id="sa-status", markup=False)
+            yield Static("← → 切分页    ↑↓ 选条目    Enter 审批/外发/撤权    Esc 返回", id="sa-hint")
+
+    def on_mount(self):
+        self._sync_tabs()
+        self.reload()
+
+    def _sync_tabs(self):
+        for tid in self.TABS:
+            self.query_one(f"#sa-tab-{tid}", Button).set_class(self.tab == tid, "active")
+        self._render_list()
+
+    def action_prev_tab(self):
+        self.tab = self.TABS[(self.TABS.index(self.tab) - 1) % len(self.TABS)]
+        self._sync_tabs()
+
+    def action_next_tab(self):
+        self.tab = self.TABS[(self.TABS.index(self.tab) + 1) % len(self.TABS)]
+        self._sync_tabs()
+
+    @on(Button.Pressed, "#sa-tab-approvals, #sa-tab-issued, #sa-tab-received")
+    def on_tab_btn(self, event):
+        self.tab = event.button.id[len("sa-tab-"):]
+        self._sync_tabs()
+
+    @work(exclusive=True, group="sa-load")
+    async def reload(self):
+        try:
+            res = await asyncio.to_thread(self.client.call, "/api/shares")
+            self.approvals = list(res.get("approvals") or [])
+            self.issued = list(res.get("issued") or [])
+            self.received = list(res.get("received") or [])
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#sa-status", Static).update(plain(error))
+            return
+        if self.is_mounted:
+            self._render_list()
+
+    def _render_list(self):
+        ol = self.query_one("#sa-list", OptionList)
+        opts: list[Option] = []
+        if self.tab == "approvals":
+            self.query_one("#sa-summary", Static).update(f"待处理审批/待审核结果：{len(self.approvals)} 条")
+            for t in self.approvals:
+                tag = "[待审核外发]" if t.get("state") == "pending_review" else "[待审批]"
+                who = plain(t.get("caller_label") or t.get("caller_account") or "")
+                prompt = plain(t.get("prompt") or "").replace("\n", " ")[:40]
+                opts.append(Option(Text.assemble((tag + " ", "bold yellow"), (who, "bold"), f" · @{t.get('agent_id')} · {prompt}"), id=f"task:{t.get('id')}"))
+            ol.set_options(opts or [Option("当前没有待处理的跨账号审批或待审核补丁。", disabled=True)])
+        elif self.tab == "issued":
+            self.query_one("#sa-summary", Static).update(f"我共享出去的 Agent：{len(self.issued)} 项")
+            for s in self.issued:
+                st = "已撤销" if s.get("revoked") else ("已过期" if s.get("expired") else f"有效 · 今日 {s.get('today_used', 0)}/{s.get('daily_limit', 20)}")
+                opts.append(Option(Text.assemble((f"@{s.get('agent_id')} → {plain(s.get('grantee_label') or s.get('grantee_account'))}", "bold"), f"  ·  {st}"), id=f"share:{s.get('id')}"))
+            ol.set_options(opts or [Option("尚未共享任何本机 Agent（可用 /share-agent 发起）。", disabled=True)])
+        else:
+            self.query_one("#sa-summary", Static).update(f"我收到的共享 Agent：{len(self.received)} 项")
+            for s in self.received:
+                st = "已撤销" if s.get("revoked") else ("已过期" if s.get("expired") else "有效")
+                opts.append(Option(Text.assemble((plain(s.get("display_label") or s.get("agent_label") or ""), "bold"), f"  (@{s.get('contact_id', '')})  ·  {st}"), id=f"share:{s.get('id')}"))
+            ol.set_options(opts or [Option("尚未接收好友的共享 Agent。", disabled=True)])
+        if opts:
+            ol.highlighted = 0
+        ol.focus()
+
+    @on(OptionList.OptionSelected, "#sa-list")
+    def on_pick(self, event):
+        oid = str(event.option_id or "")
+        if oid.startswith("share:"):
+            sid = oid[6:]
+            def on_act(act: str | None):
+                if act == "revoke":
+                    self._op("/api/shares/revoke", {"id": sid}, f"已撤销共享 {sid}")
+            self.app.push_screen(
+                ChoicePickerModal(f"管理共享 · {sid}", [("revoke", "立即撤销共享权限", "立刻停用并中止该共享下的执行任务")]),
+                on_act,
+            )
+            return
+        if oid.startswith("task:"):
+            tid = oid[5:]
+            task = next((t for t in self.approvals if str(t.get("id")) == tid), None)
+            if not task:
+                return
+            if task.get("state") == "pending_review":
+                leaks = (task.get("result") or {}).get("leak_warnings") or []
+                sub = f"⚠ 敏感提示：{len(leaks)} 处" if leaks else "✓ 敏感扫描通过"
+                def on_rev(act: str | None):
+                    if act == "deliver":
+                        self._op("/api/shares/deliver", {"id": tid, "deliver": True, "include_text": True}, "已放行并发送结果")
+                    elif act == "discard":
+                        self._op("/api/shares/deliver", {"id": tid, "deliver": False}, "已丢弃结果")
+                self.app.push_screen(
+                    ChoicePickerModal(f"审核外发 · {tid}", [("deliver", "确认发给对方", sub), ("discard", "丢弃此结果", "不发给对方")], subtitle=sub),
+                    on_rev,
+                )
+            else:
+                def on_app(act: str | None):
+                    if act == "approve_plain":
+                        self._op("/api/shares/approve", {"id": tid, "allow": True, "approved_paths": []}, "已批准并在沙箱运行")
+                    elif act == "approve_paths":
+                        def got_paths(raw: str | None):
+                            if raw is not None:
+                                paths = [p.strip() for p in raw.split(",") if p.strip()]
+                                self._op("/api/shares/approve", {"id": tid, "allow": True, "approved_paths": paths}, "已批准所选资料并在沙箱运行")
+                        self.app.push_screen(TextPromptModal("输入允许读取的文件/目录路径（逗号分隔）"), got_paths)
+                    elif act == "deny":
+                        self._op("/api/shares/approve", {"id": tid, "allow": False}, "已拒绝此次申请")
+                self.app.push_screen(
+                    ChoicePickerModal(
+                        f"审批申请 · {tid}",
+                        [
+                            ("approve_paths", "指定资料路径并批准执行", "自动过滤 .env / 密钥 / .git"),
+                            ("approve_plain", "不附带额外资料直接批准", "仅使用对方随附内容在沙箱执行"),
+                            ("deny", "拒绝此次申请", ""),
+                        ],
+                    ),
+                    on_app,
+                )
+
+    @work(group="sa-op")
+    async def _op(self, path: str, payload: dict[str, Any], ok_msg: str):
+        try:
+            await asyncio.to_thread(self.client.call, path, payload)
+            if self.is_mounted:
+                self.query_one("#sa-status", Static).update(ok_msg)
+                self.reload()
+        except CliError as error:
+            if self.is_mounted:
+                self.query_one("#sa-status", Static).update(plain(error))
 
     def action_close(self):
         self.dismiss(True)

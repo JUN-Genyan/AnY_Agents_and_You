@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070A0F">
-  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、78 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
+  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、80 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
   <title>CLI 终端使用文档 · AnY</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
   <link rel="stylesheet" href="style.css?v=2.8.104">
@@ -219,7 +219,9 @@ any --help</code></pre>
                   <tr data-doc-row><td><code>/invite 成员</code></td><td><code>/邀请</code></td><td>将已有联系人加入当前会话</td></tr>
                   <tr data-doc-row><td><code>/share [访问地址]</code></td><td><code>/分享</code></td><td>生成当前会话的访客网页邀请链接</td></tr>
                   <tr data-doc-row><td><code>/kick 成员</code></td><td><code>/移出</code></td><td>将成员移出当前会话</td></tr>
-                  <tr data-doc-row><td><code>/perm 成员 [work|files|board|trigger] [on|off]</code></td><td><code>/权限</code></td><td>查看或修改成员在当前会话的细粒度权限</td></tr>
+                  <tr data-doc-row><td><code>/perm 成员 [preset &lt;预设&gt; | work|ws_write|ws_exec|files|board|trigger] [on|off]</code></td><td><code>/权限</code></td><td>查看或按角色预设/细粒度开关修改成员在当前会话的权限（无参数打开可视化权限弹窗）</td></tr>
+                  <tr data-doc-row><td><code>/share-agent [list|create|accept|revoke]</code></td><td><code>/共享Agent</code>, <code>/分享Agent</code></td><td>跨账号三阶段共享本机 Agent（支持纯问答、批准只读文件与可审阅补丁）</td></tr>
+                  <tr data-doc-row><td><code>/approvals</code></td><td><code>/审批</code>, <code>/共享审批</code></td><td>打开跨账号共享审批弹窗，审核待执行请求、差异补丁与敏感泄漏扫描并一键交付或拒绝</td></tr>
                   <tr data-doc-row><td><code>/endpoint 成员 cli|desktop</code></td><td><code>/执行端</code></td><td>切换成员执行端（CLI 直连 / 桌面端）</td></tr>
                   <tr data-doc-row><td><code>/skills [成员]</code></td><td><code>/技能</code></td><td>查看当前会话成员已启用的技能与工具</td></tr>
                 </tbody>
@@ -349,6 +351,7 @@ any --help</code></pre>
                 <tbody>
                   <tr data-doc-row><td><code>any contact list [--json]</code> / <code>show &lt;ID&gt;</code> / <code>connect &lt;名称或ID&gt;</code> / <code>verify &lt;ID&gt;</code> / <code>remove &lt;ID&gt;</code></td><td>查看外部联系人状态（区分账号联系人/访客/外部 Agent 5 阶段）、生成接入命令、环回探针实测与撤销凭据</td></tr>
                   <tr data-doc-row><td><code>any friend list|request|accept|reject|remove|block</code> / <code>invite &lt;会话ID&gt; &lt;用户名&gt;</code></td><td>管理云账号好友关系并向指定好友发送账号绑定定向房间邀请</td></tr>
+                  <tr data-doc-row><td><code>any share list|create|revoke|approve|deliver|audit</code></td><td>管理跨账号 Agent 共享卡片、逐次授权审批、补丁交付与本地审计日志</td></tr>
                   <tr data-doc-row><td><code>any contact add "名称" [--kind agent|user]</code></td><td>添加其他设备上的 Agent（默认）或外部人类用户联系人，返回联系人 ID</td></tr>
                   <tr data-doc-row><td><code>any contact key CONTACT_ID</code></td><td>为外部联系人生成接入密钥（再次执行会轮换替换旧密钥）</td></tr>
                   <tr data-doc-row><td><code>any room new "标题" [--project ID | --workdir 路径] [--agent ID]... [--share]</code></td><td>新建会话、可选拉入多位成员并同步生成访客邀请链接</td></tr>

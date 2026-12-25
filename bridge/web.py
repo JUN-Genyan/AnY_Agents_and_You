@@ -68,6 +68,7 @@ STATIC_MIME_OVERRIDES = {".js": "text/javascript", ".woff2": "font/woff2", ".wof
 from . import routes, web_auth, web_io
 from .routes import external as route_external
 from .routes import rooms as route_rooms
+from .routes import shares as route_shares
 from .routes import social as route_social
 from .routes import system as route_system
 from .routes import workspace as route_workspace
@@ -155,10 +156,16 @@ class Handler(BaseHTTPRequestHandler):
             return subscribe(self)
         if path == "/mcp":
             return self._json(405, {"error": "这个 MCP 服务只收 POST"}, {"Allow": "POST"})
+        if path.startswith("/api/external/share/"):
+            route_shares.handle_get(self, path, q)
+            return
         if path.startswith("/api/external/"):
             return self._external_get(path, q)
         if path.startswith("/api/workspace/"):
             route_workspace.handle_get(self, path, q)
+            return
+        if path.startswith("/api/shares"):
+            route_shares.handle_get(self, path, q)
             return
         if path.startswith("/api/social/") or path == "/api/contacts/status":
             route_social.handle_get(self, path, q)
@@ -183,10 +190,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"error": "当前主机处于「仅本机」网络模式，已关闭远程访问。"})
         if path.endswith("/upload") or path == "/api/send":
             self.connection.settimeout(120)
+        if path.startswith("/api/external/share/"):
+            route_shares.handle_post(self, path)
+            return
         if path in ("/mcp", "/api/post") or path.startswith(("/api/guard/", "/api/external/")):
             return route_external.post(self, path)
         if path.startswith("/api/workspace/"):
             route_workspace.handle_post(self, path)
+            return
+        if path.startswith("/api/shares"):
+            route_shares.handle_post(self, path)
             return
         if path.startswith("/api/social/") or path in ("/api/contacts/onboard", "/api/contacts/probe", "/api/contacts/revoke"):
             route_social.handle_post(self, path)
@@ -429,6 +442,8 @@ def _serve_core(srv, url, *, headless):
             listeners.refresh()
         cloud_relay.refresh()
         workspace_access.on_account_event(event, info)
+        from . import agent_shares
+        agent_shares.on_account_event(event)
 
     cloud_account.set_relay_hook(_on_cloud_event)
     common.context_thread(target=cloud_host.monitor, args=(cloud_stop,), daemon=True, name="cloud-host-security").start()

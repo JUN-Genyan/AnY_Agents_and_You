@@ -203,8 +203,8 @@ def set_participants(self: "Room", ids, member_permissions=None, guest_discussio
         self.meta["tools"] = {a: self.meta["tools"].get(a) or agents.default_tools(a) for a in common.AIS}
         if member_permissions is not None:
             self.meta["permissions"] = {
-                pid: dict(access.HUMAN_PERMISSIONS if access.human(pid) else access.PERMISSIONS,
-                          **member_permissions.get(pid, {})) for pid in want
+                pid: access.normalize_member_permissions(pid, member_permissions.get(pid, {}))
+                for pid in want
             }
             self.meta["files_perm_v2"] = True
         try:

@@ -63,6 +63,9 @@ def api_state(self: "Room"):
                 "execution": {a: execution.describe(self, a) for a in self.ais if (registry.get(a) or {}).get("kind") != "user"},
                 "members": {a: dict(broker.status(a, self.id if execution.binding(self, a)["endpoint"] == "desktop" else None), transport="desktop" if execution.binding(self, a)["endpoint"] == "desktop" else "member") if execution.remote(self, a) and (registry.get(a) or {}).get("kind") != "user" else {"automatic": (registry.get(a) or {}).get("kind") != "user", "transport": "human" if (registry.get(a) or {}).get("kind") == "user" else "http" if (registry.get(a) or {}).get("driver") == "http" else "local"} for a in self.ais},
                 "project": self.meta.get("project", ""), "permissions": {a: access.permissions(self, a) for a in self.ais},
+                "permission_details": {a: access.detailed_permissions(self, a) for a in self.ais},
+                "driver_capabilities": {a["id"]: access.driver_capabilities(a["id"]) for a in registry.catalog()["agents"]},
+                "role_presets": access.ROLE_PRESETS,
                 "guest_discussion": dict(self.meta.get("guest_discussion", {})),
                 "guest_work_requests": [{key: req[key] for key in ("id", "user", "agent", "task", "expires")}
                                         for req in self.guest_work_requests.values()

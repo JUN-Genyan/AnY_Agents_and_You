@@ -702,6 +702,41 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
             if not context.is_owner():
                 self._guest_discussion(ai, source, context)
                 return
+            if access.is_shared_agent(ai):
+                from . import agent_shares
+                with self.lock:
+                    question = str(self.messages[source]["text"]) if (type(source) is int and 0 <= source < len(self.messages)) else ""
+                    recent = [
+                        f"{m.get('speaker')}: {str(m.get('text') or '')[:300]}"
+                        for m in self.messages[max(0, len(self.messages) - 6):]
+                        if not m.get("recalled") and not m.get("quiet") and m.get("id") != source
+                    ]
+                    excerpt = "\n".join(recent)
+                try:
+                    task = agent_shares.invoke_received_share(
+                        ai,
+                        room_id=self.id,
+                        room_title=self.title(),
+                        prompt=question,
+                        stage="qa",
+                        context_excerpt=excerpt,
+                        caller_is_agent=(context.caller != context.root),
+                    )
+                except agent_shares.ShareError as err:
+                    self.add_turn_failure(ai, str(err), "discuss", source)
+                    return
+                state = task.get("state")
+                if state == "delivered" and isinstance(task.get("delivered"), dict):
+                    reply_text = str(task["delivered"].get("text") or "").strip()
+                    if reply_text:
+                        self.add_message(ai, reply_text, origin="shared-agent-reply", source=source)
+                    else:
+                        self.add_turn_failure(ai, "共享 Agent 未返回有效内容", "discuss", source)
+                elif state == "pending_approval":
+                    self.system_note(f"已向 @{ai} 的资源所有人发起审批（任务 {task.get('id')}），等待对方批准后执行。")
+                else:
+                    self.add_turn_failure(ai, str(task.get("reason") or f"共享 Agent 调用未完成（{state}）"), "discuss", source)
+                return
             if forced and mode == "work":
                 self.live[ai]["forced_work"] = True
             wd = self.workdir()

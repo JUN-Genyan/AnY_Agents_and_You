@@ -47,6 +47,16 @@ def unavailable(room, ai, context):
     bound = execution.binding(room, ai)
     if bound["phase"] != "ready":
         return "执行端交接中"
+    if access.is_shared_agent(ai):
+        from . import agent_shares
+        rec = agent_shares.find_received_by_contact(ai)
+        if not rec or rec.get("revoked"):
+            return "对方已收回此共享 Agent 的权限"
+        if rec.get("expires_at") and float(rec["expires_at"]) <= time.time():
+            return "此共享 Agent 已过期"
+        if context.caller != context.root and not (rec.get("caps") or {}).get("allow_handoff"):
+            return "跨账号共享 Agent 默认仅支持本人直接点名，已拦截自动转派"
+        return ""
     # Guest discussion runs in its own sandbox, without the owner’s connector.
     if context.is_owner() and execution.remote(room, ai):
         from .members import broker

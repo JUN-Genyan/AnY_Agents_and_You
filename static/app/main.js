@@ -15,5 +15,6 @@ import '../update.js';
 import '../cloud-account.js';
 import './workspace-directory.js';
 import './contacts-wizard.js';
+import './agent-shares.js';
 import '../guide-center.js';
 import '../harness-ui.js';

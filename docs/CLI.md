@@ -1,6 +1,6 @@
 # AnY 终端客户端（CLI）
 
-> 完整网页版交互式 CLI 文档（含搜索、一键复制、全部 77 条斜杠命令与示例）
+> 完整网页版交互式 CLI 文档（含搜索、一键复制、全部 80 条斜杠命令与示例）
 > **https://jun-genyan.github.io/AnY_Agents_and_You/cli.html**
 
 ## 安装与启动
@@ -89,6 +89,7 @@ python -m pip install -e ".[cli]"
 | `any contact key CONTACT_ID` | 生成或轮换联系人接入密钥 |
 | `any friend list\|request\|accept\|reject\|remove\|block` | 管理云账号好友、好友申请与屏蔽列表 |
 | `any friend invite <会话ID> <用户名或账号ID> [--read-only\|--trigger]` | 创建账号绑定的定向房间邀请（多设备同席位，拒绝匿名或错账号） |
+| `any share list\|create\|revoke\|approve\|deliver\|audit` | 跨账号 Agent 共享卡片、三阶段隔离执行审批、差异补丁交付与审计 |
 | `any room new "标题" [--project ID \| --workdir 路径] [--agent ID]... [--share]` | 新建会话并可选生成访客邀请链接 |
 | `any room share ROOM_ID [--base URL] [--days 1..30] [--read-only \| --trigger]` | 为已有会话生成访客邀请链接 |
 | `any join <邀请链接>` / `any leave` | 以游客身份加入远程邀请会话 / 退出并清除本地游客凭证 |
@@ -127,7 +128,7 @@ python -m pip install -e ".[cli]"
 
 - **常用斜杠命令（输入 `/` 实时筛选，支持中文别名；`//` 发送普通斜杠开头消息）**：
   - 会话与项目：`/new` `/resume` `/project` `/rename` `/archive` `/delete` `/trash` `/status` `/find` `/quit`
-  - 成员与权限：`/scan` `/connect` `/agents` `/contact-add` `/invite` `/share` `/kick` `/perm` `/endpoint` `/skills`
+  - 成员与权限：`/scan` `/connect` `/agents` `/contact-add` `/invite` `/share` `/share-agent` `/approvals` `/kick` `/perm` `/endpoint` `/skills`
   - 群聊派发：`/preview 消息`、`/to codex,claude 消息`、`/silent 消息`、`/routing free`、`/routing named`、`/routing lead codex`。用 `/status` 查看接力和补交候选，`/relay 消息编号 成员` 仅批准一次接力，`/adopt 消息编号` 采用指定发言并恢复论道。
   - 用 `/routing lead codex claude` 让 codex 主答，讨论时预授权本机 claude 替补。省略替补可取消预授权。输入 `/status` 查看可接替的失败记录，再用 `/takeover 失败消息编号 claude` 确认一次。
   - 本地话题选人默认关闭。用 `/semantic shadow ui=claude backend=codex` 仅对比已发送的讨论消息，或用 `/semantic suggest ui=claude backend=codex` 同时启用预览建议。每次设置完整替换分工。支持界面 `ui`、后端 `backend`、测试 `test`、发布 `release`、文档 `docs` 和视觉设计 `design`。用 `/semantic status` 查看分工和统计，`/semantic off` 关闭并清空分工。

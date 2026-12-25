@@ -358,13 +358,24 @@ class LocalExecutor:
         self.exclusive.close()
 
 
-def parse_mounts(values):
+def parse_mounts(values, default_agent=""):
     mounts = {}
     for value in values:
-        member, sep, agent = value.partition("=")
-        member, agent = member.strip(), agent.strip()
-        if not sep or not member or not agent or member in mounts:
-            raise ValueError("挂载格式为 会议联系人ID=本机AgentID，且联系人不能重复")
+        raw = str(value or "").strip()
+        if not raw:
+            continue
+        if "=" in raw:
+            member, _, agent = raw.partition("=")
+            member, agent = member.strip(), agent.strip()
+        else:
+            member, agent = raw, str(default_agent or "").strip()
+            if not agent:
+                from . import registry
+                registry.load()
+                enabled_local = [s["id"] for s in registry.all_specs() if s.get("enabled") and s.get("driver") != "external" and s.get("kind") != "user"]
+                agent = enabled_local[0] if enabled_local else ""
+        if not member or not agent or member in mounts:
+            raise ValueError("挂载格式为 会议联系人ID=本机AgentID（省略本机AgentID需本机有已启用CLI），且联系人不能重复")
         mounts[member] = agent
     return mounts
 
@@ -457,20 +468,22 @@ def main(argv=None):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="把本设备的 Harness 加入共享会议室，自动接收任务并回复")
-    parser.add_argument("--server", required=True)
+    parser.add_argument("--server", "--host", dest="server", required=True, help="远程 AnY 主机地址")
     agent = parser.add_mutually_exclusive_group(required=True)
     agent.add_argument("--agent")
-    agent.add_argument("--mount", action="append", metavar="MEMBER=AGENT", help="执行设备上的成员挂载，可重复")
-    parser.add_argument("--workdir", required=True)
+    agent.add_argument("--mount", action="append", metavar="MEMBER[=AGENT]", help="执行设备上的成员挂载，可重复")
+    parser.add_argument("--workdir", default=".", help="本机工作目录（默认当前目录）")
+    parser.add_argument("--token", default="", help="成员或执行设备接入密钥（也可通过 AI_BRIDGE_TOKEN 传入）")
     parser.add_argument("--state-dir")
     parser.add_argument("--allow-work", action="store_true", help="允许执行会话授予的干活权限（默认仅讨论）")
     args = parser.parse_args(argv)
-    key = os.environ.get("AI_BRIDGE_TOKEN") or getpass.getpass("成员接入密钥：")
+    key = args.token or os.environ.get("AI_BRIDGE_TOKEN") or getpass.getpass("成员接入密钥：")
+    workdir = os.path.realpath(os.path.expanduser(args.workdir or "."))
     root = configure_state(args.state_dir)
     if args.mount:
         try:
             mounts = parse_mounts(args.mount)
-            runners, tool_server = prepare_device(args.server, key, args.workdir, args.allow_work, root, mounts)
+            runners, tool_server = prepare_device(args.server, key, workdir, args.allow_work, root, mounts)
         except ValueError as error:
             parser.error(str(error))
         try:
@@ -479,8 +492,8 @@ def main(argv=None):
             # Expected: user stopped multi-agent member connector with Ctrl+C.
             pass
         return 0
-    client = Client(args.server, key, workdir=args.workdir, allow_work=args.allow_work)
-    executor = LocalExecutor(client, args.agent, args.workdir, root)
+    client = Client(args.server, key, workdir=workdir, allow_work=args.allow_work)
+    executor = LocalExecutor(client, args.agent, workdir, root)
     try:
         client.run(executor)
     except KeyboardInterrupt:

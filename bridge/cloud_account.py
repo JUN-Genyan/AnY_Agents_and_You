@@ -466,6 +466,28 @@ def social_request(action: str, data: dict[str, Any] | None = None, *, token_ove
         return 503, {"error": "cloud_unavailable"}
 
 
+def share_request(action: str, data: dict[str, Any] | None = None, *, token_override: str = "", timeout: float = 10.0) -> tuple[int, dict[str, Any]]:
+    """Call cloud cross-account Agent share metadata RPC."""
+    url = endpoint()
+    if not url:
+        return 503, {"error": "cloud_unavailable"}
+    token = token_override.strip()
+    if not token:
+        with _LOCK:
+            state = _state()
+            if state.get("endpoint") != url:
+                return 401, {"error": "signed_out"}
+            token = str(state.get("token") or "")
+    if not token:
+        return 401, {"error": "signed_out"}
+    payload = dict(data or {})
+    payload["action"] = action if action.startswith("share_") else ("share_" + action)
+    try:
+        return _call(url, payload, token, timeout=timeout)
+    except (OSError, ValueError, URLError):
+        return 503, {"error": "cloud_unavailable"}
+
+
 def host_request(action, payload, url, *, signed_in, timeout: float | None = None):
     if not url or url != endpoint():
         return 409, {"error": "云端地址与该主机的登记不一致"}

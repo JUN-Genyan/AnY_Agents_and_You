@@ -157,6 +157,7 @@ class AnYTerminal(App):
     _run_device_command = terminal_commands._run_device_command
     _run_network_command = terminal_commands._run_network_command
     _run_friends_command = terminal_commands._run_friends_command
+    _run_share_agent_command = terminal_commands._run_share_agent_command
     _run_workspace_command = terminal_commands._run_workspace_command
     _send_remote_workspace_message = terminal_commands._send_remote_workspace_message
     _load_more_remote_messages = terminal_commands._load_more_remote_messages

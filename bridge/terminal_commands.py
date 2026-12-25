@@ -441,6 +441,20 @@ def send_message(self: "AnYTerminal", event):
         else:
             self._run_friends_command(arg)
         return
+    if command == "approvals":
+        from .terminal_pickers import ShareApprovalsModal
+        self.composer.set_text("")
+        self.push_screen(ShareApprovalsModal(self.client, initial_tab="approvals"))
+        return
+    if command == "share-agent":
+        self.composer.set_text("")
+        arg = argument.strip()
+        if not arg:
+            from .terminal_pickers import ShareApprovalsModal
+            self.push_screen(ShareApprovalsModal(self.client, initial_tab="issued"))
+        else:
+            self._run_share_agent_command(arg)
+        return
     if command == "contact-add":
         def add_contact(selection):
             if selection:
@@ -781,7 +795,15 @@ def send_message(self: "AnYTerminal", event):
         def _after_perm(_res=None) -> None:
             self.refresh_backend()
         self.push_screen(
-            PermissionsModal(self.client, room_now, participants, self.state.get("permissions") or {}, initial_member=argument.strip().lstrip("@")),
+            PermissionsModal(
+                self.client,
+                room_now,
+                participants,
+                self.state.get("permissions") or {},
+                initial_member=argument.strip().lstrip("@"),
+                agents_meta=list(self.state.get("agents") or []),
+                driver_caps=dict(self.state.get("driver_capabilities") or {}),
+            ),
             _after_perm,
         )
         return
@@ -1365,6 +1387,27 @@ async def _run_network_command(self: "AnYTerminal", mode=""):
         if isinstance(hint, dict) and hint.get("message"):
             lines.append(f"提示：{hint['message']}")
         self.show_result("网络与访问", "\n".join(lines))
+    except CliError as error:
+        self.notify(plain(error), severity="error", markup=False)
+
+
+@work(group="share-agent-cmd")
+async def _run_share_agent_command(self: "AnYTerminal", argument: str):
+    parts = argument.split()
+    try:
+        if len(parts) >= 2 and parts[0].lower() in ("revoke", "撤销"):
+            await self.request("/api/shares/revoke", {"id": parts[1]})
+            self.show_result("Agent 共享", f"已撤销共享授权：{parts[1]}")
+            return
+        if len(parts) >= 2:
+            agent_id = parts[0].lstrip("@")
+            target = parts[1].lstrip("@")
+            preset = parts[2] if len(parts) >= 3 else "qa_and_approve"
+            res = await self.request("/api/shares/create", {"agent_id": agent_id, "target": target, "preset": preset})
+            sh = res.get("share") or {}
+            self.show_result("Agent 共享", f"已创建共享卡（ID: {sh.get('id', '')}）\nAgent: @{agent_id} → {target}\n预设: {preset}")
+            return
+        self.notify("用法 /share-agent <AgentID> <好友用户名> [qa_only|qa_and_approve] 或 /share-agent revoke <共享ID>", severity="warning")
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -2129,18 +2172,33 @@ def message_action(self: "AnYTerminal", command, argument, value):
     if command == "perm":
         parts = argument.split()
         if len(parts) != 3:
-            raise CliError("用法 /perm 成员 work|files|board|trigger on|off")
+            raise CliError("用法 /perm 成员 work|files|board|trigger|ws_write|ws_exec on|off 或 /perm 成员 preset discuss|code_only|full_work")
         target = parts[0].lstrip("@")
         key = parts[1].lower()
         val_str = parts[2].lower()
         if target not in self.state.get("participants", []):
             raise CliError(f"成员 @{target} 不在当前会话中。")
-        if key not in ("read", "post", "trigger", "board", "files", "work"):
-            raise CliError("可调整权限项：work、files、board、trigger、read、post")
+        perms = {pid: dict(cfg) for pid, cfg in (self.state.get("permissions") or {}).items()}
+        if key == "preset":
+            presets_map: dict[str, dict[str, bool]] = {
+                "observer": {"read": True, "post": False, "trigger": False},
+                "discuss": {"read": True, "post": True, "work": False},
+                "summon_ai": {"read": True, "post": True, "trigger": True},
+                "code_only": {"read": True, "post": True, "work": True, "ws_write": True, "ws_exec": False},
+                "full_work": {"read": True, "post": True, "work": True, "ws_write": True, "ws_exec": True},
+                "qa_only": {"read": True, "post": True, "trigger": False, "ws_read_approved": False, "ws_patch_propose": False},
+                "qa_and_approve": {"read": True, "post": True, "trigger": False, "ws_read_approved": True, "ws_patch_propose": True},
+                "paused": {"read": False, "post": False},
+            }
+            if val_str not in presets_map:
+                raise CliError("可选预设：observer、discuss、summon_ai、code_only、full_work、qa_only、qa_and_approve、paused")
+            perms.setdefault(target, {"read": True, "post": True, "trigger": True}).update(presets_map[val_str])
+            return "members", {"participants": list(self.state.get("participants") or []), "permissions": perms}
+        if key not in ("read", "post", "trigger", "board", "files", "work", "ws_write", "ws_exec", "summon", "handoff"):
+            raise CliError("可调整权限项：work、ws_write、ws_exec、files、board、trigger、read、post")
         if val_str not in ("on", "off", "true", "false", "1", "0"):
             raise CliError("开关请填 on 或 off。")
         enabled = val_str in ("on", "true", "1")
-        perms = {pid: dict(cfg) for pid, cfg in (self.state.get("permissions") or {}).items()}
         perms.setdefault(target, {"read": True, "post": True, "trigger": True})[key] = enabled
         return "members", {"participants": list(self.state.get("participants") or []), "permissions": perms}
     if command == "announce":

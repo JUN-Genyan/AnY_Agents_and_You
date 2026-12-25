@@ -315,6 +315,10 @@ async function socialRpc(action: string, token: string, data: Record<string, unk
   return await rpc("any_cloud_social", { p_action: action, p_token: token, p_data: data });
 }
 
+async function shareRpc(action: string, token: string, data: Record<string, unknown> = {}) {
+  return await rpc("any_cloud_shares", { p_action: action, p_token: token, p_data: data });
+}
+
 async function handle(req: Request) {
   const url = new URL(req.url);
   const route = url.pathname.split("/").at(-1);
@@ -631,6 +635,16 @@ async function handle(req: Request) {
       : sRes?.error === "invite_used" ? 409
       : sRes?.error ? 400 : 200;
     return json(sRes, sCode);
+  }
+  if (action.startsWith("share_")) {
+    if (!token) return json({ error: "signed_out" }, 401);
+    const allowedShare = ["share_create", "share_list", "share_accept", "share_revoke"];
+    if (!allowedShare.includes(action)) return json({ error: "invalid_action" }, 400);
+    const shRes = await shareRpc(action, token, data);
+    const shCode = shRes?.error === "signed_out" ? 401
+      : (shRes?.error === "forbidden" || shRes?.error === "blocked" || shRes?.error === "share_revoked") ? 403
+      : shRes?.error ? 400 : 200;
+    return json(shRes, shCode);
   }
   if (!["session", "devices", "rename", "logout", "preferences", "sync"].includes(action)) {
     return json({ error: "channel_unavailable" }, 400);

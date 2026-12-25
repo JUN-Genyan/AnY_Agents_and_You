@@ -140,8 +140,12 @@ def member_permissions_error(ids, permissions):
     for pid, value in permissions.items():
         if pid not in ids or not isinstance(value, dict):
             return "权限只能配置给已选择的联系人"
-        if any(k not in access.PERMISSIONS or not isinstance(v, bool) for k, v in value.items()):
+        if any(k not in access.VALID_PERMISSION_KEYS or not isinstance(v, bool) for k, v in value.items()):
             return "未知权限或权限值不是布尔值"
+        if value.get("ws_write") is True and value.get("ws_exec") is False:
+            caps = access.driver_capabilities(pid)
+            if not caps.get("split_write_exec"):
+                return caps.get("note") or "此执行端不支持「只改代码（禁命令）」，请选择「仅讨论」或「完整干活」"
     return ""
 
 

@@ -745,8 +745,18 @@ def build_cmd(ai, mode, sid, exe, images=(), outf=None, model="", effort="", roo
         if effort:
             cmd += ["--effort", effort]
         if mode == "work":
-            # 干活模式完全放开（用户 2026-10-13 定），跟平时用 Claude Code 一样；文件护栏靠 PreToolUse 钩子，bypass 下也照样拦
-            cmd += ["--permission-mode", "bypassPermissions"]
+            from . import access as _access
+            can_write, can_exec = _access.effective_work_caps(room, ai) if room is not None else (True, True)
+            if can_write and not can_exec:
+                cmd += [
+                    "--allowedTools",
+                    CLAUDE_READ + ",Edit,Write,NotebookEdit,mcp__bridge__room_info,mcp__bridge__list_claims,mcp__bridge__post,mcp__bridge__board,mcp__bridge__claim_files,mcp__bridge__release_files",
+                    "--disallowedTools",
+                    "Bash",
+                ]
+            else:
+                # 干活模式完全放开（用户 2026-10-13 定），跟平时用 Claude Code 一样；文件护栏靠 PreToolUse 钩子，bypass 下也照样拦
+                cmd += ["--permission-mode", "bypassPermissions"]
         else:
             cmd += ["--allowedTools", CLAUDE_READ + ",mcp__bridge__room_info,mcp__bridge__list_claims,mcp__bridge__post,mcp__bridge__board"]
         # MCP：只接 bridge + 这场会议勾上的（干活模式）；用户平时的 MCP 不自动带上（回得快）

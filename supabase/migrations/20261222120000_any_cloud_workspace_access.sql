@@ -159,29 +159,12 @@ begin
     select * into host_row from any_cloud.workspace_hosts where host_id = v_host_id for update;
     if found then
       if host_row.account <> actor.account then
-        if not v_rebind then
-          return '{"error":"host_bound_other_account"}';
-        end if;
-        delete from any_cloud.workspace_tickets where target_host_id = v_host_id;
-        update any_cloud.workspace_hosts
-          set account = actor.account,
-              installation = actor.installation,
-              label = v_label,
-              sharing_mode = v_sharing,
-              allow_ai = v_allow_ai,
-              allow_create = v_allow_create,
-              policy_revision = greatest(host_row.policy_revision + 1, v_policy_rev),
-              account_epoch = host_row.account_epoch + 1,
-              app_version = case when v_app_version <> '' then v_app_version else host_row.app_version end,
-              api_revision = v_api_rev,
-              capabilities = v_caps,
-              route_url = case when p_data ? 'route_url' then v_route_url else host_row.route_url end,
-              online_until = now() + make_interval(secs => v_lease_seconds),
-              updated_at = now()
-          where host_id = v_host_id
-          returning * into host_row;
+        -- CWE-639: never allow transferring another account's host_id via a caller-supplied rebind flag.
+        insert into any_cloud.workspace_audit(account, actor_installation, target_host_id, action, outcome)
+          values (actor.account, actor.installation, v_host_id, p_action, 'host_bound_other_account');
+        return '{"error":"host_bound_other_account"}';
       else
-        if host_row.installation <> actor.installation and not v_rebind then
+        if host_row.installation <> actor.installation then
           -- Same account, new installation on same workspace directory: bump epoch for clean re-association.
           delete from any_cloud.workspace_tickets where target_host_id = v_host_id;
         end if;

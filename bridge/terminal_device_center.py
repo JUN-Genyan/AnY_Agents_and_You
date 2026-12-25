@@ -513,7 +513,7 @@ class DeviceCenterModal(ModalScreen):
         worker = next((w for w in self.worker_devices if str(w.get("id")) == wid), {})
         affected = ", ".join(str(a) for a in (worker.get("agents") or [])) or "无"
         try:
-            await asyncio.to_thread(self.client.call, "/api/devices/worker/revoke", {"id": wid})
+            await asyncio.to_thread(self.client.call, "/api/devices/workers/revoke", {"id": wid})
             self._set_status(f"已撤销执行设备 {wid}（受影响 Agent：{affected}）。")
             self.reload_all()
         except CliError as error:

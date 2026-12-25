@@ -356,12 +356,15 @@ BEGIN
 
     IF p_action = 'directed_invite_redeem' THEN
         v_code_hash := encode(digest(coalesce(p_data->>'code', ''), 'sha256'), 'hex');
-        SELECT * INTO v_inv FROM any_cloud.directed_invites WHERE code_hash = v_code_hash LIMIT 1;
+        SELECT * INTO v_inv FROM any_cloud.directed_invites WHERE code_hash = v_code_hash FOR UPDATE;
         IF NOT FOUND THEN
             RETURN jsonb_build_object('error', 'invite_invalid', 'error_code', 'INVITE_INVALID', 'message', '定向邀请无效');
         END IF;
         IF v_inv.revoked_at IS NOT NULL THEN
             RETURN jsonb_build_object('error', 'invite_revoked', 'error_code', 'ACCESS_REVOKED', 'message', '该定向邀请已被撤销');
+        END IF;
+        IF v_inv.redeemed_at IS NOT NULL THEN
+            RETURN jsonb_build_object('error', 'invite_used', 'error_code', 'INVITE_USED', 'message', '该定向邀请已使用，请让房主重新发起邀请');
         END IF;
         IF v_inv.expires_at <= now() THEN
             RETURN jsonb_build_object('error', 'invite_expired', 'error_code', 'INVITE_EXPIRED', 'message', '该定向邀请已过期');
@@ -372,7 +375,10 @@ BEGIN
         IF EXISTS (SELECT 1 FROM any_cloud.blocks WHERE (blocker = v_inv.from_account AND blocked = v_acc) OR (blocker = v_acc AND blocked = v_inv.from_account)) THEN
             RETURN jsonb_build_object('error', 'blocked', 'error_code', 'ACCESS_REVOKED', 'message', '邀请已被阻止');
         END IF;
-        UPDATE any_cloud.directed_invites SET redeemed_at = coalesce(redeemed_at, now()) WHERE id = v_inv.id;
+        UPDATE any_cloud.directed_invites SET redeemed_at = now() WHERE id = v_inv.id AND redeemed_at IS NULL;
+        IF NOT FOUND THEN
+            RETURN jsonb_build_object('error', 'invite_used', 'error_code', 'INVITE_USED', 'message', '该定向邀请已使用，请让房主重新发起邀请');
+        END IF;
         SELECT p.handle, p.display_name INTO v_req FROM any_cloud.user_profiles p WHERE p.account = v_acc LIMIT 1;
         RETURN jsonb_build_object(
             'ok', true,

@@ -497,7 +497,7 @@ def onboard_external_agent(
     host_base = (base_url or net.get("preferred_public_base") or net.get("tailscale_serve_url")
                  or net.get("tailscale_url") or net.get("lan_url") or "http://127.0.0.1:8765").rstrip("/")
     worker_token = worker["token"]
-    command = f"any member --host {host_base} --token {worker_token} --mount {cid}"
+    command = f"any member --server {host_base} --token {worker_token} --mount {cid} --workdir ."
     return {
         "ok": True,
         "id": cid,
