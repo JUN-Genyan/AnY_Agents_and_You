@@ -1,5 +1,5 @@
 {
   "app": "AnY-CLI",
-  "version": "2.9.0",
-  "notes": "CLI/TUI 新增 /share-agent、/approvals、/perm preset 与 any share 跨账号共享子命令，修复 /device worker-revoke 与 any member 参数兼容。"
+  "version": "2.10.2",
+  "notes": "Full English CLI & TUI (--lang / any lang / live Settings switch), public-beta cloud hardening, and bilingual docs."
 }

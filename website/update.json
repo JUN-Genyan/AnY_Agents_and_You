@@ -1,28 +1,28 @@
 {
   "app": "AnY",
-  "version": "2.9.0",
-  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.9.0.exe",
-  "sha256": "726bc8011878335a877b5187fa777bd934b92297f92524a7b8a6a937080cc065",
-  "size": 158549893,
-  "notes": "升级会话成员权限预设与 Claude Code 写文件/跑命令真实拆分；新增跨账号三阶段 Agent 隔离共享（问答/只读文件/可审阅补丁与泄漏扫描）；修复 GitHub 20 项依赖漏洞、CWE-639/CWE-863 及 4 项权限与连接问题。",
-  "windows_release": "v2.9.0-unsigned-windows",
-  "companion_version": "2.9.0",
-  "macos_version": "2.9.0",
-  "macos_release": "v2.9.0-macos-electron",
-  "runtime_abi": 6,
+  "version": "2.10.2",
+  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.10.2.exe",
+  "sha256": "8bea988417662c3932a0420dc0648af00aa5a0a1e1b985c320f2a5ed9ba4dba6",
+  "size": 158728614,
+  "notes": "Full English Desktop/CLI/TUI UI, bilingual website & English docs, public-beta Supabase cloud hardening (3x lower heartbeat load), cross-device remote room chrome isolation, and desktop loopback/recovery hardening.",
+  "windows_release": "v2.10.2-unsigned-windows",
+  "companion_version": "2.10.2",
+  "macos_version": "2.10.2",
+  "macos_release": "v2.10.2-macos-electron",
+  "runtime_abi": 7,
   "portable": {
-    "version": "2.9.0",
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.9.0.exe",
-    "sha256": "929aaee08440717a5e43ae79ff7c8dab5becacc0cf10503d4448f1530f758b34",
-    "size": 16735023
+    "version": "2.10.2",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.10.2.exe",
+    "sha256": "36ed1388afcd3cd1eb4a0804e3158aaf0e00c3e7e44a02eeaf54be79bb0e6498",
+    "size": 16826100
   },
   "bundle": {
-    "version": "2.9.0",
+    "version": "2.10.2",
     "api_revision": 3,
-    "runtime_abi": 6,
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.9.0.zip",
-    "sha256": "1807e852d232e65233f5dcab3fd378d6e08242e8cbcad5731a44eb4356be7aa2",
-    "size": 2063230,
-    "notes": "适用于 ABI 6。终端可通过 any update 更新到 CLI 2.9.0。"
+    "runtime_abi": 7,
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.10.2.zip",
+    "sha256": "17d341a4ae7c6a161c33fdacffaa7e53904df279a192501ed3a5de329532d4ea",
+    "size": 2190851,
+    "notes": "适用于 ABI 7。终端可通过 any update 更新到 CLI 2.10.2。"
   }
 }
