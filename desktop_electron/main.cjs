@@ -42,6 +42,10 @@ let window;
 let core;
 let status = { phase: 'starting', message: '正在连接本机核心…' };
 let connection;
+let connectAbort = null;
+let renderCrashCount = 0;
+let lastRenderCrashAt = 0;
+let unresponsiveDialogOpen = false;
 let heartbeat;
 let heartbeatMisses = 0;
 let heartbeatTimer;
@@ -120,25 +124,41 @@ function rememberWorkspace() {
   if (url.pathname === '/') workspaceQuery = url.search;
 }
 
+function withTimeout(promise, ms) {
+  if (!promise) return Promise.resolve();
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise(resolve => { timer = setTimeout(resolve, ms); timer.unref?.(); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 function connect(message = '正在连接本机核心…') {
   if (connection || closing || updating) return;
+  const controller = new AbortController();
+  connectAbort = controller;
   connection = (async () => {
     setStatus('starting', message);
     try {
       core ||= createCore(app);
-      await core.connect();
-      if (closing) return;
+      await core.connect({ signal: controller.signal });
+      if (closing || controller.signal.aborted) return;
       await core.lease(tab, 'open');
+      if (closing || controller.signal.aborted) return;
       heartbeatMisses = 0;
       setStatus('ready', '本机核心已连接');
       await loadWorkspace();
       clearInterval(heartbeatTimer);
       heartbeatTimer = setInterval(tick, 5000);
     } catch (error) {
+      if (closing || controller.signal.aborted || error?.name === 'AbortError') return;
       setStatus('error', error.message);
       await logStartupError(error);
     }
-  })().finally(() => { connection = null; });
+  })().finally(() => {
+    if (connectAbort === controller) connectAbort = null;
+    connection = null;
+  });
 }
 
 function tick() {
@@ -270,6 +290,7 @@ async function fileResponse(filename) {
 }
 
 async function serve(request) {
+  if (request.signal?.aborted) return new Response(null, { status: 499 });
   const url = new URL(request.url);
   if (url.host !== 'app' || url.username || url.password) return new Response(null, { status: 404 });
   const route = url.pathname;
@@ -356,11 +377,11 @@ async function closeWindow(event) {
   if (closing) return;
   closing = true;
   await saveWindowBounds();
-  await heartbeat;
-  let busy;
-  if (status.phase === 'ready') {
+  await withTimeout(heartbeat, 1500);
+  let busy = false;
+  if (status.phase === 'ready' && core) {
     try {
-      const response = await core.request('/api/rooms');
+      const response = await core.request('/api/rooms', { signal: AbortSignal.timeout(2500) });
       if (!response.ok) throw Error();
       const { rooms } = await response.json();
       busy = rooms.some(room => room.queued || (Array.isArray(room.running) ? room.running.length : room.running));
@@ -376,9 +397,16 @@ async function closeWindow(event) {
       if (result.response === 0) { closing = false; return; }
     }
   }
-  await connection;
+  // Abort any in-flight port scan or startup wait immediately so closing never hangs.
+  connectAbort?.abort();
+  await withTimeout(connection, 800);
   clearInterval(heartbeatTimer);
-  await core?.lease(tab, 'close').catch(() => {});
+  stopUpdatePoll();
+  await withTimeout(core?.lease(tab, 'close').catch(() => {}), 1000);
+  // Shut down our own idle/unready managed core so it cannot linger and hold locks.
+  if (core && !updating && (busy === false || status.phase !== 'ready')) {
+    core.shutdown?.();
+  }
   destroyTray();
   mayClose = true;
   window.close();
@@ -779,7 +807,18 @@ else {
     if (parsed) handleAuthReturn(parsed);
     else showMainWindow();
   });
-  app.on('before-quit', () => { forceQuit = true; });
+  app.on('before-quit', () => {
+    forceQuit = true;
+    connectAbort?.abort();
+    clearInterval(heartbeatTimer);
+    stopUpdatePoll();
+    if (core && !updating && status.phase !== 'ready') {
+      core.shutdown?.();
+    }
+  });
+  app.on('child-process-gone', (_event, details) => {
+    void logStartupError(Error(`Child process gone: type=${details?.type || 'unknown'} reason=${details?.reason || 'unknown'} exitCode=${details?.exitCode ?? ''}`));
+  });
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(async () => {
     if (shouldRegisterProtocolAtRuntime(runtimeProtocolPolicy)) {
@@ -835,6 +874,70 @@ else {
     ]));
     window.on('page-title-updated', event => event.preventDefault());
     window.on('close', closeWindow);
+    window.on('unresponsive', () => {
+      if (closing || forceQuit || unresponsiveDialogOpen || !window || window.isDestroyed()) return;
+      void logStartupError(Error('Renderer window became unresponsive'));
+      unresponsiveDialogOpen = true;
+      void dialog.showMessageBox(window, {
+        type: 'warning',
+        buttons: ['继续等待', '重新加载界面', '强制退出'],
+        defaultId: 0,
+        cancelId: 0,
+        message: 'AnY 界面暂时无响应',
+        detail: '可以选择继续等待、重新加载界面（不会丢失后台会话），或直接退出。',
+      }).then(({ response }) => {
+        if (response === 1 && window && !window.isDestroyed()) {
+          renderCrashCount = 0;
+          window.webContents.forcefullyCrashRenderer();
+        } else if (response === 2) {
+          forceQuit = true;
+          connectAbort?.abort();
+          if (core && !updating) core.shutdown?.();
+          destroyTray();
+          mayClose = true;
+          app.exit(0);
+        }
+      }).catch(() => {}).finally(() => { unresponsiveDialogOpen = false; });
+    });
+    window.on('responsive', () => {
+      void logStartupError(Error('Renderer window recovered responsiveness'));
+    });
+    window.webContents.on('render-process-gone', (_event, details) => {
+      const reason = details?.reason || 'unknown';
+      const exitCode = details?.exitCode ?? '';
+      void logStartupError(Error(`Render process gone: reason=${reason} exitCode=${exitCode}`));
+      if (closing || forceQuit || reason === 'clean-exit' || !window || window.isDestroyed()) return;
+      const now = Date.now();
+      if (now - lastRenderCrashAt > 60000) renderCrashCount = 0;
+      lastRenderCrashAt = now;
+      renderCrashCount += 1;
+      if (renderCrashCount <= 1) {
+        void (status.phase === 'ready' ? loadWorkspace({ forceClearCache: true }) : window.loadURL(startup)).catch(() => {});
+        return;
+      }
+      void dialog.showMessageBox(window, {
+        type: 'error',
+        buttons: ['重新加载', '打开日志', '退出 AnY'],
+        defaultId: 0,
+        cancelId: 2,
+        message: 'AnY 界面进程意外退出',
+        detail: `原因：${reason}（代码：${exitCode}）。后台会话数据不会丢失。`,
+      }).then(({ response }) => {
+        if (response === 0 && window && !window.isDestroyed()) {
+          renderCrashCount = 0;
+          void (status.phase === 'ready' ? loadWorkspace({ forceClearCache: true }) : window.loadURL(startup)).catch(() => {});
+        } else if (response === 1 && core?.log) {
+          void shell.openPath(core.log);
+        } else if (response === 2) {
+          forceQuit = true;
+          connectAbort?.abort();
+          if (core && !updating) core.shutdown?.();
+          destroyTray();
+          mayClose = true;
+          app.quit();
+        }
+      }).catch(() => {});
+    });
     window.on('closed', () => {
       for (const child of BrowserWindow.getAllWindows()) {
         if (child !== window && !child.isDestroyed()) child.destroy();

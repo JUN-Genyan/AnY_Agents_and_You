@@ -304,6 +304,123 @@ function rollbackPendingBundle(dataDir, baseVersionFile) {
   }
 }
 
+const PORT_SCAN_BUDGET_MS = 15000;
+
+function isRefusedError(error) {
+  const text = `${error?.code || ''} ${error?.message || ''}`;
+  return /(?:ECONNREFUSED|ERR_CONNECTION_REFUSED|ERR_ADDRESS_UNREACHABLE)/.test(text);
+}
+
+function isAbortError(error) {
+  return error?.name === 'AbortError' || error?.code === 'ABORT_ERR';
+}
+
+function isProxyOrNetworkStackError(error) {
+  const text = `${error?.code || ''} ${error?.message || ''}`;
+  return /net::ERR_(?:PROXY_|TUNNEL_|FAILED|CONNECTION_FAILED|CONNECTION_ABORTED|CONNECTION_RESET|EMPTY_RESPONSE|INVALID_HTTP_RESPONSE)/.test(text);
+}
+
+function combineSignals(outer, timeoutMs) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  if (!outer) return timeout;
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any([outer, timeout]);
+  const controller = new AbortController();
+  const abort = reason => { if (!controller.signal.aborted) controller.abort(reason); };
+  if (outer.aborted) abort(outer.reason);
+  else outer.addEventListener('abort', () => abort(outer.reason), { once: true });
+  timeout.addEventListener('abort', () => abort(timeout.reason), { once: true });
+  return controller.signal;
+}
+
+function makeAbortError() {
+  const err = Error('已取消连接本机核心。');
+  err.name = 'AbortError';
+  return err;
+}
+
+function probeLoopbackHttp(targetPort, timeoutMs = 1500, outerSignal = null) {
+  return new Promise(resolve => {
+    if (outerSignal?.aborted) {
+      resolve({ state: 'aborted', info: null });
+      return;
+    }
+    let settled = false;
+    const done = value => {
+      if (settled) return;
+      settled = true;
+      if (outerSignal) outerSignal.removeEventListener('abort', onAbort);
+      resolve(value);
+    };
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port: targetPort,
+      path: '/api/server/info',
+      method: 'GET',
+      agent: false,
+      timeout: timeoutMs,
+      headers: { 'Cache-Control': 'no-store' },
+    }, res => {
+      const chunks = [];
+      let total = 0;
+      res.on('data', chunk => {
+        total += chunk.length;
+        if (total <= 65536) chunks.push(chunk);
+      });
+      res.on('end', () => {
+        if (res.statusCode !== 200) {
+          done({ state: 'occupied', info: null });
+          return;
+        }
+        try {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (parsed?.app === 'AI Bridge') done({ state: 'any', info: parsed });
+          else done({ state: 'occupied', info: null });
+        } catch {
+          done({ state: 'occupied', info: null });
+        }
+      });
+      res.on('error', () => done({ state: 'occupied', info: null }));
+    });
+    const onAbort = () => {
+      req.destroy();
+      done({ state: 'aborted', info: null });
+    };
+    if (outerSignal) outerSignal.addEventListener('abort', onAbort, { once: true });
+    req.on('timeout', () => {
+      req.destroy();
+      done({ state: 'occupied', info: null });
+    });
+    req.on('error', err => {
+      if (outerSignal?.aborted) done({ state: 'aborted', info: null });
+      else if (isRefusedError(err)) done({ state: 'free', info: null });
+      else done({ state: 'occupied', info: null });
+    });
+    req.end();
+  });
+}
+
+function killChildTree(proc) {
+  if (!proc) return;
+  const pid = proc.pid;
+  if (Number.isInteger(pid) && pid > 0) {
+    if (process.platform === 'win32') {
+      try {
+        const killer = spawn('taskkill', ['/F', '/T', '/PID', String(pid)], {
+          windowsHide: true,
+          stdio: 'ignore',
+        });
+        killer.on('error', () => {});
+        killer.unref?.();
+      } catch { /* fall back to proc.kill() below */ }
+    } else {
+      try {
+        process.kill(-pid, 'SIGTERM');
+      } catch { /* process group may not exist; fall back to proc.kill() below */ }
+    }
+  }
+  try { proc.kill(); } catch {}
+}
+
 function createCore(app) {
   const location = locateCore(app);
   const defaultAssetsDir = app.isPackaged ? path.join(process.resourcesPath, 'ui') : path.resolve(__dirname, '..');
@@ -318,6 +435,9 @@ function createCore(app) {
   let child;
   let childPort = null;
   let childError;
+  let activeConnectController = null;
+  const logPath = path.join(location.data, 'bridge.log');
+  const bootLogPath = path.join(location.data, 'any.log');
 
   function setPort(nextPort) {
     port = nextPort;
@@ -335,17 +455,26 @@ function createCore(app) {
       signal: options.signal || AbortSignal.timeout(3000) });
   }
 
-  async function identity({ starting = false } = {}) {
-    const timeoutMs = starting ? 750 : 2500;
+  async function identity({ starting = false, signal = null } = {}) {
+    if (signal?.aborted) throw makeAbortError();
+    const timeoutMs = starting ? 750 : 1800;
     const attempts = starting ? 1 : 2;
     let response;
     for (let attempt = 0; attempt < attempts; attempt++) {
       try {
-        response = await request('/api/server/info', { signal: AbortSignal.timeout(timeoutMs) });
+        response = await request('/api/server/info', { signal: combineSignals(signal, timeoutMs) });
         break;
       } catch (error) {
-        if (error.message === 'net::ERR_CONNECTION_REFUSED' || (starting && error.name === 'TimeoutError')) return null;
+        if (signal?.aborted) throw makeAbortError();
+        if (isRefusedError(error) || (starting && error.name === 'TimeoutError')) return null;
         if (error.name === 'TimeoutError' && attempt + 1 < attempts) continue;
+        // Bypass Chromium proxy/network stack to distinguish free ports from real occupancy.
+        if (isProxyOrNetworkStackError(error) || error.name === 'TimeoutError') {
+          const direct = await probeLoopbackHttp(port, starting ? 750 : 1200, signal);
+          if (direct.state === 'aborted') throw makeAbortError();
+          if (direct.state === 'free') return null;
+          if (direct.state === 'any') return direct.info;
+        }
         const err = Error(`无法连接本机端口 ${port}，请检查是否被其他程序占用。`);
         err.portOccupied = true;
         throw err;
@@ -365,26 +494,34 @@ function createCore(app) {
     return info;
   }
 
-  async function pickAvailablePort() {
+  async function pickAvailablePort({ signal = null } = {}) {
     const maxAttempts = 35;
+    const scanDeadline = Date.now() + PORT_SCAN_BUDGET_MS;
     for (let offset = 0; offset < maxAttempts; offset++) {
+      if (signal?.aborted) throw makeAbortError();
+      if (offset > 0 && Date.now() >= scanDeadline) {
+        setPort(basePort);
+        throw Error(`本机端口探测超时（${basePort}-${Math.min(65535, basePort + offset - 1)}）。请检查是否有残留 AnYCore 或代理拦截 127.0.0.1（日志：${bootLogPath}）。`);
+      }
       const candidate = basePort + offset;
       if (candidate > 65535) break;
       setPort(candidate);
       try {
-        const info = await identity();
+        const info = await identity({ signal });
         if (!info) return null;
         return info;
       } catch (error) {
+        if (isAbortError(error) || signal?.aborted) throw makeAbortError();
         if (error && error.portOccupied) continue;
         throw error;
       }
     }
     setPort(basePort);
-    throw Error(`本机端口 ${basePort}-${Math.min(65535, basePort + maxAttempts - 1)} 均已被占用，请释放端口后重试。`);
+    throw Error(`本机端口 ${basePort}-${Math.min(65535, basePort + maxAttempts - 1)} 均已被占用，请释放端口或结束残留 AnYCore 后重试。`);
   }
 
-  async function connectAttempt(retryClosingChild = true) {
+  async function connectAttempt(retryClosingChild = true, signal = null) {
+    if (signal?.aborted) throw makeAbortError();
     token = '';
     currentBundle = resolveBundleState(location.data, location.versionFile, defaultAssetsDir, {
       isPackaged: app.isPackaged, isMsix: location.isMsix,
@@ -394,53 +531,64 @@ function createCore(app) {
     if (child && childPort !== null) {
       setPort(childPort);
       try {
-        info = await identity();
+        info = await identity({ signal });
       } catch (error) {
+        if (isAbortError(error) || signal?.aborted) throw makeAbortError();
         if (!error?.portOccupied) throw error;
       }
     }
-    if (!info) info = await pickAvailablePort();
+    if (!info) info = await pickAvailablePort({ signal });
     if (!info) {
       // A heartbeat may fail just before the previous process reports its exit.
       // Retry discovery once after that process has actually released its resources.
       const previousChild = child;
       if (child && childPort !== port) {
-        try { child.kill(); } catch {}
-        await waitChildExit(3000);
+        killChildTree(child);
+        await waitChildExit(3000, signal);
         child = null;
         childPort = null;
       }
+      if (signal?.aborted) throw makeAbortError();
       if (!child) {
         childError = null;
         childPort = port;
         child = spawn(location.executable, location.args, {
           cwd: location.cwd, windowsHide: true, stdio: 'ignore',
+          detached: process.platform !== 'win32',
           env: coreEnvironment(app, location, port),
         });
         child.once('error', error => { childError = error; child = null; childPort = null; });
-        child.once('exit', (code, signal) => {
-          childError = Error(`后台退出（${signal || code}）。`);
+        child.once('exit', (code, signalName) => {
+          childError = Error(`后台退出（${signalName || code}）。`);
           child = null;
           childPort = null;
         });
       }
       const deadline = Date.now() + 60000;
       while (!info && Date.now() < deadline) {
-        if (previousChild && !child && retryClosingChild) return connectAttempt(false);
-        if (childError) throw Error(`无法启动 AnY 本机核心。 ${childError.message}`);
-        await delay(250);
+        if (signal?.aborted) throw makeAbortError();
+        if (previousChild && !child && retryClosingChild) return connectAttempt(false, signal);
+        if (childError) throw Error(`无法启动 AnY 本机核心。 ${childError.message}（日志：${bootLogPath}）`);
+        await delay(250, undefined, signal ? { signal } : undefined).catch(err => {
+          if (isAbortError(err) || signal?.aborted) throw makeAbortError();
+          throw err;
+        });
         // The port can accept TCP before the core starts serving HTTP.
-        info = await identity({ starting: true });
+        info = await identity({ starting: true, signal });
       }
-      if (!info) throw Error('AnY 本机核心启动超时。请查看日志后重试。');
+      if (!info) throw Error(`AnY 本机核心启动超时。请查看日志后重试（${bootLogPath} / ${logPath}）。`);
     }
+    if (signal?.aborted) throw makeAbortError();
     if (!version || !Number.isSafeInteger(revision) || info.api_revision !== revision) {
       throw Error('本机核心版本与桌面端不一致。请先退出旧版 AnY，再重试。');
     }
-    const page = await request('/');
+    const page = await request('/', { signal: combineSignals(signal, 3000) });
     const credential = page.ok && /name="rt-token" content="([a-zA-Z0-9_-]+)"/.exec(await page.text())?.[1];
     if (!credential || credential === '__RT_TOKEN__') throw Error('无法验证本机核心身份。');
-    const response = await request('/api/server/runtime', { headers: { 'X-RT-Token': credential } });
+    const response = await request('/api/server/runtime', {
+      headers: { 'X-RT-Token': credential },
+      signal: combineSignals(signal, 3000),
+    });
     const runtime = response.ok && await response.json();
     if (!samePath(runtime?.data, location.data)) {
       throw Error('端口上已有另一份 AnY。请先退出它，再打开当前桌面应用。');
@@ -453,25 +601,32 @@ function createCore(app) {
     token = credential;
   }
 
-  async function waitChildExit(timeoutMs = 15000) {
+  async function waitChildExit(timeoutMs = 15000, signal = null) {
     const deadline = Date.now() + timeoutMs;
-    while (child && Date.now() < deadline) {
+    while (child && Date.now() < deadline && !signal?.aborted) {
       await delay(150);
     }
     if (child) {
-      try { child.kill(); } catch {}
+      killChildTree(child);
       const killDeadline = Date.now() + 3000;
-      while (child && Date.now() < killDeadline) {
+      while (child && Date.now() < killDeadline && !signal?.aborted) {
         await delay(100);
       }
     }
   }
 
-  async function connect() {
+  async function connect({ signal = null } = {}) {
+    const localController = new AbortController();
+    activeConnectController = localController;
+    const onOuterAbort = () => localController.abort(signal.reason);
+    if (signal?.aborted) localController.abort(signal.reason);
+    else if (signal) signal.addEventListener('abort', onOuterAbort, { once: true });
+    const mergedSignal = localController.signal;
     const beforeDir = currentBundle.isBundle ? path.basename(currentBundle.assetsDir) : null;
     try {
-      await connectAttempt();
+      await connectAttempt(true, mergedSignal);
     } catch (error) {
+      if (isAbortError(error) || mergedSignal.aborted) throw makeAbortError();
       if (app.isPackaged && !location.isMsix) {
         const rolled = rollbackPendingBundle(location.data, location.versionFile);
         const afterBundle = resolveBundleState(location.data, location.versionFile, defaultAssetsDir, {
@@ -480,17 +635,34 @@ function createCore(app) {
         const afterDir = afterBundle.isBundle ? path.basename(afterBundle.assetsDir) : null;
         if (rolled || afterDir !== beforeDir) {
           if (child) {
-            try { child.kill(); } catch {}
-            await waitChildExit(3000);
+            killChildTree(child);
+            await waitChildExit(3000, mergedSignal);
           }
           child = null;
           childPort = null;
           childError = null;
-          await connectAttempt();
+          await connectAttempt(true, mergedSignal);
           return;
         }
       }
       throw error;
+    } finally {
+      if (signal) signal.removeEventListener('abort', onOuterAbort);
+      if (activeConnectController === localController) activeConnectController = null;
+    }
+  }
+
+  function shutdown() {
+    if (activeConnectController) {
+      activeConnectController.abort();
+      activeConnectController = null;
+    }
+    if (child) {
+      const target = child;
+      child = null;
+      childPort = null;
+      childError = null;
+      killChildTree(target);
     }
   }
 
@@ -557,11 +729,12 @@ function createCore(app) {
   }
 
   return {
-    connect, lease, confirmLease, request, restartForBundleUpdate,
+    connect, lease, confirmLease, request, restartForBundleUpdate, shutdown,
+    hasManagedChild: () => Boolean(child),
     activeAssetsDir: () => currentBundle.assetsDir,
     get origin() { return origin; },
     get port() { return port; },
-    log: path.join(location.data, 'bridge.log'),
+    log: logPath,
   };
 }
 
@@ -569,6 +742,7 @@ module.exports = {
   createCore,
   ensureMsixDataDir,
   isMsixRuntime,
+  probeLoopbackHttp,
   readDistribution,
   resolveBundleState,
   rollbackPendingBundle,

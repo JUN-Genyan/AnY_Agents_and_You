@@ -347,6 +347,23 @@ try {
             self.assertEqual(json.loads((folder / "state.json").read_text()), {"ok": True})
             self.assertEqual(len(attempts), 3)
 
+    def test_web_io_ignores_client_abort_errors(self):
+        from bridge import web_io
+
+        class AbortingWriter:
+            def write(self, _data):
+                raise ConnectionAbortedError("client reset")
+
+        fake = Mock(command="GET", path="/api/server/info", wfile=AbortingWriter())
+        web_io._send(fake, 200, b"{}", "application/json")
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            tmp.write(b"abc")
+            fname = tmp.name
+        try:
+            web_io._send_file(fake, 200, fname, "application/octet-stream")
+        finally:
+            os.remove(fname)
+
 
 if __name__ == "__main__":
     unittest.main()

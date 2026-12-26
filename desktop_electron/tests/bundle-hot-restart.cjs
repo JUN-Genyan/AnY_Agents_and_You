@@ -337,6 +337,7 @@ async function test() {
       // 12. If a spawned child on basePort becomes unresponsive and discovery moves to basePort+1,
       // connectAttempt kills/clears the stale child and spawns on the newly selected port.
       const EventEmitter = require('node:events');
+      const net = require('node:net');
       const childProcess = require('node:child_process');
       const origSpawn = childProcess.spawn;
       const spawnedPorts = [];
@@ -347,6 +348,13 @@ async function test() {
       process.env.ROUNDTABLE_PORT = '19765';
       process.env.ANY_ACTIVE_BUNDLE_DIR = path.join(fakeData, 'app', 'release-2.8.88-stale');
       let baseUnresponsive = false;
+      const hungSockets = new Set();
+      const hungServer = net.createServer(sock => {
+        hungSockets.add(sock);
+        sock.on('close', () => hungSockets.delete(sock));
+        sock.on('error', () => {});
+      });
+      await new Promise(resolve => hungServer.listen(19765, '127.0.0.1', resolve));
       childProcess.spawn = (_cmd, _args, opts) => {
         const proc = new EventEmitter();
         proc.killed = false;
@@ -399,7 +407,42 @@ async function test() {
         assert.equal(spawnedEnvs[0].ANY_ACTIVE_BUNDLE_DIR, undefined, 'coreEnvironment must strip inherited ANY_ACTIVE_BUNDLE_DIR');
         assert.equal(spawnedEnvs[1].ANY_ACTIVE_BUNDLE_DIR, undefined, 'coreEnvironment must strip inherited ANY_ACTIVE_BUNDLE_DIR');
         assert.equal(fakeChildren[0].killed, true);
+
+        // 13. Proxy error on free port falls back to direct loopback probe and does not misreport occupancy.
+        const freeServer = net.createServer();
+        await new Promise(resolve => freeServer.listen(0, '127.0.0.1', resolve));
+        const freePort = freeServer.address().port;
+        await new Promise(resolve => freeServer.close(resolve));
+        process.env.ROUNDTABLE_PORT = String(freePort);
+        let proxyProbeCount = 0;
+        const mockedProxy = loadCore({
+          net: {
+            fetch: async url => {
+              const u = new URL(url);
+              if (u.pathname === '/api/server/info') {
+                proxyProbeCount++;
+                throw new Error('net::ERR_PROXY_CONNECTION_FAILED');
+              }
+              throw Error('unexpected ' + u.pathname);
+            },
+          },
+        });
+        const proxyInst = mockedProxy.createCore({ isPackaged: true, getPath: () => tmp });
+        const abortCtrl = new AbortController();
+        setTimeout(() => abortCtrl.abort(), 80);
+        await assert.rejects(
+          proxyInst.connect({ signal: abortCtrl.signal }),
+          err => err && err.name === 'AbortError'
+        );
+        assert.equal(proxyProbeCount, 1, 'Direct loopback probe must recognize free port without scanning 35 ports');
+        assert.equal(proxyInst.port, freePort);
+
+        // 14. shutdown() terminates a managed child and clears child tracking.
+        proxyInst.shutdown();
+        assert.equal(proxyInst.hasManagedChild(), false);
       } finally {
+        for (const s of hungSockets) s.destroy();
+        await new Promise(resolve => hungServer.close(resolve));
         childProcess.spawn = origSpawn;
         if (oldPortEnv === undefined) delete process.env.ROUNDTABLE_PORT;
         else process.env.ROUNDTABLE_PORT = oldPortEnv;

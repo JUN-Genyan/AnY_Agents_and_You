@@ -131,15 +131,23 @@ def ensure_backend(port):
         finally:
             if not ready and child.poll() is None:
                 child.terminate()
-                child.wait(timeout=5)
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait(timeout=3)
     except (OSError, subprocess.SubprocessError) as error:
+        from .server_runtime import describe_lock_owner
+        hint = describe_lock_owner(directory)
         raise cli.CliError(tr(
-            f"无法启动 AnY 后台（{error}）。启动日志：{log}",
-            f"Failed to start the AnY backend ({error}). Startup log: {log}",
+            f"无法启动 AnY 后台（{error}）{hint}。启动日志：{log}",
+            f"Failed to start the AnY backend ({error}){hint}. Startup log: {log}",
         )) from error
+    from .server_runtime import describe_lock_owner
+    hint = describe_lock_owner(directory)
     raise cli.CliError(tr(
-        f"无法启动 AnY 后台。启动日志：{log}",
-        f"Failed to start the AnY backend. Startup log: {log}",
+        f"无法启动 AnY 后台{hint}。启动日志：{log}",
+        f"Failed to start the AnY backend{hint}. Startup log: {log}",
     ))
 
 

@@ -367,14 +367,15 @@ def main(*, headless: bool = False) -> None:
                 raise SystemExit(1) from None
             show_startup_error("旧后台尚未退出，请稍后重新打开 AI Bridge。")
             return
-    from .server_runtime import lock_data_directory, show_startup_error
+    from .server_runtime import clear_lock_owner, describe_lock_owner, lock_data_directory, show_startup_error, write_lock_owner
     if os.environ.get("ROUNDTABLE_CORE_BOOT_LOG") == "1":
         print("AnY 本机端口已绑定：" + url, flush=True)
     try:
         lock = lock_data_directory()
     except OSError as error:
         srv.server_close()
-        message = "AnY 无法锁定数据目录。请连接正在使用这份数据的后台，或检查目录权限后重试。"
+        detail = describe_lock_owner()
+        message = f"AnY 无法锁定数据目录{detail}。请连接正在使用这份数据的后台，或先结束占用进程 / 检查目录权限后重试。"
         logger.warning("%s %s", message, error)
         if headless or os.environ.get("ROUNDTABLE_NATIVE_LAUNCH") == "1":
             print(message, file=sys.stderr)
@@ -382,7 +383,11 @@ def main(*, headless: bool = False) -> None:
         show_startup_error(message)
         return
     with lock:
-        _serve_core(srv, url, headless=headless)
+        write_lock_owner(port=srv.server_port)
+        try:
+            _serve_core(srv, url, headless=headless)
+        finally:
+            clear_lock_owner()
 
 
 class RemoteListeners:

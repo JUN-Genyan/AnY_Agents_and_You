@@ -9,6 +9,97 @@ import urllib.request
 from .version import VERSION, API_REVISION
 
 
+OWNER_META_NAME = ".any-core.owner.json"
+
+
+def _owner_meta_path(log_dir=None):
+    if log_dir is None:
+        from .common import LOG_DIR
+        log_dir = LOG_DIR
+    return os.path.join(str(log_dir), OWNER_META_NAME)
+
+
+def write_lock_owner(*, port: int | None = None, mode: str | None = None, log_dir=None) -> None:
+    """Write advisory lock owner metadata alongside .any-core.lock (never inside the locked file)."""
+    path = _owner_meta_path(log_dir)
+    if mode is None:
+        mode = "cli" if os.environ.get("ROUNDTABLE_CLI_MODE") == "1" else "desktop"
+    payload = {
+        "pid": os.getpid(),
+        "port": int(port) if port is not None else None,
+        "version": VERSION,
+        "mode": mode,
+        "started_at": int(time.time()),
+    }
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass  # Expected: best-effort cleanup of temp metadata file.
+
+
+def clear_lock_owner(log_dir=None, *, pid: int | None = None) -> None:
+    """Remove advisory lock owner metadata if it belongs to this process (or pid)."""
+    path = _owner_meta_path(log_dir)
+    expected = os.getpid() if pid is None else pid
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        if isinstance(data, dict) and int(data.get("pid") or 0) not in (0, expected):
+            return
+    except (OSError, ValueError, TypeError):
+        pass  # Expected: metadata may already be absent or unreadable.
+    try:
+        os.remove(path)
+    except OSError:
+        pass  # Expected: best-effort cleanup.
+
+
+def read_lock_owner(log_dir=None) -> dict | None:
+    """Return live owner metadata dict from .any-core.owner.json, or None if missing/stale."""
+    from . import pal
+    path = _owner_meta_path(log_dir)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    try:
+        pid = int(data.get("pid") or 0)
+    except (ValueError, TypeError):
+        return None
+    if pid <= 0 or not pal.pid_alive(pid):
+        return None
+    return data
+
+
+def describe_lock_owner(log_dir=None) -> str:
+    """Format a concise human-readable hint describing the live process holding the data dir lock."""
+    owner = read_lock_owner(log_dir)
+    if not owner:
+        return ""
+    parts = [f"PID {owner['pid']}"]
+    if owner.get("port"):
+        parts.append(f"端口 {owner['port']}")
+    if owner.get("version"):
+        parts.append(f"v{owner['version']}")
+    mode = str(owner.get("mode") or "")
+    if mode == "cli":
+        parts.append("CLI 后台")
+    elif mode == "desktop":
+        parts.append("桌面端后台")
+    return "（当前占用进程：" + "，".join(parts) + "）"
+
+
 def lock_data_directory():
     """Hold one kernel lock per data directory until the returned handle closes."""
     from .common import LOG_DIR

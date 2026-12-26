@@ -3,11 +3,14 @@ import json
 import os
 from typing import TYPE_CHECKING
 
-from .common import MAX_BODY
+from .common import MAX_BODY, get_logger
 from .http_server import page_headers
 
 if TYPE_CHECKING:
     from .web import Handler
+
+logger = get_logger(__name__)
+_CLIENT_ABORT_ERRORS = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 
 
 # ---------- 回应 ----------
@@ -20,9 +23,12 @@ def _send(self: "Handler", code, body, ctype, extra=None):
         extra = {**page_headers(body), **(extra or {})}
     for k, v in (extra or {}).items():
         self.send_header(k, v)
-    self.end_headers()
-    if self.command != "HEAD":
-        self.wfile.write(body)
+    try:
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+    except _CLIENT_ABORT_ERRORS as error:
+        logger.debug("客户端已断开响应（%s）：%s", getattr(self, "path", ""), error)
 
 def _json(self: "Handler", code, obj, extra=None):
     self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", extra)
@@ -35,12 +41,15 @@ def _send_file(self: "Handler", code, filename, ctype, extra=None):
     self.send_header("Cache-Control", "no-store")
     for k, v in (extra or {}).items():
         self.send_header(k, v)
-    self.end_headers()
-    if self.command == "HEAD":
-        return
-    with open(filename, "rb") as handle:
-        while chunk := handle.read(256 * 1024):
-            self.wfile.write(chunk)
+    try:
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with open(filename, "rb") as handle:
+            while chunk := handle.read(256 * 1024):
+                self.wfile.write(chunk)
+    except _CLIENT_ABORT_ERRORS as error:
+        logger.debug("客户端已断开文件响应（%s）：%s", getattr(self, "path", ""), error)
 
 def _length(self: "Handler"):
     try:

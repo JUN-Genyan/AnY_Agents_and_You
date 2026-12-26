@@ -181,6 +181,31 @@ class Runtime(unittest.TestCase):
             self.assertGreaterEqual(stop_codex2.call_count, 1)
             self.assertGreaterEqual(stop_acp2.call_count, 1)
 
+    def test_lock_owner_metadata_lifecycle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server_runtime.write_lock_owner(port=8765, mode="cli", log_dir=tmp)
+            owner = server_runtime.read_lock_owner(tmp)
+            self.assertIsNotNone(owner)
+            self.assertEqual(owner["pid"], os.getpid())
+            self.assertEqual(owner["port"], 8765)
+            self.assertEqual(owner["mode"], "cli")
+            hint = server_runtime.describe_lock_owner(tmp)
+            self.assertIn(f"PID {os.getpid()}", hint)
+            self.assertIn("8765", hint)
+            self.assertIn("CLI 后台", hint)
+
+            # Different pid must not remove current owner metadata.
+            server_runtime.clear_lock_owner(tmp, pid=os.getpid() + 99999)
+            self.assertIsNotNone(server_runtime.read_lock_owner(tmp))
+
+            # Dead pid metadata must be ignored.
+            with patch("bridge.pal.pid_alive", return_value=False):
+                self.assertIsNone(server_runtime.read_lock_owner(tmp))
+                self.assertEqual(server_runtime.describe_lock_owner(tmp), "")
+
+            server_runtime.clear_lock_owner(tmp)
+            self.assertIsNone(server_runtime.read_lock_owner(tmp))
+
 
 if __name__ == '__main__':
     unittest.main()

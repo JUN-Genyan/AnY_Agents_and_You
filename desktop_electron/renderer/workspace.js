@@ -307,16 +307,33 @@
     const feed = document.getElementById('feed');
     if (!feed) return;
     attachCodeCopyButtons(feed);
+    const pendingNodes = new Set();
+    let rafId = 0;
+    const flush = () => {
+      rafId = 0;
+      const batch = [...pendingNodes];
+      pendingNodes.clear();
+      for (const node of batch) {
+        if (node.isConnected) attachCodeCopyButtons(node);
+      }
+    };
     const observer = new MutationObserver(mutations => {
       for (const mutation of mutations) {
         for (const node of mutation.addedNodes) {
-          if (node.nodeType === Node.ELEMENT_NODE) {
-            attachCodeCopyButtons(node);
-          }
+          if (node.nodeType !== Node.ELEMENT_NODE) continue;
+          if (node.classList?.contains('any-code-copy-btn')) continue;
+          pendingNodes.add(node);
         }
+      }
+      if (pendingNodes.size && !rafId) {
+        rafId = requestAnimationFrame(flush);
       }
     });
     observer.observe(feed, { childList: true, subtree: true });
+    window.addEventListener('beforeunload', () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer.disconnect();
+    }, { once: true });
   }
 
   /* 6. Frameless-window chrome state: caption colors and maximized hairline */
