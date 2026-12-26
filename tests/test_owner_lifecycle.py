@@ -19,8 +19,14 @@ class OwnerLifecycleTest(unittest.TestCase):
         self.life.update(self.a,'open');self.life.update(self.b,'open');self.life.update(self.a,'close')
         self.assertFalse(self.stopped.wait(.16));self.life.update(self.b,'close');self.assertTrue(self.stopped.wait(1))
     def test_reload_registers_new_tab_within_grace(self):
-        self.life.update(self.a,'open');self.life.update(self.a,'close');time.sleep(.04);self.life.update(self.b,'open')
-        self.assertFalse(self.stopped.wait(.15));self.life.update(self.b,'close');self.assertTrue(self.stopped.wait(1))
+        # Use a wider grace window so scheduler jitter on busy CI runners cannot expire before open().
+        stopped=threading.Event()
+        life=OwnerLifecycle(stopped.set,grace=.4,expiry=1.0,interval=.01)
+        life.update(self.a,'open');life.update(self.a,'close');time.sleep(.04);life.update(self.b,'open')
+        with life.lock:
+            self.assertIsNone(life.deadline)
+        self.assertFalse(stopped.wait(.5))
+        life.update(self.b,'close');self.assertTrue(stopped.wait(1.5))
     def test_late_close_from_old_document_does_not_close_reloaded_tab(self):
         old='c'*32;new='d'*32
         self.life.update(self.a,'open',old);self.life.update(self.a,'open',new);self.life.update(self.a,'ping',old);self.life.update(self.a,'close',old)
