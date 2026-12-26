@@ -1,4 +1,6 @@
 """Verify the supported CLI entry points and their shared account API."""
+import os
+os.environ.setdefault("ANY_LANG", "zh-CN")
 from contextlib import redirect_stderr, redirect_stdout
 import asyncio
 import importlib.util

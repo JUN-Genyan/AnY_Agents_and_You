@@ -3,6 +3,7 @@ import asyncio
 import importlib.util
 import json
 import os
+os.environ.setdefault("ANY_LANG", "zh-CN")
 from pathlib import Path
 import socket
 import subprocess

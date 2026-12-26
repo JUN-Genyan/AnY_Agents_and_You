@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+os.environ.setdefault("ANY_LANG", "zh-CN")
 import shutil
 import sys
 import tempfile

@@ -451,20 +451,21 @@ class GroupDispatchTests(unittest.TestCase):
         self.send(text="旧的要求", targets=["claude"])
         with patch.object(support.R, "ai_native_compact", return_value=False):
             with patch.object(support.R, "ai_caller", return_value=(True, "旧摘要", "s", [])) as call:
-                self.room.compact_one("claude")
-                self.assertEqual(call.call_count, 1)
-        self.assertIn("旧摘要", self.room.build_prompt("claude")[0])
+                result = self.room.compact_one("claude")
+                self.assertEqual(call.call_count, 0)
+        self.assertIn("已保留会话绑定", result)
+        self.assertEqual(self.room.meta.get("claude_session"), "session-claude")
         self.room.recall_message(0, "你")
-        self.assertNotIn("旧摘要", self.room.build_prompt("claude")[0])
+        self.assertIn("已撤回的消息", self.room.compact_one("claude"))
 
     def test_compaction_races(self):
         self.send(text="敏感", targets=["claude"])
 
         def change(*args):
             self.room.recall_message(0, "你")
-            return True, "过期摘要", "s", []
+            return True
 
-        with patch.object(support.R, "ai_native_compact", return_value=False), patch.object(support.R, "ai_caller", change):
+        with patch.object(support.R, "ai_native_compact", side_effect=change):
             self.assertIn("取消", self.room.compact_one("claude"))
         self.assertNotIn("过期摘要", str(self.room.meta))
 
@@ -473,10 +474,10 @@ class GroupDispatchTests(unittest.TestCase):
 
         def arriving(*args):
             self.room.add_message("你", "新要求")
-            return True, "摘要", "s", []
+            return True
 
-        with patch.object(support.R, "ai_native_compact", return_value=False), patch.object(support.R, "ai_caller", arriving):
-            self.room.compact_one("claude")
+        with patch.object(support.R, "ai_native_compact", side_effect=arriving):
+            self.assertIn("压缩好了", self.room.compact_one("claude"))
         self.assertIn("新要求", self.room.build_prompt("claude")[0])
 
     def test_permissions_change_invalidates_summary_even_after_restore(self):
@@ -489,9 +490,9 @@ class GroupDispatchTests(unittest.TestCase):
                 self.room.save_meta()
                 self.room.meta["dispatch_devices"] = previous
                 self.room.save_meta()
-            return True, "过期摘要", "s", []
+            return True
 
-        with patch.object(support.R, "ai_native_compact", return_value=False), patch.object(support.R, "ai_caller", change):
+        with patch.object(support.R, "ai_native_compact", side_effect=change):
             self.assertIn("取消", self.room.compact_one("claude"))
         self.assertNotIn("过期摘要", str(self.room.meta))
 

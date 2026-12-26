@@ -19,6 +19,7 @@ for name in ("claude", "codex"):
 env = dict(os.environ, PATH=fixtures.name + os.pathsep + os.environ.get("PATH", ""),
            TMPDIR=str(scratch), TEMP=str(scratch), TMP=str(scratch), PYTHONWARNINGS="default::ResourceWarning",
            GIT_CEILING_DIRECTORIES=str(scratch))
+env.setdefault("ANY_LANG", "zh-CN")
 failed = []
 total = 0
 skipped = 0

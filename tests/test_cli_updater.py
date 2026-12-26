@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+os.environ.setdefault("ANY_LANG", "zh-CN")
 from pathlib import Path
 import shutil
 import subprocess

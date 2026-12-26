@@ -2,6 +2,7 @@
 import asyncio
 import importlib.util
 import os
+os.environ.setdefault("ANY_LANG", "zh-CN")
 from pathlib import Path
 import sys
 import tempfile
