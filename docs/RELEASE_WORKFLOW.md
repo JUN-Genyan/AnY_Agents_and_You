@@ -23,7 +23,7 @@
 3. 重新构建 Windows 核心程序、桌面壳、安装包、便携版与成员连接端，验证包内资源、启动退出及安装相关行为，生成 SHA-256 和构建报告。
 4. 发布对应 GitHub Release，核对上传附件的大小与哈希，并确保当前主 Release 正确标为 `Latest`（而非子渠道旧包）。
 5. 同步官网首页下载链接和 `website/update.json`，推送并等待 GitHub Pages 部署成功。
-6. 核对线上版本、更新清单与实际下载文件；按「**保留 3 个大改（`X.Y.0`）+ 7 个小改（`X.Y.Z`）**」策略运行 `python packaging/prune_releases.py` 预览并清理过期 Release / Tag / Artifact（Actions 构建产物默认 `retention-days: 7`）；将最终发布与验证结果落盘到交接文档，并提交推送这份收尾记录后再报告完成。收尾落盘也属于“推”，不能留下仅在本地的本轮交接摘要。
+6. 核对线上版本、更新清单与实际下载文件；按「**保留 3 个大改（`X.Y.0`）+ 7 个小改（`X.Y.Z`）**」策略运行 `python packaging/prune_releases.py` 预览并清理过期 Release / Tag / Artifact（Actions 构建产物默认 `retention-days: 7`）；**在本机工作区 `dist/` 保留一份最新安装包并校验大小与 SHA-256**（Windows 留 `dist/AnY-Setup-<版本>.exe`，替换旧版本安装包，不堆积多份历史包；`release_all.py` 已在验证步骤自动执行）；将最终发布与验证结果落盘到交接文档，并提交推送这份收尾记录后再报告完成。收尾落盘也属于“推”，不能留下仅在本地的本轮交接摘要。
 
 ### 边界说明
 

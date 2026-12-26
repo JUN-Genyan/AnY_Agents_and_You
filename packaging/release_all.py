@@ -759,6 +759,72 @@ def _http_head_length(url: str) -> int:
         return int(raw)
 
 
+def _download_verified(url: str, dest: Path, expected_size: int, expected_sha256: str) -> Path:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(f".{dest.name}.{os.getpid()}.tmp")
+    digest = hashlib.sha256()
+    total = 0
+    req = urllib.request.Request(url, headers={"Cache-Control": "no-cache", "User-Agent": "AnY-Release-Verifier/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp, tmp.open("wb") as out:
+            while True:
+                chunk = resp.read(1024 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                digest.update(chunk)
+                total += len(chunk)
+        actual_sha = digest.hexdigest()
+        if total != expected_size or actual_sha != expected_sha256.lower():
+            raise RuntimeError(
+                f"本地留存安装包校验失败: actual=({total}, {actual_sha}) expected=({expected_size}, {expected_sha256})"
+            )
+        os.replace(tmp, dest)
+        return dest
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass  # Expected: best-effort cleanup of partial download.
+
+
+def keep_local_installer(root: Path, version: str, asset_info: dict[str, Any], *, platform: str | None = None) -> Path | None:
+    """Keep exactly one verified latest installer in dist/ (replacing older installers)."""
+    plat = sys.platform if platform is None else platform
+    if plat == "win32":
+        filename = f"AnY-Setup-{version}.exe"
+        url = f"{SITE_BASE}downloads/{filename}"
+        pattern = "AnY-Setup-*.exe"
+    else:
+        return None
+    dist_dir = root / "dist"
+    target = dist_dir / filename
+    expected_size = int(asset_info["size"])
+    expected_sha = str(asset_info["sha256"]).lower()
+    if target.is_file() and target.stat().st_size == expected_size:
+        digest = hashlib.sha256()
+        with target.open("rb") as handle:
+            while chunk := handle.read(1024 * 1024):
+                digest.update(chunk)
+        if digest.hexdigest() == expected_sha:
+            print(f"[OK] 本地安装包已就绪: {target}", flush=True)
+        else:
+            _download_verified(url, target, expected_size, expected_sha)
+            print(f"[OK] 已更新并校验本地安装包: {target}", flush=True)
+    else:
+        _download_verified(url, target, expected_size, expected_sha)
+        print(f"[OK] 已下载并校验本地安装包: {target}", flush=True)
+    for old in dist_dir.glob(pattern):
+        if old.resolve() != target.resolve():
+            try:
+                old.unlink()
+                print(f"[PRUNE] 已移除旧本地安装包: {old.name}", flush=True)
+            except OSError:
+                pass  # Expected: best-effort cleanup of superseded installer.
+    return target
+
+
 def _step_verify(state: ReleaseState, state_file: Path) -> None:
     print("== [6/7] Verify live GitHub Pages manifests, CLI archive SHA-256, and download sizes ==", flush=True)
     bust = int(time.time())
@@ -806,6 +872,7 @@ def _step_verify(state: ReleaseState, state_file: Path) -> None:
         if actual_len != expected_len:
             raise RuntimeError(f"线上 {url} 字节数不一致: actual={actual_len} expected={expected_len}")
         print(f"[OK] {asset_name}: {actual_len} bytes", flush=True)
+    keep_local_installer(ROOT, v, state.assets[f"AnY-Setup-{v}.exe"])
     state.save(state_file)
 
 

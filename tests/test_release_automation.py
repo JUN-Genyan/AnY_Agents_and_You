@@ -200,6 +200,48 @@ class ReleaseAutomationTests(unittest.TestCase):
         self.assertIn("--archived", cmd)
         self.assertEqual(cmd[-1], prompt)
 
+    def test_keep_local_installer_replaces_old_installer_and_verifies_hash(self):
+        import hashlib
+        from unittest.mock import patch
+
+        payload = b"installer-bytes-v2"
+        sha = hashlib.sha256(payload).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp)
+            dist = troot / "dist"
+            dist.mkdir()
+            old = dist / "AnY-Setup-2.10.1.exe"
+            old.write_bytes(b"old")
+
+            def fake_download(_url, dest, expected_size, expected_sha):
+                self.assertEqual(expected_size, len(payload))
+                self.assertEqual(expected_sha, sha)
+                dest.write_bytes(payload)
+                return dest
+
+            with patch.object(RELEASE_ALL, "_download_verified", side_effect=fake_download) as dl:
+                saved = RELEASE_ALL.keep_local_installer(
+                    troot, "2.10.2", {"size": len(payload), "sha256": sha}, platform="win32"
+                )
+                self.assertEqual(saved, dist / "AnY-Setup-2.10.2.exe")
+                self.assertTrue(saved.is_file())
+                self.assertFalse(old.exists())
+                self.assertEqual(dl.call_count, 1)
+
+                # Calling again with valid file on disk skips re-downloading.
+                saved_again = RELEASE_ALL.keep_local_installer(
+                    troot, "2.10.2", {"size": len(payload), "sha256": sha}, platform="win32"
+                )
+                self.assertEqual(saved_again, saved)
+                self.assertEqual(dl.call_count, 1)
+
+                # Non-Windows skips downloading Windows Setup exe.
+                self.assertIsNone(
+                    RELEASE_ALL.keep_local_installer(
+                        troot, "2.10.2", {"size": len(payload), "sha256": sha}, platform="linux"
+                    )
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

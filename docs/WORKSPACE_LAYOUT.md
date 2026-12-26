@@ -40,7 +40,8 @@ _local/
 4. **是否是已移除/私有化功能的源码？**
    - 是 → 放进对应私有仓库（例如工程空间画布已迁移至私有仓库 `JUN-Genyan/AnY-engineering-space`），**不要**把未跟踪副本留在公开主仓库的 `bridge/`、`static/` 或 `tests/` 下。
 5. **是否是构建或下载验证产物（`.exe` / `.dmg` / `.msix` / `.zip` / `.tar.gz` / `target/`）？**
-   - 验证完毕后立即删除；正式产物以 GitHub Releases 为准，不在 `reports/`、`dist/` 或 `build/` 长期囤积旧版本。
+   - 每次推送/发布构建完成后，**仅在 `dist/` 保留一份当前最新版本的本地安装包**（例如 Windows 为 `dist/AnY-Setup-<版本>.exe`，已通过大小与 SHA-256 校验），方便随时本机重装或验收；
+   - 其余临时下载包、中间产物及历史旧版本安装包验证完毕后立即删除，不在 `reports/`、`dist/` 或 `build/` 长期囤积旧版本。
 
 ## 4. 任务收尾与自动检查
 
