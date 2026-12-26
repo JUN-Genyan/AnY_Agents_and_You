@@ -179,7 +179,6 @@ def build_prompt(self: "Room", ai, mode=None, fresh=False):
 
 
 def _can_compact_locked(self: "Room", ai):
-    from . import room as api
     spec = registry.get(ai) or {}
     if spec.get("kind") == "user":
         return False, "%s 是人工联系人，不用压" % ai
@@ -190,17 +189,12 @@ def _can_compact_locked(self: "Room", ai):
         return False, "%s 当前不由 CLI 执行，请在当前执行端压缩" % ai
     if self.meta["handed_off"][ai]:
         return False, "%s 在终端里，没压" % ai
-    sid = self.meta.get(ai + "_session")
-    if sid:
-        return True, ""
-    full = spec.get("context") == "full"
-    if spec.get("driver") in ("claude", "codex", "acp") and not full:
+    if not spec.get("caps", {}).get("native_compact"):
+        return False, "%s 不支持原地压缩，已保留会话绑定" % ai
+    if not self.meta.get(ai + "_session"):
         return False, "%s 还没建会话，不用压" % ai
-    cp = (self.meta.get("compact_checkpoints") or {}).get(ai)
-    cp_upto = int(cp.get("upto", -1)) if isinstance(cp, dict) and cp.get("summary") else -1
-    has_msgs = any(task_branches.current(self, m) and not m.get("quiet") and not api._hidden_from(m, ai) for m in self.messages[cp_upto + 1:])
-    if not has_msgs:
-        return False, "%s 暂无可压缩的新记录" % ai
+    if self._recall_requires_rebuild(ai):
+        return False, "%s 的上下文有已撤回的消息，当前不能压缩" % ai
     return True, ""
 
 
@@ -228,17 +222,8 @@ def compact_one(self: "Room", ai):
         ok_can, reason = self._can_compact_locked(ai)
         if not ok_can:
             return reason
-        self._prepare_recall_context(ai)
         revision = (len(self.recall_order), self.meta.get("perm_rev", 0), self.job_tag(ai))
-        upto = len(self.messages) - 1
-        ver, mode = self.meta["ann_ver"], self.mode()
-        delta, _ = self.delta_for(ai)
-        spec = registry.get(ai) or {}
-        full = spec.get("context") == "full"
         sid = self.meta.get(ai + "_session")
-        cp = (self.meta.get("compact_checkpoints") or {}).get(ai)
-        cp = cp if isinstance(cp, dict) and cp.get("summary") else None
-        cp_upto = int(cp.get("upto", -1)) if cp is not None else -1
 
     def obsolete():
         return (self.closed or sid != self.meta.get(ai + "_session") or
@@ -254,62 +239,9 @@ def compact_one(self: "Room", ai):
                 self.meta["compact_checkpoints"].pop(ai, None)
             self.save_meta()
         return "%s 压缩好了" % ai
-    if ai == "codex":   # codex 不走"摘要换新会话"：压不了就直说，它快满时自己也会自动压
-        if agents.CODEX_BACKEND == "exec":
-            return "codex（exec 方式）不支持手动压缩，它快装不下时会自己压"
-        return "codex 没压成（没看到压缩记录），会话没动"
-    with self.lock:
-        if obsolete():
-            return stale
-        resume = sid if not full else None
-        if resume:
-            d = delta
-        else:
-            tail = self.messages[cp_upto + 1:upto + 1]
-            d = [m for m in tail if task_branches.current(self, m) and not m.get("quiet") and not m.get("recalled")
-                 and not api._hidden_from(m, ai)][-api.MAX_CONTEXT:]
-        sections = ["此前会议摘要：\n" + cp["summary"]] if cp and not resume else []
-        sections.extend(api.fmt_message(m) for m in d)
-    ask = ("会议室要压缩上下文了。请写一份精炼摘要，保留已定结论及理由、未决问题、"
-           "各人立场、分工和重要文件路径。不要 @ 任何人，直接输出摘要。\n\n" + "\n\n".join(sections))
-    from . import group_dispatch as group
-    with self.lock:
-        if obsolete():
-            return stale
-        row = group.begin(self, ai, None, "summary")
-    try:
-        r = api.ai_caller(ai, ask, resume, (), None, self)
-    except Exception:
-        with self.lock:
-            group.finish(self, row, "unknown", "rejected")
-        raise
-    finally:
-        with self.lock:
-            self.state["active_executions"].pop(ai, None)
-    with self.lock:
-        group.finish(self, row, "completed" if r[0] else "failed", "rejected" if obsolete() else "accepted")
-    ok, summary = r[0], r[1]
-    if not ok:
-        return "%s 压缩失败（写摘要出错：%s）" % (ai, summary.splitlines()[0] if summary else "")
-    if not (summary or "").strip():
-        return "%s 压缩失败（摘要为空）" % ai
-    with self.lock:
-        if obsolete():
-            return stale
-        if sid:
-            self.meta["old_sessions"][ai].append(sid)
-            self.meta[ai + "_session"] = None
-        self.meta.setdefault("compact_checkpoints", {})[ai] = {
-            "summary": summary.strip(), "upto": upto, "time": now_str()}
-        self.meta["last_seen"][ai] = upto
-        self.meta["announcement_seen"][ai] = ver
-        self.meta["mode_seen"][ai] = mode_key(mode)
-        self.meta.setdefault("instruction_seen", {})[ai] = self.instruction_signature(ai, mode)
-        self.meta["returned"][ai] = False
-        last = self.last_ctx.pop(ai, None)
-        self.meta["ctx"][ai] = last if full else None
-        self.save_meta()
-    return "%s 压缩好了（摘要检查点）" % ai
+    if ai == "codex" and agents.CODEX_BACKEND == "exec":
+        return "codex（exec 方式）不支持手动压缩，它快装不下时会自己压"
+    return "%s 没压成（没看到原生压缩记录），已保留会话绑定" % ai
 
 
 def process_compact(self: "Room", ai):

@@ -516,109 +516,34 @@ class AllAgentCompactionTests(unittest.TestCase):
         registry.save_agent(raw)
         self.registered.append(raw['id'])
 
-    def test_full_context_agent_compacts_via_checkpoint_and_reuses_summary(self):
-        self._add_agent({
-            'id': 'fullcli', 'label': 'FullCLI', 'driver': 'cli', 'bin': ['python'],
-            'context': 'full', 'args': {'new': ['-c', 'print(1)', '{prompt}']},
-            'models': [], 'efforts': [], 'default': ['', ''], 'caps': {}, 'enabled': True,
-        })
-        r = R.rooms.create('full compact', 'finish v1', support.DATA, participants=['claude'])
-        self.rooms.append(r)
-        self.assertEqual(r.set_participants(['fullcli']), (True, ''))
-        r.add_message('你', '第一条需求')
-        r.add_message('fullcli', '明白第一条')
-        st0 = r.api_state()['ais']['fullcli']
-        self.assertTrue(st0['can_compact'])
+    def test_unsupported_compaction_preserves_harness_sessions(self):
+        for pid, driver, context, endpoint in (
+            ('fullcli', 'cli', 'full', ''),
+            ('h1', 'http', 'delta', 'http://127.0.0.1:9999/h'),
+            ('acp_c', 'acp', 'delta', ''),
+        ):
+            with self.subTest(driver=driver):
+                self._add_agent({
+                    'id': pid, 'label': pid, 'driver': driver, 'bin': ['python'],
+                    'endpoint': endpoint, 'context': context, 'models': [], 'efforts': [],
+                    'default': ['', ''], 'caps': {}, 'enabled': True,
+                })
+                r = R.rooms.create('compact', 'goal', support.DATA, participants=['claude'])
+                self.rooms.append(r)
+                self.assertEqual(r.set_participants([pid]), (True, ''))
+                r.meta[pid + '_session'] = 'existing-' + pid
+                r.meta['old_sessions'][pid] = ['historical-' + pid]
+                r.add_message('你', '继续讨论')
 
-        calls = []
+                def unexpected_call(*args):
+                    self.fail("Unsupported compaction must not call the harness")
 
-        def fake_caller(ai, prompt, sid, images, mode, room):
-            calls.append((ai, prompt, sid))
-            room.note_ctx(ai, {'ctx_used': 512, 'ctx_win': 1000000})
-            return True, '要点：确定了第一条需求。', None, []
-
-        R.ai_caller = fake_caller
-        R.ai_native_compact = lambda ai, sid, room=None: False
-        msg = r.compact_one('fullcli')
-        self.assertIn('摘要检查点', msg)
-        self.assertEqual(len(calls), 1)
-        self.assertIsNone(calls[0][2])
-        self.assertEqual(r.meta['compact_checkpoints']['fullcli']['summary'], '要点：确定了第一条需求。')
-        self.assertEqual(r.meta['ctx']['fullcli']['used'], 512)
-        self.assertEqual(r.meta['ctx']['fullcli']['window'], 1000000)
-
-        self.assertFalse(r.api_state()['ais']['fullcli']['can_compact'])
-        r.add_message('你', '第二条新指令')
-        self.assertTrue(r.api_state()['ais']['fullcli']['can_compact'])
-        prompt, _, _, _ = r.build_prompt('fullcli')
-        self.assertIn('此前会议摘要：\n要点：确定了第一条需求。', prompt)
-        self.assertIn('第二条新指令', prompt)
-        self.assertNotIn('[你] 第一条需求', prompt)
-
-    def test_stateless_http_fallback_to_checkpoint_when_no_new_sid(self):
-        self._add_agent({
-            'id': 'h1', 'label': 'HTTP1', 'driver': 'http', 'endpoint': 'http://127.0.0.1:9999/h',
-            'context': 'delta', 'models': [], 'efforts': [], 'default': ['', ''], 'caps': {}, 'enabled': True,
-        })
-        r = R.rooms.create('http compact', 'goal', support.DATA, participants=['claude'])
-        self.rooms.append(r)
-        self.assertEqual(r.set_participants(['h1']), (True, ''))
-        r.meta['h1_session'] = 'old-http-sid'
-        r.add_message('你', '讨论 A')
-        seq = [
-            (True, '摘要内容 A', 'old-http-sid', []),
-            (True, '收到', None, []),
-        ]
-        R.ai_caller = lambda *args: seq.pop(0)
-        R.ai_native_compact = lambda ai, sid, room=None: False
-        res = r.compact_one('h1')
-        self.assertIn('摘要检查点', res)
-        self.assertIsNone(r.meta.get('h1_session'))
-        self.assertEqual(r.meta['old_sessions']['h1'], ['old-http-sid'])
-        self.assertEqual(r.meta['compact_checkpoints']['h1']['summary'], '摘要内容 A')
-
-    def test_acp_defers_new_session_until_real_request_and_skips_humans(self):
-        self._add_agent({
-            'id': 'acp_c', 'label': 'ACPC', 'driver': 'acp', 'bin': ['python'],
-            'models': [], 'efforts': [], 'default': ['', ''], 'caps': {}, 'enabled': True,
-        })
-        self._add_agent({
-            'id': 'alice', 'label': 'Alice', 'driver': 'external', 'kind': 'user',
-            'models': [], 'efforts': [], 'default': ['', ''], 'caps': {}, 'enabled': True,
-        })
-        r = R.rooms.create('acp compact', 'ship parity', support.DATA, participants=['claude'])
-        self.rooms.append(r)
-        self.assertEqual(r.set_participants(['acp_c', 'alice']), (True, ''))
-        r.meta['acp_c_session'] = 'acp-s1'
-        r.add_message('你', '同步需求')
-        self.assertTrue(r.api_state()['ais']['acp_c']['can_compact'])
-        self.assertFalse(r.api_state()['ais']['alice']['can_compact'])
-        self.assertIn('人工联系人', r.compact_one('alice'))
-
-        seen = []
-
-        def fake_caller(ai, prompt, sid, images, mode, room):
-            seen.append((ai, prompt, sid))
-            if len(seen) == 1:
-                return True, 'ACP 阶段摘要', 'acp-s1', []
-            return True, '收到', 'acp-s2', []
-
-        R.ai_caller = fake_caller
-        R.ai_native_compact = lambda ai, sid, room=None: False
-        msg = r.compact_one('acp_c')
-        self.assertIn('摘要检查点', msg)
-        self.assertIsNone(r.meta.get('acp_c_session'))
-        self.assertEqual(r.meta['old_sessions']['acp_c'], ['acp-s1'])
-        self.assertEqual(len(seen), 1)
-        self.assertEqual(seen[0][2], 'acp-s1')
-        request = r.add_message('你', '请继续讨论')
-        r.process_job('acp_c', r.job_tag('acp_c'), user=True, source=request['id'])
-        self.assertEqual(len(seen), 2)
-        self.assertIsNone(seen[1][2])
-        self.assertIn('【AnY】你是 @acp_c', seen[1][1])
-        self.assertIn('ACP 阶段摘要', seen[1][1])
-        self.assertIn('请继续讨论', seen[1][1])
-        self.assertEqual(r.meta['acp_c_session'], 'acp-s2')
+                R.ai_caller = unexpected_call
+                R.ai_native_compact = unexpected_call
+                self.assertFalse(r.api_state()['ais'][pid]['can_compact'])
+                self.assertIn('不支持原地压缩', r.compact_one(pid))
+                self.assertEqual(r.meta[pid + '_session'], 'existing-' + pid)
+                self.assertEqual(r.meta['old_sessions'][pid], ['historical-' + pid])
 
     @unittest.skipUnless(shutil.which('node'), 'Node is needed to test openAi modal')
     def test_open_ai_modal_excludes_compact_and_session_tools(self):

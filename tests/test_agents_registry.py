@@ -592,6 +592,20 @@ class AntigravityCli(Base):
         self.assertEqual(text2, "OK")
         self.assertEqual(sess2, "9efc7920-ded1-4417-aeb5-1447d41b3713")
 
+    def test_agy_first_turn_failure_preserves_reported_conversation(self):
+        self._load()
+        sid = "9efc7920-ded1-4417-aeb5-1447d41b3713"
+        response = json.dumps({"event": "init", "conversation_id": sid})
+        for timeout in (None, "idle"):
+            with (
+                self.subTest(timeout=timeout),
+                patch.object(common, "find_executable", return_value="/opt/agy"),
+                patch.object(drivers, "run_stream", return_value=(3, response, "quota reached", timeout)),
+            ):
+                ok, _, saved, _ = drivers.call("antigravity", "开始", None, (), "discuss", None)
+            self.assertFalse(ok)
+            self.assertEqual(saved, sid)
+
     def test_agy_resume_does_not_accept_replacement_conversation(self):
         self._load()
         sid = "90000000-ded1-4417-aeb5-1447d41b3713"

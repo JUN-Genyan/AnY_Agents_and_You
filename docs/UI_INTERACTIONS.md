@@ -41,7 +41,7 @@
 - 上下文用量、模型切换与上下文压缩对所有 Agent 对齐：
   - `cli` / `acp` / `http` / `external` 接入按各自协议解析真实 token 用量与上下文窗口并显示（无返回时显示暂无数据，不做估算）。
   - `http` / `external` 开放模型与思考强度设置（未配置默认提供 `low` / `medium` / `high`）；`aider` 预置补充 `--model {model}`；ACP 会话 `configOptions` 自动缓存并支持 `opencode` / `cursor` / `antigravity` 实时枚举；刷新模型索引后立即重绘模型控件。
-  - `openAi` 对话框为所有 AI 开放「压缩上下文」：原生支持按原路径压缩，有会话的 `delta` 接入走摘要换新会话，无状态连接与 `context="full"` 接入保存 `compact_checkpoints` 摘要检查点并在后续轮次拼接新消息。
+  - 已绑定会话且支持原生压缩的 Agent 可直接在原会话内执行「压缩上下文」。旧版保存的摘要检查点仍可用于续接。
 
 ## Agent 与会话操作简化（2026-11-15）
 

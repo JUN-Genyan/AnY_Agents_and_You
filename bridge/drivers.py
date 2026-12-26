@@ -561,9 +561,6 @@ def call_cli(pid, spec, prompt, session_id, images, mode, room):
                 # Best-effort cleanup of temporary prompt files.
                 pass
     stdout = "\n".join(buf) if buf else (so or "")
-    if to:
-        from .common import timeout_text
-        return False, timeout_text(pid, to, mode), session_id, []
     res: dict = {}
     text, sess = _parse(spec, stdout, res)
     if session_id:
@@ -576,18 +573,23 @@ def call_cli(pid, spec, prompt, session_id, images, mode, room):
             if sess and sess != session_id and len(sess) <= 100 and sess.isprintable():
                 message += " 执行端返回了另一会话 ID：%s。" % sess
             return False, message, session_id, []
+    # A failed first reply can still create a resumable conversation.
+    bound_session = session_id or sess
+    if to:
+        from .common import timeout_text
+        return False, timeout_text(pid, to, mode), bound_session, []
     if rc != 0 and not text:
         tail = "\n".join((se or "").strip().splitlines()[-6:])
-        return False, "%s 出错了（退出码 %s）\n%s" % (pid, rc, tail), session_id, []
+        return False, "%s 出错了（退出码 %s）\n%s" % (pid, rc, tail), bound_session, []
     if not text:
         if res.get("error"):
-            return False, "%s 出错了：%s" % (pid, res["error"]), session_id, []
+            return False, "%s 出错了：%s" % (pid, res["error"]), bound_session, []
         if res.get("denied_actions"):
-            return False, "%s 没有返回内容（非交互模式下被权限拦截：%s）" % (pid, "、".join(res["denied_actions"])), session_id, []
-        return False, "%s 没有返回内容" % pid, session_id, []
+            return False, "%s 没有返回内容（非交互模式下被权限拦截：%s）" % (pid, "、".join(res["denied_actions"])), bound_session, []
+        return False, "%s 没有返回内容" % pid, bound_session, []
     if room is not None and (res.get("ctx_used") or res.get("ctx_ratio")):
         room.note_ctx(pid, res)
-    return True, text, (sess or session_id), []
+    return True, text, bound_session, []
 
 
 # ===================== HTTP =====================

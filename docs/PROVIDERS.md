@@ -232,7 +232,7 @@ Codex 使用本机模型缓存提供各模型的思考强度。其他 Agent 的�
 |---|---|---|
 | `images` | `false` | 能把图片传给它（配合 `images` 参数） |
 | `edits` | `false` | 能改文件（会议室才知道要不要记改动步骤、能不能撤回） |
-| `native_compact` | `false` | 支持原生压缩上下文（不支持就走"写摘要换新会话"） |
+| `native_compact` | `false` | 支持在已绑定的原生会话内压缩上下文 |
 | `handoff` | `false` | 支持"交给终端"（能给出 `--resume <会话>` 那样的命令） |
 | `tools` | `false` | 接 MCP / 插件 / 技能的开关（只有内置的 claude、codex 支持） |
 
