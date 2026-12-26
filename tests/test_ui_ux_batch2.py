@@ -170,6 +170,40 @@ assert.equal(searchCalls, 1, 'Ctrl+F should open in-room search');
     "install the cli extra to test terminal UI",
 )
 class CliBatch2Tests(unittest.TestCase):
+    def test_permission_changes_replace_stale_role_flags(self):
+        from bridge.terminal import AnYTerminal
+        from bridge.cli import CliError
+
+        app = AnYTerminal(type("C", (), {"port": 8765})(), room="r1")
+        app.state = {
+            "participants": ["developer", "reader", "shared"],
+            "permissions": {"developer": {"files": False, "trigger": False}},
+            "driver_capabilities": {
+                "developer": {"kind": "agent", "presets": ["discuss", "code_only", "full_work"]},
+                "reader": {"kind": "human"},
+                "shared": {"kind": "shared_agent"},
+            },
+        }
+
+        def apply(command):
+            action, body = app.message_action("perm", command, "/perm " + command)
+            self.assertEqual(action, "members")
+            app.state["permissions"] = body["permissions"]
+            return body["permissions"][command.split()[0]]
+
+        self.assertTrue(apply("developer preset code_only")["ws_write"])
+        settings = apply("developer preset discuss")
+        for key in ("work", "ws_write", "ws_exec", "files", "trigger"):
+            self.assertFalse(settings.get(key), key)
+        apply("developer preset code_only")
+        self.assertNotIn("ws_write", apply("developer work off"))
+        self.assertTrue(apply("reader preset summon_ai")["trigger"])
+        self.assertFalse(apply("reader preset discuss")["trigger"])
+        self.assertTrue(apply("shared preset qa_and_approve")["ws_patch_propose"])
+        self.assertFalse(apply("shared preset paused")["ws_patch_propose"])
+        with self.assertRaises(CliError):
+            apply("reader preset full_work")
+
     def test_batch2_commands_registered_and_board_ops(self):
         from bridge.terminal import AnYTerminal
         from bridge.terminal_input import COMMANDS, resolve_command_name

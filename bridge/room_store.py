@@ -243,9 +243,13 @@ class Rooms:
                 raise ValueError(error)
         defaults = {a: (registry.get(a) or {}).get("default_permissions") or {} for a in meta["participants"]}
         if participants is not None or permissions is not None or any(defaults.values()):
-            meta["permissions"] = {a: {**(access.HUMAN_PERMISSIONS if access.human(a) else access.PERMISSIONS),
-                                       **defaults[a], **(permissions or {}).get(a, {})}
-                                   for a in meta["participants"]}
+            meta["permissions"] = {
+                a: access.normalize_member_permissions(
+                    a, (permissions or {}).get(a, {}),
+                    defaults=access.normalize_member_permissions(a, defaults[a]),
+                )
+                for a in meta["participants"]
+            }
             meta["files_perm_v2"] = True   # 新房按新默认/显式选择落定，不走存量迁移
         evicted = []
         with self.lock:

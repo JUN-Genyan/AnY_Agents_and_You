@@ -18,6 +18,54 @@ if str(ROOT) not in sys.path:
 
 @unittest.skipUnless(shutil.which('node'), 'Node is required for desktop/frontend UI unit tests')
 class DesktopBatch1Tests(unittest.TestCase):
+    def test_member_presets_and_subsequent_edits_share_the_saved_state(self):
+        self.run_node(r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const source=fs.readFileSync('static/workspace.js','utf8');
+const code=source.slice(source.indexOf('const PERM_GROUPS='),source.indexOf('let contactsRequestSequence='))
+  +source.slice(source.indexOf('function memberRolePresetInfo('),source.indexOf('async function openAgents('));
+const ctx=vm.createContext({CONTACTS:[{id:'agent'},{id:'human',kind:'user'},{id:'shared',share_id:'example'}]});
+vm.runInContext(code,ctx);
+function editor(member,initial){
+  const inputs={},select={},badge={};
+  const groups=member==='human'?['read','post','trigger']:member==='shared'?['chat']:['chat','files','work','collab'];
+  for(const name of groups)inputs[name]={dataset:{permGroup:name},checked:!!initial[name]};
+  const row={dataset:{member,permissions:JSON.stringify(initial)},classList:{toggle(){}},
+    querySelector:s=>({'[data-member-check]':{checked:true},'[data-member-preset]':select,'[data-member-badge]':badge})[s],
+    querySelectorAll:s=>s==='[data-perm-group]'?Object.values(inputs):[]};
+  ctx.bindMemberPermissionRow(row);
+  return {select,badge,choose(value){select.value=value;select.onchange()},
+    toggle(key){inputs[key].checked=!inputs[key].checked;inputs[key].onchange()},
+    saved(){return ctx.readMemberPermissions([row]).permissions[member]}};
+}
+const ai=editor('agent',{work:true,files:false,chat:true,read:true,post:true,trigger:false});
+ai.choose('discuss');
+assert.equal(ai.saved().work,false);
+assert.equal(ai.badge.textContent,'仅讨论');
+ai.choose('full_work');ai.toggle('work');
+assert.equal(ai.select.value,'discuss');
+assert.equal(ai.saved().work,false);
+assert.equal(ai.saved().files,false);
+assert.equal(ai.saved().trigger,false);
+ai.choose('code_only');ai.toggle('collab');
+assert.equal(ai.saved().ws_write,true);assert.equal(ai.saved().ws_exec,false);
+ai.toggle('work');
+assert.equal(ai.saved().work,false);assert.equal(ai.saved().ws_write,undefined);
+const user=editor('human',{read:true,post:true,trigger:true});
+user.choose('observer');
+assert.equal(user.saved().post,false);assert.equal(user.saved().trigger,false);
+user.choose('summon_ai');user.choose('discuss');
+assert.equal(user.saved().post,true);assert.equal(user.saved().trigger,false);
+const shared=editor('shared',{read:true,post:true,chat:true,ws_read_approved:true,ws_patch_propose:true});
+assert.equal(shared.saved().ws_patch_propose,true);
+shared.choose('paused');
+assert.equal(shared.saved().read,false);assert.equal(shared.saved().result_auto_deliver,false);
+shared.choose('qa_and_approve');
+assert.equal(shared.saved().ws_read_approved,true);assert.equal(shared.saved().trigger,false);
+shared.choose('qa_only');
+assert.equal(shared.saved().ws_read_approved,false);assert.equal(shared.saved().work,false);
+""")
+
     def run_node(self, script):
         result = subprocess.run(
             ['node', '-e', script],

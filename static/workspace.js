@@ -596,10 +596,7 @@ async function openNew(first,projectId){
     };
     projectChoice.onchange();
   }
-  rows.forEach(row=>{
-    const update=()=>syncMemberPermissionRow(row);update();row.querySelector('[data-member-check]').onchange=update;
-    row.querySelectorAll('[data-perm-group]').forEach(i=>{i.onchange=()=>{i.dataset.edited='true'}});
-  });
+  rows.forEach(row=>bindMemberPermissionRow(row));
   document.getElementById('nCancel').onclick=hideModal;
   document.getElementById('nOk').onclick=async e=>{
     const button=e.currentTarget;if(button.disabled)return;
@@ -619,6 +616,9 @@ function memberPermissionRow(a,selected,p,shared,editable=false){
   const memberStatus=(typeof agCat!=='undefined'&&agCat&&agCat.members&&agCat.members[a.id])||{};
   const externalConnected=Boolean(memberStatus.automatic||memberStatus.standby);
   const groups=human?(typeof getHumanRoomPermGroups==='function'?getHumanRoomPermGroups():HUMAN_ROOM_PERM_GROUPS):(typeof getPermGroups==='function'?getPermGroups():PERM_GROUPS);
+  if(isShared){
+    p={read:true,post:true,...p,trigger:false,files:false,board:false,work:false};
+  }
   const preset=memberRolePresetInfo(a,p);
   const driverCaps=(typeof S!=='undefined'&&S&&S.driver_capabilities&&S.driver_capabilities[a.id])||{};
   const canSplitWriteExec=Boolean(driverCaps.split_write_exec||a.driver==='claude');
@@ -628,21 +628,24 @@ function memberPermissionRow(a,selected,p,shared,editable=false){
       ? [['paused',tr('暂停调用','Paused')],['qa_only',tr('纯会话问答','Chat Q&A Only')],['qa_and_approve',tr('问答+按次审批读资料/出补丁','Q&A + Approved Read/Patch')]]
       : [['discuss',tr('仅讨论','Discuss Only')],...(canSplitWriteExec?[['code_only',tr('只改代码（禁命令）','Edit Code Only (No Shell)')]]:[]),['full_work',tr('完整干活（改文件+跑命令）','Full Work (Files + Commands)')]];
   const presetSelect='<select class="member-preset-select" data-member-preset aria-label="'+esc(tr('角色预设','Role preset'))+'"'+(selected?'':' disabled')+'>'
+    +'<option disabled hidden value="custom"'+(preset.id==='custom'?' selected':'')+'>'+tr('自定义','Custom')+'</option>'
     +presetOptions.map(([val,lbl])=>'<option value="'+val+'"'+(preset.id===val?' selected':'')+'>'+esc(lbl)+'</option>').join('')+'</select>';
   const sharing=shared!==undefined&&agCat?.guest_runners?.[a.id]?'<label><input type="checkbox" data-guest-discussion'+(shared?' checked':'')+'><span>'+tr('接受外部成员提问','Accept external member questions')+'<small class="perm-sub">'+tr('仅接收请求正文，在独立执行环境中回复','Receives prompt text only and replies in an isolated environment')+'</small></span></label>':'';
   const edit=editable?'<button type="button" class="member-detail-btn" data-contact-policy="'+esc(a.id)+'">'+(human?tr('调用与历史','Access & History'):tr('详情与策略','Details & Policy'))+'</button>':'';
   const roleTag=human?tr('成员','Member'):(isShared?tr('跨账号共享','Shared Agent'):(external?(externalConnected?tr('远端已连接','Remote Connected'):tr('远端接入 · 待连接','Remote · Pending')):tr('本机 AI','Local AI')));
   const badgeHtml='<span class="perm-pill is-'+preset.tone+'" data-member-badge>'+esc(preset.label)+'</span>'
-    +(p&&p.board&&!human?'<span class="perm-pill">'+tr('看板','Board')+'</span>':'')
-    +(external&&!isShared&&p&&p.work?'<span class="perm-pill is-muted">'+tr('需远端开干活','Needs remote work enabled')+'</span>':'');
+    +(!human&&!isShared?'<span class="perm-pill" data-board-badge'+(p?.board?'':' hidden')+'>'+tr('看板','Board')+'</span>':'')
+    +(external&&!isShared&&!human?'<span class="perm-pill is-muted" data-remote-work-badge'+(p?.work?'':' hidden')+'>'+tr('需远端开干活','Needs remote work enabled')+'</span>':'');
   const externalNote=external&&!isShared&&!externalConnected?'<p class="hint member-ext-note"'+(!selected?' hidden':'')+'>'+tr('此成员在外部应用中运行，需先通过 MCP 或成员连接端建立连接，@ 它后才会自动回复。','This member runs in an external app. Connect it via MCP or the Member Connector before @mentioning it.')+'</p>':'';
-  return '<section class="member-row'+(selected?'':' is-collapsed')+'" data-member="'+esc(a.id)+'" data-permissions="'+esc(JSON.stringify(p))+'"><div class="member-row-head"><label class="contact-pick"><input type="checkbox" data-member-check'+(selected?' checked':'')+'><span><b>'+esc(a.label)+'</b> <small>'+esc(roleTag)+' · @'+esc(a.id)+'</small></span></label><div class="member-row-meta">'+badgeHtml+presetSelect+edit+'</div></div>'+externalNote+'<details class="perm-advanced"'+(selected?'':' hidden')+'><summary>'+tr('展开细项权限','Granular Permissions')+'</summary><div class="perm-grid"'+(selected?'':' hidden')+'>'+groups.map(g=>'<label><input type="checkbox" data-perm-group="'+g.id+'"'+(groupPermValue(p,g)?' checked':'')+'><span>'+esc(g.label)+'<small class="perm-sub">'+esc(g.hint)+'</small></span></label>').join('')+sharing+'</div></details></section>';
+  return '<section class="member-row'+(selected?'':' is-collapsed')+'" data-member="'+esc(a.id)+'" data-permissions="'+esc(JSON.stringify(p))+'"><div class="member-row-head"><label class="contact-pick"><input type="checkbox" data-member-check'+(selected?' checked':'')+'><span><b>'+esc(a.label)+'</b> <small>'+esc(roleTag)+' · @'+esc(a.id)+'</small></span></label><div class="member-row-meta">'+badgeHtml+presetSelect+edit+'</div></div>'+externalNote+'<details class="perm-advanced"'+(selected?'':' hidden')+'><summary>'+tr('展开细项权限','Granular Permissions')+'</summary><div class="perm-grid"'+(selected?'':' hidden')+'>'+groups.filter(g=>!isShared||g.id==='chat').map(g=>'<label><input type="checkbox" data-perm-group="'+g.id+'"'+(groupPermValue(p,g)?' checked':'')+'><span>'+esc(g.label)+'<small class="perm-sub">'+esc(g.hint)+'</small></span></label>').join('')+sharing+'</div></details></section>';
 }
 function memberRolePresetInfo(a, p) {
   const tr=(zh,en)=>(typeof window!=='undefined'&&typeof window.anyTr==='function'?window.anyTr(zh,en):zh);
   const human = a.kind === 'user';
   const shared = a.identity_kind === 'shared_agent' || !!a.share_id;
+  const custom={id:'custom',label:tr('自定义','Custom'),tone:'muted'};
   if (human) {
+    if (p && (p.read === false || (p.post === false && p.trigger))) return custom;
     if (p && p.post === false) return { id: 'observer', label: tr('仅旁观','Observer'), tone: 'muted' };
     if (p && p.trigger) return { id: 'summon_ai', label: tr('可提问指定 AI','Can Ask AIs'), tone: 'accent' };
     return { id: 'discuss', label: tr('参与讨论','Participant'), tone: 'ok' };
@@ -653,9 +656,11 @@ function memberRolePresetInfo(a, p) {
     return { id: 'qa_only', label: tr('纯会话问答','Chat Q&A'), tone: 'ok' };
   }
   if (p && p.work) {
+    if (p.ws_write === false) return {id:'custom',label:tr('可跑命令，禁改文件','Commands Only'),tone:'warn'};
     if (p.ws_write === true && p.ws_exec === false) return { id: 'code_only', label: tr('只改代码(禁命令)','Code Only'), tone: 'warn' };
     return { id: 'full_work', label: tr('完整干活','Full Work'), tone: 'warn' };
   }
+  if (p && (p.read === false || p.post === false)) return custom;
   return { id: 'discuss', label: tr('仅讨论','Discuss Only'), tone: 'ok' };
 }
 function syncMemberPermissionRow(row){
@@ -672,32 +677,83 @@ function syncMemberPermissionRow(row){
   row.querySelectorAll('[data-perm-group]').forEach(i=>i.disabled=!on);
   row.querySelectorAll('[data-guest-discussion]').forEach(i=>i.disabled=!on);
 }
+// Keep one current permission snapshot per row. Presets and individual / bulk
+// edits update the same snapshot, so saving never reapplies a stale preset.
+function memberRowPermissions(row){
+  const contact=CONTACTS.find(a=>a.id===row.dataset.member)||{};
+  const human=contact.kind==='user',shared=contact.identity_kind==='shared_agent'||!!contact.share_id;
+  const permissions=JSON.parse(row.dataset.permissions||'{}');
+  const groups=human?HUMAN_ROOM_PERM_GROUPS:PERM_GROUPS;
+  for(const input of row.querySelectorAll('[data-perm-group]')){
+    const group=groups.find(g=>g.id===input.dataset.permGroup);
+    if(!group)continue;
+    const changed=input.checked!==groupPermValue(permissions,group);
+    for(const key of group.keys)permissions[key]=changed?input.checked:(permissions[key]??group.defaults);
+    if(changed&&group.id==='work'){
+      delete permissions.ws_write;
+      delete permissions.ws_exec;
+    }
+  }
+  if(shared)Object.assign(permissions,{board:false,files:false,work:false,trigger:false});
+  return permissions;
+}
+function bindMemberPermissionRow(row,onChange=()=>{}){
+  const contact=CONTACTS.find(a=>a.id===row.dataset.member)||{};
+  const human=contact.kind==='user',shared=contact.identity_kind==='shared_agent'||!!contact.share_id;
+  const groups=human?HUMAN_ROOM_PERM_GROUPS:PERM_GROUPS;
+  const select=row.querySelector('[data-member-preset]');
+  const inputs=[...row.querySelectorAll('[data-perm-group]')];
+  const render=p=>{
+    row.dataset.permissions=JSON.stringify(p);
+    for(const input of inputs){
+      const group=groups.find(g=>g.id===input.dataset.permGroup);
+      if(group)input.checked=groupPermValue(p,group);
+    }
+    const preset=memberRolePresetInfo(contact,p);
+    if(select)select.value=preset.id;
+    const badge=row.querySelector('[data-member-badge]');
+    if(badge){badge.textContent=preset.label;badge.className='perm-pill is-'+preset.tone}
+    const board=row.querySelector('[data-board-badge]');
+    if(board)board.hidden=!p.board;
+    const remote=row.querySelector('[data-remote-work-badge]');
+    if(remote)remote.hidden=!p.work;
+    onChange();
+  };
+  syncMemberPermissionRow(row);
+  row.querySelector('[data-member-check]').onchange=()=>{syncMemberPermissionRow(row);onChange()};
+  for(const input of inputs)input.onchange=()=>{
+    const p=memberRowPermissions(row);
+    if(shared&&input.dataset.permGroup==='chat'){
+      p.result_auto_deliver=input.checked;
+      if(!input.checked){p.ws_read_approved=false;p.ws_patch_propose=false}
+    }
+    render(p);
+  };
+  if(select)select.onchange=()=>{
+    const value=select.value,p=memberRowPermissions(row);
+    if(human){
+      Object.assign(p,{read:true,post:value!=='observer',trigger:value==='summon_ai'});
+    }else if(shared){
+      const enabled=value!=='paused',approved=value==='qa_and_approve';
+      Object.assign(p,{read:enabled,post:enabled,trigger:false,work:false,files:false,board:false,
+        ws_read_approved:approved,ws_patch_propose:approved,result_auto_deliver:enabled});
+    }else{
+      Object.assign(p,{read:true,post:true,work:value==='full_work'||value==='code_only'});
+      delete p.ws_write;
+      delete p.ws_exec;
+      if(value==='code_only'){p.ws_write=true;p.ws_exec=false}
+    }
+    render(p);
+  };
+}
 function readMemberPermissions(rows,withSharing=false){
   const participants=[],permissions={},guest_discussion={};
   rows.forEach(row=>{
     if(!row.querySelector('[data-member-check]').checked)return;
-    const id=row.dataset.member,state={},edited=new Set(),original=JSON.parse(row.dataset.permissions||'{}');
+    const id=row.dataset.member;
     participants.push(id);
-    row.querySelectorAll('[data-perm-group]').forEach(i=>{state[i.dataset.permGroup]=i.checked;if(i.dataset.edited)edited.add(i.dataset.permGroup)});
-    const human=CONTACTS.some(a=>a.id===id&&a.kind==='user');
-    const groups=human?HUMAN_ROOM_PERM_GROUPS:PERM_GROUPS;
+    permissions[id]=memberRowPermissions(row);
     if(row.querySelectorAll('[data-guest-discussion]')[0]?.checked)guest_discussion[id]=true;
-    permissions[id]={};
-    groups.forEach(group=>{
-      const unchanged=!edited.has(group.id)&&state[group.id]===groupPermValue(original,group);
-      group.keys.forEach(key=>{permissions[id][key]=unchanged?(original[key]??group.defaults):!!state[group.id]});
-    });
-    const presetSel=row.querySelector('[data-member-preset]');
-    if(presetSel&&presetSel.dataset&&presetSel.dataset.edited==='true'){
-      if(presetSel.value==='code_only'){permissions[id].work=true;permissions[id].ws_write=true;permissions[id].ws_exec=false;}
-      else if(presetSel.value==='full_work'){permissions[id].work=true;permissions[id].ws_write=true;permissions[id].ws_exec=true;}
-      else if(presetSel.value==='discuss'&&!human){permissions[id].work=false;delete permissions[id].ws_write;delete permissions[id].ws_exec;}
-      else if(presetSel.value==='qa_only'){permissions[id].read=true;permissions[id].post=true;permissions[id].trigger=false;permissions[id].ws_read_approved=false;permissions[id].ws_patch_propose=false;}
-      else if(presetSel.value==='qa_and_approve'){permissions[id].read=true;permissions[id].post=true;permissions[id].trigger=false;permissions[id].ws_read_approved=true;permissions[id].ws_patch_propose=true;}
-      else if(presetSel.value==='paused'){permissions[id].read=false;permissions[id].post=false;}
-    }else if(original.ws_write===true&&original.ws_exec===false&&permissions[id].work){
-      permissions[id].ws_write=true;permissions[id].ws_exec=false;
-    }
   });
   return withSharing?{participants,permissions,guest_discussion}:{participants,permissions};
 }
@@ -780,39 +836,11 @@ async function openAgents(){
       b.textContent=allOn?'✓ '+g.label+tr('（点此全关）',' (Turn All Off)'):g.label+tr('（一键全开）',' (All On)');
     });
   };
-  const syncRow=syncMemberPermissionRow;
-  rows.forEach(row=>{
-    syncRow(row);
-    row.querySelector('[data-member-check]').onchange=()=>{syncRow(row);syncBulk();};
-    row.querySelectorAll('[data-perm-group]').forEach(i=>{i.onchange=()=>{i.dataset.edited='true';syncBulk()}});
-    const presetSel=row.querySelector('[data-member-preset]');
-    if(presetSel){
-      presetSel.onchange=()=>{
-        presetSel.dataset.edited='true';
-        const val=presetSel.value;
-        const setG=(gid,on)=>{const el=row.querySelector('[data-perm-group="'+gid+'"]');if(el){el.checked=on;el.dataset.edited='true';}};
-        const isH=CONTACTS.some(a=>a.id===row.dataset.member&&a.kind==='user');
-        if(isH){
-          setG('read',true);setG('post',val!=='observer');setG('trigger',val==='summon_ai');
-        }else if(val==='discuss'){
-          setG('chat',true);setG('work',false);
-        }else if(val==='code_only'||val==='full_work'){
-          setG('chat',true);setG('work',true);
-        }else if(val==='paused'){
-          setG('chat',false);setG('work',false);
-        }else if(val==='qa_only'||val==='qa_and_approve'){
-          setG('chat',true);setG('work',false);
-        }
-        const badge=row.querySelector('[data-member-badge]');
-        if(badge&&presetSel.options&&presetSel.selectedIndex>=0)badge.textContent=presetSel.options[presetSel.selectedIndex].textContent;
-        syncBulk();
-      };
-    }
-  });
+  rows.forEach(row=>bindMemberPermissionRow(row,syncBulk));
   const mAllBtn=document.getElementById('mMembersAll');
   if(mAllBtn)mAllBtn.onclick=()=>{
     const allM=rows.length>0&&activeRows().length===rows.length;
-    rows.forEach(row=>{row.querySelector('[data-member-check]').checked=!allM;syncRow(row);});
+    rows.forEach(row=>{row.querySelector('[data-member-check]').checked=!allM;syncMemberPermissionRow(row);});
     syncBulk();
     setBulkFeedback(allM?tr('已取消全选成员','Unselected all members'):tr('已选中全部 ','Selected all ')+rows.length+tr(' 位联系人',' contact(s)'));
   };
@@ -821,7 +849,7 @@ async function openAgents(){
       const gid=btn.dataset.permAll,active=activeRows(),inputs=active.map(r=>r.querySelector('[data-perm-group="'+gid+'"]')).filter(Boolean);
       if(!inputs.length)return;
       const allOn=inputs.every(input=>input.checked);
-      inputs.forEach(input=>{input.checked=!allOn;input.dataset.edited='true'});
+      inputs.forEach(input=>{if(input.checked===allOn){input.checked=!allOn;input.onchange()}});
       syncBulk();
       const skipped=active.length-inputs.length;
       const gLabel=(permGroups.find(g=>g.id===gid)||{}).label||gid;

@@ -2534,25 +2534,31 @@ def message_action(self: "AnYTerminal", command, argument, value):
         if target not in self.state.get("participants", []):
             raise CliError(tr(f"成员 @{target} 不在当前会话中。", f"Member @{target} is not in this room."))
         perms = {pid: dict(cfg) for pid, cfg in (self.state.get("permissions") or {}).items()}
+        current = perms.setdefault(target, {})
         if key == "preset":
-            presets_map: dict[str, dict[str, bool]] = {
-                "observer": {"read": True, "post": False, "trigger": False},
-                "discuss": {"read": True, "post": True, "work": False},
-                "summon_ai": {"read": True, "post": True, "trigger": True},
-                "code_only": {"read": True, "post": True, "work": True, "ws_write": True, "ws_exec": False},
-                "full_work": {"read": True, "post": True, "work": True, "ws_write": True, "ws_exec": True},
-                "qa_only": {"read": True, "post": True, "trigger": False, "ws_read_approved": False, "ws_patch_propose": False},
-                "qa_and_approve": {"read": True, "post": True, "trigger": False, "ws_read_approved": True, "ws_patch_propose": True},
-                "paused": {"read": False, "post": False},
-            }
-            if val_str not in presets_map:
-                raise CliError(
-                    tr(
-                        "可选预设：observer、discuss、summon_ai、code_only、full_work、qa_only、qa_and_approve、paused",
-                        "Available presets: observer, discuss, summon_ai, code_only, full_work, qa_only, qa_and_approve, paused",
-                    )
-                )
-            perms.setdefault(target, {"read": True, "post": True, "trigger": True}).update(presets_map[val_str])
+            from .access import ROLE_PRESETS
+
+            # The connected host knows the member kind. Its registry need not
+            # match the one on the device running this terminal.
+            caps = (self.state.get("driver_capabilities") or {}).get(target) or {}
+            room_contact: dict[str, Any] = next((a for a in self.state.get("agents") or [] if a.get("id") == target), {})
+            kind = caps.get("kind") or (
+                "human" if room_contact.get("kind") == "user" else
+                "shared_agent" if room_contact.get("identity_kind") == "shared_agent" or room_contact.get("share_id") else
+                "agent"
+            )
+            presets = ROLE_PRESETS.get(kind, {})
+            available = caps.get("presets") or list(presets)
+            if val_str not in presets or val_str not in available:
+                raise CliError(tr("可选预设：", "Available presets: ") + ", ".join(available))
+            selected = dict(presets[val_str]["perms"])
+            if kind == "agent":
+                # These are independent switches. A role change must not
+                # implicitly grant file sharing or restore a disabled handoff.
+                for field in ("board", "files", "trigger"):
+                    if field in current:
+                        selected[field] = current[field]
+            perms[target] = selected
             return "members", {"participants": list(self.state.get("participants") or []), "permissions": perms}
         if key not in ("read", "post", "trigger", "board", "files", "work", "ws_write", "ws_exec", "summon", "handoff"):
             raise CliError(
@@ -2564,7 +2570,13 @@ def message_action(self: "AnYTerminal", command, argument, value):
         if val_str not in ("on", "off", "true", "false", "1", "0"):
             raise CliError(tr("开关请填 on 或 off。", "Value must be on or off."))
         enabled = val_str in ("on", "true", "1")
-        perms.setdefault(target, {"read": True, "post": True, "trigger": True})[key] = enabled
+        if key == "work" and not enabled:
+            current.pop("ws_write", None)
+            current.pop("ws_exec", None)
+        if key in ("trigger", "summon", "handoff"):
+            current.pop("summon", None)
+            current.pop("handoff", None)
+        current[key] = enabled
         return "members", {"participants": list(self.state.get("participants") or []), "permissions": perms}
     if command == "announce":
         return "announcement", {"text": argument}
