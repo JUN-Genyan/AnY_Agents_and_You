@@ -334,7 +334,7 @@ async function serve(request) {
   const updateRead = request.method === 'GET' &&
     (route === '/api/update/check' || route === '/api/update/status');
   const updateWrite = request.method === 'POST' &&
-    (route === '/api/update/download' || route === '/api/update/install');
+    (route === '/api/update/download' || route === '/api/update/install' || route === '/api/update/cancel');
   if ((route.startsWith('/api/update/') && !updateRead && !updateWrite) || route === '/api/ui/session') {
     return new Response(null, { status: 403 });
   }

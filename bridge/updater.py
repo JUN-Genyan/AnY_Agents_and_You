@@ -458,7 +458,7 @@ def status():
 
 
 def start_download(directory=None, auto_install=False, busy=None, stop_backend=None):
-    global CHECK_REVISION
+    global CHECK_REVISION, _CANCEL_EVENT
     with LOCK:
         if STATE['state'] in _BUSY_STATES:
             return status()
@@ -468,7 +468,9 @@ def start_download(directory=None, auto_install=False, busy=None, stop_backend=N
             raise ValueError('应用内安装仅支持已安装的 Windows 桌面版或支持热更的发行版。')
         release = dict(RELEASE)
         CHECK_REVISION += 1
-        _CANCEL_EVENT.clear()
+        # A retry can start while the cancelled worker is hashing or waiting
+        # on I/O. Never clear the event still held by that worker.
+        cancel = _CANCEL_EVENT = threading.Event()
         STATE.update(
             state='downloading',
             downloaded=0,
@@ -480,7 +482,7 @@ def start_download(directory=None, auto_install=False, busy=None, stop_backend=N
             portable_exe=bool(release.get('portable_exe')),
         )
     target_dir = directory if directory is not None else release.get('app_dir')
-    threading.Thread(target=_download, args=(release, target_dir, auto_install, busy, stop_backend), daemon=True).start()
+    threading.Thread(target=_download, args=(release, target_dir, auto_install, busy, stop_backend, cancel), daemon=True).start()
     return status()
 
 
@@ -507,11 +509,14 @@ def _create_stage_dir(app_dir: Path, prefix: str = '.stage-') -> Path:
     raise FileExistsError(f'无法在 {app_dir} 下创建临时更新目录')
 
 
-def _extract_bundle_zip(zip_path: Path, app_dir: Path, expected_sha256: str, version_str: str, runtime_abi: int) -> Path:
+def _extract_bundle_zip(zip_path: Path, app_dir: Path, expected_sha256: str, version_str: str, runtime_abi: int,
+                        cancel: threading.Event) -> Path:
     stage = _create_stage_dir(app_dir, prefix='.stage-')
     try:
         with zipfile.ZipFile(zip_path, 'r') as archive:
             for info in archive.infolist():
+                if cancel.is_set():
+                    raise _DownloadCancelled()
                 raw_name = info.filename
                 mode_bits = (info.external_attr >> 16) & 0o170000
                 if mode_bits == 0o120000:
@@ -537,13 +542,16 @@ def _extract_bundle_zip(zip_path: Path, app_dir: Path, expected_sha256: str, ver
         (stage / '.complete').write_text(expected_sha256 + '\n', encoding='utf-8')
         bridge_boot.verify_generation(stage, expected_sha256, runtime_abi)
         gen_dir = app_dir / f'release-{version_str}-{expected_sha256[:12]}'
-        if gen_dir.exists():
-            try:
-                bridge_boot.verify_generation(gen_dir, expected_sha256, runtime_abi)
-                return gen_dir
-            except (OSError, ValueError):
-                shutil.rmtree(gen_dir, ignore_errors=True)
-        stage.replace(gen_dir)
+        with LOCK:
+            if cancel.is_set():
+                raise _DownloadCancelled()
+            if gen_dir.exists():
+                try:
+                    bridge_boot.verify_generation(gen_dir, expected_sha256, runtime_abi)
+                    return gen_dir
+                except (OSError, ValueError):
+                    shutil.rmtree(gen_dir, ignore_errors=True)
+            stage.replace(gen_dir)
         return gen_dir
     finally:
         shutil.rmtree(stage, ignore_errors=True)
@@ -756,8 +764,9 @@ def _watch_install(proc):
 class _ProgressTracker:
     """Thread-safe download progress and transfer speed tracker."""
 
-    def __init__(self, limit: int) -> None:
+    def __init__(self, limit: int, cancel: threading.Event | None = None) -> None:
         self.abort = threading.Event()
+        self.cancel = cancel or threading.Event()
         self.limit = limit
         self.total = 0
         self.started = time.monotonic()
@@ -777,6 +786,8 @@ class _ProgressTracker:
             else:
                 return
         with LOCK:
+            if self.cancel.is_set():
+                raise _DownloadCancelled()
             STATE['downloaded'] = total
             STATE['speed'] = speed
 
@@ -805,7 +816,7 @@ def _write_slice_response(
     expected = end - pos + 1
     written = 0
     while written < expected:
-        if _CANCEL_EVENT.is_set() or tracker.abort.is_set():
+        if tracker.cancel.is_set() or tracker.abort.is_set():
             raise _DownloadCancelled()
         chunk = response.read(min(CHUNK_SIZE, expected - written))
         if not chunk:
@@ -833,7 +844,7 @@ def _download_slice(
     for attempt in range(RANGE_RETRIES + 1):
         try:
             if response is None:
-                if tracker.abort.is_set() or _CANCEL_EVENT.is_set():
+                if tracker.abort.is_set() or tracker.cancel.is_set():
                     raise _DownloadCancelled()
                 response = _open(url, headers={'Range': f'bytes={pos}-{end}'})
             with response:
@@ -847,7 +858,7 @@ def _download_slice(
         except _DownloadCancelled:
             raise
         except Exception:
-            if _CANCEL_EVENT.is_set() or tracker.abort.is_set():
+            if tracker.cancel.is_set() or tracker.abort.is_set():
                 raise _DownloadCancelled() from None
             if attempt >= RANGE_RETRIES or pos > end:
                 raise
@@ -858,7 +869,7 @@ def _download_slice(
 
 def _stream_single(response: Any, out: Any, limit: int, tracker: _ProgressTracker) -> None:
     while True:
-        if _CANCEL_EVENT.is_set():
+        if tracker.cancel.is_set():
             raise _DownloadCancelled()
         chunk = response.read(CHUNK_SIZE)
         if not chunk:
@@ -868,10 +879,12 @@ def _stream_single(response: Any, out: Any, limit: int, tracker: _ProgressTracke
     tracker.add(0, force=True)
 
 
-def _download_to_temp(url: str, size: int, fd: int) -> None:
+def _download_to_temp(url: str, size: int, fd: int, cancel: threading.Event | None = None) -> None:
     limit = min(size, MAX_INSTALLER)
-    tracker = _ProgressTracker(limit)
+    tracker = _ProgressTracker(limit, cancel)
     with os.fdopen(fd, 'wb+') as out:
+        if tracker.cancel.is_set():
+            raise _DownloadCancelled()
         if size < RANGE_THRESHOLD:
             with _open(url) as response:
                 _stream_single(response, out, limit, tracker)
@@ -919,7 +932,8 @@ def _hash_file(path: str) -> tuple[int, str]:
     return total, digest.hexdigest()
 
 
-def _download(release, directory=None, auto_install=False, busy=None, stop_backend=None):
+def _download(release, directory=None, auto_install=False, busy=None, stop_backend=None, cancel=None):
+    cancel = cancel or threading.Event()
     temp: str | None = None
     created = None
     try:
@@ -933,40 +947,23 @@ def _download(release, directory=None, auto_install=False, busy=None, stop_backe
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd, temp_file = tempfile.mkstemp(prefix='.any-update-', suffix='.tmp', dir=folder)
         temp = temp_file
-        _download_to_temp(release['url'], release['size'], fd)
+        _download_to_temp(release['url'], release['size'], fd, cancel)
+        if cancel.is_set():
+            raise _DownloadCancelled()
         total, digest_hex = _hash_file(temp_file)
+        if cancel.is_set():
+            raise _DownloadCancelled()
         if total != release['size'] or digest_hex != release['sha256']:
             raise ValueError('安装包校验失败')
         if is_bundle:
             runtime_abi = int(release.get('bundle_runtime_abi') or RUNTIME_ABI)
-            gen_dir = _extract_bundle_zip(Path(temp_file), folder, digest_hex, release['version'], runtime_abi)
+            gen_dir = _extract_bundle_zip(Path(temp_file), folder, digest_hex, release['version'], runtime_abi, cancel)
             os.unlink(temp_file)
             temp = None
             target_path = gen_dir
-        else:
-            if arch := release.get('macos_arch'):
-                name, extension = f"AnY-{release['version']}-macOS-{arch}", '.dmg'
-            elif release.get('macos'):
-                name, extension = f"AnY-{release['version']}-macOS-Python", '.zip'
-            elif release.get('portable_exe'):
-                name, extension = 'AnY-Portable-' + release['version'], '.exe'
-            else:
-                name, extension = 'AnY-Setup-' + release['version'], '.exe'
-            for i in range(1000):
-                path = folder / (name + (('-%d' % i) if i else '') + extension)
-                try:
-                    # Reserve a fresh filename without overwriting existing files, then move atomically.
-                    with open(path, 'xb'):
-                        created = path
-                    os.replace(temp_file, path)
-                    temp = None
-                    break
-                except FileExistsError:
-                    continue
-            else:
-                raise ValueError('下载目录中已有太多同名文件')
-            target_path = path
         install_error = ''
+        if cancel.is_set():
+            raise _DownloadCancelled()
         if auto_install:
             try:
                 if busy and busy():
@@ -974,6 +971,31 @@ def _download(release, directory=None, auto_install=False, busy=None, stop_backe
             except ValueError as error:
                 install_error = str(error)
         with LOCK:
+            if cancel.is_set():
+                raise _DownloadCancelled()
+            if not is_bundle:
+                if arch := release.get('macos_arch'):
+                    name, extension = f"AnY-{release['version']}-macOS-{arch}", '.dmg'
+                elif release.get('macos'):
+                    name, extension = f"AnY-{release['version']}-macOS-Python", '.zip'
+                elif release.get('portable_exe'):
+                    name, extension = 'AnY-Portable-' + release['version'], '.exe'
+                else:
+                    name, extension = 'AnY-Setup-' + release['version'], '.exe'
+                for i in range(1000):
+                    path = folder / (name + (('-%d' % i) if i else '') + extension)
+                    try:
+                        # Reserve a fresh filename without overwriting existing files, then move atomically.
+                        with open(path, 'xb'):
+                            created = path
+                        os.replace(temp_file, path)
+                        temp = None
+                        break
+                    except FileExistsError:
+                        continue
+                else:
+                    raise ValueError('下载目录中已有太多同名文件')
+                target_path = path
             STATE.update(state='downloaded', path=str(target_path), speed=0, error=install_error)
             if auto_install and not install_error:
                 try:
@@ -981,15 +1003,9 @@ def _download(release, directory=None, auto_install=False, busy=None, stop_backe
                 except ValueError as error:
                     STATE.update(state='downloaded', error=str(error))
     except _DownloadCancelled:
-        if created:
-            try:
-                created.unlink(missing_ok=True)
-            except OSError:
-                # Expected: 半截下载文件可能已被占用或清理，取消路径不因删除失败而中断
-                pass
-        with LOCK:
-            if STATE.get('state') == 'downloading':
-                STATE.update(state='available' if RELEASE else 'idle', downloaded=0, speed=0, path='', error='')
+        # cancel_download has already published the cancellation. A newer
+        # download may now own STATE, its files and its progress.
+        return
     except Exception as error:
         logger.debug("Update download/install failed: %s", error)
         if created:
@@ -998,7 +1014,7 @@ def _download(release, directory=None, auto_install=False, busy=None, stop_backe
             except OSError as cleanup_err:
                 logger.debug("Cleanup temp installer %s failed: %s", created, cleanup_err)
         with LOCK:
-            if not _CANCEL_EVENT.is_set():
+            if not cancel.is_set():
                 STATE.update(state='error', error='下载失败或文件校验未通过，请重试', path='', speed=0)
     finally:
         if temp and os.path.exists(temp):

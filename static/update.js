@@ -5,7 +5,8 @@
   if(!entry)return;
   const officialDownloads='https://jun-genyan.github.io/AnY_Agents_and_You/download.html#desktop';
   const VISIBLE_STATES=new Set(['available','downloading','downloaded','installing','restarting','installed']);
-  let timer=null, bgTimer=null, latest=null;
+  let timer=null, bgTimer=null, latest=null, pollRevision=0;
+  function stopPoll(){clearTimeout(timer);return ++pollRevision}
   function formatSize(bytes){
     if(!bytes)return '';
     return bytes>=1048576?(bytes/1048576).toFixed(1)+' MB':Math.max(1,Math.round(bytes/1024))+' KB';
@@ -82,7 +83,24 @@
     const install=document.getElementById('updateInstall');
     if(install)install.onclick=async()=>{const ask=m=>typeof uiConfirm==='function'?uiConfirm(m,{title:tr('安装更新','Install Update'),confirmText:tr('安装并重启','Install & Restart')}):Promise.resolve(confirm(m));if(!await ask(confirmMsg))return;install.disabled=true;try{const [ok,result]=await post('/api/update/install',{});if(!ok)throw Error(result.error||tr('安装失败','Installation failed'));render(result)}catch(e){box.insertAdjacentHTML('beforeend','<p role="alert">'+esc(e.message)+'</p>');install.disabled=false}};
     const cancelBtn=document.getElementById('updateCancel');
-    if(cancelBtn)cancelBtn.onclick=async()=>{cancelBtn.disabled=true;clearTimeout(timer);try{const [ok,result]=await post('/api/update/cancel',{});if(!ok)throw Error(result.error||tr('取消失败','Cancel failed'));render(result)}catch(e){box.insertAdjacentHTML('beforeend','<p role="alert">'+esc(e.message)+'</p>');cancelBtn.disabled=false}};
+    if(cancelBtn)cancelBtn.onclick=async()=>{
+      const rev=stopPoll();
+      cancelBtn.disabled=true;
+      try{
+        const [ok,result]=await post('/api/update/cancel',{});
+        if(rev!==pollRevision)return;
+        if(!ok)throw Error(result.error||tr('取消失败','Cancel failed'));
+        render(result);
+        if(result.state==='available'){
+          box.insertAdjacentHTML('afterbegin','<p role="status">'+tr('已取消下载。','Download cancelled.')+'</p>');
+        }
+      }catch(e){
+        if(rev!==pollRevision)return;
+        box.insertAdjacentHTML('beforeend','<p role="alert">'+esc(e.message)+'</p>');
+        cancelBtn.disabled=false;
+        poll();
+      }
+    };
     const reveal=document.getElementById('updateReveal');
     if(reveal)reveal.onclick=async()=>{
       try{if(await window.anyDesktop.showDownloadedUpdate())return}catch{}
@@ -91,9 +109,10 @@
     if(data.state==='downloading'||data.state==='installing'||data.state==='restarting')poll();
   }
   function poll(){
-    clearTimeout(timer);
+    const rev=stopPoll();
     let restartTries=0;
     async function step(){
+      if(rev!==pollRevision)return;
       const inBrowserRestart=latest&&latest.state==='restarting'&&!(typeof window!=='undefined'&&window.anyDesktop);
       if(inBrowserRestart){
         try{
@@ -107,8 +126,10 @@
         return;
       }
       try{
-        render(await get('/api/update/status'));
+        const result=await get('/api/update/status');
+        if(rev===pollRevision)render(result);
       }catch(e){
+        if(rev!==pollRevision)return;
         const fastBundleRestart=latest&&latest.state==='downloading'&&latest.update_mode==='bundle'&&latest.can_install;
         if(latest&&(latest.state==='restarting'||fastBundleRestart)){
           if(fastBundleRestart){
@@ -130,11 +151,17 @@
     }
     timer=setTimeout(step,1000);
   }
-  async function check(){try{render(await get('/api/update/check'))}catch(e){render({state:'error',current:latest&&latest.current,error:e.message})}}
+  async function check(){
+    const rev=stopPoll();
+    try{
+      const result=await get('/api/update/check');
+      if(rev===pollRevision)render(result);
+    }catch(e){if(rev===pollRevision)render({state:'error',current:latest&&latest.current,error:e.message})}
+  }
   function scheduleBackgroundCheck(delay){clearTimeout(bgTimer);bgTimer=setTimeout(async()=>{let failed=false;try{const data=await get('/api/update/check');latest=data;syncEntry(data);}catch(e){failed=true}finally{scheduleBackgroundCheck(failed?900000:3600000);}},delay)}
   function openUpdateModal(){
     showModal('<h3>'+tr('AnY 更新','AnY Updates')+'</h3><div id="updateContent" aria-live="polite"><p>'+tr('正在检查更新…','Checking for updates…')+'</p></div><div class="btns"><button id="updateRefresh">'+tr('重新检查','Check Again')+'</button><button id="updateClose">'+tr('关闭','Close')+'</button></div>');
-    document.getElementById('updateClose').onclick=()=>{clearTimeout(timer);hideModal()};
+    document.getElementById('updateClose').onclick=()=>{stopPoll();hideModal()};
     document.getElementById('updateRefresh').onclick=check;
     check();
   }

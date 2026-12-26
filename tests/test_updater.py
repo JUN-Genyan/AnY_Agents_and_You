@@ -15,6 +15,75 @@ from bridge.pal import _win32
 
 
 class Updates(unittest.TestCase):
+    def test_cancel_during_verification_cannot_install_or_overwrite_retry(self):
+        for retry in (False, True):
+            with self.subTest(retry=retry):
+                self._verify_cancel_race(retry)
+
+    def _verify_cancel_race(self, retry):
+        reached = threading.Event()
+        resume = threading.Event()
+        retry_ready = threading.Event()
+        workers = []
+        real_hash = updater._hash_file
+
+        def delayed_hash(path):
+            digest = real_hash(path)
+            workers.append(threading.current_thread())
+            if len(workers) == 1:
+                reached.set()
+                if not resume.wait(5):
+                    raise TimeoutError()
+            else:
+                retry_ready.set()
+            return digest
+
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(updater, 'STATE', {'state': 'available'}), \
+                patch.object(updater, 'RELEASE', updater.parse_manifest(self.manifest())), \
+                patch.object(updater, '_CANCEL_EVENT', threading.Event()), \
+                patch.object(updater, '_open', side_effect=lambda *_: io.BytesIO(b'installer')), \
+                patch.object(updater, '_hash_file', side_effect=delayed_hash), \
+                patch.object(updater, 'can_install', return_value=True), \
+                patch.object(updater, 'start_install') as launch:
+            try:
+                updater.start_download(folder, auto_install=True)
+                self.assertTrue(reached.wait(5))
+                tracker = updater._ProgressTracker(100, updater._CANCEL_EVENT)
+                self.assertEqual(updater.cancel_download()['state'], 'available')
+                if retry:
+                    updater.start_download(folder, auto_install=False)
+                    self.assertTrue(retry_ready.wait(5))
+                    workers[-1].join(5)
+                before = updater.status()
+                with self.assertRaises(updater._DownloadCancelled):
+                    tracker.add(30, force=True)
+            finally:
+                resume.set()
+                for worker in workers:
+                    worker.join(5)
+            self.assertTrue(all(not worker.is_alive() for worker in workers))
+            self.assertEqual(updater.status(), before)
+            self.assertEqual(before['state'], 'downloaded' if retry else 'available')
+            self.assertEqual(len(list(Path(folder).iterdir())), int(retry))
+            launch.assert_not_called()
+
+    def test_cancel_during_bundle_check_leaves_no_generation(self):
+        data = self._make_bundle_zip(version='99.0.0', runtime_abi=updater.RUNTIME_ABI)
+        release = dict(self.manifest(data), update_mode='bundle', bundle_runtime_abi=updater.RUNTIME_ABI)
+        cancel = threading.Event()
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(updater, 'STATE', {'state': 'downloading'}), \
+                patch.object(updater, 'RELEASE', release), \
+                patch.object(updater, '_CANCEL_EVENT', cancel), \
+                patch.object(updater, '_open', return_value=io.BytesIO(data)), \
+                patch.object(updater.bridge_boot, 'verify_generation', side_effect=lambda *_: updater.cancel_download()), \
+                patch.object(updater, 'start_install') as launch:
+            updater._download(release, folder, auto_install=True, cancel=cancel)
+            self.assertEqual(updater.status()['state'], 'available')
+            self.assertEqual(list(Path(folder).iterdir()), [])
+            launch.assert_not_called()
+
     def test_macos_uses_separate_manifest_and_downloads_verified_zip(self):
         archive = 'AnY-99.0.0-macOS-Python.zip'
         manifest = self.manifest(b'macos archive')

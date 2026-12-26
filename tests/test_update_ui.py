@@ -6,6 +6,39 @@ import unittest
 
 class UpdateUi(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'), 'Node is needed for the update UI test')
+    def test_cancel_ignores_old_status_and_keeps_polling_on_failure(self):
+        root = Path(__file__).resolve().parents[1]
+        code = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const elements={},timers=[];
+function node(id){return elements[id]||={classList:{toggle(){}},insertAdjacentHTML(_,html){this.innerHTML+=html}}}
+let resolveStatus,succeed=false;
+const ctx=vm.createContext({document:{getElementById:node},esc:String,showModal(){},hideModal(){},
+ setTimeout:(fn,ms)=>{if(ms===1000)timers.push(fn);return timers.length},clearTimeout(){},
+ fetch:async url=>({ok:true,json:async()=>url.endsWith('/status')?new Promise(r=>{resolveStatus=r}):{state:'downloading'}}),
+ post:async url=>{assert.equal(url,'/api/update/cancel');return succeed?[true,{state:'available'}]:[false,{error:'offline'}]}});
+vm.runInContext(fs.readFileSync('static/update.js','utf8'),ctx);
+(async()=>{
+ node('updateApp').onclick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(timers.length,1);
+ await node('updateCancel').onclick();
+ assert.equal(node('updateCancel').disabled,false);
+ assert.equal(timers.length,2);
+ const late=timers.pop()();
+ await new Promise(resolve=>setImmediate(resolve));
+ succeed=true;
+ await node('updateCancel').onclick();
+ resolveStatus({state:'downloading'});
+ await late;
+ assert.match(node('updateContent').innerHTML,/已取消下载/);
+ assert.doesNotMatch(node('updateContent').innerHTML,/正在下载/);
+})().catch(e=>{console.error(e);process.exitCode=1});
+'''
+        result = subprocess.run(['node', '-e', code], cwd=root, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node is needed for the update UI test')
     def test_desktop_requests_automatic_install_after_confirmation(self):
         root=Path(__file__).resolve().parents[1]
         code=r'''

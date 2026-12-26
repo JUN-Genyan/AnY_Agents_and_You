@@ -93,6 +93,9 @@ async function run() {
     assert.equal(await evaluate('anyDesktop.showDownloadedUpdate()'), false);
     // The shell passes install requests through; the uninstalled dev core refuses them itself.
     assert.equal(await evaluate('fetch("/api/update/install",{method:"POST",body:"{}"}).then(r=>r.status)'), 409);
+    assert.equal(await evaluate('fetch("/api/update/cancel",{method:"POST",body:"{}"}).then(r=>r.status)'), 200);
+    assert.equal(await evaluate('fetch("/api/update/cancel").then(r=>r.status)'), 403);
+    assert.equal(await evaluate('fetch("/api/update/unknown",{method:"POST",body:"{}"}).then(r=>r.status)'), 403);
     // A renderer-reported install must not quit the shell while the core denies installing.
     await evaluate('anyDesktop.reportUpdateState("installing")');
     await new Promise(resolve => setTimeout(resolve, 1600));
