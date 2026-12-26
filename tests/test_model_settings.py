@@ -17,7 +17,7 @@ assert.ok(begin>=0 && end>begin);
 let renders=0;
 const nodes={connRescan:{}};
 const w={id:'qodercli',saved:true,localChoice:'qodercli',form:{},controller:{signal:{}},busy:false,type:'local',step:2};
-const ctx=vm.createContext({w,document:{getElementById:id=>nodes[id]},agCat:{connections:{qodercli:{state:'ready'}}},
+const ctx=vm.createContext({tr:(zh)=>zh, w,document:{getElementById:id=>nodes[id]},agCat:{connections:{qodercli:{state:'ready'}}},
  captureConnectionForm:flow=>flow.form.command='unsaved-command',
  refreshContacts:async()=>{},wizardCurrent:()=>true,renderConnectionWizard:()=>renders++,wizardError:()=>{}});
 vm.runInContext(source.slice(begin,end),ctx);
@@ -36,7 +36,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const source=fs.readFileSync('static/model-settings.js','utf8');
 const boxes=Object.fromEntries(['modelSettings','mModel','mModelChoice','mCustomModel','mEffort','mSave','mReset','mHint','mCurrent','mEffortHint'].map(id=>[id,{value:'',textContent:'',disabled:false,innerHTML:'',focus(){}}]));
 let calls=[],pending=[],reloads=0;
-const ctx=vm.createContext({document:{getElementById:id=>boxes[id]},RID:'room-a',S:{ais:{}},esc:String,
+const ctx=vm.createContext({tr:(zh)=>zh, document:{getElementById:id=>boxes[id]},RID:'room-a',S:{ais:{}},esc:String,
  api:()=>'/api/r/room-a/models',post:(url,body)=>{calls.push([url,body]);return new Promise(resolve=>pending.push(resolve))},loadState:async()=>{reloads++}});
 vm.runInContext(source,ctx);
 const info={model:'reasoning',effort:'high',default_model:'reasoning',default_effort:'high',models:['fast','reasoning'],efforts:['low','high'],

@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 from .cli import CliError, room_path
+from .i18n import tr
 
 
 def cli_home() -> Path:
@@ -62,9 +63,15 @@ def normalize_base_url(raw: str) -> str:
     try:
         parsed = urlsplit(text)
     except ValueError as error:
-        raise CliError("请输入有效的 AnY 主机地址（例如 https://any.example.com）") from error
+        raise CliError(tr(
+            "请输入有效的 AnY 主机地址（例如 https://any.example.com）",
+            "Enter a valid AnY host URL (for example, https://any.example.com)",
+        )) from error
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise CliError("请输入以 http:// 或 https:// 开头的 AnY 主机地址")
+        raise CliError(tr(
+            "请输入以 http:// 或 https:// 开头的 AnY 主机地址",
+            "Enter an AnY host URL starting with http:// or https://",
+        ))
     return f"{parsed.scheme}://{parsed.netloc}"
 
 
@@ -74,20 +81,26 @@ def parse_connect_target(raw: str) -> dict:
     try:
         parsed = urlsplit(text)
     except ValueError as error:
-        raise CliError("请输入有效的主机地址或配对链接") from error
+        raise CliError(tr(
+            "请输入有效的主机地址或配对链接",
+            "Enter a valid host URL or pairing link",
+        )) from error
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise CliError("请输入以 http:// 或 https:// 开头的主机地址或配对链接")
+        raise CliError(tr(
+            "请输入以 http:// 或 https:// 开头的主机地址或配对链接",
+            "Enter a host URL or pairing link starting with http:// or https://",
+        ))
     try:
         _ = parsed.port  # Access triggers validation of the port.
     except ValueError as error:
-        raise CliError("主机端口无效") from error
+        raise CliError(tr("主机端口无效", "Invalid host port")) from error
     if parsed.path == "/join":
-        raise CliError("会议室邀请请使用 any join <邀请链接>")
+        raise CliError(tr("会议室邀请请使用 any join <邀请链接>", "For room invites, use `any join <invite-url>`"))
     if (parsed.username is not None or parsed.password is not None or parsed.query or
             not ((parsed.path in ("", "/") and not parsed.fragment) or
                  (parsed.path == "/enroll" and re.fullmatch(
                      r"(?:device=[\w.-]+|code=[\w.-]+(?:&quick=1)?)", parsed.fragment, re.ASCII)))):
-        raise CliError("请使用主机根地址或完整的设备配对链接")
+        raise CliError(tr("请使用主机根地址或完整的设备配对链接", "Use a host root URL or a full device pairing link"))
     base = f"{parsed.scheme}://{parsed.netloc}"
     frag = parse_qs(parsed.fragment)
     code = (frag.get("code") or [""])[0].strip()
@@ -106,22 +119,28 @@ def parse_guest_target(raw: str) -> dict:
     try:
         parsed = urlsplit(text)
     except ValueError as error:
-        raise CliError("请输入完整的邀请链接（例如 https://host/join#invite=inv_...）") from error
+        raise CliError(tr(
+            "请输入完整的邀请链接（例如 https://host/join#invite=inv_...）",
+            "Enter a full invite link (for example, https://host/join#invite=inv_...)",
+        )) from error
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise CliError("请输入包含主机地址的完整邀请链接（例如 https://host/join#invite=inv_...）")
+        raise CliError(tr(
+            "请输入包含主机地址的完整邀请链接（例如 https://host/join#invite=inv_...）",
+            "Enter a full invite link including the host URL (for example, https://host/join#invite=inv_...)",
+        ))
     try:
         _ = parsed.port
     except ValueError as error:
-        raise CliError("邀请链接的主机端口无效") from error
+        raise CliError(tr("邀请链接的主机端口无效", "Invalid host port in invite link")) from error
     if (parsed.username is not None or parsed.password is not None or parsed.query or parsed.path != "/join"
             or not re.fullmatch(r"(?:invite|key)=[\w.-]+", parsed.fragment, re.ASCII)):
-        raise CliError("请使用完整的 /join 会议邀请链接")
+        raise CliError(tr("请使用完整的 /join 会议邀请链接", "Use a full /join room invite link"))
     base = f"{parsed.scheme}://{parsed.netloc}"
     frag = parse_qs(parsed.fragment)
     invite = (frag.get("invite") or [""])[0].strip()
     key = (frag.get("key") or [""])[0].strip()
     if not invite and not key:
-        raise CliError("链接里没有检测到 #invite=... 或 #key=... 邀请凭证")
+        raise CliError(tr("链接里没有检测到 #invite=... 或 #key=... 邀请凭证", "No #invite=... or #key=... credential found in the link"))
     return {"base": base, "invite": invite, "key": key}
 
 
@@ -142,7 +161,10 @@ def _http_json(base: str, path: str, data=None, *, headers: dict[str, str] | Non
         raw = resp.read()
         status = resp.status
     except (OSError, http.client.HTTPException) as error:
-        raise CliError(f"无法连接远程 AnY 主机（{base}）：{error}") from error
+        raise CliError(tr(
+            f"无法连接远程 AnY 主机（{base}）：{error}",
+            f"Unable to connect to remote AnY host ({base}): {error}",
+        )) from error
     finally:
         conn.close()
     try:
@@ -177,19 +199,22 @@ class RemoteClient:
         if not 200 <= status < 300:
             detail = (payload.get("error") or payload.get("msg")) if isinstance(payload, dict) else None
             if status in (401, 403) and not detail:
-                detail = f"远程主机「{self.alias or self.base}」的设备凭证已失效，请重新运行 any connect {self.base}"
-            raise CliError(detail or f"远程 AnY 请求失败（HTTP {status}）。", status)
+                detail = tr(
+                    f"远程主机「{self.alias or self.base}」的设备凭证已失效，请重新运行 any connect {self.base}",
+                    f"Device credentials for remote host \"{self.alias or self.base}\" have expired. Run `any connect {self.base}` again.",
+                )
+            raise CliError(detail or tr(f"远程 AnY 请求失败（HTTP {status}）。", f"Remote AnY request failed (HTTP {status})."), status)
         if not isinstance(payload, dict):
-            raise CliError("远程 AnY 返回了无法识别的响应。")
+            raise CliError(tr("远程 AnY 返回了无法识别的响应。", "Remote AnY returned an unrecognized response."))
         return payload
 
     def upload(self, room: str, file_path: str):
         p = Path(file_path).expanduser().resolve()
         if not p.is_file():
-            raise CliError(f"找不到文件：{p}")
+            raise CliError(tr(f"找不到文件：{p}", f"File not found: {p}"))
         size = p.stat().st_size
         if size <= 0 or size > 25 * 1024 * 1024:
-            raise CliError("附件必须大于 0 字节且不超过 25 MB。")
+            raise CliError(tr("附件必须大于 0 字节且不超过 25 MB。", "Attachment must be larger than 0 bytes and no larger than 25 MB."))
         parsed = urlsplit(self.base)
         conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
         conn = conn_cls(parsed.hostname or "", self.port, timeout=30)
@@ -204,7 +229,7 @@ class RemoteClient:
             resp = conn.getresponse()
             raw = resp.read()
         except (OSError, http.client.HTTPException) as error:
-            raise CliError(f"上传失败：{error}") from error
+            raise CliError(tr(f"上传失败：{error}", f"Upload failed: {error}")) from error
         finally:
             conn.close()
         try:
@@ -213,7 +238,7 @@ class RemoteClient:
             payload = None
         if not 200 <= resp.status < 300 or not isinstance(payload, dict):
             detail = payload.get("error") if isinstance(payload, dict) else None
-            raise CliError(detail or f"上传失败（HTTP {resp.status}）。", resp.status)
+            raise CliError(detail or tr(f"上传失败（HTTP {resp.status}）。", f"Upload failed (HTTP {resp.status})."), resp.status)
         return payload
 
 
@@ -234,9 +259,9 @@ class GuestClient:
         )
         if not 200 <= status < 300:
             detail = (payload.get("error") or payload.get("msg")) if isinstance(payload, dict) else None
-            raise CliError(detail or f"游客请求失败（HTTP {status}）。", status)
+            raise CliError(detail or tr(f"游客请求失败（HTTP {status}）。", f"Guest request failed (HTTP {status})."), status)
         if not isinstance(payload, dict):
-            raise CliError("主机返回了无法识别的响应。")
+            raise CliError(tr("主机返回了无法识别的响应。", "Host returned an unrecognized response."))
         return payload
 
 
@@ -288,7 +313,10 @@ def use_host(alias: str) -> dict:
         _write_store(_hosts_path(), store)
         return {"ok": True, "default": "local"}
     if name not in hosts:
-        raise CliError(f"找不到已保存的远程主机「{name}」。请先运行 any connect <主机地址> 或 any hosts 查看列表。")
+        raise CliError(tr(
+            f"找不到已保存的远程主机「{name}」。请先运行 any connect <主机地址> 或 any hosts 查看列表。",
+            f"Saved remote host \"{name}\" not found. Run `any connect <host-url>` or `any hosts` to list saved hosts.",
+        ))
     store["default"] = name
     _write_store(_hosts_path(), store)
     return {"ok": True, "default": name, "base": hosts[name].get("base", "")}
@@ -299,7 +327,7 @@ def remove_host(alias: str) -> dict:
     store = _read_store(_hosts_path(), {"default": "", "hosts": {}})
     hosts = _hosts_map(store)
     if name not in hosts:
-        raise CliError(f"找不到远程主机「{name}」。")
+        raise CliError(tr(f"找不到远程主机「{name}」。", f"Remote host \"{name}\" not found."))
     hosts.pop(name, None)
     if store.get("default") == name:
         store["default"] = ""
@@ -321,7 +349,10 @@ def resolve_remote_client(host_arg: str = "") -> RemoteClient | None:
     entry = hosts.get(alias)
     if not isinstance(entry, dict) or not entry.get("base") or not entry.get("token"):
         if wanted:
-            raise CliError(f"找不到远程主机「{wanted}」。请先运行 any connect <主机地址> --name {wanted}。")
+            raise CliError(tr(
+                f"找不到远程主机「{wanted}」。请先运行 any connect <主机地址> --name {wanted}。",
+                f"Remote host \"{wanted}\" not found. Run `any connect <host-url> --name {wanted}` first.",
+            ))
         return None
     return RemoteClient(entry["base"], entry["token"], alias=alias)
 
@@ -345,19 +376,24 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
         status, body = _http_json(base, "/api/devices/restore", {"token": token})
         if status != 200:
             detail = body.get("error") if isinstance(body, dict) else None
-            raise CliError(detail or "设备直连链接无效或已过期，请重新生成。")
+            raise CliError(detail or tr("设备直连链接无效或已过期，请重新生成。", "Direct device link is invalid or expired. Generate a new one."))
         device_info = (body or {}).get("device") or {}
     elif parsed["code"]:
         status, body = _http_json(base, "/api/devices/enroll", {"code": parsed["code"], "label": clean_label})
         if status not in (200, 202) or not isinstance(body, dict):
             detail = body.get("error") if isinstance(body, dict) else None
-            raise CliError(detail or "配对码无效或已过期。")
+            raise CliError(detail or tr("配对码无效或已过期。", "Pairing code is invalid or expired."))
         token = str(body.get("token") or "")
         if body.get("pending"):
             check = str(body.get("check") or "")
             pretty = f"{check[:3]} {check[3:]}" if len(check) == 6 else check
-            report(f"请在 {base} 的「我的设备」核对 {pretty}，等待主机批准…\n"
-                   f"或在主机运行 any device approve {parsed['code'].partition('.')[0]} {check}")
+            code_id = parsed["code"].partition(".")[0]
+            report(tr(
+                f"请在 {base} 的「我的设备」核对 {pretty}，等待主机批准…\n"
+                f"或在主机运行 any device approve {code_id} {check}",
+                f"Verify code {pretty} under \"My Devices\" on {base}, waiting for host approval…\n"
+                f"Or run on the host: any device approve {code_id} {check}",
+            ))
             deadline = min(time.time() + max_wait, float(body.get("expires") or (time.time() + max_wait)))
             device_info = _wait_for_approval(base, token, deadline, poll_interval, cancelled)
         else:
@@ -366,24 +402,28 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
         status, body = _http_json(base, "/api/devices/request-login", {"label": clean_label})
         if status not in (200, 202) or not isinstance(body, dict):
             detail = body.get("error") if isinstance(body, dict) else None
-            raise CliError(detail or "发起设备用户登录请求失败。")
+            raise CliError(detail or tr("发起设备用户登录请求失败。", "Failed to start device login request."))
         token = str(body.get("token") or "")
         check = str(body.get("check") or "")
         pretty = f"{check[:3]} {check[3:]}" if len(check) == 6 else check
-        report(f"请在 {base} 的「我的设备」核对 {pretty}，等待主机批准…\n"
-               f"或在主机运行 any device approve {check}")
+        report(tr(
+            f"请在 {base} 的「我的设备」核对 {pretty}，等待主机批准…\n"
+            f"或在主机运行 any device approve {check}",
+            f"Verify code {pretty} under \"My Devices\" on {base}, waiting for host approval…\n"
+            f"Or run on the host: any device approve {check}",
+        ))
         deadline = min(time.time() + max_wait, float(body.get("expires") or (time.time() + max_wait)))
         device_info = _wait_for_approval(base, token, deadline, poll_interval, cancelled)
 
     if cancelled and cancelled.is_set():
-        raise CliError("已取消连接。")
+        raise CliError(tr("已取消连接。", "Connection cancelled."))
     if not token:
-        raise CliError("主机未返回设备凭证，请检查地址或重新配对。")
+        raise CliError(tr("主机未返回设备凭证，请检查地址或重新配对。", "Host did not return device credentials. Check the URL or pair again."))
     store = _read_store(_hosts_path(), {"default": "", "hosts": {}})
     hosts = _hosts_map(store)
     chosen_alias = (alias or "").strip() or _make_alias(parsed["hostname"], hosts)
     if chosen_alias in ("local", "本机"):
-        raise CliError("主机别名不能使用保留名 local。")
+        raise CliError(tr("主机别名不能使用保留名 local。", "Host alias cannot use the reserved name \"local\"."))
     hosts[chosen_alias] = {
         "base": base,
         "token": token,
@@ -406,14 +446,14 @@ def _wait_for_approval(base: str, token: str, deadline: float, poll_interval: fl
         if cancelled is None:
             time.sleep(poll_interval)
         elif cancelled.wait(poll_interval):
-            raise CliError("已取消连接。")
+            raise CliError(tr("已取消连接。", "Connection cancelled."))
         status, body = _http_json(base, "/api/devices/restore", {"token": token})
         if status == 200:
             return (body or {}).get("device") or {}
         if status == 401:
             detail = body.get("error") if isinstance(body, dict) else None
-            raise CliError(detail or "主机已拒绝或登录请求已失效。")
-    raise CliError("等待主机批准超时，请重新运行 any connect 发起登录。")
+            raise CliError(detail or tr("主机已拒绝或登录请求已失效。", "Host rejected the login request or it expired."))
+    raise CliError(tr("等待主机批准超时，请重新运行 any connect 发起登录。", "Timed out waiting for host approval. Run `any connect` to try again."))
 
 
 def join_guest(target: str, *, name: str = "") -> dict:
@@ -425,7 +465,7 @@ def join_guest(target: str, *, name: str = "") -> dict:
 
     if parsed["invite"]:
         device_key = (same_host or {}).get("device_key") or secrets.token_hex(32)
-        guest_name = (name or "").strip() or (same_host or {}).get("name") or "CLI 访客"
+        guest_name = (name or "").strip() or (same_host or {}).get("name") or tr("CLI 访客", "CLI Guest")
         payload = {
             "invite": parsed["invite"],
             "device_key": device_key,
@@ -437,7 +477,7 @@ def join_guest(target: str, *, name: str = "") -> dict:
         status, body = _http_json(base, "/api/guest/redeem", payload)
         if status != 200 or not isinstance(body, dict):
             detail = body.get("error") if isinstance(body, dict) else None
-            raise CliError(detail or "邀请链接无效、已过期或已撤销。")
+            raise CliError(detail or tr("邀请链接无效、已过期或已撤销。", "Invite link is invalid, expired, or revoked."))
         token = str(body.get("token") or (same_host or {}).get("token") or "")
         contact = body.get("contact") or {}
         record = {
@@ -460,14 +500,14 @@ def join_guest(target: str, *, name: str = "") -> dict:
     # Legacy contact key
     token = parsed["key"]
     client = GuestClient(base, token)
-    hello = client.call("/api/external/hello", {"client": "AnY CLI 游客"})
+    hello = client.call("/api/external/hello", {"client": tr("AnY CLI 游客", "AnY CLI Guest")})
     rooms_res = client.call("/api/external/rooms")
     contact = hello.get("contact") or rooms_res.get("contact") or {}
     record = {
         "base": base,
         "token": token,
         "device_key": "",
-        "name": contact.get("label") or name or "CLI 访客",
+        "name": contact.get("label") or name or tr("CLI 访客", "CLI Guest"),
         "room": "",
         "updated": int(time.time()),
     }
@@ -489,5 +529,8 @@ def active_guest_client() -> tuple[GuestClient, dict]:
     store = _read_store(_guests_path(), {"active": None})
     active = store.get("active") if isinstance(store.get("active"), dict) else None
     if not active or not active.get("base") or not active.get("token"):
-        raise CliError("当前未以游客身份加入任何会话。请先运行 any join \"<邀请链接>\"。")
+        raise CliError(tr(
+            '当前未以游客身份加入任何会话。请先运行 any join "<邀请链接>"。',
+            'Not currently joined to any room as a guest. Run `any join "<invite-url>"` first.',
+        ))
     return GuestClient(active["base"], active["token"]), active

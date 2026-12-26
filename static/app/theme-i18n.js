@@ -1,5 +1,3 @@
-import { syncHarnessUi } from '../harness-ui.js';
-
 const root = typeof window !== 'undefined' ? window : globalThis;
 const notifyAlert = (msg, opts) => typeof root.uiAlert === 'function' ? root.uiAlert(msg, opts) : (alert(msg), Promise.resolve());
 const notifyConfirm = (msg, opts) => typeof root.uiConfirm === 'function' ? root.uiConfirm(msg, opts) : Promise.resolve(confirm(msg));
@@ -235,8 +233,8 @@ function safeStorageSet(key, val) {
 
 function resolveLang(pref) {
   if (pref === 'en' || pref === 'zh-CN') return pref;
-  const nav = (typeof navigator !== 'undefined' && navigator.language) ? navigator.language.toLowerCase() : 'zh-cn';
-  return nav.startsWith('en') ? 'en' : 'zh-CN';
+  const nav = (typeof navigator !== 'undefined' && navigator.language) ? navigator.language.toLowerCase() : 'en';
+  return nav.startsWith('zh') ? 'zh-CN' : 'en';
 }
 
 function getLangPref() {
@@ -244,9 +242,42 @@ function getLangPref() {
   return (v === 'zh-CN' || v === 'en' || v === 'auto') ? v : 'auto';
 }
 
+function isEn() {
+  return resolveLang(getLangPref()) === 'en';
+}
+
+function tr(zh, en) {
+  return isEn() ? en : zh;
+}
+
 function t(key) {
   const lang = resolveLang(getLangPref());
   return (I18N[lang] && I18N[lang][key]) || I18N['zh-CN'][key] || key;
+}
+
+function applyDomI18n(container) {
+  if (typeof document === 'undefined') return;
+  const scope = container || document;
+  const en = isEn();
+  scope.querySelectorAll('[data-i18n]').forEach(el => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  scope.querySelectorAll('[data-i18n-en]').forEach(el => {
+    if (el.dataset.i18nZh === undefined) el.dataset.i18nZh = el.textContent;
+    el.textContent = en ? el.dataset.i18nEn : el.dataset.i18nZh;
+  });
+  scope.querySelectorAll('[data-i18n-placeholder-en]').forEach(el => {
+    if (el.dataset.i18nPlaceholderZh === undefined) el.dataset.i18nPlaceholderZh = el.getAttribute('placeholder') || '';
+    el.setAttribute('placeholder', en ? el.dataset.i18nPlaceholderEn : el.dataset.i18nPlaceholderZh);
+  });
+  scope.querySelectorAll('[data-i18n-title-en]').forEach(el => {
+    if (el.dataset.i18nTitleZh === undefined) el.dataset.i18nTitleZh = el.getAttribute('title') || '';
+    el.setAttribute('title', en ? el.dataset.i18nTitleEn : el.dataset.i18nTitleZh);
+  });
+  scope.querySelectorAll('[data-i18n-aria-en]').forEach(el => {
+    if (el.dataset.i18nAriaZh === undefined) el.dataset.i18nAriaZh = el.getAttribute('aria-label') || '';
+    el.setAttribute('aria-label', en ? el.dataset.i18nAriaEn : el.dataset.i18nAriaZh);
+  });
 }
 
 function getThemePref() {
@@ -282,18 +313,30 @@ function applyLang(pref) {
   const resolved = resolveLang(value);
   if (typeof document === 'undefined') return resolved;
   document.documentElement.lang = resolved;
-  document.querySelectorAll('[data-i18n]').forEach(el => {
-    el.textContent = t(el.dataset.i18n);
-  });
+  applyDomI18n(document);
   const search = document.getElementById('navSearch');
-  if (search) search.placeholder = t('nav.search');
+  if (search) {
+    search.placeholder = t('nav.search');
+    search.setAttribute('aria-label', t('nav.search'));
+  }
   const taEl = document.getElementById('ta');
   if (taEl) taEl.placeholder = t('composer.placeholder');
   const extBtn = document.getElementById('composerExtBtn');
   if (extBtn) extBtn.textContent = t('composer.ext');
-  if (typeof syncHarnessUi === 'function') syncHarnessUi();
+  if (typeof root.syncHarnessUi === 'function') root.syncHarnessUi();
+  else if (typeof syncHarnessUi === 'function') syncHarnessUi();
+  try {
+    if (typeof CustomEvent === 'function' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('any:lang-changed', { detail: { lang: resolved } }));
+    }
+  } catch (e) {}
   return resolved;
 }
 
+root.anyIsEn = isEn;
+root.anyTr = tr;
+root.anyT = t;
+root.anyApplyI18n = applyDomI18n;
+root.anyResolveLang = resolveLang;
 
-export { SIDE_TAB_KEY, applyLang, applyTheme, getLangPref, getThemePref, notifyAlert, notifyConfirm, resolveLang, root, safeStorageGet, safeStorageSet, t };
+export { SIDE_TAB_KEY, applyDomI18n, applyLang, applyTheme, getLangPref, getThemePref, isEn, notifyAlert, notifyConfirm, resolveLang, root, safeStorageGet, safeStorageSet, t, tr };

@@ -1,5 +1,12 @@
 document.documentElement.classList.add('has-js');
 
+const i18n = window.AnYI18n || {
+  isEn: () => false,
+  getLang: () => 'zh-CN',
+  onChange: () => () => {},
+};
+const isEn = () => i18n.isEn();
+
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 const topbar = document.querySelector('.topbar');
@@ -12,7 +19,7 @@ if (topbar) {
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'signal-motion-toggle';
-  toggle.setAttribute('aria-label', '背景动效');
+  toggle.setAttribute('aria-label', isEn() ? 'Background motion' : '背景动效');
   toggle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="signal-pause" d="M4 3h2.5v10H4zm5.5 0H12v10H9.5z"/><path class="signal-play" d="M5 2.5 13 8l-8 5.5Z"/></svg>';
   topbar.after(toggle);
 
@@ -20,10 +27,17 @@ if (topbar) {
     '0xA7F2E4', '01101001', '::MCP->AI', '∀x∈λ(ctx)', 'SHA256:09',
     '{diff:0x3E}', 'fn(agent)', '0x7F8B1C', '10110100', '0xE4A832',
   ];
-  const humanPhrases = [
-    '先讨论再动手', '为什么这么改', '我来确认', '换个思路',
-    '对齐目标', '一起看看', '等等看这里', '按步撤回',
-  ];
+  const humanPhrasesByLang = {
+    'zh-CN': [
+      '先讨论再动手', '为什么这么改', '我来确认', '换个思路',
+      '对齐目标', '一起看看', '等等看这里', '按步撤回',
+    ],
+    en: [
+      'Discuss first', 'Why this diff', 'Let me check', 'Try another angle',
+      'Align goals', 'Review together', 'Hold on here', 'Undo safely',
+    ],
+  };
+  const getHumanPhrases = () => humanPhrasesByLang[isEn() ? 'en' : 'zh-CN'];
   const ctx = canvas.getContext('2d');
   let drops = [];
   let clusters = [];
@@ -70,6 +84,7 @@ if (topbar) {
   function createDrop(index, prewarm) {
     const isHuman = Math.random() < 0.25;
     const step = isHuman ? (20 + Math.random() * 4) : (16 + Math.random() * 5);
+    const humanPhrases = getHumanPhrases();
     const source = isHuman
       ? humanPhrases[Math.floor(Math.random() * humanPhrases.length)]
       : aiStrings[Math.floor(Math.random() * aiStrings.length)];
@@ -177,7 +192,10 @@ if (topbar) {
   function syncField() {
     document.documentElement.toggleAttribute('data-motion-paused', paused);
     toggle.setAttribute('aria-pressed', String(!paused));
-    toggle.title = paused ? '播放页面动效' : '暂停页面动效';
+    toggle.setAttribute('aria-label', isEn() ? 'Background motion' : '背景动效');
+    toggle.title = isEn()
+      ? (paused ? 'Play background motion' : 'Pause background motion')
+      : (paused ? '播放页面动效' : '暂停页面动效');
     if (paused || motionPreference.matches) {
       if (rafId) {
         window.cancelAnimationFrame(rafId);
@@ -205,55 +223,117 @@ if (topbar) {
     try { sessionStorage.setItem('any-signal-paused', paused ? 'yes' : 'no'); } catch {}
     syncField();
   });
+  i18n.onChange(() => {
+    layoutDrops();
+    drawFrame(0);
+    syncField();
+  });
 }
 const stage = document.querySelector('[data-stage]');
 if (stage) {
-  const scenarios = {
-    discuss: {
-      mode: 'tree',
-      sources: ['你', '小林', '阿哲'],
-      targets: [{ name: 'Harness 1' }, { name: 'Harness 2' }, { name: 'Harness 3' }],
-      caption: '几个人一起提问，几位 Agent 在同一场会话里接上彼此的思路。',
-      active: [],
-      prompt: '@Harness 3 帮忙补充跨设备测试。',
-      messages: [
-        ['你', '发起讨论', '一起看下登录流程：Harness 1 梳理入口，Harness 2 看哪里能简化。先讨论。'],
-        ['小林', '补充背景', '移动端登录走的还是旧入口，也得一起算进去。'],
-        ['Harness 1', '流程梳理', '登录和设备连接各有一套检查，我把入口整理到了看板。'],
-        ['Harness 2', '方案建议', '可以先把共用校验抽出来，让登录和设备连接各自调用。'],
-      ],
+  const scenariosByLang = {
+    'zh-CN': {
+      discuss: {
+        mode: 'tree',
+        sources: ['你', '小林', '阿哲'],
+        targets: [{ name: 'Harness 1' }, { name: 'Harness 2' }, { name: 'Harness 3' }],
+        caption: '几个人一起提问，几位 Agent 在同一场会话里接上彼此的思路。',
+        active: [],
+        prompt: '@Harness 3 帮忙补充跨设备测试。',
+        messages: [
+          ['你', '发起讨论', '一起看下登录流程：Harness 1 梳理入口，Harness 2 看哪里能简化。先讨论。'],
+          ['小林', '补充背景', '移动端登录走的还是旧入口，也得一起算进去。'],
+          ['Harness 1', '流程梳理', '登录和设备连接各有一套检查，我把入口整理到了看板。'],
+          ['Harness 2', '方案建议', '可以先把共用校验抽出来，让登录和设备连接各自调用。'],
+        ],
+      },
+      debate: {
+        mode: 'debate',
+        sources: ['你'],
+        targets: [{ name: 'Harness 1' }, { name: 'Harness 2' }, { name: 'Harness 3' }],
+        caption: '议题抛给几位 Agent，来回交锋几轮，再把共识收拢给你。',
+        active: [],
+        prompt: '/debate 选择议题与参与者',
+        messages: [
+          ['你', '论道议题', '手机和电脑同时在线时，草稿该怎么保存？'],
+          ['Harness 1', '第 1 轮', '把草稿按设备保存，每台设备都可以继续上次的编辑。'],
+          ['Harness 2', '第 2 轮', '同意。还要验证切回原设备时，能找回刚才粘贴的图片。'],
+          ['Harness 3', '第 3 轮', '补一条：两台设备同时编辑时，合并要按时间戳防冲突。'],
+          ['Harness 1', '共识', '草稿按设备保存，图片恢复和合并防冲突都加进回归检查。'],
+        ],
+      },
+      work: {
+        mode: 'fanout',
+        sources: ['你'],
+        targets: [
+          { name: 'Harness 1', role: '后端', isLiaison: false },
+          { name: 'Harness 2', role: '前端', isLiaison: false },
+          { name: 'Harness 3', role: '对接', isLiaison: true },
+        ],
+        caption: '按各自擅长分头干活，对接用户的把需求带回来，最后一步由你确认。',
+        active: [],
+        prompt: '确认后继续…',
+        messages: [
+          ['你', '发任务', '分头检查：Harness 1 测安装包启动，Harness 2 核对官网下载，Harness 3 整理内测反馈。'],
+          ['Harness 1', '后端核查', '已装好并启动，可以创建会话，也能正常退出。'],
+          ['Harness 2', '前端核对', '安装版和便携版都能下载，校验值一致。'],
+          ['Harness 3', '对接用户', '内测反馈整理成 3 条需求，已排进下周迭代。'],
+          ['系统', '等待确认', 'Harness 1 请求替换官网首页的工作台截图。', 'approval'],
+        ],
+      },
     },
-    debate: {
-      mode: 'debate',
-      sources: ['你'],
-      targets: [{ name: 'Harness 1' }, { name: 'Harness 2' }, { name: 'Harness 3' }],
-      caption: '议题抛给几位 Agent，来回交锋几轮，再把共识收拢给你。',
-      active: [],
-      prompt: '/debate 选择议题与参与者',
-      messages: [
-        ['你', '论道议题', '手机和电脑同时在线时，草稿该怎么保存？'],
-        ['Harness 1', '第 1 轮', '把草稿按设备保存，每台设备都可以继续上次的编辑。'],
-        ['Harness 2', '第 2 轮', '同意。还要验证切回原设备时，能找回刚才粘贴的图片。'],
-        ['Harness 3', '第 3 轮', '补一条：两台设备同时编辑时，合并要按时间戳防冲突。'],
-        ['Harness 1', '共识', '草稿按设备保存，图片恢复和合并防冲突都加进回归检查。'],
-      ],
-    },
-    work: {
-      mode: 'fanout',
-      sources: ['你'],
-      targets: [{ name: 'Harness 1', role: '后端' }, { name: 'Harness 2', role: '前端' }, { name: 'Harness 3', role: '对接' }],
-      caption: '按各自擅长分头干活，对接用户的把需求带回来，最后一步由你确认。',
-      active: [],
-      prompt: '确认后继续…',
-      messages: [
-        ['你', '发任务', '分头检查：Harness 1 测安装包启动，Harness 2 核对官网下载，Harness 3 整理内测反馈。'],
-        ['Harness 1', '后端核查', '已装好并启动，可以创建会话，也能正常退出。'],
-        ['Harness 2', '前端核对', '安装版和便携版都能下载，校验值一致。'],
-        ['Harness 3', '对接用户', '内测反馈整理成 3 条需求，已排进下周迭代。'],
-        ['系统', '等待确认', 'Harness 1 请求替换官网首页的工作台截图。'],
-      ],
+    en: {
+      discuss: {
+        mode: 'tree',
+        sources: ['You', 'Maya', 'Sam'],
+        targets: [{ name: 'Harness 1' }, { name: 'Harness 2' }, { name: 'Harness 3' }],
+        caption: 'Teammates ask together while multiple agents build on each other in one shared room.',
+        active: [],
+        prompt: '@Harness 3 please add cross-device test coverage.',
+        messages: [
+          ['You', 'Discussion', 'Let’s review the sign-in flow: Harness 1 maps entry points, Harness 2 checks what we can simplify. Discuss first.'],
+          ['Maya', 'Context', 'Mobile sign-in still routes through the legacy entry — let’s include that too.'],
+          ['Harness 1', 'Flow map', 'Sign-in and device pairing each run separate checks. I added the entry map to the board.'],
+          ['Harness 2', 'Proposal', 'Let’s extract the shared validator so sign-in and device pairing both reuse it.'],
+        ],
+      },
+      debate: {
+        mode: 'debate',
+        sources: ['You'],
+        targets: [{ name: 'Harness 1' }, { name: 'Harness 2' }, { name: 'Harness 3' }],
+        caption: 'Hand a topic to multiple agents for structured rounds of critique, then receive the consensus.',
+        active: [],
+        prompt: '/debate choose topic & participants',
+        messages: [
+          ['You', 'Debate topic', 'When phone and desktop are both online, how should drafts be saved?'],
+          ['Harness 1', 'Round 1', 'Store drafts per device so each device resumes its own in-progress edit cleanly.'],
+          ['Harness 2', 'Round 2', 'Agreed. Also verify switching back restores pasted images on that device.'],
+          ['Harness 3', 'Round 3', 'One more safeguard: if two devices edit at once, merge by timestamp to avoid overwrites.'],
+          ['Harness 1', 'Consensus', 'Save drafts per device, and add image recovery plus timestamp merge checks to regression tests.'],
+        ],
+      },
+      work: {
+        mode: 'fanout',
+        sources: ['You'],
+        targets: [
+          { name: 'Harness 1', role: 'Backend', isLiaison: false },
+          { name: 'Harness 2', role: 'Frontend', isLiaison: false },
+          { name: 'Harness 3', role: 'Liaison', isLiaison: true },
+        ],
+        caption: 'Specialists work in parallel, the liaison brings back user needs, and you approve the final step.',
+        active: [],
+        prompt: 'Waiting for your confirmation…',
+        messages: [
+          ['You', 'Assign work', 'Split checks: Harness 1 tests installer startup, Harness 2 verifies website downloads, Harness 3 summarizes beta feedback.'],
+          ['Harness 1', 'Backend check', 'Installed and launched cleanly; creating rooms and exiting both pass.'],
+          ['Harness 2', 'Frontend check', 'Installer and portable builds both download with matching checksums.'],
+          ['Harness 3', 'User liaison', 'Grouped beta feedback into 3 items and queued them for next week’s sprint.'],
+          ['System', 'Approval needed', 'Harness 1 requests replacing the homepage workspace screenshot.', 'approval'],
+        ],
+      },
     },
   };
+  const getScenarios = () => scenariosByLang[isEn() ? 'en' : 'zh-CN'];
 
   const scenariosButtons = [...stage.querySelectorAll('[data-scenario]')];
   const viewButtons = [...stage.querySelectorAll('[data-stage-view]')];
@@ -370,6 +450,7 @@ if (stage) {
     signalSvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     signalGradient?.setAttribute('x2', String(w));
 
+    const scenarios = getScenarios();
     const scene = scenarios[stage.dataset.scenarioMode] || scenarios.work;
     const sources = [...signalSources.querySelectorAll('.signal-node')].map((node) => {
       const rect = node.getBoundingClientRect();
@@ -458,7 +539,7 @@ if (stage) {
           mode: 'fanout',
           trunk,
           branches,
-          roles: targets.map((target, index) => scene.targets[index]?.role),
+          liaisons: targets.map((target, index) => Boolean(scene.targets[index]?.isLiaison)),
         };
       }
     }
@@ -539,13 +620,13 @@ if (stage) {
       });
     } else {
       // fanout: division of labor - specialists in random order, the liaison reports back
-      const items = shuffled(geo.branches.map((branch, index) => ({ branch, role: geo.roles[index] })));
+      const items = shuffled(geo.branches.map((branch, index) => ({ branch, isLiaison: geo.liaisons[index] })));
       let beadIndex = 0;
       for (const item of items) {
         if (beadIndex >= beadCount) break;
         // occasionally a specialist sits out a round
-        if (item.role !== '对接' && Math.random() < 0.15) continue;
-        const returning = item.role === '对接';
+        if (!item.isLiaison && Math.random() < 0.15) continue;
+        const returning = item.isLiaison;
         const pieces = returning
           ? [...fwd(geo.trunk, item.branch.sec), { sec: item.branch.sec, rev: true }, { sec: geo.trunk, rev: true }]
           : fwd(geo.trunk, item.branch.sec);
@@ -570,9 +651,11 @@ if (stage) {
   colors.set('Harness 2', '#168066');
   colors.set('Harness 3', '#3468cf');
 
-  function renderMessage([name, status, text]) {
+  function renderMessage([name, status, text, kind]) {
     const row = document.createElement('div');
-    row.className = name === '系统' ? 'msg-row approval' : colors.has(name) ? 'msg-row ai' : 'msg-row human';
+    row.className = (kind === 'approval' || name === '系统' || name === 'System')
+      ? 'msg-row approval'
+      : colors.has(name) ? 'msg-row ai' : 'msg-row human';
     if (colors.has(name)) row.style.setProperty('--agent-color', colors.get(name));
 
     const header = document.createElement('header');
@@ -595,6 +678,7 @@ if (stage) {
   }
 
   function renderScenario(key) {
+    const scenarios = getScenarios();
     const { active, messages, prompt: nextPrompt, caption: nextCaption, targets, sources } = scenarios[key];
     stage.dataset.scenarioMode = key;
     poster.dataset.scene = key;
@@ -717,6 +801,9 @@ if (stage) {
     });
   }
   renderScenario('work');
+  i18n.onChange(() => {
+    renderScenario(stage.dataset.scenarioMode || 'work');
+  });
   if ('ResizeObserver' in window && signalSvg) {
     new ResizeObserver(() => buildSignalPaths()).observe(signalSvg);
   } else {
@@ -878,7 +965,11 @@ if (mcpSetup) {
   copy.hidden = false;
   for (const button of modes) button.addEventListener('click', () => selectMode(button.dataset.mcpMode));
   copy.addEventListener('click', () => copyTextWithFeedback(
-    prompt.textContent, prompt, status, '提示词已复制。', '提示词已选中，可手动复制。'
+    prompt.textContent,
+    prompt,
+    status,
+    isEn() ? 'Prompt copied.' : '提示词已复制。',
+    isEn() ? 'Prompt selected — copy manually.' : '提示词已选中，可手动复制。'
   ));
   selectMode('agent');
 }
@@ -910,7 +1001,13 @@ if (installer) {
     button.addEventListener('click', () => selectCliOs(button.dataset.platform));
   }
   installer.querySelector('[data-copy]').addEventListener('click', () => {
-    copyTextWithFeedback(command.textContent, command, status, '已复制。', '命令已选中，可手动复制。');
+    copyTextWithFeedback(
+      command.textContent,
+      command,
+      status,
+      isEn() ? 'Copied.' : '已复制。',
+      isEn() ? 'Command selected — copy manually.' : '命令已选中，可手动复制。'
+    );
   });
 }
 
@@ -930,8 +1027,8 @@ if (wechatBanner) {
       shareUrlEl?.textContent || window.location.href,
       shareUrlEl,
       copyShareBtn,
-      '已复制链接',
-      '请长按链接手动复制',
+      isEn() ? 'Link copied' : '已复制链接',
+      isEn() ? 'Long-press the link to copy' : '请长按链接手动复制',
     );
   });
 }
@@ -942,13 +1039,19 @@ if (guideDialog) {
   const guideBodies = [...guideDialog.querySelectorAll('[data-guide-body]')];
   const guideSupportLink = guideDialog.querySelector('[data-guide-support-link]');
 
+  let activeGuidePlatform = 'windows';
+  function updateGuideTitle(platform) {
+    if (!guideTitle) return;
+    guideTitle.textContent = isEn()
+      ? (platform === 'macos' ? 'macOS download started' : 'Windows download started')
+      : (platform === 'macos' ? 'macOS 下载已开始' : 'Windows 下载已开始');
+  }
   function openGuide(platform) {
+    activeGuidePlatform = platform;
     for (const body of guideBodies) {
       body.hidden = body.dataset.guideBody !== platform;
     }
-    if (guideTitle) {
-      guideTitle.textContent = platform === 'macos' ? 'macOS 下载已开始' : 'Windows 下载已开始';
-    }
+    updateGuideTitle(platform);
     if (guideSupportLink) {
       guideSupportLink.href = platform === 'macos' ? 'support.html#install-mac' : 'support.html#install-win';
     }
@@ -958,6 +1061,9 @@ if (guideDialog) {
       guideDialog.setAttribute('open', '');
     }
   }
+  i18n.onChange(() => {
+    if (guideDialog.open) updateGuideTitle(activeGuidePlatform);
+  });
 
   for (const trigger of document.querySelectorAll('[data-guide-trigger]')) {
     trigger.addEventListener('click', () => {
@@ -979,14 +1085,26 @@ if (guideDialog) {
 
 const windowsSetupLink = document.querySelector('[data-dl-target="win-setup"]');
 const siteVersionLabels = document.querySelectorAll('[data-site-version]');
+let fetchedSiteVersion = '';
+function renderSiteVersion() {
+  if (!fetchedSiteVersion) return;
+  const text = isEn()
+    ? `Version ${fetchedSiteVersion} · MIT Open Source`
+    : `当前版本 ${fetchedSiteVersion} · MIT 开源`;
+  for (const label of siteVersionLabels) label.textContent = text;
+}
 if ((windowsSetupLink && !dlSelector) || siteVersionLabels.length) {
   fetch('update.json', { cache: 'no-store' })
     .then((response) => (response.ok ? response.json() : null))
     .then((update) => {
       if (update?.url && windowsSetupLink && !dlSelector) windowsSetupLink.href = update.url;
-      if (update?.version) for (const label of siteVersionLabels) label.textContent = `当前版本 ${update.version} · MIT 开源`;
+      if (update?.version) {
+        fetchedSiteVersion = update.version;
+        renderSiteVersion();
+      }
     })
     .catch(() => {});
+  i18n.onChange(renderSiteVersion);
 }
 if (dlSelector) {
   fetch('downloads/manifest.json', { cache: 'no-store' })
@@ -1061,22 +1179,36 @@ if (docSearch) {
       if (matched) matchedCount += 1;
     }
     if (searchStatus) {
-      searchStatus.textContent = matchedCount ? `找到 ${matchedCount} 个相关章节` : '没有匹配的章节，请换个关键词试试';
+      searchStatus.textContent = isEn()
+        ? (matchedCount ? `Found ${matchedCount} matching section${matchedCount === 1 ? '' : 's'}` : 'No matching sections — try another keyword')
+        : (matchedCount ? `找到 ${matchedCount} 个相关章节` : '没有匹配的章节，请换个关键词试试');
     }
+  });
+  i18n.onChange(() => {
+    if (docSearch.value.trim()) docSearch.dispatchEvent(new Event('input'));
   });
 }
 
 for (const copyBtn of document.querySelectorAll('[data-copy-code]')) {
   let resetTimer = null;
+  i18n.onChange(() => {
+    delete copyBtn.dataset.origLabel;
+  });
   copyBtn.addEventListener('click', () => {
     const block = copyBtn.closest('.cli-code-block');
     const codeEl = block?.querySelector('pre code');
     if (!codeEl) return;
     const orig = (copyBtn.dataset.origLabel ||= copyBtn.textContent);
     if (resetTimer) clearTimeout(resetTimer);
-    copyTextWithFeedback(codeEl.textContent, codeEl, copyBtn, '已复制', '已选中').finally(() => {
+    copyTextWithFeedback(
+      codeEl.textContent,
+      codeEl,
+      copyBtn,
+      isEn() ? 'Copied' : '已复制',
+      isEn() ? 'Selected' : '已选中',
+    ).finally(() => {
       resetTimer = setTimeout(() => {
-        copyBtn.textContent = orig;
+        copyBtn.textContent = isEn() ? 'Copy' : orig;
         resetTimer = null;
       }, 1800);
     });

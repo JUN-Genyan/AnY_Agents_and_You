@@ -18,6 +18,7 @@ from rich.text import Text
 from textual.theme import Theme
 
 from .cli_remote import cli_home
+from .i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +31,10 @@ _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 @dataclass(frozen=True)
 class PresetSpec:
     id: str
-    label: str
-    desc: str
+    zh_label: str
+    en_label: str
+    zh_desc: str
+    en_desc: str
     dark: bool
     ansi_native: bool
     background: str
@@ -53,12 +56,22 @@ class PresetSpec:
     code_theme: str
     agent_fallbacks: tuple[str, ...]
 
+    @property
+    def label(self) -> str:
+        return tr(self.zh_label, self.en_label)
+
+    @property
+    def desc(self) -> str:
+        return tr(self.zh_desc, self.en_desc)
+
 
 PRESETS: dict[str, PresetSpec] = {
     "any": PresetSpec(
         id="any",
-        label="暖糖轻盈 (默认)",
-        desc="蜜桃橙与薄荷柔色，圆润轻盈（支持透明背景）",
+        zh_label="暖糖轻盈 (默认)",
+        en_label="Cozy Sugar (default)",
+        zh_desc="蜜桃橙与薄荷柔色，圆润轻盈（支持透明背景）",
+        en_desc="Peach and soft mint, rounded and airy (supports transparent bg)",
         dark=True,
         ansi_native=False,
         background="#1a1721",
@@ -82,8 +95,10 @@ PRESETS: dict[str, PresetSpec] = {
     ),
     "any-light": PresetSpec(
         id="any-light",
-        label="奶油浅色 (light)",
-        desc="暖米纸白与陶土绿意，适合亮色终端",
+        zh_label="奶油浅色 (light)",
+        en_label="Cream Light (light)",
+        zh_desc="暖米纸白与陶土绿意，适合亮色终端",
+        en_desc="Warm cream paper and terracotta green, for light terminals",
         dark=False,
         ansi_native=False,
         background="#fbf7f0",
@@ -107,8 +122,10 @@ PRESETS: dict[str, PresetSpec] = {
     ),
     "any-sky": PresetSpec(
         id="any-sky",
-        label="晴空马卡龙 (sky)",
-        desc="晴空蓝、樱花粉与青柠薄荷，活泼轻快",
+        zh_label="晴空马卡龙 (sky)",
+        en_label="Sky Macaron (sky)",
+        zh_desc="晴空蓝、樱花粉与青柠薄荷，活泼轻快",
+        en_desc="Sky blue, sakura pink, and lime mint, lively and bright",
         dark=True,
         ansi_native=False,
         background="#151929",
@@ -132,8 +149,10 @@ PRESETS: dict[str, PresetSpec] = {
     ),
     "any-clay": PresetSpec(
         id="any-clay",
-        label="陶土暖阳 (clay)",
-        desc="温润赤陶橙与暖石炭，柔和耐看",
+        zh_label="陶土暖阳 (clay)",
+        en_label="Warm Clay (clay)",
+        zh_desc="温润赤陶橙与暖石炭，柔和耐看",
+        en_desc="Soft terracotta orange and warm charcoal, easy on the eyes",
         dark=True,
         ansi_native=False,
         background="#1c1917",
@@ -157,8 +176,10 @@ PRESETS: dict[str, PresetSpec] = {
     ),
     "any-midnight": PresetSpec(
         id="any-midnight",
-        label="经典暗夜 (midnight)",
-        desc="原版深蓝黑极客配色，冷峻克制",
+        zh_label="经典暗夜 (midnight)",
+        en_label="Classic Midnight (midnight)",
+        zh_desc="原版深蓝黑极客配色，冷峻克制",
+        en_desc="Original deep navy-black palette, crisp and understated",
         dark=True,
         ansi_native=False,
         background="#0b0e13",
@@ -182,8 +203,10 @@ PRESETS: dict[str, PresetSpec] = {
     ),
     "any-ansi": PresetSpec(
         id="any-ansi",
-        label="终端原生 ANSI (ansi)",
-        desc="16色高对比安全方案，专治 Linux/SSH 偏色",
+        zh_label="终端原生 ANSI (ansi)",
+        en_label="Native ANSI (ansi)",
+        zh_desc="16色高对比安全方案，专治 Linux/SSH 偏色",
+        en_desc="High-contrast 16-color fallback, ideal for Linux/SSH terminals",
         dark=True,
         ansi_native=True,
         background="ansi_default",
@@ -834,16 +857,64 @@ def rich_box_for_border(border_style: str):
     }.get(border_style, box.ROUNDED)
 
 
+_OPTION_LABELS_EN: dict[str, str] = {
+    "跟随主题": "Follow theme",
+    "蜜桃橙": "Peach",
+    "樱花粉": "Sakura",
+    "薄荷青": "Mint",
+    "晴空蓝": "Sky Blue",
+    "熏衣草": "Lavender",
+    "蜂蜜黄": "Honey",
+    "暖珊瑚": "Coral",
+    "苔藓绿": "Sage",
+    "透明跟随终端（默认）": "Transparent (default)",
+    "主题自带底色": "Solid theme background",
+    "全透明（含浅色与卡片）": "Full transparent (incl. cards)",
+    "圆角轻盈 ╭─╮": "Rounded ╭─╮",
+    "细直线 ┌─┐": "Solid ┌─┐",
+    "复古双线 ╔═╗": "Double ╔═╗",
+    "粗线条 ┏━┓": "Heavy ┏━┓",
+    "极简无框": "Minimal borderless",
+    "圆角轻框": "Rounded box",
+    "顶底轻线": "Top/bottom rule",
+    "经典左竖杠": "Classic left bar",
+    "柔光微底（推荐）": "Soft glow (recommended)",
+    "暖色高亮条": "Accent highlight bar",
+    "高对比反白（Linux 安全）": "High-contrast reverse (Linux safe)",
+    "轻盈文字徽章（默认）": "Ghost badge (default)",
+    "柔和浅底块": "Soft pill",
+    "实心按钮": "Solid button",
+    "柔和几何（默认）": "Soft geometric (default)",
+    "星光活泼": "Playful sparkle",
+    "Emoji 表情": "Emoji icons",
+    "纯 ASCII（老终端安全）": "ASCII only (legacy safe)",
+    "轻盈细线（默认）": "Airy hairline (default)",
+    "圆角卡片": "Rounded bubble",
+    "经典粗条": "Classic thick bar",
+    "轻盈宽松": "Airy",
+    "均衡标准": "Balanced",
+    "紧凑信息密": "Compact",
+    "自动适配终端": "Auto-detect terminal",
+    "真彩 TrueColor": "TrueColor (24-bit)",
+    "16色 ANSI 高对比": "16-color ANSI",
+    "活泼跳动": "Lively",
+    "柔和微动": "Subtle",
+    "关闭动效": "Off",
+}
+
+
 def format_option_label(choices: list[tuple[str, str]], value: str) -> str:
     mapping = dict(choices)
-    return mapping.get(value, value)
+    zh = mapping.get(value, value)
+    return tr(zh, _OPTION_LABELS_EN.get(zh, zh))
 
 
 def format_accent_label(accent: str) -> str:
     for key, label, hx in ACCENT_SWATCHES:
         if accent == key:
-            return f"{label} ({hx})" if hx else label
-    return f"自定义 ({accent})"
+            loc = tr(label, _OPTION_LABELS_EN.get(label, label))
+            return f"{loc} ({hx})" if hx else loc
+    return tr(f"自定义 ({accent})", f"Custom ({accent})")
 
 
 def build_preview_panel(config: AppearanceConfig) -> Panel:
@@ -863,10 +934,10 @@ def build_preview_panel(config: AppearanceConfig) -> Panel:
         sel_style = f"bold {pal.badge_fg} on {pal.primary}"
     else:
         sel_style = f"bold {pal.select_fg} on {pal.select_bg}"
-    head.append(f" {glyphs.pointer} 当前选中 ", style=sel_style)
-    head.append(f"  {glyphs.idle} 待机", style=pal.muted)
+    head.append(tr(f" {glyphs.pointer} 当前选中 ", f" {glyphs.pointer} Selected "), style=sel_style)
+    head.append(tr(f"  {glyphs.idle} 待机", f"  {glyphs.idle} Idle"), style=pal.muted)
     if config.bg_mode != "solid" and not pal.ansi_safe:
-        head.append("  · 透明底", style=pal.muted)
+        head.append(tr("  · 透明底", "  · Transparent"), style=pal.muted)
 
     # Compact 1-line simulated chat snippet
     chat = Text()
@@ -876,8 +947,8 @@ def build_preview_panel(config: AppearanceConfig) -> Panel:
         chat.append("╭ ", style=pal.primary)
     else:
         chat.append(glyphs.user_bar, style=pal.primary)
-    chat.append(f"{glyphs.user} 你 ", style=f"bold {pal.silver}")
-    chat.append("轻盈圆角   ", style=pal.paper)
+    chat.append(tr(f"{glyphs.user} 你 ", f"{glyphs.user} You "), style=f"bold {pal.silver}")
+    chat.append(tr("轻盈圆角   ", "Airy rounded   "), style=pal.paper)
     ai_color = pal.agent_fallbacks[0] if pal.agent_fallbacks else pal.gold
     chat.append(f"{glyphs.ai} Claude ", style=f"bold {ai_color}")
     chat.append(format_option_label(BORDER_STYLES, config.border_style), style=f"bold {pal.primary}")
@@ -894,7 +965,7 @@ def build_preview_panel(config: AppearanceConfig) -> Panel:
         )
     return Panel(
         Group(head, chat),
-        title=Text(f" 预览 · {spec.label} ", style=f"bold {pal.primary}"),
+        title=Text(tr(f" 预览 · {spec.label} ", f" Preview · {spec.label} "), style=f"bold {pal.primary}"),
         title_align="left",
         box=rich_box_for_border(config.border_style),
         border_style=border_color,

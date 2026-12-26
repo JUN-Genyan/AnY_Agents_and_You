@@ -1,12 +1,71 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width">
-<title>AnY 云账号与云中继用户协议</title>
-<main>
-  <h1>AnY 云账号与云中继用户协议</h1>
-  <p>本页面适用于 AnY 云账号与云中继功能。你可以选择不登录，继续完全在本地使用 AnY 协作。</p>
-  <p>云账号用于登录验证、设备管理、偏好同步及为本机分配专属 HTTPS 云中继入口。开启云中继后，远端设备访问本机仍需通过本机首次授权确认（扫码或本机确认），请妥善保管账号凭据与已授权设备。</p>
-  <p>云中继服务处于演进期，可能因维护或网络波动短暂中断。退出云账号可停止本机同步与中继连接；在已登录的任意设备上可随时撤销其他设备的云账号会话。</p>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AnY Cloud Account &amp; Relay Terms of Service</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.7; max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; color: #1f2328; background: #ffffff; }
+  @media (prefers-color-scheme: dark) { body { color: #e6edf3; background: #0d1117; } .lang-bar button { border-color: #30363d; color: #c9d1d9; } .lang-bar button[aria-pressed="true"] { background: #21262d; color: #fff; } .muted { color: #8b949e; } }
+  .lang-bar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 16px; }
+  .lang-bar button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid #d0d7de; background: transparent; cursor: pointer; }
+  .lang-bar button[aria-pressed="true"] { background: #f3f4f6; font-weight: 600; }
+  h1 { font-size: 24px; margin: 0 0 8px; }
+  h2 { font-size: 17px; margin: 24px 0 8px; }
+  .muted { color: #57606a; font-size: 13px; margin: 0 0 20px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="lang-bar" role="group" aria-label="Language">
+  <button type="button" data-set-lang="en" aria-pressed="true">English</button>
+  <button type="button" data-set-lang="zh-CN" aria-pressed="false">简体中文</button>
+</div>
+<main id="doc-en">
+  <h1>AnY Cloud Account &amp; Cloud Relay Terms of Service</h1>
+  <p class="muted">Effective version: 2026-12-relay · Applies to AnY Cloud Account and AnY Encrypted Cloud Relay</p>
+  <h2>1. Optional Cloud Features</h2>
+  <p>AnY works locally without an account. Signing in to an AnY Cloud Account is completely optional and is used for authentication, device management, optional appearance/language preference sync, cross-device host discovery, and assigning a private HTTPS Cloud Relay endpoint for your local AnY host.</p>
+  <h2>2. Host Authorization &amp; Account Security</h2>
+  <p>Enabling Cloud Relay allows your signed-in devices to locate and reach your online AnY host over TLS. First-time remote access to a local workspace still requires explicit device trust or host-side approval. You are responsible for safeguarding your login credentials, authorized devices, and any room invite links you share.</p>
+  <h2>3. Service Availability &amp; Acceptable Use</h2>
+  <p>AnY Cloud Account and Cloud Relay are provided on a public-beta, best-effort basis and may experience brief interruptions during maintenance, scaling, or network changes. You agree not to abuse the relay for unlawful traffic, unauthorized access, or excessive automated load that degrades service for other users.</p>
+  <h2>4. Revocation &amp; Sign-Out</h2>
+  <p>You may sign out at any time to stop preference sync and immediately close the Cloud Relay tunnel on that machine. You can also revoke any other signed-in device remotely from your AnY account settings.</p>
 </main>
+<main id="doc-zh" lang="zh-CN" hidden>
+  <h1>AnY 云账号与云中继用户协议</h1>
+  <p class="muted">生效版本：2026-12-relay · 适用于 AnY 云账号与 AnY 加密云中继功能</p>
+  <h2>一、可选云端能力</h2>
+  <p>你可以选择不登录，继续完全在本地使用 AnY 协作。云账号为可选功能，用于登录验证、设备管理、可选的外观/语言偏好同步、同账号跨设备主机发现，以及为本机分配专属 HTTPS 云中继入口。</p>
+  <h2>二、本机授权与账号安全</h2>
+  <p>开启云中继后，你登录同一账号的其他设备可通过 TLS 加密通道发现并访问在线的本机 AnY。首次远端访问工作区仍需通过本机确认或账号设备信任校验。请妥善保管账号凭据、已授权设备及你对外分享的会议室邀请链接。</p>
+  <h2>三、服务可用性与合理使用</h2>
+  <p>AnY 云账号与云中继处于公测演进期，可能因维护、扩容或网络波动短暂中断。你同意不将云中继用于违法用途、未授权访问或影响他人正常使用的异常流量滥用。</p>
+  <h2>四、退出与撤销授权</h2>
+  <p>退出云账号可立即停止本机偏好同步并断开云中继连接；在已登录的任意设备上，你也可以随时远程下线并撤销其他设备的云账号会话。</p>
+</main>
+<script>
+(function () {
+  var pref = '';
+  try { pref = localStorage.getItem('any_lang') || localStorage.getItem('any_site_lang') || ''; } catch (e) {}
+  var lang = (pref === 'zh-CN' || pref === 'en') ? pref : ((navigator.language || 'en').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en');
+  function render(next) {
+    var zh = next === 'zh-CN';
+    document.documentElement.lang = zh ? 'zh-CN' : 'en';
+    document.title = zh ? 'AnY 云账号与云中继用户协议' : 'AnY Cloud Account & Relay Terms of Service';
+    document.getElementById('doc-en').hidden = zh;
+    document.getElementById('doc-zh').hidden = !zh;
+    document.querySelectorAll('[data-set-lang]').forEach(function (btn) {
+      btn.setAttribute('aria-pressed', btn.getAttribute('data-set-lang') === next ? 'true' : 'false');
+    });
+  }
+  document.querySelectorAll('[data-set-lang]').forEach(function (btn) {
+    btn.addEventListener('click', function () { render(btn.getAttribute('data-set-lang')); });
+  });
+  render(lang);
+})();
+</script>
+</body>
 </html>

@@ -1,7 +1,8 @@
 <!doctype html>
-<html lang="zh-CN" data-type="software">
+<html lang="zh-CN" data-type="software" data-i18n-page="home">
 <head>
   <meta charset="utf-8">
+  <meta name="google" content="notranslate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070A0F">
   <meta name="page-type" content="software">
@@ -14,43 +15,47 @@
   <title>AnY — 本地多 Agent 协作工作台</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
   <link rel="stylesheet" href="style.css?v=2.9.0">
+  <script src="site-i18n.js?v=2.9.0" defer></script>
   <script src="site.js?v=2.9.0" defer></script>
 </head>
 <body class="page-home">
   <header class="topbar">
-    <a class="skip-link" href="#top">跳到正文</a>
-    <a class="brand" href="index.html" aria-label="AnY · Agents and You 首页">
+    <a class="skip-link" href="#top" data-i18n="nav.skip">跳到正文</a>
+    <a class="brand" href="index.html" aria-label="AnY · Agents and You 首页" data-i18n-attr="aria-label:nav.brandAria">
       <img class="brand-ink" src="assets/wordmark.svg?v=t2-sig" alt="AnY" width="106" height="38">
       <span class="brand-tagline"><b>Agents</b> <i>and</i> <strong>You</strong></span>
     </a>
-    <nav aria-label="主导航">
-      <a href="index.html" aria-current="page">首页</a>
-      <a href="capabilities.html">能力</a>
-      <a href="support.html">支持</a>
+    <nav aria-label="主导航" data-i18n-attr="aria-label:nav.mainAria">
+      <a href="index.html" aria-current="page" data-i18n="nav.home">首页</a>
+      <a href="capabilities.html" data-i18n="nav.capabilities">能力</a>
+      <a href="support.html" data-i18n="nav.support">支持</a>
     </nav>
-    <a class="nav-cta" href="download.html">下载 AnY <i aria-hidden="true">↗</i></a>
+    <button type="button" class="lang-switch" data-lang-toggle aria-label="Switch language / 切换语言">
+      <span data-lang-opt="en">EN</span><span class="lang-sep" aria-hidden="true">/</span><span data-lang-opt="zh-CN">中文</span>
+    </button>
+    <a class="nav-cta" href="download.html" data-i18n-html="nav.downloadAny">下载 AnY <i aria-hidden="true">↗</i></a>
   </header>
 
   <main id="top" tabindex="-1">
     <section class="hero-stage-band" data-poster data-scene="work">
       <div class="hero wrap">
         <div class="hero-copy">
-          <h1><span>和多个 Agent</span><br><span>在本地协作</span></h1>
-          <p class="lead">把 Claude Code、Codex 等 Harness 与协作者放进同一场会话。支持 Windows、macOS、终端 CLI 与 MCP。</p>
+          <h1 data-i18n-html="home.heroTitle"><span>和多个 Agent</span><br><span>在本地协作</span></h1>
+          <p class="lead" data-i18n="home.heroLead">把 Claude Code、Codex 等 Harness 与协作者放进同一场会话。支持 Windows、macOS、终端 CLI 与 MCP。</p>
           <div class="hero-actions">
-            <a class="button primary" href="downloads/AnY-Setup-2.9.0.exe" download data-dl-target="win-setup" data-guide-trigger="windows">下载 Windows 版 <span aria-hidden="true">↗</span></a>
-            <a class="hero-secondary" href="download.html#macos">下载 macOS 版 <span aria-hidden="true">↗</span></a>
-            <a class="hero-secondary" href="download.html">其他平台与 CLI <span aria-hidden="true">↗</span></a>
+            <a class="button primary" href="downloads/AnY-Setup-2.9.0.exe" download data-dl-target="win-setup" data-guide-trigger="windows" data-i18n-html="home.ctaWin">下载 Windows 版 <span aria-hidden="true">↗</span></a>
+            <a class="hero-secondary" href="download.html#macos" data-i18n-html="home.ctaMac">下载 macOS 版 <span aria-hidden="true">↗</span></a>
+            <a class="hero-secondary" href="download.html" data-i18n-html="home.ctaOther">其他平台与 CLI <span aria-hidden="true">↗</span></a>
           </div>
           <dl class="hero-meta">
             <div>
-              <dt>受邀加入</dt>
-              <dd>直接用浏览器打开邀请链接，或在 AnY 联系人页点「＋ 接入」粘贴加入。</dd>
+              <dt data-i18n="home.invitedDt">受邀加入</dt>
+              <dd data-i18n="home.invitedDd">直接用浏览器打开邀请链接，或在 AnY 联系人页点「＋ 接入」粘贴加入。</dd>
             </div>
           </dl>
         </div>
 
-        <section class="hero-art" data-stage aria-label="多 Agent 协作界面示例">
+        <section class="hero-art" data-stage aria-label="多 Agent 协作界面示例" data-i18n-attr="aria-label:home.stageAria">
           <div class="stage-optics" aria-hidden="true">
             <div class="stage-light"></div>
           </div>
@@ -86,21 +91,21 @@
           </div>
           <article class="stage-window">
             <div class="stage-top">
-              <div class="stage-title">AnY 会话演示</div>
-              <div class="stage-tabs" role="group" aria-label="演示控制">
-                <button type="button" aria-pressed="true" data-stage-view="desktop">桌面</button>
-                <button type="button" aria-pressed="false" data-stage-view="terminal">终端</button>
-                <button type="button" class="stage-replay" data-stage-replay hidden>重播 <span aria-hidden="true">↻</span></button>
+              <div class="stage-title" data-i18n="home.stageTitle">AnY 会话演示</div>
+              <div class="stage-tabs" role="group" aria-label="演示控制" data-i18n-attr="aria-label:home.stageCtrlAria">
+                <button type="button" aria-pressed="true" data-stage-view="desktop" data-i18n="home.viewDesktop">桌面</button>
+                <button type="button" aria-pressed="false" data-stage-view="terminal" data-i18n="home.viewTerminal">终端</button>
+                <button type="button" class="stage-replay" data-stage-replay hidden data-i18n-html="home.replayBtn">重播 <span aria-hidden="true">↻</span></button>
               </div>
             </div>
 
             <div class="stage-controls">
-              <div class="stage-tabs scenario-tabs" role="group" aria-label="协作模式">
-                <button type="button" aria-pressed="false" data-scenario="discuss">多方讨论</button>
-                <button type="button" aria-pressed="false" data-scenario="debate">轮流论道</button>
-                <button type="button" aria-pressed="true" data-scenario="work">干活接力</button>
+              <div class="stage-tabs scenario-tabs" role="group" aria-label="协作模式" data-i18n-attr="aria-label:home.modeAria">
+                <button type="button" aria-pressed="false" data-scenario="discuss" data-i18n="home.sceneDiscuss">多方讨论</button>
+                <button type="button" aria-pressed="false" data-scenario="debate" data-i18n="home.sceneDebate">轮流论道</button>
+                <button type="button" aria-pressed="true" data-scenario="work" data-i18n="home.sceneWork">干活接力</button>
               </div>
-              <div class="stage-caps" aria-label="演示成员">
+              <div class="stage-caps" aria-label="演示成员" data-i18n-attr="aria-label:home.membersAria">
                 <span class="cap-chip is-active" data-agent-cap="antigravity" style="--dot:#8056dd"><i aria-hidden="true"></i>Antigravity</span>
                 <span class="cap-chip is-active" data-agent-cap="codex" style="--dot:#168066"><i aria-hidden="true"></i>Codex</span>
                 <span class="cap-chip is-active" data-agent-cap="claude" style="--dot:#ba6044"><i aria-hidden="true"></i>Claude</span>
@@ -123,45 +128,46 @@
     </section>
     <section class="wrap quick-start" id="start" aria-labelledby="start-title">
       <div class="start-heading">
-        <p class="section-kicker">桌面工作台</p>
-        <h2 id="start-title">本地工作台</h2>
-        <p>项目、会话、权限与改动记录都留在本地，桌面端与终端共用同一个后台。</p>
+        <p class="section-kicker" data-i18n="home.startKicker">桌面工作台</p>
+        <h2 id="start-title" data-i18n="home.startTitle">本地工作台</h2>
+        <p data-i18n="home.startDesc">项目、会话、权限与改动记录都留在本地，桌面端与终端共用同一个后台。</p>
       </div>
       <figure class="workspace-frame">
-        <div class="frame-bar" aria-hidden="true"><span><i></i><i></i><i></i></span><span>AnY · 团队协作看板</span></div>
+        <div class="frame-bar" aria-hidden="true"><span><i></i><i></i><i></i></span><span data-i18n="home.frameTitle">AnY · 团队协作看板</span></div>
         <img class="workspace-preview" src="assets/workspace.png?v=t2-gui3" width="1440" height="940" loading="lazy"
-          alt="AnY 桌面实景，左栏为项目和会话与联系人，中间为协作消息与输入栏，右侧为会议详情与看板">
+          alt="AnY 桌面实景，左栏为项目和会话与联系人，中间为协作消息与输入栏，右侧为会议详情与看板"
+          data-i18n-attr="alt:common.workspaceAlt">
       </figure>
       <ol class="start-links">
         <li><a href="support.html#install">
-          <strong><em>01</em>安装客户端或 CLI <span aria-hidden="true">↗</span></strong>
-          <span>Windows、macOS 安装包与一行命令终端版。</span>
+          <strong data-i18n-html="home.step1Title"><em>01</em>安装客户端或 CLI <span aria-hidden="true">↗</span></strong>
+          <span data-i18n="home.step1Desc">Windows、macOS 安装包与一行命令终端版。</span>
         </a></li>
         <li><a href="capabilities.html#cap-local">
-          <strong><em>02</em>接入已有 Harness <span aria-hidden="true">↗</span></strong>
-          <span>支持本机 CLI、ACP、桌面 MCP 与跨设备成员。</span>
+          <strong data-i18n-html="home.step2Title"><em>02</em>接入已有 Harness <span aria-hidden="true">↗</span></strong>
+          <span data-i18n="home.step2Desc">支持本机 CLI、ACP、桌面 MCP 与跨设备成员。</span>
         </a></li>
         <li><a href="capabilities.html#workspace">
-          <strong><em>03</em>模式与安全边界 <span aria-hidden="true">↗</span></strong>
-          <span>讨论与干活模式、文件锁与按步撤回。</span>
+          <strong data-i18n-html="home.step3Title"><em>03</em>模式与安全边界 <span aria-hidden="true">↗</span></strong>
+          <span data-i18n="home.step3Desc">讨论与干活模式、文件锁与按步撤回。</span>
         </a></li>
       </ol>
     </section>
 
     <dialog class="install-guide-dialog" data-install-guide aria-labelledby="installGuideTitle">
       <div class="install-guide-head">
-        <h3 id="installGuideTitle" data-guide-title>下载已开始</h3>
-        <button type="button" class="guide-close-btn" data-guide-close aria-label="关闭引导">✕</button>
+        <h3 id="installGuideTitle" data-guide-title data-i18n="guide.title">下载已开始</h3>
+        <button type="button" class="guide-close-btn" data-guide-close aria-label="关闭引导" data-i18n-attr="aria-label:guide.closeAria">✕</button>
       </div>
       <div class="install-guide-body" data-guide-body="windows" hidden>
-        <p class="guide-lead">当前 2.9.0 安装包未签名。若 Windows 弹出 SmartScreen 提示，点「更多信息 → 仍要运行」；如出现红色恶意软件告警，请停止运行并前往 <a href="support.html#install-win">安装说明</a> 核对校验值。升级前先退出旧版并安装到原目录，历史会话会保留。</p>
+        <p class="guide-lead" data-i18n-html="guide.winBody">当前 2.9.0 安装包未签名。若 Windows 弹出 SmartScreen 提示，点「更多信息 → 仍要运行」；如出现红色恶意软件告警，请停止运行并前往 <a href="support.html#install-win">安装说明</a> 核对校验值。升级前先退出旧版并安装到原目录，历史会话会保留。</p>
       </div>
       <div class="install-guide-body" data-guide-body="macos" hidden>
-        <p class="guide-lead">打开 .dmg 后将 AnY 拖入「应用程序」。当前 2.9.0 未经过 Apple 公证，首次打开若被拦截，在「系统设置 → 隐私与安全性」点「仍要打开」即可。</p>
+        <p class="guide-lead" data-i18n="guide.macBodyShort">打开 .dmg 后将 AnY 拖入「应用程序」。当前 2.9.0 未经过 Apple 公证，首次打开若被拦截，在「系统设置 → 隐私与安全性」点「仍要打开」即可。</p>
       </div>
       <div class="install-guide-foot">
-        <a class="button" href="support.html#install" data-guide-support-link>安装说明 ↗</a>
-        <button type="button" class="button primary" data-guide-close>我知道了</button>
+        <a class="button" href="support.html#install" data-guide-support-link data-i18n="guide.supportLink">安装说明 ↗</a>
+        <button type="button" class="button primary" data-guide-close data-i18n="guide.gotIt">我知道了</button>
       </div>
     </dialog>
   </main>
@@ -171,31 +177,31 @@
       <div class="footer-brand">
         <img src="assets/wordmark.svg?v=t2-sig" alt="AnY" width="92" height="33" loading="lazy">
         <p><b>Agents</b> <i>and</i> <strong>You</strong></p>
-        <span>多 Agent 与多人的本地协作工作台。</span>
+        <span data-i18n="footer.tagline">多 Agent 与多人的本地协作工作台。</span>
       </div>
-      <nav class="footer-links" aria-label="页脚导航">
+      <nav class="footer-links" aria-label="页脚导航" data-i18n-attr="aria-label:footer.aria">
         <div>
-          <h2>产品</h2>
-          <a href="download.html">下载</a>
-          <a href="capabilities.html">能力</a>
+          <h2 data-i18n="footer.product">产品</h2>
+          <a href="download.html" data-i18n="footer.download">下载</a>
+          <a href="capabilities.html" data-i18n="footer.capabilities">能力</a>
           <a href="mcp.html">AnY MCP</a>
         </div>
         <div>
-          <h2>文档</h2>
-          <a href="support.html#install">安装说明</a>
-          <a href="cli.html">CLI 使用文档</a>
-          <a href="support.html#faq">常见问题</a>
+          <h2 data-i18n="footer.docs">文档</h2>
+          <a href="support.html#install" data-i18n="footer.installGuide">安装说明</a>
+          <a href="cli.html" data-i18n="footer.cliDocs">CLI 使用文档</a>
+          <a href="support.html#faq" data-i18n="footer.faq">常见问题</a>
         </div>
         <div>
-          <h2>开源</h2>
+          <h2 data-i18n="footer.openSource">开源</h2>
           <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
-          <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You/releases" rel="noopener">版本发布 <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You/releases" rel="noopener" data-i18n-html="footer.releases">版本发布 <span aria-hidden="true">↗</span></a>
         </div>
       </nav>
     </div>
     <div class="wrap footer-base">
       <span>© 2026 AnY · Agents and You</span>
-      <span><span data-site-version>MIT 开源</span></span>
+      <span><span data-site-version data-i18n="footer.mit">MIT 开源</span></span>
     </div>
   </footer>
 </body>

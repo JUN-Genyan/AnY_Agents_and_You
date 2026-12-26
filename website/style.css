@@ -94,6 +94,32 @@ pre code { padding: 0; background: none; color: inherit; }
 .topbar nav a:hover, .topbar nav a[aria-current] { color: var(--ink); }
 .topbar nav a { position: relative; }
 .topbar nav a[aria-current]::after { content: ""; position: absolute; inset: auto 50% 6px; width: 16px; height: 2px; margin-inline-end: -8px; border-radius: 2px; background: linear-gradient(90deg, var(--focus), var(--ai-edge)); }
+.lang-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid rgba(183, 208, 220, 0.24);
+  border-radius: 6px;
+  background: rgba(16, 24, 33, 0.72);
+  color: var(--muted);
+  font: 600 12px/1 var(--mono);
+  letter-spacing: .04em;
+  white-space: nowrap;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.lang-switch:hover {
+  border-color: var(--focus);
+  color: var(--ink);
+  background: rgba(21, 29, 39, 0.92);
+}
+.lang-switch [data-lang-opt].is-active {
+  color: var(--ai);
+}
+.lang-switch .lang-sep {
+  opacity: .45;
+}
 .nav-cta, .button, .dl-primary-btn, .copy-command {
   display: inline-flex;
   align-items: center;
@@ -172,7 +198,7 @@ pre code { padding: 0; background: none; color: inherit; }
   background: linear-gradient(180deg, #f0f5fa 0%, #d0e1ed 55%, #b7cbda 100%);
 }
 .hero-meta { display: grid; gap: 7px; margin: 34px 0 0; padding-top: 18px; border-top: 1px solid rgba(183, 208, 220, 0.14); max-width: 31em; }
-.hero-meta div { display: grid; grid-template-columns: 4.2em minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.hero-meta div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px; align-items: baseline; }
 .hero-meta dt { color: var(--ai-edge); font: 600 11px/1.6 var(--mono); letter-spacing: .08em; }
 .hero-meta dd { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .hero-secondary { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; text-decoration: underline; text-underline-offset: 5px; }
@@ -685,6 +711,7 @@ html:not(.has-js) .stage-tabs { display: none; }
   .brand-tagline { padding-inline-start: 0; border-inline-start: 0; font-size: 8px; letter-spacing: .09em; gap: 3px; }
   .brand-tagline i { font-size: 9px; }
   .topbar nav { gap: 9px; font-size: 13px; }
+  .lang-switch { min-height: 32px; padding: 4px 7px; font-size: 11px; gap: 3px; }
   .nav-cta { gap: 4px; padding: 5px 10px; font-size: 13px; }
   .hero { min-height: 0; padding-block: 38px 32px; }
   .hero h1 { margin-bottom: 15px; }

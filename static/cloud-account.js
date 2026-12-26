@@ -1,35 +1,42 @@
 /* Optional account and preference synchronization. Cloud credentials stay in the local backend. */
 (() => {
+  const tr = (zh, en) => (typeof window !== 'undefined' && typeof window.anyTr === 'function' ? window.anyTr(zh, en) : zh);
   const fields = ['theme', 'language'];
-  const labels = { theme: '外观主题', language: '界面语言' };
+  const fieldLabel = key => ({
+    theme: tr('外观主题', 'Appearance'),
+    language: tr('界面语言', 'Language'),
+  }[key] || key);
   const oauthLabels = { google: 'Google', azure: 'Microsoft', github: 'GitHub' };
   const oauthIcons = {
     google: '<svg class="cloud-oauth-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.29v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.29 14.29A7.2 7.2 0 0 1 4.91 12c0-.79.14-1.56.38-2.29V6.61H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.39l4-3.1z"/><path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.61l4 3.1C6.23 6.87 8.88 4.76 12 4.76z"/></svg>',
     azure: '<svg class="cloud-oauth-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="9.5" height="9.5" fill="#F25022"/><rect x="12.5" y="2" width="9.5" height="9.5" fill="#7FBA00"/><rect x="2" y="12.5" width="9.5" height="9.5" fill="#00A4EF"/><rect x="12.5" y="12.5" width="9.5" height="9.5" fill="#FFB900"/></svg>',
     github: '<svg class="cloud-oauth-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.02 11.02 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.42.36.79 1.07.79 2.16v3.2c0 .31.21.68.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg>',
   };
-  const messages = {
-    device_limit: '登录设备已达上限。请在已登录的设备上移除一台，再试一次。',
-    invalid_code: '验证码有误或已过期，请核对后再试。',
-    phone_taken: '这个手机号已绑定到其他测试账号。',
-    sms_wait: '验证码已发送，请等待 60 秒后重试。',
-    sms_failed: '测试短信暂时未能发送。',
-    email_failed: '邮件暂时未能发送，请核对邮箱地址后重试。',
-    auth_wait: '尝试次数过多，请稍后重试。',
-    already_signed_in: '此设备已登录云账号。',
-    browser_unavailable: '无法打开系统浏览器，请检查默认浏览器设置后重试。',
-    oauth_cancelled: '已取消浏览器授权。',
-    oauth_expired: '本次授权已过期，请重新发起登录。',
-    oauth_failed: '浏览器授权失败，请重新发起登录。',
-    invalid_callback: '无法验证浏览器授权结果，请重新发起登录。',
-    channel_unavailable: '该登录通道暂未开放。',
-    pair_account_unsupported: '请使用 Google、Microsoft、GitHub 或邮箱登录后，再添加设备。',
-    reauth_required: '请先获取账号邮箱验证码。',
-    reauth_unavailable: '此账号暂时无法通过邮箱验证，未下线设备。',
-    device_unavailable: '目标设备已下线，或已不在设备列表中。',
-    invalid_request: '请核对填写的内容。',
-    cloud_unavailable: '暂时无法连接云服务，稍后会重试。',
-  };
+  function errMsg(code) {
+    const map = {
+      device_limit: tr('登录设备已达上限。请在已登录的设备上移除一台，再试一次。', 'Signed-in device limit reached. Sign out a device first, then try again.'),
+      invalid_code: tr('验证码有误或已过期，请核对后再试。', 'Verification code is invalid or expired. Please check and try again.'),
+      phone_taken: tr('这个手机号已绑定到其他测试账号。', 'This phone number is already linked to another test account.'),
+      sms_wait: tr('验证码已发送，请等待 60 秒后重试。', 'Code sent. Please wait 60 seconds before requesting another.'),
+      sms_failed: tr('测试短信暂时未能发送。', 'Unable to send test SMS right now.'),
+      email_failed: tr('邮件暂时未能发送，请核对邮箱地址后重试。', 'Unable to send email right now. Check the address and try again.'),
+      auth_wait: tr('尝试次数过多，请稍后重试。', 'Too many attempts. Please try again shortly.'),
+      already_signed_in: tr('此设备已登录云账号。', 'This device is already signed in.'),
+      browser_unavailable: tr('无法打开系统浏览器，请检查默认浏览器设置后重试。', 'Unable to open your system browser. Check your default browser settings and try again.'),
+      oauth_cancelled: tr('已取消浏览器授权。', 'Browser sign-in cancelled.'),
+      oauth_expired: tr('本次授权已过期，请重新发起登录。', 'Sign-in session expired. Please try again.'),
+      oauth_failed: tr('浏览器授权失败，请重新发起登录。', 'Browser sign-in failed. Please try again.'),
+      invalid_callback: tr('无法验证浏览器授权结果，请重新发起登录。', 'Could not verify browser authorization. Please try again.'),
+      channel_unavailable: tr('该登录通道暂未开放。', 'This sign-in method is currently unavailable.'),
+      pair_account_unsupported: tr('请使用 Google、Microsoft、GitHub 或邮箱登录后，再添加设备。', 'Sign in with Google, Microsoft, GitHub, or email before adding devices.'),
+      reauth_required: tr('请先获取账号邮箱验证码。', 'Request an email verification code first.'),
+      reauth_unavailable: tr('此账号暂时无法通过邮箱验证，未下线设备。', 'Email verification is unavailable for this account; device was not signed out.'),
+      device_unavailable: tr('目标设备已下线，或已不在设备列表中。', 'Target device is already signed out or no longer listed.'),
+      invalid_request: tr('请核对填写的内容。', 'Please check your input.'),
+      cloud_unavailable: tr('暂时无法连接云服务，稍后会重试。', 'Cloud service temporarily unreachable. Will retry shortly.'),
+    };
+    return map[code] || '';
+  }
   let pane, hooks, caps, session, socket, socketKey, heartbeat, topicRef = 0;
   let qrTimer, qrGeneration = 0, syncTimer, syncRunning = false;
   const codeUntil = { sms: 0, email: 0 };
@@ -78,10 +85,10 @@
   }
 
   function accountDisplayLabel() {
-    if (!session) return '本机用户';
+    if (!session) return tr('本机用户', 'Local User');
     const raw = session.display_name || session.email || session.name || session.phone || session.account_label || '';
     const cleaned = String(raw).trim();
-    return cleaned || 'AnY 账号';
+    return cleaned || tr('AnY 账号', 'AnY Account');
   }
 
   function accountSecondaryEmail() {
@@ -118,28 +125,31 @@
     if (navLogin) navLogin.hidden = !enabled || active;
     const entry = document.getElementById('openCloudAccountBtn');
     if (entry) entry.hidden = !enabled && !active;
+    const label = accountDisplayLabel();
+    const secondary = accountSecondaryEmail();
+    const avatarEl = document.getElementById('accountAvatar');
+    if (avatarEl && !active) {
+      avatarEl.textContent = tr('本', 'L');
+    }
     if (!enabled && !active) {
       notifyStatusChange();
       return;
     }
-    const label = accountDisplayLabel();
-    const secondary = accountSecondaryEmail();
     if (entry) {
       const labelSpan = typeof entry.querySelector === 'function' ? entry.querySelector('.account-menu-label') : null;
-      const entryText = active ? '账号与同步' : '登录 AnY 账号';
+      const entryText = active ? tr('账号与同步', 'Account & Sync') : tr('登录 AnY 账号', 'Sign in to AnY');
       if (labelSpan) labelSpan.textContent = entryText;
       else entry.textContent = entryText;
     }
     const nameEl = document.getElementById('accountName');
-    const avatarEl = document.getElementById('accountAvatar');
     if (nameEl) {
       nameEl.textContent = label;
       nameEl.title = active
-        ? ('当前云账号：' + label + (secondary ? ' (' + secondary + ')' : ''))
-        : '未登录云账号（本地协作模式）';
+        ? (tr('当前云账号：', 'Signed in as: ') + label + (secondary ? ' (' + secondary + ')' : ''))
+        : tr('未登录云账号（本地协作模式）', 'Not signed in (local mode)');
     }
     if (avatarEl) {
-      avatarEl.textContent = active ? (label.slice(0, 1).toUpperCase() || 'A') : '本';
+      avatarEl.textContent = active ? (label.slice(0, 1).toUpperCase() || 'A') : tr('本', 'L');
     }
     notifyStatusChange();
   }
@@ -156,7 +166,7 @@
       result = { error: 'cloud_unavailable' };
     }
     if (result.error === 'signed_out' && (session || caps?.signed_in)) {
-      signedOut('此设备的云账号已退出，可以继续使用本地功能。');
+      signedOut(tr('此设备的云账号已退出，可以继续使用本地功能。', 'Signed out of cloud account on this device. Local features remain available.'));
     }
     return result;
   }
@@ -249,7 +259,7 @@
       const remote = await api('preferences');
       if (owner !== session?.account || local !== profile) return;
       if (remote.error) {
-        say(messages[remote.error] || '同步暂时中断。');
+        say(errMsg(remote.error) || tr('同步暂时中断。', 'Sync temporarily interrupted.'));
         scheduleSync(15000);
         return;
       }
@@ -259,7 +269,10 @@
         remote.preferences[key] !== changes[key].value);
       if (colliding.length) {
         conflict = { remote, fields: colliding };
-        say('另一台设备也修改了' + colliding.map(key => labels[key]).join('、') + '。请选择保留哪一份。');
+        say(tr(
+          '另一台设备也修改了' + colliding.map(key => fieldLabel(key)).join('、') + '。请选择保留哪一份。',
+          'Another device also changed ' + colliding.map(key => fieldLabel(key)).join(', ') + '. Choose which version to keep.'
+        ));
         if (currentView()) showSyncControls();
         return;
       }
@@ -269,7 +282,7 @@
         : remote;
       if (owner !== session?.account || local !== profile) return;
       if (result.error) {
-        if (result.error !== 'conflict') say(messages[result.error] || '同步暂时中断。');
+        if (result.error !== 'conflict') say(errMsg(result.error) || tr('同步暂时中断。', 'Sync temporarily interrupted.'));
         scheduleSync(result.error === 'conflict' ? 500 : 15000);
         return;
       }
@@ -279,7 +292,7 @@
       }
       applySnapshot(result);
       if (Object.keys(profile.pending).length) scheduleSync();
-      else if (Object.keys(changes).length) say('偏好已同步。');
+      else if (Object.keys(changes).length) say(tr('偏好已同步。', 'Preferences synced.'));
     } finally {
       syncRunning = false;
     }
@@ -296,7 +309,7 @@
   function permission() {
     const checkbox = pane.querySelector('[data-consent]');
     if (!checkbox?.checked) {
-      const msg = '请先阅读并勾选用户协议和隐私政策，再继续登录。';
+      const msg = tr('请先阅读并勾选用户协议和隐私政策，再继续登录。', 'Please read and accept the Terms of Service and Privacy Policy before signing in.');
       say(msg);
       const label = checkbox?.closest('.cloud-consent');
       if (label) {
@@ -330,10 +343,10 @@
     if (!accepted) return;
     const generation = ++qrGeneration;
     clearTimeout(qrTimer);
-    say('正在生成微信二维码…');
+    say(tr('正在生成微信二维码…', 'Generating WeChat QR code…'));
     const res = await api('qr_create', accepted);
     if (!currentView() || generation !== qrGeneration) return;
-    if (!res.attempt) return say(messages[res.error] || '二维码暂时无法生成，请刷新重试。');
+    if (!res.attempt) return say(errMsg(res.error) || tr('二维码暂时无法生成，请刷新重试。', 'Unable to generate QR code. Please refresh and try again.'));
     const qr = pane.querySelector('[data-qr]');
     const image = qr.querySelector('img');
     if (res.image?.startsWith('https://mp.weixin.qq.com/cgi-bin/showqrcode?')) {
@@ -343,17 +356,17 @@
       image.removeAttribute('src');
       image.hidden = true;
     }
-    say('请用微信扫描二维码。');
+    say(tr('请用微信扫描二维码。', 'Scan the QR code with WeChat.'));
     async function poll() {
       if (!currentView() || generation !== qrGeneration) return;
-      if (Date.now() >= Date.parse(res.expires)) return say('二维码已过期，请点击刷新。');
+      if (Date.now() >= Date.parse(res.expires)) return say(tr('二维码已过期，请点击刷新。', 'QR code expired. Click Refresh to try again.'));
       const result = await api('qr_poll', { attempt: res.attempt });
       if (generation !== qrGeneration) return;
       if (result.signed_in) return await loginComplete();
-      if (result.status === 'expired') return say('二维码已过期，请点击刷新。');
-      if (result.error && result.error !== 'cloud_unavailable') return say(messages[result.error] || '登录未完成，请刷新重试。');
-      if (result.status === 'scanned') say('已扫码，请在微信中确认登录。');
-      if (result.error) say('暂时无法获取扫码状态，正在重试。');
+      if (result.status === 'expired') return say(tr('二维码已过期，请点击刷新。', 'QR code expired. Click Refresh to try again.'));
+      if (result.error && result.error !== 'cloud_unavailable') return say(errMsg(result.error) || tr('登录未完成，请刷新重试。', 'Sign-in did not complete. Please refresh and try again.'));
+      if (result.status === 'scanned') say(tr('已扫码，请在微信中确认登录。', 'Scanned. Confirm sign-in in WeChat.'));
+      if (result.error) say(tr('暂时无法获取扫码状态，正在重试。', 'Unable to check scan status, retrying…'));
       qrTimer = setTimeout(poll, 1800);
     }
     qrTimer = setTimeout(poll, 1000);
@@ -396,7 +409,7 @@
     await protocolReturnReady;
     const attempt = oauth = { provider, timer: null, polling: false, portWarning: false, pollNow: null };
     showOAuthControls();
-    say('正在打开系统浏览器…');
+    say(tr('正在打开系统浏览器…', 'Opening system browser…'));
     const start = await api('oauth_start', {
       ...accepted,
       provider,
@@ -407,8 +420,8 @@
     attempt.portWarning = Boolean(start.port_warning);
     showOAuthControls();
     say(protocolReturnEnabled
-      ? '请在打开的浏览器中完成授权，完成后将自动返回 AnY。'
-      : '请在系统浏览器中完成授权，然后返回 AnY。');
+      ? tr('请在打开的浏览器中完成授权，完成后将自动返回 AnY。', 'Complete authorization in your browser; you will be returned to AnY automatically.')
+      : tr('请在系统浏览器中完成授权，然后返回 AnY。', 'Complete authorization in your browser, then return to AnY.'));
     async function poll() {
       if (oauth !== attempt || attempt.polling) return;
       clearTimeout(attempt.timer);
@@ -442,11 +455,11 @@
     showOAuthControls();
     if (result.signed_in) {
       await loginComplete();
-      say('已登录 AnY 云账号。');
+      say(tr('已登录 AnY 云账号。', 'Signed in to AnY Cloud.'));
     } else {
-      let msg = messages[result.error] || messages.oauth_failed;
+      let msg = errMsg(result.error) || errMsg('oauth_failed');
       if (attempt.portWarning && (result.error === 'oauth_expired' || result.error === 'oauth_failed')) {
-        msg += '（当前本机端口非默认 8765，请确认没有其他 AnY 实例占用端口）';
+        msg += tr('（当前本机端口非默认 8765，请确认没有其他 AnY 实例占用端口）', ' (Local port is not the default 8765; check if another AnY instance is using that port.)');
       }
       say(msg);
     }
@@ -466,9 +479,9 @@
           if (!ready.error) caps = ready;
         }
         await loginComplete();
-        say('已登录 AnY 云账号。');
+        say(tr('已登录 AnY 云账号。', 'Signed in to AnY Cloud.'));
       } else if (result.error) {
-        say(messages[result.error] || messages.oauth_failed);
+        say(errMsg(result.error) || errMsg('oauth_failed'));
       }
     }
   }
@@ -478,12 +491,12 @@
     const form = pane.querySelector(email ? '[data-email-form]' : '[data-sms-form]');
     form.hidden = false;
     const address = email
-      ? '<label>邮箱地址<input name="address" type="email" autocomplete="email" maxlength="254" required></label>'
-      : '<label>手机号<input name="phone" type="tel" autocomplete="tel" placeholder="+86 及手机号" required></label>';
+      ? '<label>' + escapeHtml(tr('邮箱地址', 'Email Address')) + '<input name="address" type="email" autocomplete="email" maxlength="254" required></label>'
+      : '<label>' + escapeHtml(tr('手机号', 'Phone Number')) + '<input name="phone" type="tel" autocomplete="tel" placeholder="' + escapeHtml(tr('+86 及手机号', '+1 and phone number')) + '" required></label>';
     form.innerHTML = (email ? '<fieldset class="cloud-actions" data-email-fields>' : '') + address
-      + '<label>验证码<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="' + (email ? '[0-9]{6,10}' : '[0-9]{6}') + '" maxlength="' + (email ? '10' : '6') + '"></label>'
-      + '<button type="button" data-send-code>获取验证码</button>'
-      + '<button type="submit" class="pri">' + (bind ? '绑定手机号' : '登录') + '</button>'
+      + '<label>' + escapeHtml(tr('验证码', 'Verification Code')) + '<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="' + (email ? '[0-9]{6,10}' : '[0-9]{6}') + '" maxlength="' + (email ? '10' : '6') + '"></label>'
+      + '<button type="button" data-send-code>' + escapeHtml(tr('获取验证码', 'Send Code')) + '</button>'
+      + '<button type="submit" class="pri">' + escapeHtml(bind ? tr('绑定手机号', 'Link Phone') : tr('登录', 'Sign In')) + '</button>'
       + (email ? '</fieldset>' : '');
     const send = form.querySelector('[data-send-code]');
     const submit = form.querySelector('[type="submit"]');
@@ -495,7 +508,7 @@
       if (!send.isConnected || !currentView()) return;
       const remaining = Math.max(0, Math.ceil((codeUntil[channel] - Date.now()) / 1000));
       send.disabled = busy || remaining > 0;
-      send.textContent = remaining ? remaining + ' 秒后重发' : '获取验证码';
+      send.textContent = remaining ? tr(remaining + ' 秒后重发', 'Resend in ' + remaining + 's') : tr('获取验证码', 'Send Code');
       if (remaining) timer = setTimeout(countdown, 250);
     }
     const destination = () => {
@@ -512,7 +525,7 @@
       if (result.retry_after || result.error === 'sms_wait') codeUntil[channel] = Date.now() + (result.retry_after || 60) * 1000;
       busy = submit.disabled = false;
       countdown();
-      if (form.isConnected && !oauth) say(result.ok ? '验证码已发送。' : (messages[result.error] || '发送失败。'));
+      if (form.isConnected && !oauth) say(result.ok ? tr('验证码已发送。', 'Verification code sent.') : (errMsg(result.error) || tr('发送失败。', 'Failed to send.')));
     };
     form.onsubmit = async event => {
       event.preventDefault();
@@ -520,11 +533,11 @@
       const accepted = permission();
       if (!accepted) return;
       const code = form.elements.code.value.trim();
-      if (!(email ? /^\d{6,10}$/ : /^\d{6}$/).test(code)) return say(email ? '请输入 6 至 10 位邮箱验证码。' : '请输入 6 位验证码。');
+      if (!(email ? /^\d{6,10}$/ : /^\d{6}$/).test(code)) return say(email ? tr('请输入 6 至 10 位邮箱验证码。', 'Enter the 6 to 10-digit email code.') : tr('请输入 6 位验证码。', 'Enter the 6-digit code.'));
       busy = send.disabled = submit.disabled = true;
       const result = await api(bind ? 'sms_bind' : channel + '_verify', { ...accepted, ...destination(), code });
       if (result.signed_in || result.ok) await loginComplete();
-      else if (form.isConnected && !oauth) say(messages[result.error] || '验证码校验失败。');
+      else if (form.isConnected && !oauth) say(errMsg(result.error) || tr('验证码校验失败。', 'Code verification failed.'));
       busy = submit.disabled = false;
       countdown();
     };
@@ -532,28 +545,32 @@
   }
 
   const consentOrigin = document.querySelector('meta[name="any-browser-origin"]')?.content || '';
-  const consent = '<label class="cloud-consent"><input type="checkbox" data-consent>我已阅读并同意'
-    + ' <a href="' + consentOrigin + '/static/cloud-terms.html" target="_blank" rel="noopener">用户协议</a>及'
-    + ' <a href="' + consentOrigin + '/static/cloud-privacy.html" target="_blank" rel="noopener">隐私政策</a></label>';
+  function consentHtml() {
+    return '<label class="cloud-consent"><input type="checkbox" data-consent>'
+      + tr('我已阅读并同意', 'I have read and agree to the')
+      + ' <a href="' + consentOrigin + '/static/cloud-terms.html" target="_blank" rel="noopener">' + tr('用户协议', 'Terms of Service') + '</a>'
+      + tr('及', ' and ')
+      + ' <a href="' + consentOrigin + '/static/cloud-privacy.html" target="_blank" rel="noopener">' + tr('隐私政策', 'Privacy Policy') + '</a></label>';
+  }
 
   function showSyncControls() {
     const box = currentView() && pane.querySelector('[data-sync]');
     if (!box || !profile) return;
     box.innerHTML = profile.enabled
-      ? '<button type="button" data-pause-sync>暂停同步</button>'
-      : '<button type="button" class="pri" data-enable-sync>同意同步偏好</button>';
+      ? '<button type="button" data-pause-sync>' + escapeHtml(tr('暂停同步', 'Pause Sync')) + '</button>'
+      : '<button type="button" class="pri" data-enable-sync>' + escapeHtml(tr('同意同步偏好', 'Enable Preference Sync')) + '</button>';
     if (!profile.enabled) {
       box.querySelector('button').onclick = async () => {
         const localProfile = profile;
         const remote = await api('preferences');
         if (remote.error || profile !== localProfile || !profile) {
-          if (remote.error !== 'signed_out') say(messages[remote.error] || '暂时无法读取云偏好。');
+          if (remote.error !== 'signed_out') say(errMsg(remote.error) || tr('暂时无法读取云偏好。', 'Unable to fetch cloud preferences right now.'));
           return;
         }
         profile.enabled = true;
         applySnapshot(remote);
         if (remote.version === 0) for (const key of fields) enqueue(key, hooks.read(key));
-        say(remote.version ? '已恢复云端偏好。' : '正在同步当前偏好。');
+        say(remote.version ? tr('已恢复云端偏好。', 'Cloud preferences restored.') : tr('正在同步当前偏好。', 'Syncing current preferences.'));
         showSyncControls();
       };
     } else {
@@ -562,12 +579,12 @@
         conflict = null;
         saveProfile();
         showSyncControls();
-        say('已暂停同步。');
+        say(tr('已暂停同步。', 'Sync paused.'));
       };
     }
     if (!conflict) return;
-    box.insertAdjacentHTML('beforeend', '<div class="cloud-actions"><button type="button" data-keep>保留此设备的修改</button>'
-      + '<button type="button" data-use-cloud>使用云端修改</button></div>');
+    box.insertAdjacentHTML('beforeend', '<div class="cloud-actions"><button type="button" data-keep>' + escapeHtml(tr('保留此设备的修改', 'Keep This Device\'s Changes')) + '</button>'
+      + '<button type="button" data-use-cloud>' + escapeHtml(tr('使用云端修改', 'Use Cloud Version')) + '</button></div>');
     function resolve(keep) {
       const pending = conflict;
       for (const key of pending.fields) {
@@ -576,7 +593,7 @@
       }
       conflict = null;
       saveProfile();
-      say('正在同步…');
+      say(tr('正在同步…', 'Syncing…'));
       showSyncControls();
       scheduleSync(0);
     }
@@ -590,40 +607,43 @@
 
   function paintDevices(list, available) {
     list.replaceChildren();
-    pane.querySelector('[data-device-limit]').textContent = '已登录 ' + available.devices.length + ' / ' + available.limit + ' 台设备';
+    pane.querySelector('[data-device-limit]').textContent = tr(
+      '已登录 ' + available.devices.length + ' / ' + available.limit + ' 台设备',
+      available.devices.length + ' / ' + available.limit + ' signed-in devices'
+    );
     for (const row of available.devices) {
       const item = document.createElement('li');
       const name = document.createElement('span');
-      name.textContent = row.name + (row.current ? '（当前设备）' : '');
+      name.textContent = row.name + (row.current ? tr('（当前设备）', ' (This device)') : '');
       item.append(name);
       if (row.last_seen) {
         const seen = document.createElement('small');
-        seen.textContent = '最近活跃 ' + new Date(row.last_seen).toLocaleString();
+        seen.textContent = tr('最近活跃 ', 'Last active ') + new Date(row.last_seen).toLocaleString();
         item.append(seen);
       }
       if (row.current) pane.querySelector('[data-device-name]').elements.name.value = row.name;
       else {
         const remove = document.createElement('button');
         remove.type = 'button';
-        remove.textContent = '下线';
-        remove.setAttribute('aria-label', '下线 ' + row.name);
+        remove.textContent = tr('下线', 'Sign Out');
+        remove.setAttribute('aria-label', tr('下线 ' + row.name, 'Sign out ' + row.name));
         remove.onclick = async () => {
           remove.disabled = true;
           try {
-            const ok = await window.uiConfirm('首次下线需要邮箱验证，10 分钟内可免重复验证。设备「' + row.name + '」需要重新登录云账号。', {
-              title: '下线云账号设备', confirmText: '确认下线', danger: true,
+            const ok = await window.uiConfirm(tr('首次下线需要邮箱验证，10 分钟内可免重复验证。设备「' + row.name + '」需要重新登录云账号。', 'Email verification is required the first time (valid for 10 minutes). "' + row.name + '" will need to sign in again.'), {
+              title: tr('下线云账号设备', 'Sign Out Device'), confirmText: tr('确认下线', 'Sign Out'), danger: true,
             });
             if (!ok) return;
             const sent = await api('revoke_prepare', { id: row.id });
-            if (!sent.ok) return say(messages[sent.error] || '暂时无法发送验证邮件。');
-            const code = sent.verified ? '' : await window.uiPrompt('请输入账号邮箱中的验证码。', {
-              title: '验证并下线「' + row.name + '」', confirmText: '验证并下线',
+            if (!sent.ok) return say(errMsg(sent.error) || tr('暂时无法发送验证邮件。', 'Unable to send verification email.'));
+            const code = sent.verified ? '' : await window.uiPrompt(tr('请输入账号邮箱中的验证码。', 'Enter the verification code sent to your account email.'), {
+              title: tr('验证并下线「' + row.name + '」', 'Verify & Sign Out "' + row.name + '"'), confirmText: tr('验证并下线', 'Verify & Sign Out'),
             });
             if (typeof code !== 'string') return;
             const result = await api('revoke', { id: row.id, code: code.trim() });
-            if (!result.ok) return say(messages[result.error] || '下线失败。');
+            if (!result.ok) return say(errMsg(result.error) || tr('下线失败。', 'Failed to sign out device.'));
             await showDevices(true);
-            say('设备已下线。');
+            say(tr('设备已下线。', 'Device signed out.'));
           } finally {
             remove.disabled = false;
           }
@@ -644,7 +664,7 @@
     const available = await api('devices');
     if (!list.isConnected || !currentView()) return;
     if (!Array.isArray(available.devices)) {
-      if (available.error !== 'signed_out') say(messages[available.error] || '无法读取登录设备。');
+      if (available.error !== 'signed_out') say(errMsg(available.error) || tr('无法读取登录设备。', 'Unable to load signed-in devices.'));
       return;
     }
     devicesCache = available;
@@ -665,35 +685,35 @@
       const result = await api('pair_create');
       if (!button.isConnected) return;
       button.disabled = false;
-      if (!result.url) return say(messages[result.error] || '暂时无法生成设备配对码。');
+      if (!result.url) return say(errMsg(result.error) || tr('暂时无法生成设备配对码。', 'Unable to generate pairing code right now.'));
       const instructions = document.createElement('p');
-      instructions.textContent = '用手机相机扫码，再登录与这台电脑相同的 AnY 账号。配对码 10 分钟内可使用一次。连接主机还需要单独授权。';
+      instructions.textContent = tr('用手机相机扫码，再登录与这台电脑相同的 AnY 账号。配对码 10 分钟内可使用一次。连接主机还需要单独授权。', 'Scan with your phone camera, then sign in with the same AnY account. One-time code expires in 10 minutes. Host access requires separate authorization.');
       const qr = document.createElement('div');
       qr.className = 'connection-qr';
-      qr.setAttribute('aria-label', '账号设备配对二维码');
+      qr.setAttribute('aria-label', tr('账号设备配对二维码', 'Account device pairing QR code'));
       if (typeof QRCode === 'function') {
         try {
           new QRCode(qr, { text: result.url, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M });
-        } catch (_) { qr.textContent = '二维码生成失败，请复制下面的链接。'; }
+        } catch (_) { qr.textContent = tr('二维码生成失败，请复制下面的链接。', 'Could not render QR code. Copy the link below instead.'); }
       }
       const link = document.createElement('input');
       link.readOnly = true;
       link.value = result.url;
-      link.setAttribute('aria-label', '账号设备配对链接');
+      link.setAttribute('aria-label', tr('账号设备配对链接', 'Account device pairing link'));
       const copy = document.createElement('button');
       copy.type = 'button';
-      copy.textContent = '复制链接';
+      copy.textContent = tr('复制链接', 'Copy Link');
       copy.onclick = async () => {
         try {
           await copyText(result.url);
-          copy.textContent = '已复制';
+          copy.textContent = tr('已复制', 'Copied');
         } catch (_) { link.select(); }
       };
       output.append(instructions, qr, link, copy);
-      button.textContent = '生成新配对码';
+      button.textContent = tr('生成新配对码', 'Generate New Code');
       say('');
       expiry = setTimeout(() => {
-        if (output.isConnected) output.textContent = '配对码已过期，请生成新码。';
+        if (output.isConnected) output.textContent = tr('配对码已过期，请生成新码。', 'Pairing code expired. Generate a new one.');
       }, Math.max(0, Date.parse(result.expires) - Date.now()));
     };
   }
@@ -702,29 +722,29 @@
     clearTimeout(qrTimer);
     qrGeneration += 1;
     if (!caps?.enabled) {
-      pane.innerHTML = '<section class="settings-group"><p class="hint">云账号暂未开放。你可以直接使用本地协作。</p></section>';
+      pane.innerHTML = '<section class="settings-group"><p class="hint">' + escapeHtml(tr('云账号暂未开放。你可以直接使用本地协作。', 'Cloud accounts are not enabled yet. You can continue using local collaboration.')) + '</p></section>';
       return;
     }
     if (pane.id === 'settingsLoginDevices') {
       if (!session) {
-        pane.innerHTML = '<section class="settings-group"><p>登录后可查看在哪些设备上使用了 AnY 账号。</p>'
-          + '<button type="button" data-login>登录 AnY 账号</button><p role="status"></p></section>';
+        pane.innerHTML = '<section class="settings-group"><p>' + escapeHtml(tr('登录后可查看在哪些设备上使用了 AnY 账号。', 'Sign in to see all devices using your AnY account.')) + '</p>'
+          + '<button type="button" data-login>' + escapeHtml(tr('登录 AnY 账号', 'Sign in to AnY')) + '</button><p role="status"></p></section>';
         pane.querySelector('[data-login]').onclick = () => window.openAppSettings('cloud');
         say(signedOutMessage);
         return;
       }
-      pane.innerHTML = '<section class="settings-group"><h4>账号登录设备</h4>'
-        + '<p class="hint">退出账号会停止这台设备的同步。若要断开它与本机的连接，请在「本机访问」中撤销授权。</p><p data-device-limit></p>'
-        + (caps.pairing ? '<div class="cloud-actions"><button type="button" data-pair-create>添加登录设备</button>'
-          + '<button type="button" data-refresh-devices>刷新设备列表</button></div><div class="cloud-pairing" data-pair-output></div>' : '')
-        + '<form class="cloud-actions" data-device-name><label>此设备名称<input name="name" maxlength="60" required></label>'
-        + '<button type="submit">保存名称</button></form><ul class="cloud-devices" data-devices></ul><p class="hint" role="status"></p></section>';
+      pane.innerHTML = '<section class="settings-group"><h4>' + escapeHtml(tr('账号登录设备', 'Signed-in Devices')) + '</h4>'
+        + '<p class="hint">' + escapeHtml(tr('退出账号会停止这台设备的同步。若要断开它与本机的连接，请在「本机访问」中撤销授权。', 'Signing out stops sync on that device. To disconnect it from this host, revoke its access under "Local Access".')) + '</p><p data-device-limit></p>'
+        + (caps.pairing ? '<div class="cloud-actions"><button type="button" data-pair-create>' + escapeHtml(tr('添加登录设备', 'Add Signed-in Device')) + '</button>'
+          + '<button type="button" data-refresh-devices>' + escapeHtml(tr('刷新设备列表', 'Refresh List')) + '</button></div><div class="cloud-pairing" data-pair-output></div>' : '')
+        + '<form class="cloud-actions" data-device-name><label>' + escapeHtml(tr('此设备名称', 'This Device Name')) + '<input name="name" maxlength="60" required></label>'
+        + '<button type="submit">' + escapeHtml(tr('保存名称', 'Save Name')) + '</button></form><ul class="cloud-devices" data-devices></ul><p class="hint" role="status"></p></section>';
       const nameForm = pane.querySelector('[data-device-name]');
       nameForm.onsubmit = async event => {
         event.preventDefault();
         const result = await api('rename', { name: nameForm.elements.name.value });
         if (result.ok) await showDevices(true);
-        if (result.error !== 'signed_out') say(result.ok ? '设备名称已保存。' : messages[result.error] || '名称未保存。');
+        if (result.error !== 'signed_out') say(result.ok ? tr('设备名称已保存。', 'Device name saved.') : errMsg(result.error) || tr('名称未保存。', 'Could not save name.'));
       };
       bindDevicePairing();
       void showDevices();
@@ -734,25 +754,25 @@
       const displayLabel = accountDisplayLabel();
       const secondaryEmail = accountSecondaryEmail();
       const avatarChar = displayLabel.slice(0, 1).toUpperCase() || 'A';
-      pane.innerHTML = (caps.test ? '<p class="hint">测试环境</p>' : '')
-        + '<section class="cloud-profile-card" aria-label="当前云账号">'
+      pane.innerHTML = (caps.test ? '<p class="hint">' + escapeHtml(tr('测试环境', 'Test environment')) + '</p>' : '')
+        + '<section class="cloud-profile-card" aria-label="' + escapeHtml(tr('当前云账号', 'Current cloud account')) + '">'
         + '<div class="cloud-profile-avatar" aria-hidden="true">' + escapeHtml(avatarChar) + '</div>'
         + '<div class="cloud-profile-meta">'
         + '<div class="cloud-profile-name">' + escapeHtml(displayLabel) + '</div>'
         + (secondaryEmail ? '<div class="cloud-profile-sub">' + escapeHtml(secondaryEmail) + '</div>' : '')
-        + '<span class="cloud-profile-badge">已登录</span>'
+        + '<span class="cloud-profile-badge">' + escapeHtml(tr('已登录', 'Signed in')) + '</span>'
         + '</div></section>'
-        + '<section class="settings-group"><button type="button" data-manage-logins>管理账号登录设备</button></section>'
-        + '<section class="settings-group"><h4>偏好同步</h4><p class="hint">同步外观主题与界面语言。云端已有偏好时，本机将采用云端设置。</p>'
+        + '<section class="settings-group"><button type="button" data-manage-logins>' + escapeHtml(tr('管理账号登录设备', 'Manage Signed-in Devices')) + '</button></section>'
+        + '<section class="settings-group"><h4>' + escapeHtml(tr('偏好同步', 'Preference Sync')) + '</h4><p class="hint">' + escapeHtml(tr('同步外观主题与界面语言。云端已有偏好时，本机将采用云端设置。', 'Syncs appearance and language across devices. If cloud preferences exist, this device will adopt them.')) + '</p>'
         + '<div data-sync></div></section>'
-        + (!caps.email && caps.sms && !session.phone_bound ? '<details class="settings-group"><summary>绑定手机号</summary>'
-          + consent + '<form class="cloud-actions" data-sms-form></form></details>' : '')
-        + '<button type="button" data-logout>退出云账号</button><p class="hint" role="status"></p>';
+        + (!caps.email && caps.sms && !session.phone_bound ? '<details class="settings-group"><summary>' + escapeHtml(tr('绑定手机号', 'Link Phone Number')) + '</summary>'
+          + consentHtml() + '<form class="cloud-actions" data-sms-form></form></details>' : '')
+        + '<button type="button" data-logout>' + escapeHtml(tr('退出云账号', 'Sign Out')) + '</button><p class="hint" role="status"></p>';
       pane.querySelector('[data-manage-logins]').onclick = () => window.openAppSettings('personal', 'logins');
       pane.querySelector('[data-logout]').onclick = async () => {
         const result = await api('logout');
-        if (result.ok) signedOut('已退出云账号。');
-        else if (result.error !== 'signed_out') say(messages[result.error] || '暂时无法退出，请重试。');
+        if (result.ok) signedOut(tr('已退出云账号。', 'Signed out of cloud account.'));
+        else if (result.error !== 'signed_out') say(errMsg(result.error) || tr('暂时无法退出，请重试。', 'Unable to sign out right now. Please try again.'));
       };
       if (!caps.email && caps.sms && !session.phone_bound) showCodeForm('sms', true);
       showSyncControls();
@@ -762,13 +782,13 @@
     if (caps.email) {
       const buttons = Object.entries(oauthLabels).filter(([provider]) => caps.oauth?.includes(provider))
         .map(([provider, label]) => '<button type="button" class="cloud-oauth-btn" data-oauth-provider="' + provider + '">'
-          + (oauthIcons[provider] || '') + '<span>使用 ' + label + ' 登录</span></button>').join('');
+          + (oauthIcons[provider] || '') + '<span>' + escapeHtml(tr('使用 ' + label + ' 登录', 'Continue with ' + label)) + '</span></button>').join('');
       pane.innerHTML = '<section class="settings-group" data-supabase-login>'
-        + '<p class="hint">登录 AnY 云账号，用于多设备管理、偏好同步及即将开放的 AnY 加密云中继。本地多 AI 协作仍可免登录使用。</p>' + consent
+        + '<p class="hint">' + escapeHtml(tr('登录 AnY 云账号，用于多设备管理、偏好同步及即将开放的 AnY 加密云中继。本地多 AI 协作仍可免登录使用。', 'Sign in to AnY Cloud for multi-device management, preference sync, and encrypted cloud relay. Local multi-AI collaboration works without an account.')) + '</p>' + consentHtml()
         + '<div class="cloud-oauth-grid">' + buttons + '</div>'
         + '<div class="cloud-actions">'
-        + '<button type="button" data-email-toggle aria-expanded="false">邮箱验证码</button>'
-        + '<button type="button" data-oauth-cancel hidden>取消浏览器授权</button></div>'
+        + '<button type="button" data-email-toggle aria-expanded="false">' + escapeHtml(tr('邮箱验证码', 'Email Code')) + '</button>'
+        + '<button type="button" data-oauth-cancel hidden>' + escapeHtml(tr('取消浏览器授权', 'Cancel Browser Sign-in')) + '</button></div>'
         + '<form data-email-form hidden></form>'
         + '<p class="hint" role="status"></p></section>';
       showCodeForm('email');
@@ -789,18 +809,18 @@
         const attempt = oauth;
         const result = await api('oauth_cancel', { attempt: attempt.id });
         if (result.ok) await endOAuth(attempt, { error: 'oauth_cancelled' });
-        else if (result.error !== 'oauth_expired' && oauth === attempt) say(messages[result.error] || messages.oauth_failed);
+        else if (result.error !== 'oauth_expired' && oauth === attempt) say(errMsg(result.error) || errMsg('oauth_failed'));
       };
       showOAuthControls();
       say(status || signedOutMessage);
       return;
     }
     pane.innerHTML = '<section class="settings-group"><div class="settings-segmented" data-channels>'
-      + '<button type="button" data-channel="wechat">微信扫码</button>'
-      + (caps.sms ? '<button type="button" data-channel="sms">手机号登录</button>' : '')
-      + '</div><p class="hint">测试环境 · 也可继续免登录使用 AnY。</p>' + consent
-      + '<div class="cloud-qr" data-qr hidden><img alt="微信登录二维码" width="176" height="176" hidden>'
-      + '<button type="button" data-refresh-qr>获取二维码 / 刷新</button></div>'
+      + '<button type="button" data-channel="wechat">' + escapeHtml(tr('微信扫码', 'WeChat QR')) + '</button>'
+      + (caps.sms ? '<button type="button" data-channel="sms">' + escapeHtml(tr('手机号登录', 'Phone')) + '</button>' : '')
+      + '</div><p class="hint">' + escapeHtml(tr('测试环境 · 也可继续免登录使用 AnY。', 'Test environment · You can also use AnY without signing in.')) + '</p>' + consentHtml()
+      + '<div class="cloud-qr" data-qr hidden><img alt="' + escapeHtml(tr('微信登录二维码', 'WeChat sign-in QR code')) + '" width="176" height="176" hidden>'
+      + '<button type="button" data-refresh-qr>' + escapeHtml(tr('获取二维码 / 刷新', 'Get / Refresh QR')) + '</button></div>'
       + '<form class="cloud-actions" data-sms-form hidden></form><p class="hint" role="status"></p></section>';
     const qr = pane.querySelector('[data-qr]');
     qr.hidden = selected !== 'wechat' || !caps.wechat;
@@ -813,7 +833,7 @@
     });
     if (!qr.hidden) pane.querySelector('[data-refresh-qr]').onclick = beginQR;
     if (selected === 'sms') showCodeForm('sms');
-    say(signedOutMessage || (selected === 'wechat' && !caps.wechat ? '微信扫码暂未开放。' : ''));
+    say(signedOutMessage || (selected === 'wechat' && !caps.wechat ? tr('微信扫码暂未开放。', 'WeChat QR sign-in is not available yet.') : ''));
   }
 
   let lastMountAt = 0;
@@ -827,11 +847,11 @@
       render();
       return;
     }
-    pane.innerHTML = '<p class="hint" role="status">正在加载账号设置…</p>';
+    pane.innerHTML = '<p class="hint" role="status">' + escapeHtml(tr('正在加载账号设置…', 'Loading account settings…')) + '</p>';
     const ready = await api('capabilities');
     if (pane !== element || !currentView()) return;
     if (ready.error) {
-      say(messages[ready.error] || '请在运行 AnY 的设备上打开账号设置。');
+      say(errMsg(ready.error) || tr('请在运行 AnY 的设备上打开账号设置。', 'Open account settings on the computer running AnY.'));
       return;
     }
     caps = ready;
@@ -846,6 +866,11 @@
       if (profile?.enabled) scheduleSync(0);
     }
   }
+
+  window.addEventListener('any:lang-changed', () => {
+    updateAccountMenu();
+    if (currentView()) render();
+  });
 
   window.anyCloudAccount = {
     mount,

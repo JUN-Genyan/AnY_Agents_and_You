@@ -1,4 +1,4 @@
-import { getLangPref, resolveLang, t } from './theme-i18n.js';
+import { getLangPref, resolveLang, t, tr } from './theme-i18n.js';
 
 // ===== Pure Helpers (Unit-Testable) =====
 
@@ -189,7 +189,7 @@ function filterSlashSkills(text, cursorPos, state, toolsByAi, contacts) {
   target.aiIds.forEach(id => {
     const name = agentDisplayName(state, contacts, id);
     if (isDesktopManaged(state, id)) {
-      desktopNotes.push(name + '：' + t('ext.hostManaged'));
+      desktopNotes.push(name + tr('：', ': ') + t('ext.hostManaged'));
       return;
     }
     const tools = (toolsByAi && toolsByAi[id]) || null;
@@ -224,6 +224,7 @@ const SLASH_COMMANDS = [
     name: 'compact',
     aliases: ['压缩'],
     argsHint: '[@成员]',
+    argsHintEn: '[@agent]',
     fillArgs: false,
     desc: '压缩上下文（只记要点；可填 @成员 或 /compact 成员）',
     descEn: 'Compact context (optionally @agent)',
@@ -232,6 +233,7 @@ const SLASH_COMMANDS = [
     name: 'skills',
     aliases: ['skill', '技能'],
     argsHint: '[@成员]',
+    argsHintEn: '[@agent]',
     fillArgs: false,
     desc: '配置本会话技能、MCP 与插件',
     descEn: 'Configure session skills, MCP & plugins',
@@ -240,6 +242,7 @@ const SLASH_COMMANDS = [
     name: 'mode',
     aliases: ['模式'],
     argsHint: '[discuss|work]',
+    argsHintEn: '[discuss|work]',
     fillArgs: false,
     desc: '切换只读讨论模式或允许改文件的干活模式',
     descEn: 'Switch discuss/work mode (/mode work or discuss)',
@@ -248,6 +251,7 @@ const SLASH_COMMANDS = [
     name: 'model',
     aliases: ['模型'],
     argsHint: '[@成员]',
+    argsHintEn: '[@agent]',
     fillArgs: false,
     desc: '调整当前成员模型与思考强度',
     descEn: 'Choose model and reasoning effort',
@@ -256,6 +260,7 @@ const SLASH_COMMANDS = [
     name: 'stop',
     aliases: ['停'],
     argsHint: '[@成员]',
+    argsHintEn: '[@agent]',
     fillArgs: false,
     desc: '立即打断正在回复或排队的 AI（默认全停）',
     descEn: 'Stop running/queued agent replies',
@@ -264,6 +269,7 @@ const SLASH_COMMANDS = [
     name: 'debate',
     aliases: ['论道'],
     argsHint: '[议题]',
+    argsHintEn: '[topic]',
     fillArgs: false,
     desc: '发起多轮 AI 轮流论道并总结',
     descEn: 'Start multi-round agent debate',
@@ -272,6 +278,7 @@ const SLASH_COMMANDS = [
     name: 'debate-resume',
     aliases: ['恢复论道'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '从断点恢复未完成的论道',
     descEn: 'Resume an interrupted or failed debate from checkpoint',
@@ -280,6 +287,7 @@ const SLASH_COMMANDS = [
     name: 'debate-continue',
     aliases: ['继续论道'],
     argsHint: '[补充意见]',
+    argsHintEn: '[feedback]',
     fillArgs: false,
     desc: '补充意见，继续上一场论道',
     descEn: 'Continue the previous debate with feedback',
@@ -288,6 +296,7 @@ const SLASH_COMMANDS = [
     name: 'debate-finish',
     aliases: ['finish', '总结论道'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '结束当前论道并请主持人总结收尾',
     descEn: 'Finish active debate and summarize',
@@ -296,6 +305,7 @@ const SLASH_COMMANDS = [
     name: 'wrapup',
     aliases: ['落盘'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '整理会议结论落盘并提交',
     descEn: 'Wrap up session conclusions to docs/git',
@@ -304,6 +314,7 @@ const SLASH_COMMANDS = [
     name: 'status',
     aliases: ['状态'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '打开右侧详情查看目录、文件护栏与上下文用量',
     descEn: 'Show workspace, file locks & context details',
@@ -312,6 +323,7 @@ const SLASH_COMMANDS = [
     name: 'agents',
     aliases: ['成员'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '管理本场会话成员与权限开关',
     descEn: 'Manage session members and permissions',
@@ -320,6 +332,7 @@ const SLASH_COMMANDS = [
     name: 'scan',
     aliases: ['扫描'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '重新扫描本机安装的 CLI 与桌面端 Harness',
     descEn: 'Scan local installed CLI and desktop harnesses',
@@ -328,6 +341,7 @@ const SLASH_COMMANDS = [
     name: 'connect',
     aliases: ['接入', '连接'],
     argsHint: '[@成员]',
+    argsHintEn: '[@agent]',
     fillArgs: false,
     desc: '配置 Agent 接入方式、MCP 与参数设置',
     descEn: 'Configure agent connections and settings',
@@ -336,6 +350,7 @@ const SLASH_COMMANDS = [
     name: 'invite',
     aliases: ['邀请'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '新增 AI 成员、手机设备或邀请他人旁听',
     descEn: 'Add agent, device or invite participant',
@@ -344,6 +359,7 @@ const SLASH_COMMANDS = [
     name: 'handoff',
     aliases: ['交终端'],
     argsHint: '@成员',
+    argsHintEn: '@agent',
     fillArgs: true,
     desc: '将本机 AI 会话交给原生终端继续操作',
     descEn: 'Hand off native session to terminal',
@@ -352,6 +368,7 @@ const SLASH_COMMANDS = [
     name: 'return',
     aliases: ['收回'],
     argsHint: '@成员',
+    argsHintEn: '@agent',
     fillArgs: true,
     desc: '从终端收回已交出的 AI 会话控制权',
     descEn: 'Return session from terminal to room',
@@ -360,6 +377,7 @@ const SLASH_COMMANDS = [
     name: 'announce',
     aliases: ['目标', '公告'],
     argsHint: '[内容]',
+    argsHintEn: '[text]',
     fillArgs: false,
     desc: '设置或编辑本场会议的目标公告',
     descEn: 'Set or edit meeting goal/announcement',
@@ -368,6 +386,7 @@ const SLASH_COMMANDS = [
     name: 'todo',
     aliases: ['待办'],
     argsHint: '内容',
+    argsHintEn: 'text',
     fillArgs: true,
     desc: '向当前会话看板新增一条待办（/todo 内容）',
     descEn: 'Add todo item to board (/todo text)',
@@ -376,6 +395,7 @@ const SLASH_COMMANDS = [
     name: 'done',
     aliases: ['完成'],
     argsHint: '#编号',
+    argsHintEn: '#id',
     fillArgs: true,
     desc: '标记看板中的 #编号 待办为已完成',
     descEn: 'Mark board todo #id as done (/done #id)',
@@ -384,6 +404,7 @@ const SLASH_COMMANDS = [
     name: 'undo',
     aliases: ['撤回'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '预览并按步撤回最近一次干活文件修改',
     descEn: 'Preview and undo latest edit step',
@@ -392,6 +413,7 @@ const SLASH_COMMANDS = [
     name: 'update',
     aliases: ['更新'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '检查并安装 AnY 新版本',
     descEn: 'Check for AnY updates',
@@ -400,6 +422,7 @@ const SLASH_COMMANDS = [
     name: 'new',
     aliases: ['新建'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '在当前项目下新建一场会话',
     descEn: 'Create a new session in current project',
@@ -408,6 +431,7 @@ const SLASH_COMMANDS = [
     name: 'resume',
     aliases: ['会话列表', '切换'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '切换历史会话或打开项目/回收站管理',
     descEn: 'Browse/switch sessions and trash',
@@ -416,6 +440,7 @@ const SLASH_COMMANDS = [
     name: 'project',
     aliases: ['项目'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '新建绑定本地工作目录的项目',
     descEn: 'Create a new workspace project',
@@ -424,6 +449,7 @@ const SLASH_COMMANDS = [
     name: 'rename',
     aliases: ['改名'],
     argsHint: '[新标题]',
+    argsHintEn: '[title]',
     fillArgs: false,
     desc: '修改当前会话标题',
     descEn: 'Rename current session',
@@ -432,6 +458,7 @@ const SLASH_COMMANDS = [
     name: 'guide',
     aliases: ['tutorial', '教学', '指南'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '打开设置内的使用教学与动态演示中心',
     descEn: 'Open in-app interactive guide & demos in Settings',
@@ -440,6 +467,7 @@ const SLASH_COMMANDS = [
     name: 'help',
     aliases: ['帮助'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '查看所有斜杠命令说明与示例',
     descEn: 'Show all slash commands and usage',
@@ -448,6 +476,7 @@ const SLASH_COMMANDS = [
     name: 'quit',
     aliases: ['exit', '退出'],
     argsHint: '',
+    argsHintEn: '',
     fillArgs: false,
     desc: '安全退出 AnY 客户端与后台服务',
     descEn: 'Quit AnY client and backend server',
@@ -480,7 +509,7 @@ function filterSlashCommands(text, cursorPos, state, contacts) {
   const items = matched.map(cmd => ({
     kind: 'command',
     name: cmd.name,
-    argsHint: cmd.argsHint || '',
+    argsHint: isEn ? (cmd.argsHintEn ?? cmd.argsHint ?? '') : (cmd.argsHint || ''),
     fillArgs: Boolean(cmd.fillArgs),
     desc: isEn ? cmd.descEn : cmd.desc,
     agentIds: target.mode === 'single' ? [target.aiId] : (target.aiIds || []),
@@ -538,7 +567,7 @@ function parseComposerSlashCommand(text, state) {
       const matched = pool.find(id => id.toLowerCase() === cleanArg.toLowerCase())
         || pool.find(id => agentDisplayName(state, null, id).toLowerCase() === cleanArg.toLowerCase());
       if (matched) targetIds = [matched];
-      else error = '未找到可操作的会话成员：' + arg;
+      else error = tr('未找到可操作的会话成员：', 'Session member not found: ') + arg;
     } else if (mentions.length) {
       targetIds = mentions;
     }
@@ -592,12 +621,12 @@ function validateImportPayload({ agent_id, scope, project_id, source_path }) {
   const cleanAgent = String(agent_id || '').trim();
   const cleanScope = scope === 'project' ? 'project' : 'user';
   const cleanPath = String(source_path || '').trim();
-  if (!cleanAgent) return { ok: false, error: '请选择目标 Agent。' };
-  if (!cleanPath) return { ok: false, error: '请填写本地技能文件夹路径。' };
+  if (!cleanAgent) return { ok: false, error: tr('请选择目标 Agent。', 'Select a target Agent.') };
+  if (!cleanPath) return { ok: false, error: tr('请填写本地技能文件夹路径。', 'Enter the local skill folder path.') };
   const payload = { agent_id: cleanAgent, scope: cleanScope, source_path: cleanPath };
   if (cleanScope === 'project') {
     const cleanProj = String(project_id || '').trim();
-    if (!cleanProj) return { ok: false, error: '当前没有选中的项目，请改用「个人」范围或先进入项目会话。' };
+    if (!cleanProj) return { ok: false, error: tr('当前没有选中的项目，请改用「个人」范围或先进入项目会话。', 'No project is currently selected. Use "User" scope or open a project session first.') };
     payload.project_id = cleanProj;
   }
   return { ok: true, payload };
@@ -707,8 +736,8 @@ function buildMentionItems(prefix, state, contacts) {
     const meta = byId.get(id) || { id, label: id, kind: 'ai' };
     const label = meta.label || id;
     const info = ais[id] || {};
-    const status = info.approval ? '待确认' : running.has(id) ? '回复中' : info.handed_off ? '终端中' : info.busy ? '排队' : '在线';
-    return { kind: 'mention', id, name: id, label, status, role: meta.kind === 'user' ? '成员' : 'AI' };
+    const status = info.approval ? tr('待确认', 'Pending') : running.has(id) ? tr('回复中', 'Replying') : info.handed_off ? tr('终端中', 'Terminal') : info.busy ? tr('排队', 'Queued') : tr('在线', 'Online');
+    return { kind: 'mention', id, name: id, label, status, role: meta.kind === 'user' ? tr('成员', 'Member') : 'AI' };
   }).filter(item => !q || item.id.toLowerCase().includes(q) || item.label.toLowerCase().includes(q));
 }
 
@@ -732,14 +761,14 @@ function buildHeaderRosterPillModel(id, meta, info, member, execInfo, running) {
     || (info && info.failure != null)
   );
   const status = isWorking ? 'working' : isDisconnected ? 'disconnected' : 'idle';
-  let statusText = '空闲';
-  if (info && info.approval) statusText = '待确认';
-  else if (info && info.compacting) statusText = '压缩中';
-  else if (isWorking) statusText = '工作中';
-  else if (isRemoteOffline) statusText = '已断联';
-  else if (meta && meta.enabled === false) statusText = '已停用';
-  else if (info && info.failure != null) statusText = '调用失败';
-  else if (info && info.handed_off) statusText = '终端接管';
+  let statusText = tr('空闲', 'Idle');
+  if (info && info.approval) statusText = tr('待确认', 'Approval');
+  else if (info && info.compacting) statusText = tr('压缩中', 'Compacting');
+  else if (isWorking) statusText = tr('工作中', 'Working');
+  else if (isRemoteOffline) statusText = tr('已断联', 'Offline');
+  else if (meta && meta.enabled === false) statusText = tr('已停用', 'Disabled');
+  else if (info && info.failure != null) statusText = tr('调用失败', 'Failed');
+  else if (info && info.handed_off) statusText = tr('终端接管', 'In Terminal');
 
   const ctx = (info && info.ctx) || {};
   let ctxRatio = null;
@@ -753,28 +782,29 @@ function buildHeaderRosterPillModel(id, meta, info, member, execInfo, running) {
     ? fmtK(n)
     : (n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + 'M' : Math.round(n / 1000) + 'k');
   const winSource = String(ctx.window_source || '');
-  const winTag = winSource === 'reference' ? '（参考上限）'
-    : winSource === 'custom' ? '（自定义上限）' : '';
-  let ctxSummary = '暂无数据';
-  let ctxDetail = '回过一轮话后显示上下文用量';
+  const winTag = winSource === 'reference' ? tr('（参考上限）', ' (reference limit)')
+    : winSource === 'custom' ? tr('（自定义上限）', ' (custom limit)') : '';
+  let ctxSummary = tr('暂无数据', 'No data');
+  let ctxDetail = tr('回过一轮话后显示上下文用量', 'Context usage appears after the first reply');
   let ctxUnknownWindow = false;
   if (ctx.used > 0 && ctx.window > 0) {
     ctxSummary = ctxPct + '%';
     ctxDetail = fmtTokens(ctx.used) + ' / ' + fmtTokens(ctx.window) + ' tokens' + winTag + (ctx.time ? ' · ' + ctx.time : '');
   } else if (ctxPct != null) {
     ctxSummary = ctxPct + '%';
-    ctxDetail = '已用比例 ' + ctxPct + '%' + (ctx.time ? ' · ' + ctx.time : '');
+    ctxDetail = tr('已用比例 ', 'Used ') + ctxPct + '%' + (ctx.time ? ' · ' + ctx.time : '');
   } else if (ctx.used > 0) {
     ctxSummary = fmtTokens(ctx.used);
-    ctxDetail = '已用 ' + fmtTokens(ctx.used) + ' tokens · 上限未知' + (ctx.time ? ' · ' + ctx.time : '');
+    ctxDetail = tr('已用 ', 'Used ') + fmtTokens(ctx.used) + tr(' tokens · 上限未知', ' tokens · limit unknown') + (ctx.time ? ' · ' + ctx.time : '');
     ctxUnknownWindow = true;
   }
-  const modelLabel = (info && info.model && info.model.label) || '未获取模型索引';
+  const rawModelLabel = info && info.model && info.model.label;
+  const modelLabel = (rawModelLabel && rawModelLabel !== '未获取模型索引') ? rawModelLabel : tr('未获取模型索引', 'Model catalog unavailable');
   const endpointLabel = (execInfo && execInfo.label)
-    || (member && member.transport === 'desktop' ? '桌面 MCP'
-      : member && member.transport === 'member' ? '成员连接端'
-      : member && member.transport === 'http' ? 'HTTP 服务'
-      : 'CLI 直连');
+    || (member && member.transport === 'desktop' ? tr('桌面 MCP', 'Desktop MCP')
+      : member && member.transport === 'member' ? tr('成员连接端', 'Member Connector')
+      : member && member.transport === 'http' ? tr('HTTP 服务', 'HTTP Service')
+      : tr('CLI 直连', 'CLI Direct'));
   return {
     id,
     label,

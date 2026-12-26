@@ -12,6 +12,8 @@ from secrets import token_hex
 from threading import Lock
 from urllib.parse import quote, urlsplit
 
+from . import i18n
+from .i18n import get_lang, get_lang_pref, save_lang_pref, tr
 from .version import CLI_VERSION, VERSION
 
 
@@ -28,7 +30,7 @@ def room_path(room, action):
 def external_contact(label, kind):
     label = label.strip()
     if not label:
-        raise CliError("请填写联系人名称")
+        raise CliError(tr("请填写联系人名称", "Please enter a contact name"))
     prefix = "person" if kind == "user" else "harness"
     return {"id": f"{prefix}-{token_hex(8)}", "label": label, "kind": kind,
             "driver": "external", "enabled": True}
@@ -36,7 +38,10 @@ def external_contact(label, kind):
 
 def _share_base(value):
     value = value.strip()
-    message = "请输入对方能访问的 AnY 地址，例如 https://any.example.com"
+    message = tr(
+        "请输入对方能访问的 AnY 地址，例如 https://any.example.com",
+        "Enter an AnY URL reachable by the other side, e.g. https://any.example.com",
+    )
     try:
         url = urlsplit(value)
         port = url.port
@@ -60,12 +65,15 @@ def _parse_ttl_arg(raw):
     try:
         return int(text)
     except ValueError as error:
-        raise CliError("有效期必须是秒数（或 7d / 30d / 90d / never）") from error
+        raise CliError(tr(
+            "有效期必须是秒数（或 7d / 30d / 90d / never）",
+            "TTL must be in seconds (or 7d / 30d / 90d / never)",
+        )) from error
 
 
 def share_options(call, base="", *, days=None, read_only=False, trigger=False):
     if days is not None and not 1 <= days <= 30:
-        raise CliError("邀请有效期必须为 1 到 30 天")
+        raise CliError(tr("邀请有效期必须为 1 到 30 天", "Invite expiration must be between 1 and 30 days"))
     if base:
         base = _share_base(base)
     else:
@@ -84,110 +92,110 @@ def share_options(call, base="", *, days=None, read_only=False, trigger=False):
 def share_room(call, room, options):
     result = call("/api/invites", {"room": room, **options})
     if not result.get("url"):
-        raise CliError("后台未返回可用的邀请链接")
+        raise CliError(tr("后台未返回可用的邀请链接", "Backend did not return a usable invite URL"))
     return {"id": room, "url": result["url"], "invite": result.get("invite"), "expires": result.get("expires")}
 
 
 def _add_collaboration_commands(commands):
-    contact = commands.add_parser("contact", help="管理外部联系人、外部 Agent 接入向导与连通性验证")
+    contact = commands.add_parser("contact", help=tr("管理外部联系人、外部 Agent 接入向导与连通性验证", "Manage external contacts, external Agent onboarding, and connectivity checks"))
     contact_actions = contact.add_subparsers(dest="contact_action", required=True)
-    c_list = contact_actions.add_parser("list", help="列出所有外部联系人（区分账号联系人/访客/外部 Agent 与接入阶段）")
+    c_list = contact_actions.add_parser("list", help=tr("列出所有外部联系人（区分账号联系人/访客/外部 Agent 与接入阶段）", "List all external contacts (account contacts, guests, external Agents, and stage)"))
     c_list.add_argument("--json", action="store_true")
-    c_show = contact_actions.add_parser("show", help="查看单个外部联系人详情与接入阶段")
-    c_show.add_argument("id", help="联系人 ID")
+    c_show = contact_actions.add_parser("show", help=tr("查看单个外部联系人详情与接入阶段", "Show details and onboarding stage of an external contact"))
+    c_show.add_argument("id", help=tr("联系人 ID", "Contact ID"))
     c_show.add_argument("--json", action="store_true")
-    c_conn = contact_actions.add_parser("connect", help="一键创建/重连外部 Agent 并输出可执行接入命令")
-    c_conn.add_argument("target", help="外部 Agent 名称或已有联系人 ID")
-    c_conn.add_argument("--room", default="", help="顺便加入的会话 ID")
-    c_conn.add_argument("--base", default="", help="指定主机对外访问地址")
+    c_conn = contact_actions.add_parser("connect", help=tr("一键创建/重连外部 Agent 并输出可执行接入命令", "Create or reconnect an external Agent and print its onboarding command"))
+    c_conn.add_argument("target", help=tr("外部 Agent 名称或已有联系人 ID", "External Agent name or existing contact ID"))
+    c_conn.add_argument("--room", default="", help=tr("顺便加入的会话 ID", "Room ID to join automatically"))
+    c_conn.add_argument("--base", default="", help=tr("指定主机对外访问地址", "Public host URL for the external Agent"))
     c_conn.add_argument("--json", action="store_true")
-    c_ver = contact_actions.add_parser("verify", help="向外接 Agent 发送真实环回探针并等待回复")
-    c_ver.add_argument("id", help="外部 Agent 联系人 ID")
-    c_ver.add_argument("--room", default="", help="指定验证会话 ID")
-    c_ver.add_argument("--timeout", type=float, default=8.0, help="探针超时秒数（默认 8 秒）")
+    c_ver = contact_actions.add_parser("verify", help=tr("向外接 Agent 发送真实环回探针并等待回复", "Send a live round-trip probe to an external Agent and wait for a reply"))
+    c_ver.add_argument("id", help=tr("外部 Agent 联系人 ID", "External Agent contact ID"))
+    c_ver.add_argument("--room", default="", help=tr("指定验证会话 ID", "Room ID for verification"))
+    c_ver.add_argument("--timeout", type=float, default=8.0, help=tr("探针超时秒数（默认 8 秒）", "Probe timeout in seconds (default: 8)"))
     c_ver.add_argument("--json", action="store_true")
-    c_rem = contact_actions.add_parser("remove", help="立即撤销外部联系人/执行端凭据")
-    c_rem.add_argument("id", help="联系人 ID")
+    c_rem = contact_actions.add_parser("remove", help=tr("立即撤销外部联系人/执行端凭据", "Immediately revoke external contact or runner credentials"))
+    c_rem.add_argument("id", help=tr("联系人 ID", "Contact ID"))
     c_rem.add_argument("--json", action="store_true")
-    add = contact_actions.add_parser("add", help="添加其他设备上的 Agent 或其他用户")
-    add.add_argument("label", help="联系人名称")
-    add.add_argument("--kind", choices=("agent", "user"), default="agent", help="联系人类型（默认 agent）")
-    key = contact_actions.add_parser("key", help="生成接入密钥，替换此前生成的联系人密钥")
-    key.add_argument("id", help="联系人 ID")
+    add = contact_actions.add_parser("add", help=tr("添加其他设备上的 Agent 或其他用户", "Add an Agent on another device or an external user"))
+    add.add_argument("label", help=tr("联系人名称", "Contact name"))
+    add.add_argument("--kind", choices=("agent", "user"), default="agent", help=tr("联系人类型（默认 agent）", "Contact type (default: agent)"))
+    key = contact_actions.add_parser("key", help=tr("生成接入密钥，替换此前生成的联系人密钥", "Generate a new access key, replacing any previous key"))
+    key.add_argument("id", help=tr("联系人 ID", "Contact ID"))
 
-    friend = commands.add_parser("friend", help="管理云账号好友与定向房间邀请")
+    friend = commands.add_parser("friend", help=tr("管理云账号好友与定向房间邀请", "Manage cloud account friends and direct room invites"))
     friend_actions = friend.add_subparsers(dest="friend_action", required=True)
-    f_list = friend_actions.add_parser("list", help="列出好友、待处理申请与黑名单")
+    f_list = friend_actions.add_parser("list", help=tr("列出好友、待处理申请与黑名单", "List friends, pending requests, and blocked accounts"))
     f_list.add_argument("--json", action="store_true")
-    f_req = friend_actions.add_parser("request", help="向指定用户名或账号 ID 发送好友申请")
-    f_req.add_argument("target", help="对方用户名或账号 ID")
-    f_req.add_argument("-m", "--message", default="", help="附言")
+    f_req = friend_actions.add_parser("request", help=tr("向指定用户名或账号 ID 发送好友申请", "Send a friend request by username or account ID"))
+    f_req.add_argument("target", help=tr("对方用户名或账号 ID", "Recipient username or account ID"))
+    f_req.add_argument("-m", "--message", default="", help=tr("附言", "Optional note"))
     f_req.add_argument("--json", action="store_true")
-    f_acc = friend_actions.add_parser("accept", help="同意好友申请")
-    f_acc.add_argument("request_id", help="申请 ID")
+    f_acc = friend_actions.add_parser("accept", help=tr("同意好友申请", "Accept a friend request"))
+    f_acc.add_argument("request_id", help=tr("申请 ID", "Request ID"))
     f_acc.add_argument("--json", action="store_true")
-    f_rej = friend_actions.add_parser("reject", help="拒绝好友申请")
-    f_rej.add_argument("request_id", help="申请 ID")
+    f_rej = friend_actions.add_parser("reject", help=tr("拒绝好友申请", "Reject a friend request"))
+    f_rej.add_argument("request_id", help=tr("申请 ID", "Request ID"))
     f_rej.add_argument("--json", action="store_true")
-    f_rm = friend_actions.add_parser("remove", help="删除好友")
-    f_rm.add_argument("account_id", help="好友账号 ID")
+    f_rm = friend_actions.add_parser("remove", help=tr("删除好友", "Remove a friend"))
+    f_rm.add_argument("account_id", help=tr("好友账号 ID", "Friend account ID"))
     f_rm.add_argument("--json", action="store_true")
-    f_blk = friend_actions.add_parser("block", help="拉黑指定账号")
-    f_blk.add_argument("account_id", help="账号 ID")
+    f_blk = friend_actions.add_parser("block", help=tr("拉黑指定账号", "Block an account"))
+    f_blk.add_argument("account_id", help=tr("账号 ID", "Account ID"))
     f_blk.add_argument("--json", action="store_true")
-    f_inv = friend_actions.add_parser("invite", help="向指定好友发送账号绑定定向房间邀请")
-    f_inv.add_argument("room", help="会话 ID")
-    f_inv.add_argument("target", help="好友用户名或账号 ID")
-    f_inv.add_argument("--days", type=int, default=7, help="有效期天数（1-30）")
-    f_inv.add_argument("--read-only", action="store_true", help="只读权限")
-    f_inv.add_argument("--trigger", action="store_true", help="允许唤起 AI")
+    f_inv = friend_actions.add_parser("invite", help=tr("向指定好友发送账号绑定定向房间邀请", "Send an account-bound room invite to a friend"))
+    f_inv.add_argument("room", help=tr("会话 ID", "Room ID"))
+    f_inv.add_argument("target", help=tr("好友用户名或账号 ID", "Friend username or account ID"))
+    f_inv.add_argument("--days", type=int, default=7, help=tr("有效期天数（1-30）", "Expiration in days (1-30)"))
+    f_inv.add_argument("--read-only", action="store_true", help=tr("只读权限", "Read-only access"))
+    f_inv.add_argument("--trigger", action="store_true", help=tr("允许唤起 AI", "Allow triggering AI"))
     f_inv.add_argument("--json", action="store_true")
 
-    share_cmd = commands.add_parser("share", help="管理跨账号 Agent 共享授权与审批")
+    share_cmd = commands.add_parser("share", help=tr("管理跨账号 Agent 共享授权与审批", "Manage cross-account Agent sharing and approvals"))
     sh_actions = share_cmd.add_subparsers(dest="share_action", required=True)
-    sh_list = sh_actions.add_parser("list", help="列出我共享出的与收到的 Agent 及待审批队列")
+    sh_list = sh_actions.add_parser("list", help=tr("列出我共享出的与收到的 Agent 及待审批队列", "List shared-out/received Agents and pending approvals"))
     sh_list.add_argument("--json", action="store_true")
-    sh_create = sh_actions.add_parser("create", help="创建 Agent 共享卡给好友")
-    sh_create.add_argument("--agent", required=True, help="本机 Agent ID（如 claude）")
-    sh_create.add_argument("--to", required=True, help="好友用户名或账号 ID")
+    sh_create = sh_actions.add_parser("create", help=tr("创建 Agent 共享卡给好友", "Create an Agent share card for a friend"))
+    sh_create.add_argument("--agent", required=True, help=tr("本机 Agent ID（如 claude）", "Local Agent ID (e.g. claude)"))
+    sh_create.add_argument("--to", required=True, help=tr("好友用户名或账号 ID", "Friend username or account ID"))
     sh_create.add_argument("--preset", choices=("qa_only", "qa_and_approve"), default="qa_and_approve")
-    sh_create.add_argument("--days", type=int, default=7, help="有效期天数（1-30）")
-    sh_create.add_argument("--daily-limit", type=int, default=20, help="每日调用次数上限")
-    sh_create.add_argument("--allow-handoff", action="store_true", help="允许对方房内 AI 自动转派")
+    sh_create.add_argument("--days", type=int, default=7, help=tr("有效期天数（1-30）", "Expiration in days (1-30)"))
+    sh_create.add_argument("--daily-limit", type=int, default=20, help=tr("每日调用次数上限", "Daily invocation limit"))
+    sh_create.add_argument("--allow-handoff", action="store_true", help=tr("允许对方房内 AI 自动转派", "Allow automatic handoff by the recipient's room AI"))
     sh_create.add_argument("--json", action="store_true")
-    sh_revoke = sh_actions.add_parser("revoke", help="立即撤销共享授权")
-    sh_revoke.add_argument("id", help="共享 ID (ashare_...)")
+    sh_revoke = sh_actions.add_parser("revoke", help=tr("立即撤销共享授权", "Immediately revoke an Agent share"))
+    sh_revoke.add_argument("id", help=tr("共享 ID (ashare_...)", "Share ID (ashare_...)"))
     sh_revoke.add_argument("--json", action="store_true")
-    sh_app = sh_actions.add_parser("approve", help="批准或拒绝待审批请求")
-    sh_app.add_argument("id", help="任务 ID (stask_...)")
-    sh_app.add_argument("--deny", action="store_true", help="拒绝此次申请")
-    sh_app.add_argument("--path", action="append", default=[], help="允许读取的本机文件/目录路径，可重复")
+    sh_app = sh_actions.add_parser("approve", help=tr("批准或拒绝待审批请求", "Approve or deny a pending shared-Agent request"))
+    sh_app.add_argument("id", help=tr("任务 ID (stask_...)", "Task ID (stask_...)"))
+    sh_app.add_argument("--deny", action="store_true", help=tr("拒绝此次申请", "Deny this request"))
+    sh_app.add_argument("--path", action="append", default=[], help=tr("允许读取的本机文件/目录路径，可重复", "Local file/directory path allowed for reading (repeatable)"))
     sh_app.add_argument("--json", action="store_true")
-    sh_deliv = sh_actions.add_parser("deliver", help="审核并发送或丢弃待审核结果/补丁")
-    sh_deliv.add_argument("id", help="任务 ID (stask_...)")
-    sh_deliv.add_argument("--discard", action="store_true", help="丢弃结果不发送")
+    sh_deliv = sh_actions.add_parser("deliver", help=tr("审核并发送或丢弃待审核结果/补丁", "Review and deliver or discard pending output/patches"))
+    sh_deliv.add_argument("id", help=tr("任务 ID (stask_...)", "Task ID (stask_...)"))
+    sh_deliv.add_argument("--discard", action="store_true", help=tr("丢弃结果不发送", "Discard result without sending"))
     sh_deliv.add_argument("--json", action="store_true")
-    sh_aud = sh_actions.add_parser("audit", help="查看跨账号共享审计日志")
+    sh_aud = sh_actions.add_parser("audit", help=tr("查看跨账号共享审计日志", "View cross-account sharing audit log"))
     sh_aud.add_argument("--limit", type=int, default=30)
     sh_aud.add_argument("--json", action="store_true")
 
-    room = commands.add_parser("room", help="新建会话或生成分享链接")
+    room = commands.add_parser("room", help=tr("新建会话或生成分享链接", "Create a room or generate a share link"))
     room_actions = room.add_subparsers(dest="room_action", required=True)
-    new = room_actions.add_parser("new", help="新建会话，可同时生成邀请链接")
-    new.add_argument("title", help="会话名称")
+    new = room_actions.add_parser("new", help=tr("新建会话，可同时生成邀请链接", "Create a new room and optionally generate an invite link"))
+    new.add_argument("title", help=tr("会话名称", "Room title"))
     location = new.add_mutually_exclusive_group()
-    location.add_argument("--project", help="已有项目 ID")
-    location.add_argument("--workdir", help="独立会话的工作文件夹")
-    new.add_argument("--agent", action="append", default=[], help="加入已启用的联系人 ID，可重复")
-    new.add_argument("--share", action="store_true", help="建好后生成访客邀请链接")
-    share = room_actions.add_parser("share", help="为已有会话生成访客邀请链接")
-    share.add_argument("room", help="会话 ID")
+    location.add_argument("--project", help=tr("已有项目 ID", "Existing project ID"))
+    location.add_argument("--workdir", help=tr("独立会话的工作文件夹", "Working directory for a standalone room"))
+    new.add_argument("--agent", action="append", default=[], help=tr("加入已启用的联系人 ID，可重复", "Enabled contact ID to add (repeatable)"))
+    new.add_argument("--share", action="store_true", help=tr("建好后生成访客邀请链接", "Generate a guest invite link after creating"))
+    share = room_actions.add_parser("share", help=tr("为已有会话生成访客邀请链接", "Generate a guest invite link for an existing room"))
+    share.add_argument("room", help=tr("会话 ID", "Room ID"))
     for action in (new, share):
-        action.add_argument("--base", default="", help="对方能访问的 AnY 地址，默认使用后台公布的地址")
-        action.add_argument("--days", type=int, help="邀请有效期（1 到 30 天，默认跟随主机设置）")
+        action.add_argument("--base", default="", help=tr("对方能访问的 AnY 地址，默认使用后台公布的地址", "Reachable AnY URL (defaults to the backend's published URL)"))
+        action.add_argument("--days", type=int, help=tr("邀请有效期（1 到 30 天，默认跟随主机设置）", "Invite expiration in days (1-30, defaults to host setting)"))
         permissions = action.add_mutually_exclusive_group()
-        permissions.add_argument("--read-only", action="store_true", help="访客只读")
-        permissions.add_argument("--trigger", action="store_true", help="允许访客发言并唤起 AI")
+        permissions.add_argument("--read-only", action="store_true", help=tr("访客只读", "Read-only guest access"))
+        permissions.add_argument("--trigger", action="store_true", help=tr("允许访客发言并唤起 AI", "Allow guests to post and trigger AI"))
 
 
 def _run_room_command(call, args):
@@ -197,7 +205,10 @@ def _run_room_command(call, args):
         options = share_options(call, args.base, days=args.days,
                                 read_only=args.read_only, trigger=args.trigger)
     elif args.base or args.days is not None or args.read_only or args.trigger:
-        raise CliError("新建会话时需加 --share 才能设置邀请选项")
+        raise CliError(tr(
+            "新建会话时需加 --share 才能设置邀请选项",
+            "Pass --share when creating a room to configure invite options",
+        ))
     if sharing_existing:
         return share_room(call, args.room, options)
 
@@ -213,7 +224,10 @@ def _run_room_command(call, args):
     try:
         return share_room(call, room, options)
     except CliError as error:
-        raise CliError(f"已创建会话 {room}，生成分享链接失败。可用 any room share {room} 重试。{error}") from error
+        raise CliError(tr(
+            f"已创建会话 {room}，生成分享链接失败。可用 any room share {room} 重试。{error}",
+            f"Created room {room}, but failed to generate a share link. Retry with `any room share {room}`. {error}",
+        )) from error
 
 
 class LocalClient:
@@ -238,7 +252,10 @@ class LocalClient:
             response = conn.getresponse()
             return response.status, response.headers, response.read()
         except (OSError, http.client.HTTPException) as error:
-            raise CliError(f"无法连接本机 AnY（127.0.0.1:{self.port}）。请运行 any 打开客户端，或运行 any serve 启动后台。") from error
+            raise CliError(tr(
+                f"无法连接本机 AnY（127.0.0.1:{self.port}）。请运行 any 打开客户端，或运行 any serve 启动后台。",
+                f"Unable to connect to local AnY (127.0.0.1:{self.port}). Run `any` to open the client or `any serve` to start the backend.",
+            )) from error
         finally:
             conn.close()
 
@@ -250,9 +267,9 @@ class LocalClient:
                 try:
                     cookie.load(headers.get("Set-Cookie", ""))
                 except CookieError as error:
-                    raise CliError("无法读取 AnY 本机会话。") from error
+                    raise CliError(tr("无法读取 AnY 本机会话。", "Unable to read the local AnY session.")) from error
                 if status != 200 or "rt_owner" not in cookie:
-                    raise CliError("这个端口没有可用的 AnY 本机会话。")
+                    raise CliError(tr("这个端口没有可用的 AnY 本机会话。", "No active local AnY session found on this port."))
                 self._token = cookie["rt_owner"].value
             token = self._token
         status, _, body = self._request(path, data, token)
@@ -266,19 +283,19 @@ class LocalClient:
             payload = None
         if not 200 <= status < 300:
             detail = (payload.get("error") or payload.get("msg")) if isinstance(payload, dict) else None
-            raise CliError(detail or f"AnY 请求失败（HTTP {status}）。", status)
+            raise CliError(detail or tr(f"AnY 请求失败（HTTP {status}）。", f"AnY request failed (HTTP {status})."), status)
         if not isinstance(payload, dict):
-            raise CliError("AnY 返回了无法识别的响应。")
+            raise CliError(tr("AnY 返回了无法识别的响应。", "AnY returned an unrecognized response."))
         return payload
 
     def upload(self, room, file_path):
         from pathlib import Path
         p = Path(file_path).expanduser().resolve()
         if not p.is_file():
-            raise CliError(f"找不到文件：{p}")
+            raise CliError(tr(f"找不到文件：{p}", f"File not found: {p}"))
         size = p.stat().st_size
         if size <= 0 or size > 25 * 1024 * 1024:
-            raise CliError("附件必须大于 0 字节且不超过 25 MB。")
+            raise CliError(tr("附件必须大于 0 字节且不超过 25 MB。", "Attachment must be larger than 0 bytes and no larger than 25 MB."))
         with self._lock:
             if not self._token:
                 status, headers, _ = self._request("/")
@@ -286,9 +303,9 @@ class LocalClient:
                 try:
                     cookie.load(headers.get("Set-Cookie", ""))
                 except CookieError as error:
-                    raise CliError("无法读取 AnY 本机会话。") from error
+                    raise CliError(tr("无法读取 AnY 本机会话。", "Unable to read the local AnY session.")) from error
                 if status != 200 or "rt_owner" not in cookie:
-                    raise CliError("这个端口没有可用的 AnY 本机会话。")
+                    raise CliError(tr("这个端口没有可用的 AnY 本机会话。", "No active local AnY session found on this port."))
                 self._token = cookie["rt_owner"].value
             token = self._token
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
@@ -299,7 +316,7 @@ class LocalClient:
             response = conn.getresponse()
             raw = response.read()
         except (OSError, http.client.HTTPException) as error:
-            raise CliError(f"上传失败：{error}") from error
+            raise CliError(tr(f"上传失败：{error}", f"Upload failed: {error}")) from error
         finally:
             conn.close()
         try:
@@ -308,12 +325,12 @@ class LocalClient:
             payload = None
         if not 200 <= response.status < 300 or not isinstance(payload, dict):
             detail = payload.get("error") if isinstance(payload, dict) else None
-            raise CliError(detail or f"上传失败（HTTP {response.status}）。", response.status)
+            raise CliError(detail or tr(f"上传失败（HTTP {response.status}）。", f"Upload failed (HTTP {response.status})."), response.status)
         return payload
 
 
 def port_number(value):
-    message = "端口应为 1 到 65535 之间的整数"
+    message = tr("端口应为 1 到 65535 之间的整数", "Port must be an integer between 1 and 65535")
     try:
         port = int(value)
     except ValueError as error:
@@ -343,12 +360,21 @@ def _run_doctor(port, *, as_json=False):
         print(json.dumps(report, ensure_ascii=False))
         return 0
     print(f"AnY CLI v{CLI_VERSION} · Python {report['python']} ({report['platform']})")
-    print(f"数据目录：{report['data_dir']}")
-    b_desc = f"运行中 (127.0.0.1:{found_port})" if state == "ready" else (f"未启动（可用端口 {found_port}）" if state == "free" else "端口段被占用")
-    print(f"本机核心：{b_desc}")
-    print("本机工具检测：")
+    print(tr(f"数据目录：{report['data_dir']}", f"Data directory: {report['data_dir']}"))
+    b_desc = (
+        tr(f"运行中 (127.0.0.1:{found_port})", f"running (127.0.0.1:{found_port})")
+        if state == "ready"
+        else (
+            tr(f"未启动（可用端口 {found_port}）", f"not running (port {found_port} available)")
+            if state == "free"
+            else tr("端口段被占用", "port range occupied")
+        )
+    )
+    print(tr(f"本机核心：{b_desc}", f"Local core: {b_desc}"))
+    print(tr("本机工具检测：", "Local tools:"))
     for name, found in tools.items():
-        print(f"  - {name:<10} {'✓ ' + found if found else '✗ 未在 PATH 中找到'}")
+        missing = tr("✗ 未在 PATH 中找到", "✗ not found in PATH")
+        print(f"  - {name:<10} {'✓ ' + found if found else missing}")
     return 0
 
 
@@ -359,11 +385,18 @@ def _run_cli_update(*, check_only: bool, as_json: bool) -> int:
     if not check_only and result.get("state") == "available" and result.get("release"):
         if not result.get("can_install"):
             if as_json:
-                print(json.dumps({**result, "error": "当前为源码模式，请在源码目录运行 git pull 更新。"}, ensure_ascii=False))
+                print(json.dumps({**result, "error": tr(
+                    "当前为源码模式，请在源码目录运行 git pull 更新。",
+                    "Running from source. Run `git pull` in the source directory to update.",
+                )}, ensure_ascii=False))
             else:
                 print(
-                    f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）。\n"
-                    "当前不是通过官方终端安装脚本部署的环境，请在源码目录运行 git pull 更新。",
+                    tr(
+                        f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）。\n"
+                        "当前不是通过官方终端安装脚本部署的环境，请在源码目录运行 git pull 更新。",
+                        f"New AnY CLI version available: v{result['latest']} (current: v{result['current']}).\n"
+                        "This environment was not installed via the official CLI installer. Run `git pull` in the source directory to update.",
+                    ),
                     file=sys.stderr,
                 )
             return 1
@@ -373,151 +406,169 @@ def _run_cli_update(*, check_only: bool, as_json: bool) -> int:
             if as_json:
                 print(json.dumps({**result, "state": "error", "error": str(error)}, ensure_ascii=False))
             else:
-                print(f"AnY CLI 更新失败：{error}", file=sys.stderr)
+                print(tr(f"AnY CLI 更新失败：{error}", f"AnY CLI update failed: {error}"), file=sys.stderr)
             return 1
         if as_json:
             print(json.dumps(installed, ensure_ascii=False))
         else:
-            print(f"AnY CLI 已更新至 v{installed['installed']}（commit {installed['commit'][:7]}），桌面端未受影响。")
-            print("重新运行 any 即可使用新版 CLI。")
+            print(tr(
+                f"AnY CLI 已更新至 v{installed['installed']}（commit {installed['commit'][:7]}），桌面端未受影响。",
+                f"AnY CLI updated to v{installed['installed']} (commit {installed['commit'][:7]}). The desktop app is unaffected.",
+            ))
+            print(tr("重新运行 any 即可使用新版 CLI。", "Run `any` again to use the new CLI version."))
         return 0
 
     if as_json:
         out = {k: v for k, v in result.items() if k != "release"}
         print(json.dumps(out, ensure_ascii=False))
     elif result["state"] == "error":
-        print(f"检查 AnY CLI 更新失败：{result['error']}", file=sys.stderr)
+        print(tr(f"检查 AnY CLI 更新失败：{result['error']}", f"Failed to check for AnY CLI updates: {result['error']}"), file=sys.stderr)
         return 1
     elif result["state"] == "available":
-        print(f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）。")
+        print(tr(
+            f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）。",
+            f"New AnY CLI version available: v{result['latest']} (current: v{result['current']}).",
+        ))
         if result["notes"]:
             print(result["notes"])
-        print("运行 any update（或在终端内输入 /update install）即可独立更新 CLI。" if result["can_install"]
-              else "当前为源码模式，请在源码目录运行 git pull 更新。")
+        print(
+            tr(
+                "运行 any update（或在终端内输入 /update install）即可独立更新 CLI。",
+                "Run `any update` (or `/update install` in the TUI) to update the CLI independently.",
+            )
+            if result["can_install"]
+            else tr(
+                "当前为源码模式，请在源码目录运行 git pull 更新。",
+                "Running from source. Run `git pull` in the source directory to update.",
+            )
+        )
     else:
-        print(f"AnY CLI 当前已是最新版本（v{result['current']}，桌面端后台 v{VERSION}，两者独立更新）。")
+        print(tr(
+            f"AnY CLI 当前已是最新版本（v{result['current']}，桌面端后台 v{VERSION}，两者独立更新）。",
+            f"AnY CLI is up to date (v{result['current']}; desktop backend v{VERSION}, updated independently).",
+        ))
     return 1 if result["state"] == "error" else 0
 
 
 def _add_device_commands(commands):
-    device = commands.add_parser("device", help="管理这台 AnY 主机的配对设备、登录审批和执行权限")
+    device = commands.add_parser("device", help=tr("管理这台 AnY 主机的配对设备、登录审批和执行权限", "Manage paired devices, login approvals, and execution permissions on this host"))
     actions = device.add_subparsers(dest="device_action", required=True)
-    actions.add_parser("list", help="列出主机连接与执行设备").set_defaults(endpoint="", fields=())
-    pending = actions.add_parser("pending", help="查看待审批的设备用户登录请求")
-    pending.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    add_dev = actions.add_parser("add", help="自动选用推荐地址，生成设备配对链接")
-    add_dev.add_argument("--label", default="个人设备", help="设备名称")
-    add_dev.add_argument("--base", default="", help="设备可访问的 AnY 地址，默认使用后台推荐主入口")
-    add_dev.add_argument("--ttl", default="", help="连接有效期（如 7d / 30d / 90d / never）")
-    add_dev.add_argument("--quick", action="store_true", help="扫码/打开即连，无需 6 位验证码确认（仅本机可用）")
-    add_dev.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    qr_dev = actions.add_parser("qr", help="生成一次性直连二维码，作废上一个直连码（免 6 位验证码）")
-    qr_dev.add_argument("--label", default="手机设备", help="设备名称")
-    qr_dev.add_argument("--base", default="", help="设备可访问的 AnY 地址，默认使用后台推荐主入口")
-    qr_dev.add_argument("--ttl", default="", help="连接有效期（默认 30d，可选 5m 至 90d 或 never）")
-    qr_dev.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    cancel = actions.add_parser("cancel", help="作废未使用的接入码，不撤销已连接设备")
-    cancel.add_argument("id", help="接入码 ID")
-    pair = actions.add_parser("pair", help="生成一次性个人设备配对链接")
-    pair.add_argument("base", nargs="?", default="", help="新设备可以访问的 AnY 地址（留空自动选用推荐主入口）")
-    pair.add_argument("--label", default="个人设备")
-    pair.add_argument("--quick", action="store_true", help="扫码/打开即连，无需 6 位验证码确认（仅本机可用）")
-    pair.add_argument("--ttl", default="", help="连接有效期（如 7d / 30d / 90d / never）")
+    actions.add_parser("list", help=tr("列出主机连接与执行设备", "List connected devices and worker runners")).set_defaults(endpoint="", fields=())
+    pending = actions.add_parser("pending", help=tr("查看待审批的设备用户登录请求", "List pending device login requests"))
+    pending.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    add_dev = actions.add_parser("add", help=tr("自动选用推荐地址，生成设备配对链接", "Generate a device pairing link using the recommended URL"))
+    add_dev.add_argument("--label", default=tr("个人设备", "Personal device"), help=tr("设备名称", "Device label"))
+    add_dev.add_argument("--base", default="", help=tr("设备可访问的 AnY 地址，默认使用后台推荐主入口", "Reachable AnY URL (defaults to the host's primary URL)"))
+    add_dev.add_argument("--ttl", default="", help=tr("连接有效期（如 7d / 30d / 90d / never）", "Access TTL (e.g. 7d / 30d / 90d / never)"))
+    add_dev.add_argument("--quick", action="store_true", help=tr("扫码/打开即连，无需 6 位验证码确认（仅本机可用）", "Connect immediately without 6-digit confirmation (local host only)"))
+    add_dev.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    qr_dev = actions.add_parser("qr", help=tr("生成一次性直连二维码，作废上一个直连码（免 6 位验证码）", "Generate a one-time quick-connect QR code, revoking the previous one"))
+    qr_dev.add_argument("--label", default=tr("手机设备", "Mobile device"), help=tr("设备名称", "Device label"))
+    qr_dev.add_argument("--base", default="", help=tr("设备可访问的 AnY 地址，默认使用后台推荐主入口", "Reachable AnY URL (defaults to the host's primary URL)"))
+    qr_dev.add_argument("--ttl", default="", help=tr("连接有效期（默认 30d，可选 5m 至 90d 或 never）", "Access TTL (default: 30d; 5m to 90d or never)"))
+    qr_dev.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    cancel = actions.add_parser("cancel", help=tr("作废未使用的接入码，不撤销已连接设备", "Cancel an unused pairing code without revoking connected devices"))
+    cancel.add_argument("id", help=tr("接入码 ID", "Pairing code ID"))
+    pair = actions.add_parser("pair", help=tr("生成一次性个人设备配对链接", "Generate a one-time personal device pairing link"))
+    pair.add_argument("base", nargs="?", default="", help=tr("新设备可以访问的 AnY 地址（留空自动选用推荐主入口）", "Reachable AnY URL (leave empty to auto-select primary URL)"))
+    pair.add_argument("--label", default=tr("个人设备", "Personal device"))
+    pair.add_argument("--quick", action="store_true", help=tr("扫码/打开即连，无需 6 位验证码确认（仅本机可用）", "Connect immediately without 6-digit confirmation (local host only)"))
+    pair.add_argument("--ttl", default="", help=tr("连接有效期（如 7d / 30d / 90d / never）", "Access TTL (e.g. 7d / 30d / 90d / never)"))
     pair.set_defaults(endpoint="/code", fields=("base", "label", "personal"), personal=True)
-    status = actions.add_parser("pair-status", help="查询配对请求状态")
+    status = actions.add_parser("pair-status", help=tr("查询配对请求状态", "Check the status of a pairing code"))
     status.add_argument("id")
-    approve = actions.add_parser("approve", help="输入新设备上的 6 位验证码批准登录（支持 6 位码或 <code_id> <6位码>）")
-    approve.add_argument("target", help="请求 ID 或配对 ID，地址登录也可仅输入 6 位码")
-    approve.add_argument("check", nargs="?", default="", help="当首参为配对码 ID 时填入 6 位验证码")
+    approve = actions.add_parser("approve", help=tr("输入新设备上的 6 位验证码批准登录（支持 6 位码或 <code_id> <6位码>）", "Approve a login with the 6-digit code (`<6-digit>` or `<code_id> <6-digit>`)"))
+    approve.add_argument("target", help=tr("请求 ID 或配对 ID，地址登录也可仅输入 6 位码", "Request ID, pairing ID, or just the 6-digit code for direct login"))
+    approve.add_argument("check", nargs="?", default="", help=tr("当首参为配对码 ID 时填入 6 位验证码", "6-digit verification code when the first arg is a pairing code ID"))
     dup_group = approve.add_mutually_exclusive_group()
-    dup_group.add_argument("--replace", nargs="?", const="__auto__", default="", help="替换同名已有设备（保留权限，可省略设备 ID 自动匹配）")
-    dup_group.add_argument("--new", action="store_true", help="强制作为新设备添加（同名时自动编号）")
-    approve.add_argument("--ttl", default="", help="连接有效期（如 7d / 30d / 90d / never）")
-    reject = actions.add_parser("reject", help="拒绝待审批的设备登录请求")
-    reject.add_argument("id", help="待审批请求 ID（通过 any device pending 查看）")
-    revoke = actions.add_parser("revoke", help="撤销已配对设备")
+    dup_group.add_argument("--replace", nargs="?", const="__auto__", default="", help=tr("替换同名已有设备（保留权限，可省略设备 ID 自动匹配）", "Replace an existing device with the same name (optional device ID)"))
+    dup_group.add_argument("--new", action="store_true", help=tr("强制作为新设备添加（同名时自动编号）", "Always add as a new device (auto-numbered if duplicate)"))
+    approve.add_argument("--ttl", default="", help=tr("连接有效期（如 7d / 30d / 90d / never）", "Access TTL (e.g. 7d / 30d / 90d / never)"))
+    reject = actions.add_parser("reject", help=tr("拒绝待审批的设备登录请求", "Reject a pending device login request"))
+    reject.add_argument("id", help=tr("待审批请求 ID（通过 any device pending 查看）", "Pending request ID (see `any device pending`)"))
+    revoke = actions.add_parser("revoke", help=tr("撤销已配对设备", "Revoke a paired device"))
     revoke.add_argument("id")
     revoke.set_defaults(endpoint="/revoke", fields=("id",))
-    cfg = actions.add_parser("config", help="修改已配对设备的名称或连接有效期")
-    cfg.add_argument("id", help="设备 ID")
-    cfg.add_argument("--label", help="新的设备名称")
-    cfg.add_argument("--ttl", help="连接有效期（秒数或 7d / 30d / 90d / never）")
-    actions.add_parser("pause", help="暂停远程派活").set_defaults(endpoint="/pause", fields=())
-    actions.add_parser("resume", help="在执行电脑恢复远程派活").set_defaults(endpoint="/resume", fields=())
-    actions.add_parser("management-keys", help="生成或轮换审批和恢复密钥").set_defaults(endpoint="/management-keys", fields=())
-    workspace = actions.add_parser("workspace", help="开放或收回指定会话工作目录的远程干活权限")
+    cfg = actions.add_parser("config", help=tr("修改已配对设备的名称或连接有效期", "Update a paired device's label or TTL"))
+    cfg.add_argument("id", help=tr("设备 ID", "Device ID"))
+    cfg.add_argument("--label", help=tr("新的设备名称", "New device label"))
+    cfg.add_argument("--ttl", help=tr("连接有效期（秒数或 7d / 30d / 90d / never）", "Access TTL (seconds or 7d / 30d / 90d / never)"))
+    actions.add_parser("pause", help=tr("暂停远程派活", "Pause remote task dispatch")).set_defaults(endpoint="/pause", fields=())
+    actions.add_parser("resume", help=tr("在执行电脑恢复远程派活", "Resume remote task dispatch on this machine")).set_defaults(endpoint="/resume", fields=())
+    actions.add_parser("management-keys", help=tr("生成或轮换审批和恢复密钥", "Generate or rotate approval and recovery keys")).set_defaults(endpoint="/management-keys", fields=())
+    workspace = actions.add_parser("workspace", help=tr("开放或收回指定会话工作目录的远程干活权限", "Allow or deny remote workspace execution for a room"))
     workspace.add_argument("room")
     workspace.add_argument("decision", choices=("allow", "deny"))
-    worker = actions.add_parser("worker-create", help="为多个外部 Agent 生成同一份执行设备凭证")
+    worker = actions.add_parser("worker-create", help=tr("为多个外部 Agent 生成同一份执行设备凭证", "Create a shared worker credential for multiple external Agents"))
     worker.add_argument("label")
     worker.add_argument("agents", nargs="+")
     worker.set_defaults(endpoint="/workers/create", fields=("label", "agents"))
-    worker_revoke = actions.add_parser("worker-revoke", help="撤销执行设备及其挂载的 Agent")
+    worker_revoke = actions.add_parser("worker-revoke", help=tr("撤销执行设备及其挂载的 Agent", "Revoke a worker device and its mounted Agents"))
     worker_revoke.add_argument("id")
     worker_revoke.set_defaults(endpoint="/workers/revoke", fields=("id",))
-    runner = actions.add_parser("guest-runner", help="设置隔离讨论镜像，传空字符串停用")
+    runner = actions.add_parser("guest-runner", help=tr("设置隔离讨论镜像，传空字符串停用", "Set the isolated guest runner image (empty string to disable)"))
     runner.add_argument("id")
     runner.add_argument("image")
-    transfer = actions.add_parser("agent-transfer", help="停用本机执行实例并输出目标电脑的 Agent 交接数据")
+    transfer = actions.add_parser("agent-transfer", help=tr("停用本机执行实例并输出目标电脑的 Agent 交接数据", "Deactivate local runner and export Agent transfer data for another machine"))
     transfer.add_argument("id")
     transfer.add_argument("target")
-    accept = actions.add_parser("agent-accept", help="在目标电脑接收 Agent 交接数据")
+    accept = actions.add_parser("agent-accept", help=tr("在目标电脑接收 Agent 交接数据", "Accept Agent transfer data on the target machine"))
     accept.add_argument("id")
-    accept.add_argument("file", help="交接 JSON 文件，使用 - 从标准输入读取")
-    actions.add_parser("cloud-bind", help="把本机加入已登录云账号的受信任主机")
-    recover = actions.add_parser("cloud-recover", help="经云账号撤销所有旧主机访问凭证")
-    recover.add_argument("--email", help="设备名额已用完时，用原云账号的邮箱验证码恢复")
+    accept.add_argument("file", help=tr("交接 JSON 文件，使用 - 从标准输入读取", "Transfer JSON file, or - to read from stdin"))
+    actions.add_parser("cloud-bind", help=tr("把本机加入已登录云账号的受信任主机", "Bind this machine as a trusted host of the signed-in cloud account"))
+    recover = actions.add_parser("cloud-recover", help=tr("经云账号撤销所有旧主机访问凭证", "Revoke all previous host access credentials via the cloud account"))
+    recover.add_argument("--email", help=tr("设备名额已用完时，用原云账号的邮箱验证码恢复", "Recover via original cloud account email code when the device quota is full"))
 
-    net = commands.add_parser("network", help="查看或切换主机网络访问模式（仅本机 / 私有网络自动直连 / 自定义域名 / 云中继）")
+    net = commands.add_parser("network", help=tr("查看或切换主机网络访问模式（仅本机 / 私有网络自动直连 / 自定义域名 / 云中继）", "View or switch host network access mode (local_only / direct / custom_domain / cloud_relay)"))
     net_actions = net.add_subparsers(dest="network_action")
-    net_status = net_actions.add_parser("status", help="查看当前网络模式与首选主入口")
-    net_status.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    net_mode = net_actions.add_parser("mode", help="切换网络模式")
-    net_mode.add_argument("mode", choices=("local_only", "direct", "custom_domain", "cloud_relay"), help="目标网络模式")
-    net_mode.add_argument("--url", default="", help="当 mode 为 custom_domain 时填写自定义对外域名或反代地址")
-    net_mode.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    net_url = net_actions.add_parser("set-url", help="保存自定义对外域名或反代地址并切换为 custom_domain 模式")
-    net_url.add_argument("url", help="例如 https://any.example.com")
-    net_url.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    net.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+    net_status = net_actions.add_parser("status", help=tr("查看当前网络模式与首选主入口", "Show current network mode and primary public URL"))
+    net_status.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    net_mode = net_actions.add_parser("mode", help=tr("切换网络模式", "Switch network mode"))
+    net_mode.add_argument("mode", choices=("local_only", "direct", "custom_domain", "cloud_relay"), help=tr("目标网络模式", "Target network mode"))
+    net_mode.add_argument("--url", default="", help=tr("当 mode 为 custom_domain 时填写自定义对外域名或反代地址", "Custom public domain or reverse proxy URL when mode is custom_domain"))
+    net_mode.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    net_url = net_actions.add_parser("set-url", help=tr("保存自定义对外域名或反代地址并切换为 custom_domain 模式", "Save a custom public URL and switch to custom_domain mode"))
+    net_url.add_argument("url", help=tr("例如 https://any.example.com", "e.g. https://any.example.com"))
+    net_url.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    net.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
 
-    conn = commands.add_parser("connect", help="以设备用户身份连接远程 AnY 主机（支持主机地址或配对链接）")
-    conn.add_argument("target", help="远程主机地址（如 https://any.example.com 或私有网络地址）或配对链接")
-    conn.add_argument("--name", default="", help="为这台主机起个别名（用于 --host 或 any use）")
-    conn.add_argument("--label", default="", help="在目标主机上显示的设备名称")
-    conn.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+    conn = commands.add_parser("connect", help=tr("以设备用户身份连接远程 AnY 主机（支持主机地址或配对链接）", "Connect to a remote AnY host as a paired device (host URL or pairing link)"))
+    conn.add_argument("target", help=tr("远程主机地址（如 https://any.example.com 或私有网络地址）或配对链接", "Remote host URL (e.g. https://any.example.com or private IP) or pairing link"))
+    conn.add_argument("--name", default="", help=tr("为这台主机起个别名（用于 --host 或 any use）", "Alias for this host (used with --host or `any use`)"))
+    conn.add_argument("--label", default="", help=tr("在目标主机上显示的设备名称", "Device label displayed on the target host"))
+    conn.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
 
-    hosts = commands.add_parser("hosts", help="查看、切换或移除已连接的远程 AnY 主机")
+    hosts = commands.add_parser("hosts", help=tr("查看、切换或移除已连接的远程 AnY 主机", "List, switch, or remove connected remote AnY hosts"))
     host_actions = hosts.add_subparsers(dest="hosts_action")
-    discover = host_actions.add_parser("discover", help="查找同账号的云中继主机")
-    discover.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    host_list = host_actions.add_parser("list", help="列出所有已保存的远程主机")
-    host_list.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    host_use = host_actions.add_parser("use", help="切换默认目标主机（填 local 切回本机）")
-    host_use.add_argument("alias", help="主机别名或 local")
-    host_rm = host_actions.add_parser("remove", help="移除已保存的远程主机凭证")
-    host_rm.add_argument("alias", help="主机别名")
-    hosts.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+    discover = host_actions.add_parser("discover", help=tr("查找同账号的云中继主机", "Discover cloud-relay hosts on the same account"))
+    discover.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    host_list = host_actions.add_parser("list", help=tr("列出所有已保存的远程主机", "List all saved remote hosts"))
+    host_list.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    host_use = host_actions.add_parser("use", help=tr("切换默认目标主机（填 local 切回本机）", "Switch the default target host (use `local` for this machine)"))
+    host_use.add_argument("alias", help=tr("主机别名或 local", "Host alias or `local`"))
+    host_rm = host_actions.add_parser("remove", help=tr("移除已保存的远程主机凭证", "Remove saved credentials for a remote host"))
+    host_rm.add_argument("alias", help=tr("主机别名", "Host alias"))
+    hosts.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
 
-    use_cmd = commands.add_parser("use", help="切换默认目标主机（any use <别名> 或 any use local）")
-    use_cmd.add_argument("alias", help="远程主机别名，或 local 切回本机")
+    use_cmd = commands.add_parser("use", help=tr("切换默认目标主机（any use <别名> 或 any use local）", "Switch default target host (`any use <alias>` or `any use local`)"))
+    use_cmd.add_argument("alias", help=tr("远程主机别名，或 local 切回本机", "Remote host alias, or `local` to switch back"))
 
-    join_cmd = commands.add_parser("join", help="以游客身份加入远程 AnY 邀请会话")
-    join_cmd.add_argument("invite", help="房主发来的完整邀请链接")
-    join_cmd.add_argument("--name", default="", help="在会话中显示的称呼")
-    join_cmd.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+    join_cmd = commands.add_parser("join", help=tr("以游客身份加入远程 AnY 邀请会话", "Join a remote AnY room as an invited guest"))
+    join_cmd.add_argument("invite", help=tr("房主发来的完整邀请链接", "Full invite URL from the room owner"))
+    join_cmd.add_argument("--name", default="", help=tr("在会话中显示的称呼", "Display name in the room"))
+    join_cmd.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
 
-    commands.add_parser("leave", help="退出当前游客会话并清除本地游客凭证")
+    commands.add_parser("leave", help=tr("退出当前游客会话并清除本地游客凭证", "Leave the active guest session and clear local guest credentials"))
 
-    guest = commands.add_parser("guest", help="以当前已加入的游客身份查看或参与受邀会话")
+    guest = commands.add_parser("guest", help=tr("以当前已加入的游客身份查看或参与受邀会话", "Inspect or participate in invited rooms as the active guest"))
     guest_actions = guest.add_subparsers(dest="guest_action", required=True)
-    guest_actions.add_parser("rooms", help="列出已受邀会话")
-    g_msg = guest_actions.add_parser("messages", help="读取受邀会话消息")
-    g_msg.add_argument("room", help="会话 ID")
-    g_msg.add_argument("--since", type=int, default=0, help="游标")
-    g_send = guest_actions.add_parser("send", help="在受邀会话发言")
-    g_send.add_argument("room", help="会话 ID")
-    g_send.add_argument("text", help="消息内容，使用 - 从标准输入读入")
+    guest_actions.add_parser("rooms", help=tr("列出已受邀会话", "List invited rooms"))
+    g_msg = guest_actions.add_parser("messages", help=tr("读取受邀会话消息", "Read messages from an invited room"))
+    g_msg.add_argument("room", help=tr("会话 ID", "Room ID"))
+    g_msg.add_argument("--since", type=int, default=0, help=tr("游标", "Message cursor"))
+    g_send = guest_actions.add_parser("send", help=tr("在受邀会话发言", "Post a message in an invited room"))
+    g_send.add_argument("room", help=tr("会话 ID", "Room ID"))
+    g_send.add_argument("text", help=tr("消息内容，使用 - 从标准输入读入", "Message text, or - to read from stdin"))
 
 
 def filter_rooms_listing(listing, *, query="", project="", agent="", mode="", status="", only="all"):
@@ -585,7 +636,7 @@ def filter_rooms_listing(listing, *, query="", project="", agent="", mode="", st
                 str(room.get("title") or ""),
                 str(room.get("id") or ""),
                 str(room.get("workdir") or ""),
-                str(pobj.get("name") or "独立会话"),
+                str(pobj.get("name") or tr("独立会话", "Standalone room")),
                 str(pobj.get("workdir") or ""),
                 " ".join(str(x) for x in (room.get("participants") or [])),
             ]).casefold()
@@ -623,9 +674,9 @@ def _group_discovery_items(detected):
         is_cli = (not is_bridge) and (item.get("has_cli") or item.get("level") == "direct" or item.get("kind") in ("cli", "both"))
         if is_desktop and pid not in seen_desktop:
             seen_desktop.add(pid)
-            status = ("已验证" if item.get("connected") else "待信任/配对") if is_bridge else (
-                "MCP 待命中" if item.get("desktop_standby") else "MCP 已连接，未接听" if item.get("desktop_recent") else (
-                    "已配置" if (item.get("desktop_configured") or item.get("mcp_configured") or item.get("mcp_installed")) else "未配置"))
+            status = (tr("已验证", "Verified") if item.get("connected") else tr("待信任/配对", "Pending trust/pairing")) if is_bridge else (
+                tr("MCP 待命中", "MCP standing by") if item.get("desktop_standby") else tr("MCP 已连接，未接听", "MCP connected, idle") if item.get("desktop_recent") else (
+                    tr("已配置", "Configured") if (item.get("desktop_configured") or item.get("mcp_configured") or item.get("mcp_installed")) else tr("未配置", "Not configured")))
             desktop.append({"id": pid, "label": item.get("desktop_label") or item.get("label") or pid, "status": status,
                             "via": "bridge" if is_bridge else "mcp",
                             "path": item.get("desktop_path") or (item.get("bridge") or {}).get("endpoint") or ""})
@@ -638,7 +689,7 @@ def _group_discovery_items(detected):
                 seen_exe.add(norm_exe)
             seen_cli.add(pid)
             ready = bool(item.get("cli_connected") or (item.get("level") == "direct" and item.get("connected")))
-            status = "已验证" if ready else ("已配置" if item.get("cli_configured") else "未配置")
+            status = tr("已验证", "Verified") if ready else (tr("已配置", "Configured") if item.get("cli_configured") else tr("未配置", "Not configured"))
             cli.append({"id": pid, "label": item.get("cli_label") or item.get("label") or pid, "status": status,
                         "via": item.get("cli_via") or item.get("via") or "cli", "path": exe})
     return {"desktop": desktop, "cli": cli}
@@ -663,27 +714,30 @@ def _run_agents(client, args):
         "cli": grouped["cli"],
     }
     if not args.json:
-        print(f"已发现 {payload['detected_count']} 个本机 Harness（桌面端 {len(grouped['desktop'])} · CLI 端 {len(grouped['cli'])}）")
-        print("\n[桌面端]")
+        print(tr(
+            f"已发现 {payload['detected_count']} 个本机 Harness（桌面端 {len(grouped['desktop'])} · CLI 端 {len(grouped['cli'])}）",
+            f"Detected {payload['detected_count']} local Harnesses (Desktop {len(grouped['desktop'])} · CLI {len(grouped['cli'])})",
+        ))
+        print(tr("\n[桌面端]", "\n[Desktop]"))
         if grouped["desktop"]:
             for row in grouped["desktop"]:
                 print(f"  - {row['label']} (@{row['id']})  [{row['status']}]  {row['path']}")
         else:
-            print("  （未检测到受支持的桌面软件）")
-        print("\n[CLI 端]")
+            print(tr("  （未检测到受支持的桌面软件）", "  (No supported desktop apps detected)"))
+        print(tr("\n[CLI 端]", "\n[CLI]"))
         if grouped["cli"]:
             for row in grouped["cli"]:
                 print(f"  - {row['label']} (@{row['id']})  [{row['status']}]  {row['path']}")
         else:
-            print("  （未检测到命令行 CLI）")
+            print(tr("  （未检测到命令行 CLI）", "  (No CLI tools detected)"))
         return None
     return payload
 
 
 def target_label(client):
     if getattr(client, "base", ""):
-        return "远程 · " + (getattr(client, "alias", "") or client.base)
-    return f"本机 · 127.0.0.1:{client.port}"
+        return tr("远程 · ", "Remote · ") + (getattr(client, "alias", "") or client.base)
+    return tr(f"本机 · 127.0.0.1:{client.port}", f"Local · 127.0.0.1:{client.port}")
 
 
 def host_status(client):
@@ -703,18 +757,21 @@ def host_status(client):
 
 def settings_result(client, action="list", key="", value=None):
     if getattr(client, "base", ""):
-        raise CliError(f"{target_label(client)} · 应用设置仅主机所有者可操作，请在目标电脑运行 any --host local settings list")
+        raise CliError(tr(
+            f"{target_label(client)} · 应用设置仅主机所有者可操作，请在目标电脑运行 any --host local settings list",
+            f"{target_label(client)} · App settings can only be changed by the host owner. Run `any --host local settings list` on that computer.",
+        ))
     current = client.call("/api/settings/app")["settings"]
-    result = {"target": target_label(client), "scope": "当前主机",
+    result = {"target": target_label(client), "scope": tr("当前主机", "Current host"),
               "source": client.call("/api/server/runtime").get("data", "")}
     if action == "list":
         return {**result, "settings": current}
     if key not in current:
-        raise CliError("未知设置，请运行 any settings list 查看可用字段")
+        raise CliError(tr("未知设置，请运行 any settings list 查看可用字段", "Unknown setting. Run `any settings list` to view available keys."))
     if action == "set":
         if isinstance(current[key], bool):
             if value.lower() not in ("true", "false"):
-                raise CliError("布尔设置只接受 true 或 false")
+                raise CliError(tr("布尔设置只接受 true 或 false", "Boolean settings only accept true or false"))
             value = value.lower() == "true"
         current = client.call("/api/settings/app", {key: value})["settings"]
         result["saved"] = True
@@ -726,17 +783,27 @@ def settings_text(result):
     rows = result["settings"] if "settings" in result else {result["key"]: result["value"]}
     lines.extend(f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in rows.items())
     if result.get("saved"):
-        lines.append("已保存。默认值用于后续新建的会话、邀请或审批。")
+        lines.append(tr(
+            "已保存。默认值用于后续新建的会话、邀请或审批。",
+            "Saved. Defaults apply to newly created rooms, invites, and approvals.",
+        ))
     return "\n".join(lines)
 
 
 def pending_line(req):
-    kind = "配对链接" if req.get("kind") == "pair" else "地址登录"
+    kind = tr("配对链接", "Pairing link") if req.get("kind") == "pair" else tr("地址登录", "Direct login")
     source = req.get("source") or ""
-    deadline = time.strftime("%H:%M:%S", time.localtime(req["expires"])) if req.get("expires") else "未知"
+    deadline = time.strftime("%H:%M:%S", time.localtime(req["expires"])) if req.get("expires") else tr("未知", "unknown")
     dup = req.get("duplicate_device")
-    hint = f" · --replace 将替换 {dup['label']} ({dup['id']})" if dup else ""
-    return f"{req['id']}  「{req['label']}」 · {kind} {source if source != kind else ''} · {deadline} 到期{hint}"
+    hint = tr(
+        f" · --replace 将替换 {dup['label']} ({dup['id']})",
+        f" · --replace will replace {dup['label']} ({dup['id']})",
+    ) if dup else ""
+    src_part = source if source != kind else ""
+    return tr(
+        f"{req['id']}  「{req['label']}」 · {kind} {src_part} · {deadline} 到期{hint}",
+        f"{req['id']}  \"{req['label']}\" · {kind} {src_part} · expires {deadline}{hint}",
+    )
 
 
 def approve_device(client, target, check="", replace="", **extra):
@@ -749,7 +816,10 @@ def approve_device(client, target, check="", replace="", **extra):
         matches = [row for row in rows if row["id"] == request_id] if request_id else [
             row for row in rows if row.get("kind") != "pair"]
         if len(matches) != 1 or not matches[0].get("duplicate_device"):
-            raise CliError("无法唯一确定同名设备，请用 any device pending 核对请求 ID 和替换对象")
+            raise CliError(tr(
+                "无法唯一确定同名设备，请用 any device pending 核对请求 ID 和替换对象",
+                "Unable to uniquely identify the duplicate device. Run `any device pending` to check the request ID and target device.",
+            ))
         payload["id"] = matches[0]["id"]
         replace = matches[0]["duplicate_device"]["id"]
     if replace:
@@ -764,7 +834,7 @@ def _print_qr(url):
     try:
         from .terminal_qr import print_qr
     except ImportError:
-        print("当前 CLI 缺少二维码组件，请使用上方链接或更新 CLI。")
+        print(tr("当前 CLI 缺少二维码组件，请使用上方链接或更新 CLI。", "QR code support is missing in this CLI build. Use the link above or update the CLI."))
         return
     print_qr(url)
 
@@ -777,11 +847,14 @@ def _run_device(client, args):
         if not getattr(args, "json", False):
             reqs = res.get("requests") or []
             if not reqs:
-                print("当前没有待审批的设备登录请求。")
+                print(tr("当前没有待审批的设备登录请求。", "No pending device login requests."))
                 return None
             for req in reqs:
                 print("  - " + pending_line(req))
-            print("批准命令：any device approve <请求ID或配对ID> <6位验证码> [--replace | --new]")
+            print(tr(
+                "批准命令：any device approve <请求ID或配对ID> <6位验证码> [--replace | --new]",
+                "Approve with: any device approve <request-or-pair-id> <6-digit-code> [--replace | --new]",
+            ))
             return None
         return res
     if args.device_action in ("add", "pair", "qr"):
@@ -793,7 +866,10 @@ def _run_device(client, args):
             preferred = info.get("preferred_public_base") or info.get("tailscale_serve_url") or info.get("tailscale_url") or info.get("lan_url") or ""
             base = _share_base(preferred) if preferred else ""
         if not base:
-            raise CliError("未检测到远程地址。请运行 any network status 检查网络，或提供可访问的主机地址。")
+            raise CliError(tr(
+                "未检测到远程地址。请运行 any network status 检查网络，或提供可访问的主机地址。",
+                "No remote URL detected. Run `any network status` to inspect networking, or pass a reachable host URL.",
+            ))
         is_quick = args.device_action == "qr" or bool(getattr(args, "quick", False))
         payload = {"base": base, "label": args.label, "personal": True}
         if is_quick:
@@ -803,20 +879,46 @@ def _run_device(client, args):
             payload["ttl_seconds"] = _parse_ttl_arg(raw_ttl)
         res = client.call("/api/devices/code", payload)
         if not res.get("url"):
-            raise CliError("未生成可用的设备链接，请运行 any network status 检查网络。")
+            raise CliError(tr(
+                "未生成可用的设备链接，请运行 any network status 检查网络。",
+                "Failed to generate a usable device link. Run `any network status` to check networking.",
+            ))
         if args.device_action in ("add", "qr") and not getattr(args, "json", False):
-            print(f"设备{'扫码直连' if is_quick else '配对'}链接：{res['url']}")
+            print(tr(
+                f"设备{'扫码直连' if is_quick else '配对'}链接：{res['url']}",
+                f"Device {'quick-connect' if is_quick else 'pairing'} link: {res['url']}",
+            ))
             ttl = res.get("ttl_seconds", payload.get("ttl_seconds", 2592000))
-            duration = "永不过期" if ttl is None else (f"{ttl // 86400} 天" if ttl >= 86400 else f"{ttl // 60} 分钟")
-            print(f"接入码 10 分钟内一次有效，设备授权 {duration}。作废此码：any device cancel {res['id']}")
+            duration = (
+                tr("永不过期", "never expires")
+                if ttl is None
+                else (
+                    tr(f"{ttl // 86400} 天", f"{ttl // 86400} days")
+                    if ttl >= 86400
+                    else tr(f"{ttl // 60} 分钟", f"{ttl // 60} minutes")
+                )
+            )
+            print(tr(
+                f"接入码 10 分钟内一次有效，设备授权 {duration}。作废此码：any device cancel {res['id']}",
+                f"Code is single-use for 10 minutes; device access: {duration}. Cancel with: any device cancel {res['id']}",
+            ))
             if is_quick:
-                print("此链接免确认，已替代上一张直连码。仅供本人使用。")
+                print(tr(
+                    "此链接免确认，已替代上一张直连码。仅供本人使用。",
+                    "This link connects without confirmation and replaces the previous quick-connect code. For personal use only.",
+                ))
                 _print_qr(res["url"])
             else:
                 dup = res.get("duplicate_device")
                 if dup:
-                    print(f"提示：已存在同名设备「{dup['label']}」（{dup['id']}），确认时可加 --replace 替换旧设备。")
-                print(f"确认命令：any device approve {res.get('id')} <新设备上的6位码>")
+                    print(tr(
+                        f"提示：已存在同名设备「{dup['label']}」（{dup['id']}），确认时可加 --replace 替换旧设备。",
+                        f"Note: A device named \"{dup['label']}\" ({dup['id']}) already exists. Pass --replace when approving to replace it.",
+                    ))
+                print(tr(
+                    f"确认命令：any device approve {res.get('id')} <新设备上的6位码>",
+                    f"Approve with: any device approve {res.get('id')} <6-digit-code-from-new-device>",
+                ))
             return None
         return res
     if args.device_action == "approve":
@@ -847,28 +949,37 @@ def _run_device(client, args):
         try:
             data = json.loads(sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8-sig"))
         except (OSError, ValueError) as error:
-            raise CliError("无法读取 Agent 交接文件") from error
+            raise CliError(tr("无法读取 Agent 交接文件", "Unable to read the Agent transfer file")) from error
         if not isinstance(data, dict):
-            raise CliError("无效的 Agent 交接数据")
+            raise CliError(tr("无效的 Agent 交接数据", "Invalid Agent transfer data"))
         return client.call("/api/agents/accept-transfer", {"id": args.id, "transfer": data.get("transfer", data)})
     if args.device_action in ("cloud-bind", "cloud-recover"):
         from getpass import getpass
         from secrets import token_hex
 
         if args.device_action == "cloud-bind":
-            approval = getpass("已有受信任主机时输入审批密钥，首次登记直接回车：")
+            approval = getpass(tr(
+                "已有受信任主机时输入审批密钥，首次登记直接回车：",
+                "Enter the approval key if you already have a trusted host (press Enter for first-time enrollment): ",
+            ))
             return client.call("/api/devices/cloud/bind", {"approval": approval})
-        recovery = getpass("云端恢复密钥：")
+        recovery = getpass(tr("云端恢复密钥：", "Cloud recovery key: "))
         payload = {"recovery": recovery, "new_recovery": token_hex(32), "new_approval": token_hex(32)}
-        print("请先保存新恢复密钥和新审批密钥：", file=sys.stderr)
+        print(tr("请先保存新恢复密钥和新审批密钥：", "Save your new recovery key and approval key first:"), file=sys.stderr)
         print(payload["new_recovery"], payload["new_approval"], sep="\n", file=sys.stderr)
-        if input("输入 YES 确认恢复并撤销其他设备：").strip() != "YES":
-            raise CliError("未确认恢复")
+        if input(tr(
+            "输入 YES 确认恢复并撤销其他设备：",
+            "Type YES to confirm recovery and revoke other devices: ",
+        )).strip() != "YES":
+            raise CliError(tr("未确认恢复", "Recovery not confirmed"))
         if args.email:
             capabilities = client.call("/api/cloud/account", {"action": "capabilities"})
             consent = capabilities.get("consent_version")
             client.call("/api/cloud/account", {"action": "host_recovery_send", "email": args.email, "consent": consent})
-            code = input("请输入原账号邮箱收到的验证码（明文输入）：").strip()
+            code = input(tr(
+                "请输入原账号邮箱收到的验证码（明文输入）：",
+                "Enter the verification code sent to the account email (visible input): ",
+            )).strip()
             return client.call("/api/cloud/account", {**payload, "action": "host_recovery_login", "email": args.email,
                                                      "code": code, "consent": consent})
         return client.call("/api/devices/cloud/recover", payload)
@@ -892,40 +1003,44 @@ def _run_network(client, args):
     if as_json:
         return res
     mode_labels = {
-        "local_only": "仅本机（关闭远程访问）",
-        "direct": "私有网络 / 自建部署（自动直连）",
-        "custom_domain": "私有网络 / 自建部署（自定义域名 / 反向代理）",
-        "cloud_relay": "AnY 加密云中继",
+        "local_only": tr("仅本机（关闭远程访问）", "Local only (remote access disabled)"),
+        "direct": tr("私有网络 / 自建部署（自动直连）", "Private network / self-hosted (auto direct)"),
+        "custom_domain": tr("私有网络 / 自建部署（自定义域名 / 反向代理）", "Private network / self-hosted (custom domain / reverse proxy)"),
+        "cloud_relay": tr("AnY 加密云中继", "AnY Encrypted Cloud Relay"),
     }
     mode = res.get("mode") or "direct"
-    print(f"当前网络模式：{mode_labels.get(mode, mode)} ({mode})")
-    print(f"统一对外主入口：{res.get('preferred_public_base') or '（无远程入口）'}")
+    print(tr(
+        f"当前网络模式：{mode_labels.get(mode, mode)} ({mode})",
+        f"Network mode: {mode_labels.get(mode, mode)} ({mode})",
+    ))
+    primary_url = res.get("preferred_public_base") or tr("（无远程入口）", "(none)")
+    print(tr(f"统一对外主入口：{primary_url}", f"Primary public URL: {primary_url}"))
     relay = res.get("cloud_relay")
     if isinstance(relay, dict) and (mode == "cloud_relay" or relay.get("public_url")):
         relay_labels = {
-            "connected": "已连接",
-            "connecting": "连接中",
-            "reconnecting": "重连中",
-            "signed_out": "未登录云账号",
-            "disabled": "未启用",
-            "error": "连接异常",
+            "connected": tr("已连接", "Connected"),
+            "connecting": tr("连接中", "Connecting"),
+            "reconnecting": tr("重连中", "Reconnecting"),
+            "signed_out": tr("未登录云账号", "Cloud account signed out"),
+            "disabled": tr("未启用", "Disabled"),
+            "error": tr("连接异常", "Connection error"),
         }
-        r_state = relay_labels.get(str(relay.get("state") or ""), str(relay.get("state") or "未启用"))
-        region = f" · 节点 {relay['region']}" if relay.get("region") else ""
-        print(f"云中继状态：{r_state}{region}")
+        r_state = relay_labels.get(str(relay.get("state") or ""), str(relay.get("state") or tr("未启用", "Disabled")))
+        region = tr(f" · 节点 {relay['region']}", f" · region {relay['region']}") if relay.get("region") else ""
+        print(tr(f"云中继状态：{r_state}{region}", f"Cloud relay status: {r_state}{region}"))
         if relay.get("public_url"):
-            print(f"云中继地址：{relay['public_url']}")
+            print(tr(f"云中继地址：{relay['public_url']}", f"Cloud relay URL: {relay['public_url']}"))
     if res.get("custom_base_url"):
-        print(f"自定义域名：{res['custom_base_url']}")
+        print(tr(f"自定义域名：{res['custom_base_url']}", f"Custom domain: {res['custom_base_url']}"))
     if res.get("tailscale_serve_url"):
-        print(f"Tailscale Serve：{res['tailscale_serve_url']}")
+        print(tr(f"Tailscale Serve：{res['tailscale_serve_url']}", f"Tailscale Serve: {res['tailscale_serve_url']}"))
     if res.get("tailscale_url"):
-        print(f"Tailscale 直连：{res['tailscale_url']}")
+        print(tr(f"Tailscale 直连：{res['tailscale_url']}", f"Tailscale direct: {res['tailscale_url']}"))
     if res.get("lan_url"):
-        print(f"局域网地址：{res['lan_url']}")
+        print(tr(f"局域网地址：{res['lan_url']}", f"LAN URL: {res['lan_url']}"))
     hint = res.get("hostname_hint")
     if isinstance(hint, dict) and hint.get("message"):
-        print(f"隐私提示：{hint['message']}")
+        print(tr(f"隐私提示：{hint['message']}", f"Privacy notice: {hint['message']}"))
     return None
 
 
@@ -941,26 +1056,41 @@ def task_action(command, argument, branch):
         if op == "off" and not value:
             return "dispatch/semantic", {"mode": "off"}
         if op not in ("shadow", "suggest") or not value:
-            raise CliError("用法 /semantic status、off、shadow 或 suggest ui=claude backend=codex")
+            raise CliError(tr(
+                "用法 /semantic status、off、shadow 或 suggest ui=claude backend=codex",
+                "Usage: /semantic status | off | shadow <topic=agent ...> | suggest <topic=agent ...>",
+            ))
         owners = {}
         for pair in parts[1:]:
             topic, _, ai = pair.partition("=")
             if not topic or not ai or topic in owners:
-                raise CliError("每个话题指定一位成员，例如 ui=claude backend=codex")
+                raise CliError(tr(
+                    "每个话题指定一位成员，例如 ui=claude backend=codex",
+                    "Assign one member per topic, e.g. ui=claude backend=codex",
+                ))
             owners[topic] = ai.lstrip("@")
         return "dispatch/semantic", {"mode": op, "owners": owners}
     if command == "routing":
         if op not in ("free", "lead", "named") or (op == "lead" and len(parts) < 2) or (op != "lead" and value):
-            raise CliError("用法 /routing free、named 或 lead 主答 [替补1 替补2]")
+            raise CliError(tr(
+                "用法 /routing free、named 或 lead 主答 [替补1 替补2]",
+                "Usage: /routing free | named | lead <primary> [backup1 backup2]",
+            ))
         return "dispatch/settings", {"mode": op, "lead": parts[1].lstrip("@") if value else "",
                                      "backups": [a.lstrip("@") for a in parts[2:]]}
     if command == "takeover":
         if len(parts) != 2 or not op.isdecimal() or len(op) > 15:
-            raise CliError("用法 /takeover 失败消息编号 替补成员")
+            raise CliError(tr(
+                "用法 /takeover 失败消息编号 替补成员",
+                "Usage: /takeover <failed-message-id> <backup-member>",
+            ))
         return "dispatch/takeover", {"failure_id": int(op), "target": value.strip().lstrip("@")}
     if command == "branch":
         if op not in ("", "list", "create", "switch", "merge") or (op not in ("", "list") and not value):
-            raise CliError("用法 /branch list、create 名称、switch 分支编号或 main、merge 公开结论")
+            raise CliError(tr(
+                "用法 /branch list、create 名称、switch 分支编号或 main、merge 公开结论",
+                "Usage: /branch list | create <name> | switch <branch-id|main> | merge <conclusion>",
+            ))
         data = {"op": op or "list", "active": branch.get("active", ""), "revision": branch.get("revision", 0)}
         if value:
             data[{"create": "name", "switch": "target", "merge": "conclusion"}.get(op, "name")] = (
@@ -970,10 +1100,36 @@ def task_action(command, argument, branch):
         return "dispatch/check", {"op": "list"}
     fields = [s.strip() for s in value.split("|")]
     if op not in ("record", "compare") or len(fields) != (3 if op == "record" else 2):
-        raise CliError("用法 /check record 名称 | 命令和环境 | 文件1,文件2 或 /check compare 名称 | 命令和环境")
+        raise CliError(tr(
+            "用法 /check record 名称 | 命令和环境 | 文件1,文件2 或 /check compare 名称 | 命令和环境",
+            "Usage: /check record <name> | <command & env> | <file1,file2>  or  /check compare <name> | <command & env>",
+        ))
     return "dispatch/check", {"op": op, "name": fields[0], "environment": fields[1],
                               "branch_id": branch.get("active", ""), "confirmed": op == "record",
                               "files": [f.strip() for f in fields[2].split(",")] if op == "record" else []}
+
+
+def _extract_cli_lang(argv: list[str]) -> str | None:
+    """Scan root-level --lang before subcommand so --help renders in the requested language."""
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--":
+            break
+        if tok.startswith("--lang="):
+            val = tok.split("=", 1)[1].strip()
+            return val if val in ("auto", "en", "zh-CN") else None
+        if tok == "--lang" and i + 1 < len(argv):
+            val = argv[i + 1].strip()
+            return val if val in ("auto", "en", "zh-CN") else None
+        if tok in ("--port", "--host"):
+            i += 2
+            continue
+        if tok.startswith("-"):
+            i += 1
+            continue
+        break
+    return None
 
 
 def main(argv=None):
@@ -981,19 +1137,37 @@ def main(argv=None):
     if argv and argv[0] == "member":
         from .member import main as run_member
         return run_member(argv[1:] or ["--help"])
+    cli_lang = _extract_cli_lang(list(argv))
+    prev_override = getattr(i18n, "_OVERRIDE", None)
+    saved_lang = [False]
+    if cli_lang is not None:
+        i18n.set_lang(cli_lang)
+    try:
+        return _main_impl(argv, saved_lang)
+    finally:
+        if cli_lang is not None and not saved_lang[0]:
+            i18n.set_lang(prev_override)
+
+
+def _main_impl(argv, saved_lang):
     parser = argparse.ArgumentParser(
         prog="any",
-        description="AnY 终端客户端",
-        epilog="完整 CLI 使用文档：https://jun-genyan.github.io/AnY_Agents_and_You/cli.html",
+        description=tr("AnY 终端客户端", "AnY terminal client"),
+        epilog=tr(
+            "完整 CLI 使用文档：https://jun-genyan.github.io/AnY_Agents_and_You/cli.html",
+            "Full CLI documentation: https://jun-genyan.github.io/AnY_Agents_and_You/cli.html",
+        ),
     )
     parser.add_argument("--version", action="version", version=f"AnY CLI {CLI_VERSION}")
     parser.add_argument("--port", type=port_number, default=os.environ.get("ROUNDTABLE_PORT", "8765"),
-                        help="本机后台端口（默认 8765 或 ROUNDTABLE_PORT）")
-    parser.add_argument("--host", default="", help="指定远程主机别名（由 any connect 保存，填 local 强制使用本机）")
+                        help=tr("本机后台端口（默认 8765 或 ROUNDTABLE_PORT）", "Local backend port (default: 8765 or ROUNDTABLE_PORT)"))
+    parser.add_argument("--host", default="", help=tr("指定远程主机别名（由 any connect 保存，填 local 强制使用本机）", "Remote host alias saved by `any connect` (use `local` for this machine)"))
+    parser.add_argument("--lang", choices=("auto", "en", "zh-CN"), default=None,
+                        help=tr("覆盖本次命令输出语言（auto / en / zh-CN，也支持环境变量 ANY_LANG）", "Override output language for this invocation (auto / en / zh-CN; or set ANY_LANG)"))
     commands = parser.add_subparsers(dest="command")
-    overview = commands.add_parser("status", help="查看主机、账号、设备、成员和任务状态")
+    overview = commands.add_parser("status", help=tr("查看主机、账号、设备、成员和任务状态", "Show host, account, device, member, and task status"))
     overview.add_argument("--json", action="store_true")
-    settings = commands.add_parser("settings", help="查看或修改当前主机的应用设置")
+    settings = commands.add_parser("settings", help=tr("查看或修改当前主机的应用设置", "View or modify app settings on the current host"))
     operations = settings.add_subparsers(dest="operation", required=True)
     for operation in ("list", "get", "set"):
         op = operations.add_parser(operation)
@@ -1004,91 +1178,118 @@ def main(argv=None):
         op.add_argument("--json", action="store_true")
     _add_device_commands(commands)
     _add_collaboration_commands(commands)
-    commands.add_parser("member", help="连接到远程 AnY 主机，可使用 --mount 挂载多个 Agent")
-    meeting = commands.add_parser("open", help="打开终端界面，可指定会话")
-    meeting.add_argument("room", nargs="?", help="会话 ID")
-    meeting.add_argument("--room", dest="room_flag", default="", help="指定要打开的会话 ID")
-    meeting.add_argument("--host", dest="sub_host", default="", help="连接到指定远程主机别名或同账号主机 ID")
-    commands.add_parser("serve", help="从源码启动后台，不打开网页")
-    host_cmd = commands.add_parser("host", help="管理本机无界面常驻后台（Linux / 服务器 / 本机服务）")
+    commands.add_parser("member", help=tr("连接到远程 AnY 主机，可使用 --mount 挂载多个 Agent", "Connect to a remote AnY host; use --mount to attach multiple Agents"))
+    meeting = commands.add_parser("open", help=tr("打开终端界面，可指定会话", "Open the terminal UI, optionally directly into a room"))
+    meeting.add_argument("room", nargs="?", help=tr("会话 ID", "Room ID"))
+    meeting.add_argument("--room", dest="room_flag", default="", help=tr("指定要打开的会话 ID", "Room ID to open"))
+    meeting.add_argument("--host", dest="sub_host", default="", help=tr("连接到指定远程主机别名或同账号主机 ID", "Remote host alias or same-account host ID"))
+    commands.add_parser("serve", help=tr("从源码启动后台，不打开网页", "Start the backend from source without opening a browser"))
+    host_cmd = commands.add_parser("host", help=tr("管理本机无界面常驻后台（Linux / 服务器 / 本机服务）", "Manage the local headless background daemon (Linux / server / local service)"))
     host_actions = host_cmd.add_subparsers(dest="host_action")
-    host_st = host_actions.add_parser("status", help="查看常驻主机后台、数据目录、共享策略与云中继状态")
+    host_st = host_actions.add_parser("status", help=tr("查看常驻主机后台、数据目录、共享策略与云中继状态", "Show daemon status, data directory, sharing policy, and cloud relay state"))
     host_st.add_argument("--json", action="store_true")
-    host_start = host_actions.add_parser("start", help="以无界面常驻模式启动本机 AnY 主机后台")
+    host_start = host_actions.add_parser("start", help=tr("以无界面常驻模式启动本机 AnY 主机后台", "Start the local AnY host backend in headless daemon mode"))
     host_start.add_argument("--json", action="store_true")
-    host_stop = host_actions.add_parser("stop", help="停止由 any host start 启动的常驻后台")
+    host_stop = host_actions.add_parser("stop", help=tr("停止由 any host start 启动的常驻后台", "Stop the daemon started by `any host start`"))
     host_stop.add_argument("--json", action="store_true")
-    host_en = host_actions.add_parser("enable", help="配置系统用户级开机常驻服务（Linux systemd --user 等）")
+    host_en = host_actions.add_parser("enable", help=tr("配置系统用户级开机常驻服务（Linux systemd --user 等）", "Install and enable the user-level autostart service (e.g. systemd --user)"))
     host_en.add_argument("--json", action="store_true")
-    host_dis = host_actions.add_parser("disable", help="禁用并移除系统用户级常驻服务")
+    host_dis = host_actions.add_parser("disable", help=tr("禁用并移除系统用户级常驻服务", "Disable and remove the user-level autostart service"))
     host_dis.add_argument("--json", action="store_true")
-    ws_cmd = commands.add_parser("workspace", help="查看或修改同账号跨设备会话共享策略")
+    ws_cmd = commands.add_parser("workspace", help=tr("查看或修改同账号跨设备会话共享策略", "View or update cross-device workspace sharing policy for your account"))
     ws_actions = ws_cmd.add_subparsers(dest="ws_action")
-    ws_pol = ws_actions.add_parser("policy", help="查看或更新本机跨设备共享模式（默认 local_only）")
-    ws_pol.add_argument("--mode", choices=("local_only", "view_only", "view_post"), default="", help="共享模式")
-    ws_pol.add_argument("--allow-ai", choices=("on", "off"), default="", help="是否允许跨设备发言唤起 AI")
-    ws_pol.add_argument("--allow-create", choices=("on", "off"), default="", help="是否允许跨设备在已有项目下新建会话")
+    ws_pol = ws_actions.add_parser("policy", help=tr("查看或更新本机跨设备共享模式（默认 local_only）", "View or update local cross-device sharing mode (default: local_only)"))
+    ws_pol.add_argument("--mode", choices=("local_only", "view_only", "view_post"), default="", help=tr("共享模式", "Sharing mode"))
+    ws_pol.add_argument("--allow-ai", choices=("on", "off"), default="", help=tr("是否允许跨设备发言唤起 AI", "Allow cross-device messages to trigger AI"))
+    ws_pol.add_argument("--allow-create", choices=("on", "off"), default="", help=tr("是否允许跨设备在已有项目下新建会话", "Allow creating new rooms under existing projects from other devices"))
     ws_pol.add_argument("--json", action="store_true")
-    ws_rev = ws_actions.add_parser("revoke", help="立即断开当前活跃的跨设备访问会话")
-    ws_rev.add_argument("--device-id", default="", help="仅断开指定设备（留空断开全部）")
+    ws_rev = ws_actions.add_parser("revoke", help=tr("立即断开当前活跃的跨设备访问会话", "Immediately disconnect active cross-device sessions"))
+    ws_rev.add_argument("--device-id", default="", help=tr("仅断开指定设备（留空断开全部）", "Disconnect only the specified device (empty disconnects all)"))
     ws_rev.add_argument("--json", action="store_true")
-    rooms_cmd = commands.add_parser("rooms", help="以 JSON 或摘要列出或筛选项目和会话")
-    rooms_cmd.add_argument("--host", dest="sub_host", default="", help="指定远程主机别名或同账号主机 ID")
-    rooms_cmd.add_argument("--all-hosts", action="store_true", help="查看本机及同账号所有已授权主机的项目与会话")
-    rooms_cmd.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    rooms_cmd.add_argument("-q", "--query", default="", help="按标题、项目名、目录或成员关键词筛选")
-    rooms_cmd.add_argument("-p", "--project", default="", help="按项目 ID/名称筛选（standalone 或 独立 表示独立会话）")
-    rooms_cmd.add_argument("-a", "--agent", default="", help="按参与成员 ID 筛选（如 codex、claude）")
-    rooms_cmd.add_argument("-m", "--mode", choices=("", "discuss", "work"), default="", help="按会议模式筛选")
+    rooms_cmd = commands.add_parser("rooms", help=tr("以 JSON 或摘要列出或筛选项目和会话", "List or filter projects and rooms as JSON or summary"))
+    rooms_cmd.add_argument("--host", dest="sub_host", default="", help=tr("指定远程主机别名或同账号主机 ID", "Remote host alias or same-account host ID"))
+    rooms_cmd.add_argument("--all-hosts", action="store_true", help=tr("查看本机及同账号所有已授权主机的项目与会话", "Show projects and rooms across this machine and all authorized account hosts"))
+    rooms_cmd.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    rooms_cmd.add_argument("-q", "--query", default="", help=tr("按标题、项目名、目录或成员关键词筛选", "Filter by keyword across title, project, path, or participants"))
+    rooms_cmd.add_argument("-p", "--project", default="", help=tr("按项目 ID/名称筛选（standalone 或 独立 表示独立会话）", "Filter by project ID/name (`standalone` for standalone rooms)"))
+    rooms_cmd.add_argument("-a", "--agent", default="", help=tr("按参与成员 ID 筛选（如 codex、claude）", "Filter by participant ID (e.g. codex, claude)"))
+    rooms_cmd.add_argument("-m", "--mode", choices=("", "discuss", "work"), default="", help=tr("按会议模式筛选", "Filter by room mode"))
     rooms_cmd.add_argument("-s", "--status", choices=("", "active", "running", "archived", "all"), default="",
-                           help="按会话状态筛选（active/running/archived/all）")
+                           help=tr("按会话状态筛选（active/running/archived/all）", "Filter by room status (active/running/archived/all)"))
     rooms_cmd.add_argument("--only", choices=("all", "projects", "standalone"), default="all",
-                           help="按范围筛选：all / projects / standalone")
-    send = commands.add_parser("send", help="向指定会话发言，输出 JSON")
-    send.add_argument("--host", dest="sub_host", default="", help="指定远程主机别名")
-    send.add_argument("room", help="会话 ID")
-    send.add_argument("--preview", action="store_true", help="预览接收者，不发送消息")
-    send.add_argument("--to", action="append", help="只唤醒指定成员，可重复使用")
-    send.add_argument("--silent", action="store_true", help="只记录，不唤醒")
-    send.add_argument("--branch", help="当前任务分支编号")
-    send.add_argument("--request-id", help="网络中断后重试同一条消息时复用的发送编号")
-    send.add_argument("text", help="消息文本，使用 - 从标准输入读入")
-    task = commands.add_parser("task", help="管理任务分支、讨论替补与增量复核")
+                           help=tr("按范围筛选：all / projects / standalone", "Filter by scope: all / projects / standalone"))
+    send = commands.add_parser("send", help=tr("向指定会话发言，输出 JSON", "Send a message to a room and output JSON"))
+    send.add_argument("--host", dest="sub_host", default="", help=tr("指定远程主机别名", "Remote host alias"))
+    send.add_argument("room", help=tr("会话 ID", "Room ID"))
+    send.add_argument("--preview", action="store_true", help=tr("预览接收者，不发送消息", "Preview recipients without sending"))
+    send.add_argument("--to", action="append", help=tr("只唤醒指定成员，可重复使用", "Trigger only the specified member (repeatable)"))
+    send.add_argument("--silent", action="store_true", help=tr("只记录，不唤醒", "Record message without triggering any AI"))
+    send.add_argument("--branch", help=tr("当前任务分支编号", "Active task branch ID"))
+    send.add_argument("--request-id", help=tr("网络中断后重试同一条消息时复用的发送编号", "Idempotency key reused when retrying a message after network failure"))
+    send.add_argument("text", help=tr("消息文本，使用 - 从标准输入读入", "Message text, or - to read from stdin"))
+    task = commands.add_parser("task", help=tr("管理任务分支、讨论替补与增量复核", "Manage task branches, fallback routing, and incremental checks"))
     task.add_argument("--host", dest="sub_host", default="")
-    task.add_argument("room", help="会话 ID")
+    task.add_argument("room", help=tr("会话 ID", "Room ID"))
     task.add_argument("action", choices=TASK_ACTIONS)
-    task.add_argument("argument", nargs="*", help="同名斜杠命令的参数，含竖线时用引号包裹")
-    task.add_argument("--branch", default="", help="当前分支编号，默认主线")
-    messages = commands.add_parser("messages", help="读取指定会话消息，输出 JSON")
-    messages.add_argument("--host", dest="sub_host", default="", help="指定远程主机别名")
-    messages.add_argument("room", help="会话 ID")
-    messages.add_argument("--since", type=int, default=0, help="上次响应的 next 游标")
-    login = commands.add_parser("login", help="登录 AnY 云账号")
-    login.add_argument("--provider", choices=("google", "microsoft", "github", "email"), help="选择登录方式")
-    commands.add_parser("logout", help="退出此后台的云账号")
-    account = commands.add_parser("account", help="查看账号状态或管理已登录设备")
+    task.add_argument("argument", nargs="*", help=tr("同名斜杠命令的参数，含竖线时用引号包裹", "Arguments matching the slash command (quote if containing `|`)"))
+    task.add_argument("--branch", default="", help=tr("当前分支编号，默认主线", "Current branch ID (defaults to main)"))
+    messages = commands.add_parser("messages", help=tr("读取指定会话消息，输出 JSON", "Read messages from a room and output JSON"))
+    messages.add_argument("--host", dest="sub_host", default="", help=tr("指定远程主机别名", "Remote host alias"))
+    messages.add_argument("room", help=tr("会话 ID", "Room ID"))
+    messages.add_argument("--since", type=int, default=0, help=tr("上次响应的 next 游标", "Cursor from the previous response's `next` field"))
+    login = commands.add_parser("login", help=tr("登录 AnY 云账号", "Sign in to your AnY Cloud account"))
+    login.add_argument("--provider", choices=("google", "microsoft", "github", "email"), help=tr("选择登录方式", "Sign-in provider"))
+    commands.add_parser("logout", help=tr("退出此后台的云账号", "Sign out of the AnY Cloud account on this backend"))
+    account = commands.add_parser("account", help=tr("查看账号状态或管理已登录设备", "View cloud account status or manage signed-in devices"))
     account_actions = account.add_subparsers(dest="account_action")
-    account_actions.add_parser("status", help="查看云账号状态").add_argument("--json", action="store_true")
-    devices_cmd = account_actions.add_parser("devices", help="列出当前账号的设备")
-    devices_cmd.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    rename = account_actions.add_parser("rename", help="重命名当前设备")
-    rename.add_argument("name", help="设备名称")
-    revoke = account_actions.add_parser("revoke", help="下线指定设备")
-    revoke.add_argument("id", help="设备列表里的 ID")
-    pair_cmd = account_actions.add_parser("pair", help="生成同账号添加设备的链接")
-    pair_cmd.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    upd = commands.add_parser("update", help="检查或更新 AnY CLI（与桌面端更新分离）")
-    upd.add_argument("--check", action="store_true", help="只检查是否有 CLI 新版本")
-    upd.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    doc = commands.add_parser("doctor", help="一键诊断本机 AnY CLI 与 Harness 环境")
-    doc.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    ag_cmd = commands.add_parser("agents", help="按桌面端与 CLI 端查看本机 Harness 扫描状态、验证或设置上下文窗口")
-    ag_cmd.add_argument("--scan", action="store_true", help="立即重新扫描本机已安装的桌面端与 CLI 端 Harness")
-    ag_cmd.add_argument("--verify", metavar="AGENT_ID", help="一键准备并检测验证指定本机 Harness")
+    account_actions.add_parser("status", help=tr("查看云账号状态", "Show cloud account status")).add_argument("--json", action="store_true")
+    devices_cmd = account_actions.add_parser("devices", help=tr("列出当前账号的设备", "List devices signed in to this account"))
+    devices_cmd.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    rename = account_actions.add_parser("rename", help=tr("重命名当前设备", "Rename this device"))
+    rename.add_argument("name", help=tr("设备名称", "Device name"))
+    revoke = account_actions.add_parser("revoke", help=tr("下线指定设备", "Sign out a device from the account"))
+    revoke.add_argument("id", help=tr("设备列表里的 ID", "Device ID from `any account devices`"))
+    pair_cmd = account_actions.add_parser("pair", help=tr("生成同账号添加设备的链接", "Generate a link to add another device to this account"))
+    pair_cmd.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    upd = commands.add_parser("update", help=tr("检查或更新 AnY CLI（与桌面端更新分离）", "Check for or install AnY CLI updates (independent of desktop app)"))
+    upd.add_argument("--check", action="store_true", help=tr("只检查是否有 CLI 新版本", "Only check if a newer CLI version is available"))
+    upd.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    doc = commands.add_parser("doctor", help=tr("一键诊断本机 AnY CLI 与 Harness 环境", "Diagnose local AnY CLI and Harness environment"))
+    doc.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    ag_cmd = commands.add_parser("agents", help=tr("按桌面端与 CLI 端查看本机 Harness 扫描状态、验证或设置上下文窗口", "Inspect local Desktop/CLI Harnesses, verify connectivity, or set context window"))
+    ag_cmd.add_argument("--scan", action="store_true", help=tr("立即重新扫描本机已安装的桌面端与 CLI 端 Harness", "Rescan installed local Desktop and CLI Harnesses"))
+    ag_cmd.add_argument("--verify", metavar="AGENT_ID", help=tr("一键准备并检测验证指定本机 Harness", "Prepare and verify a specific local Harness"))
     ag_cmd.add_argument("--set-window", nargs=2, metavar=("AGENT_ID", "TOKENS"),
-                        help="设置指定 Agent 的上下文窗口上限（如 200000 / 1M，填 0 清空）")
-    ag_cmd.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+                        help=tr("设置指定 Agent 的上下文窗口上限（如 200000 / 1M，填 0 清空）", "Set context window limit for an Agent (e.g. 200000 / 1M, or 0 to clear)"))
+    ag_cmd.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    lang_cmd = commands.add_parser("lang", help=tr("查看或切换 AnY CLI / TUI 显示语言（auto / en / zh-CN）", "View or set the AnY CLI/TUI display language (auto / en / zh-CN)"))
+    lang_cmd.add_argument("value", nargs="?", choices=("auto", "en", "zh-CN"),
+                          help=tr("目标语言偏好（auto 跟随系统，en 英文，zh-CN 简体中文）", "Target language preference (auto, en, or zh-CN)"))
+    lang_cmd.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
     args = parser.parse_args(argv)
+
+    if args.command == "lang":
+        if args.value:
+            save_lang_pref(args.value)
+            saved_lang[0] = True
+            payload = {"lang": get_lang(), "pref": get_lang_pref(), "saved": True}
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False))
+            else:
+                print(tr(
+                    f"已保存语言偏好：{payload['pref']}（当前生效：{payload['lang']}）。",
+                    f"Saved language preference: {payload['pref']} (active: {payload['lang']}).",
+                ))
+            return 0
+        payload = {"lang": get_lang(), "pref": get_lang_pref()}
+        if args.json:
+            print(json.dumps(payload, ensure_ascii=False))
+        else:
+            print(tr(
+                f"当前语言：{payload['lang']}（偏好：{payload['pref']}）",
+                f"Current language: {payload['lang']} (preference: {payload['pref']})",
+            ))
+        return 0
 
     if args.command == "doctor":
         return _run_doctor(args.port, as_json=args.json)
@@ -1099,12 +1300,17 @@ def main(argv=None):
     if args.command == "serve":
         os.environ["ROUNDTABLE_PORT"] = str(args.port)
         os.environ["ROUNDTABLE_NO_BROWSER"] = "1"
-        from .common import HERE
-        if not os.path.isfile(os.path.join(HERE, "index.html")):
-            print("请在 AnY 源码目录运行 python -m bridge.cli serve，或使用桌面端启动后台。", file=sys.stderr)
+        from . import common
+        common.PORT = args.port
+        if not os.path.isfile(os.path.join(common.HERE, "index.html")):
+            print(tr(
+                "请在 AnY 源码目录运行 python -m bridge.cli serve，或使用桌面端启动后台。",
+                "Run `python -m bridge.cli serve` from the AnY source directory, or start the backend via the desktop app.",
+            ), file=sys.stderr)
             return 1
-        from .web import main as serve
-        serve(headless=True)
+        from . import web as web_mod
+        web_mod.PORT = args.port
+        web_mod.main(headless=True)
         return 0
 
     if args.command == "host":
@@ -1126,16 +1332,39 @@ def main(argv=None):
             return 0 if res.get("ok", True) else 1
         if act == "status":
             relay = res.get("cloud_relay") or {}
-            print(f"主机运行状态：{'运行中' if res.get('running') else '未运行'}"
-                  + (f"（PID {res['daemon_pid']}，端口 {res['port']}）" if res.get("daemon_pid") else f"（端口 {res['port']}）"))
-            print(f"数据目录：{res.get('data_dir')}")
-            print(f"云账号：{'已登录 · ' + str(res.get('cloud_account') or '') if res.get('cloud_signed_in') else '未登录'}")
-            print(f"跨设备共享：{res.get('sharing_mode')}（AI 唤起：{'开' if res.get('allow_ai') else '关'}，远程建房：{'开' if res.get('allow_create') else '关'}，活跃会话：{res.get('active_workspace_sessions', 0)}）")
-            print(f"网络模式：{res.get('network_mode')} · 对外入口：{res.get('preferred_public_base') or '（无）'}")
+            run_state = tr("运行中", "Running") if res.get("running") else tr("未运行", "Stopped")
+            proc_info = (
+                tr(f"（PID {res['daemon_pid']}，端口 {res['port']}）", f" (PID {res['daemon_pid']}, port {res['port']})")
+                if res.get("daemon_pid")
+                else tr(f"（端口 {res['port']}）", f" (port {res['port']})")
+            )
+            print(tr(f"主机运行状态：{run_state}{proc_info}", f"Host daemon: {run_state}{proc_info}"))
+            print(tr(f"数据目录：{res.get('data_dir')}", f"Data directory: {res.get('data_dir')}"))
+            cloud_desc = (
+                tr("已登录 · ", "Signed in · ") + str(res.get("cloud_account") or "")
+                if res.get("cloud_signed_in")
+                else tr("未登录", "Signed out")
+            )
+            print(tr(f"云账号：{cloud_desc}", f"Cloud account: {cloud_desc}"))
+            ai_flag = tr("开", "on") if res.get("allow_ai") else tr("关", "off")
+            create_flag = tr("开", "on") if res.get("allow_create") else tr("关", "off")
+            active_ws = res.get("active_workspace_sessions", 0)
+            print(tr(
+                f"跨设备共享：{res.get('sharing_mode')}（AI 唤起：{ai_flag}，远程建房：{create_flag}，活跃会话：{active_ws}）",
+                f"Cross-device sharing: {res.get('sharing_mode')} (AI trigger: {ai_flag}, room create: {create_flag}, active sessions: {active_ws})",
+            ))
+            pub_base = res.get("preferred_public_base") or tr("（无）", "(none)")
+            print(tr(
+                f"网络模式：{res.get('network_mode')} · 对外入口：{pub_base}",
+                f"Network mode: {res.get('network_mode')} · Public URL: {pub_base}",
+            ))
             if relay.get("state"):
-                print(f"云中继：{relay.get('state')} {relay.get('public_url') or ''}".rstrip())
+                print(tr(
+                    f"云中继：{relay.get('state')} {relay.get('public_url') or ''}",
+                    f"Cloud relay: {relay.get('state')} {relay.get('public_url') or ''}",
+                ).rstrip())
             if res.get("linger_hint"):
-                print(f"提示：{res['linger_hint']}")
+                print(tr(f"提示：{res['linger_hint']}", f"Tip: {res['linger_hint']}"))
             return 0
         print(res.get("message") or res.get("error") or json.dumps(res, ensure_ascii=False))
         if res.get("linger_hint"):
@@ -1150,8 +1379,14 @@ def main(argv=None):
             if args.json:
                 print(json.dumps(res, ensure_ascii=False))
             else:
-                print(f"已连接远程主机「{res['alias']}」({res['base']})。")
-                print(f"使用示例：any rooms --host {res['alias']}  或  any use {res['alias']} 设为默认主机。")
+                print(tr(
+                    f"已连接远程主机「{res['alias']}」({res['base']})。",
+                    f"Connected to remote host \"{res['alias']}\" ({res['base']}).",
+                ))
+                print(tr(
+                    f"使用示例：any rooms --host {res['alias']}  或  any use {res['alias']} 设为默认主机。",
+                    f"Examples: `any rooms --host {res['alias']}`  or  `any use {res['alias']}` to set as default.",
+                ))
             return 0
         if args.command == "use":
             res = cli_remote.use_host(args.alias)
@@ -1164,18 +1399,21 @@ def main(argv=None):
                 from .cli_autostart import ensure_backend
                 result = cloud(LocalClient(ensure_backend(args.port)), "hosts")
                 if result.get("error"):
-                    raise CliError("请先在本机运行 any login。")
+                    raise CliError(tr("请先在本机运行 any login。", "Run `any login` on this machine first."))
                 rows = [row for row in result.get("hosts", []) if not row.get("current")]
                 if args.json:
                     print(json.dumps({"hosts": rows}, ensure_ascii=False))
                     return 0
                 if not rows:
-                    print("暂无其他主机。在另一台电脑运行 any network mode cloud_relay，或使用 any connect 连接主机地址。")
+                    print(tr(
+                        "暂无其他主机。在另一台电脑运行 any network mode cloud_relay，或使用 any connect 连接主机地址。",
+                        "No other hosts found. Run `any network mode cloud_relay` on another computer, or use `any connect <host-url>`.",
+                    ))
                     return 0
                 for row in rows:
-                    status = "在线" if row["online"] else "离线"
+                    status = tr("在线", "Online") if row["online"] else tr("离线", "Offline")
                     print(f"{row['label']} · {status}  {row['public_url']}")
-                print("使用 any connect <在线主机地址> 申请访问。")
+                print(tr("使用 any connect <在线主机地址> 申请访问。", "Run `any connect <online-host-url>` to request access."))
                 return 0
             if act == "use":
                 res = cli_remote.use_host(args.alias)
@@ -1189,21 +1427,31 @@ def main(argv=None):
             if getattr(args, "json", False):
                 print(json.dumps(res, ensure_ascii=False))
             else:
-                print(f"当前默认目标主机：{res['default']}")
+                print(tr(f"当前默认目标主机：{res['default']}", f"Default target host: {res['default']}"))
                 for row in res["hosts"]:
                     mark = " *" if row["default"] else "  "
                     print(f"{mark} {row['alias']:<16} {row['base']}  ({row['label']})")
                 if not res["hosts"]:
-                    print("  （尚未保存远程主机，运行 any connect <主机地址> 添加）")
+                    print(tr(
+                        "  （尚未保存远程主机，运行 any connect <主机地址> 添加）",
+                        "  (No saved remote hosts yet; run `any connect <host-url>` to add one)",
+                    ))
             return 0
         if args.command == "join":
             res = cli_remote.join_guest(args.invite, name=args.name)
             if args.json:
                 print(json.dumps(res, ensure_ascii=False))
             else:
-                who = (res.get("contact") or {}).get("label") or "游客"
-                print(f"已以游客身份「{who}」加入 {res['base']}（受邀会话 {len(res.get('rooms') or [])} 个）。")
-                print("可用命令：any guest rooms / any guest messages <room> / any guest send <room> <text> / any leave")
+                who = (res.get("contact") or {}).get("label") or tr("游客", "Guest")
+                room_cnt = len(res.get("rooms") or [])
+                print(tr(
+                    f"已以游客身份「{who}」加入 {res['base']}（受邀会话 {room_cnt} 个）。",
+                    f"Joined {res['base']} as guest \"{who}\" ({room_cnt} invited room(s)).",
+                ))
+                print(tr(
+                    "可用命令：any guest rooms / any guest messages <room> / any guest send <room> <text> / any leave",
+                    "Commands: any guest rooms / any guest messages <room> / any guest send <room> <text> / any leave",
+                ))
             return 0
         if args.command == "leave":
             print(json.dumps(cli_remote.leave_guest(), ensure_ascii=False))
@@ -1214,7 +1462,7 @@ def main(argv=None):
                 print(json.dumps(guest_client.call("/api/external/rooms"), ensure_ascii=False))
             elif args.guest_action == "messages":
                 if args.since < 0:
-                    parser.error("--since 不能为负数")
+                    parser.error(tr("--since 不能为负数", "--since must not be negative"))
                 q = f"/api/external/messages?room={quote(args.room, safe='')}&since={args.since}"
                 print(json.dumps(guest_client.call(q), ensure_ascii=False))
             elif args.guest_action == "send":
@@ -1235,7 +1483,10 @@ def main(argv=None):
                 raise
         if args.command in ("login", "logout", "account", "workspace"):
             if remote_client is not None:
-                raise CliError("云账号与跨设备共享策略请在运行 AnY 的本机进行（可加 --host local）。")
+                raise CliError(tr(
+                    "云账号与跨设备共享策略请在运行 AnY 的本机进行（可加 --host local）。",
+                    "Cloud account and cross-device sharing policy must be managed on the local AnY host (pass --host local).",
+                ))
             if args.command == "workspace":
                 local_client = LocalClient(args.port)
                 from .cli_autostart import discover_port, server_ready
@@ -1260,14 +1511,19 @@ def main(argv=None):
                     print(json.dumps(res, ensure_ascii=False))
                     return 0
                 pol = res.get("policy") if isinstance(res.get("policy"), dict) else res
-                print(f"本机跨设备共享模式：{pol.get('sharing_mode', 'local_only')}")
-                print(f"允许跨设备唤起 AI：{'是' if pol.get('allow_ai') else '否'}")
-                print(f"允许跨设备新建会话：{'是' if pol.get('allow_create') else '否'}")
+                print(tr(
+                    f"本机跨设备共享模式：{pol.get('sharing_mode', 'local_only')}",
+                    f"Local cross-device sharing mode: {pol.get('sharing_mode', 'local_only')}",
+                ))
+                yes_no_ai = tr("是", "yes") if pol.get("allow_ai") else tr("否", "no")
+                yes_no_create = tr("是", "yes") if pol.get("allow_create") else tr("否", "no")
+                print(tr(f"允许跨设备唤起 AI：{yes_no_ai}", f"Allow cross-device AI trigger: {yes_no_ai}"))
+                print(tr(f"允许跨设备新建会话：{yes_no_create}", f"Allow cross-device room creation: {yes_no_create}"))
                 raw_active = pol.get("active_sessions")
                 active_n = len(raw_active) if isinstance(raw_active, (list, tuple, set)) else (
                     int(raw_active) if isinstance(raw_active, (int, float)) and not isinstance(raw_active, bool) else 0
                 )
-                print(f"活跃跨设备会话数：{active_n}")
+                print(tr(f"活跃跨设备会话数：{active_n}", f"Active cross-device sessions: {active_n}"))
                 return 0
             from .cli_account import run_account
 
@@ -1288,10 +1544,19 @@ def main(argv=None):
         elif args.command == "status":
             result = host_status(client)
             if not args.json:
-                print(f"{result['target']} · 主机云账号{'已登录' if result['cloud_signed_in'] else '未登录'}\n"
-                      f"网络 {result['network_mode']} · {result['address'] or '无远程入口'}\n"
-                      f"已授权 {result['devices']} 台 · 待审批 {result['pending']} · 远程派活{'已暂停' if result['dispatch_frozen'] else '正常'}\n"
-                      f"已启用成员 {result['agents']} · 运行中会话 {result['running_rooms']} · 排队中会话 {result['queued_rooms']}")
+                cloud_st = tr("已登录", "signed in") if result["cloud_signed_in"] else tr("未登录", "signed out")
+                addr_st = result["address"] or tr("无远程入口", "no remote URL")
+                dispatch_st = tr("已暂停", "paused") if result["dispatch_frozen"] else tr("正常", "active")
+                print(tr(
+                    f"{result['target']} · 主机云账号{cloud_st}\n"
+                    f"网络 {result['network_mode']} · {addr_st}\n"
+                    f"已授权 {result['devices']} 台 · 待审批 {result['pending']} · 远程派活{dispatch_st}\n"
+                    f"已启用成员 {result['agents']} · 运行中会话 {result['running_rooms']} · 排队中会话 {result['queued_rooms']}",
+                    f"{result['target']} · Host cloud account: {cloud_st}\n"
+                    f"Network {result['network_mode']} · {addr_st}\n"
+                    f"Authorized devices: {result['devices']} · Pending: {result['pending']} · Remote dispatch: {dispatch_st}\n"
+                    f"Enabled members: {result['agents']} · Running rooms: {result['running_rooms']} · Queued rooms: {result['queued_rooms']}",
+                ))
                 return 0
         elif args.command == "device":
             result = _run_device(client, args)
@@ -1308,28 +1573,45 @@ def main(argv=None):
                 if not getattr(args, "json", False):
                     rows = result.get("contacts") or []
                     if not rows:
-                        print("暂无外部联系人。")
+                        print(tr("暂无外部联系人。", "No external contacts."))
                     for row in rows:
-                        print(f"{row['id']:<26} {row['label']:<16} [{row.get('identity_badge') or row.get('identity_kind')}]  阶段：{row.get('stage_label')}")
+                        badge = row.get("identity_badge") or row.get("identity_kind")
+                        stage_lbl = row.get("stage_label")
+                        print(tr(
+                            f"{row['id']:<26} {row['label']:<16} [{badge}]  阶段：{stage_lbl}",
+                            f"{row['id']:<26} {row['label']:<16} [{badge}]  stage: {stage_lbl}",
+                        ))
                     return 0
             elif act == "show":
                 all_rows = (client.call("/api/contacts/status") or {}).get("contacts") or []
                 found = next((r for r in all_rows if r.get("id") == args.id), None)
                 if not found:
-                    raise CliError(f"未找到外部联系人：{args.id}")
+                    raise CliError(tr(f"未找到外部联系人：{args.id}", f"External contact not found: {args.id}"))
                 result = found
             elif act == "connect":
                 result = client.call("/api/contacts/onboard", {"id": args.target, "room": args.room, "base": args.base})
                 if not getattr(args, "json", False):
-                    print(f"已准备外部 Agent「{result['label']}」({result['id']}) · 阶段：{result['stage_label']}")
-                    print(f"请在对方设备运行：\n  {result['command']}")
-                    print(f"接入后运行验证：any contact verify {result['id']}")
+                    print(tr(
+                        f"已准备外部 Agent「{result['label']}」({result['id']}) · 阶段：{result['stage_label']}",
+                        f"Prepared external Agent \"{result['label']}\" ({result['id']}) · stage: {result['stage_label']}",
+                    ))
+                    print(tr(
+                        f"请在对方设备运行：\n  {result['command']}",
+                        f"Run on the target device:\n  {result['command']}",
+                    ))
+                    print(tr(
+                        f"接入后运行验证：any contact verify {result['id']}",
+                        f"Verify once connected: any contact verify {result['id']}",
+                    ))
                     return 0
             elif act == "verify":
                 result = client.call("/api/contacts/probe", {"id": args.id, "room": args.room, "timeout": args.timeout})
                 if not getattr(args, "json", False):
-                    print(f"探针成功 · 阶段：{result.get('stage_label')} · 耗时 {result.get('latency_ms', 0)} ms")
-                    print(f"回复：{result.get('reply', '')}")
+                    print(tr(
+                        f"探针成功 · 阶段：{result.get('stage_label')} · 耗时 {result.get('latency_ms', 0)} ms",
+                        f"Probe succeeded · stage: {result.get('stage_label')} · latency {result.get('latency_ms', 0)} ms",
+                    ))
+                    print(tr(f"回复：{result.get('reply', '')}", f"Reply: {result.get('reply', '')}"))
                     return 0
             elif act == "remove":
                 result = client.call("/api/contacts/revoke", {"id": args.id})
@@ -1359,7 +1641,7 @@ def main(argv=None):
                     "room": args.room, "target": args.target, "expires_days": args.days, "permissions": perms,
                 })
             else:
-                raise CliError("未知好友操作")
+                raise CliError(tr("未知好友操作", "Unknown friend action"))
         elif args.command == "share":
             sa = args.share_action
             if sa == "list":
@@ -1382,7 +1664,7 @@ def main(argv=None):
             elif sa == "audit":
                 result = client.call(f"/api/shares/audit?limit={int(args.limit or 30)}")
             else:
-                raise CliError("未知共享操作")
+                raise CliError(tr("未知共享操作", "Unknown share action"))
         elif args.command == "room":
             result = _run_room_command(client.call, args)
         elif args.command == "agents":
@@ -1401,7 +1683,10 @@ def main(argv=None):
                         or str(h.get("label") or "").strip().lower() == ref_low
                     ]
                     if not matched:
-                        raise CliError(f"未找到主机「{workspace_host_ref}」。可运行 any rooms --all-hosts 查看可用主机。")
+                        raise CliError(tr(
+                            f"未找到主机「{workspace_host_ref}」。可运行 any rooms --all-hosts 查看可用主机。",
+                            f"Host \"{workspace_host_ref}\" not found. Run `any rooms --all-hosts` to list available hosts.",
+                        ))
                     hosts_rows = matched
                 filtered_hosts = []
                 for h in hosts_rows:
@@ -1433,17 +1718,22 @@ def main(argv=None):
                 if not getattr(args, "json", False) and getattr(args, "all_hosts", False):
                     for h in filtered_hosts:
                         h_st = str(h.get("status") or "")
-                        badge = {"online": "在线", "offline": "离线", "trust_required": "需信任验证",
-                                 "sharing_disabled": "未开启共享", "client_too_old": "需更新"}.get(h_st, h_st)
+                        badge = {
+                            "online": tr("在线", "Online"),
+                            "offline": tr("离线", "Offline"),
+                            "trust_required": tr("需信任验证", "Trust verification required"),
+                            "sharing_disabled": tr("未开启共享", "Sharing disabled"),
+                            "client_too_old": tr("需更新", "Update required"),
+                        }.get(h_st, h_st)
                         print(f"[{h.get('label')} · {badge}] (id={h.get('host_id')})")
                         if h.get("error") and h.get("status") != "online":
                             print(f"  {h['error']}")
                         proj_names = {p.get("id"): p.get("name") for p in h.get("projects") or []}
                         for r in h.get("rooms") or []:
-                            pname = proj_names.get(r.get("project"), "独立会话")
+                            pname = proj_names.get(r.get("project"), tr("独立会话", "Standalone room"))
                             print(f"  - {r.get('id')}  {r.get('title')}  ({pname})")
                         if h.get("status") == "online" and not (h.get("rooms") or []):
-                            print("  （暂无可见会话）")
+                            print(tr("  （暂无可见会话）", "  (No visible rooms)"))
                     return 0
             else:
                 result = client.call("/api/rooms")
@@ -1459,7 +1749,7 @@ def main(argv=None):
                     )
         elif args.command == "messages":
             if args.since < 0:
-                parser.error("--since 不能为负数")
+                parser.error(tr("--since 不能为负数", "--since must not be negative"))
             if workspace_host_ref:
                 qpath = f"/api/workspace/remote/{quote(workspace_host_ref, safe='')}/rooms/{quote(args.room, safe='')}/messages?since={args.since}"
                 result = client.call(qpath)
@@ -1467,22 +1757,28 @@ def main(argv=None):
                 result = client.call(room_path(args.room, f"messages?since={args.since}"))
         elif args.command == "task":
             if workspace_host_ref:
-                raise CliError("跨设备远程会话暂不支持 task 分支与复核命令，请在所在主机本机执行")
+                raise CliError(tr(
+                    "跨设备远程会话暂不支持 task 分支与复核命令，请在所在主机本机执行",
+                    "Task branch and check commands are not yet supported on remote cross-device rooms; run on that host directly",
+                ))
             branch = {"active": args.branch}
             if args.action == "branch" and args.argument and args.argument[0] != "list":
                 branch = client.call(room_path(args.room, "dispatch/branch"), {"op": "list"})
                 if args.branch != branch["active"]:
-                    raise CliError("请用 --branch 指明当前活动分支编号")
+                    raise CliError(tr("请用 --branch 指明当前活动分支编号", "Specify the active branch ID with --branch"))
             action, task_body = task_action(args.action, " ".join(args.argument), branch)
             result = client.call(room_path(args.room, action), task_body)
         elif args.command == "send":
             message = sys.stdin.read() if args.text == "-" else args.text
             if args.silent and args.to:
-                parser.error("--silent 和 --to 不能同时使用")
+                parser.error(tr("--silent 和 --to 不能同时使用", "--silent and --to cannot be used together"))
             send_body: dict[str, object] = {"text": message, "request_id": args.request_id or token_hex(16)}
             if workspace_host_ref:
                 if args.branch or args.preview or args.silent or args.to:
-                    raise CliError("跨设备远程发送暂不支持任务分支、预览、点名或仅记录，请在所在主机本机执行")
+                    raise CliError(tr(
+                        "跨设备远程发送暂不支持任务分支、预览、点名或仅记录，请在所在主机本机执行",
+                        "Cross-device remote send does not support branches, preview, --to, or --silent yet; run on that host directly",
+                    ))
                 spath = f"/api/workspace/remote/{quote(workspace_host_ref, safe='')}/rooms/{quote(args.room, safe='')}/send"
                 result = client.call(spath, send_body)
             else:
@@ -1495,12 +1791,16 @@ def main(argv=None):
                 action = "dispatch/preview" if args.preview else "dispatch/send" if "targets" in send_body else "send"
                 result = client.call(room_path(args.room, action), send_body)
         else:
+            missing_tui_msg = tr(
+                '请先在源码目录运行 python -m pip install -e ".[cli]"。',
+                'Run `python -m pip install -e ".[cli]"` in the source directory first.',
+            )
             if not all(importlib.util.find_spec(name) for name in ("textual", "rich")):
-                raise CliError('请先在源码目录运行 python -m pip install -e ".[cli]"。')
+                raise CliError(missing_tui_msg)
             if is_local:
                 from .cli_autostart import ensure_backend
                 if sys.stderr.isatty():
-                    print("AnY 正在启动…", file=sys.stderr, flush=True)
+                    print(tr("AnY 正在启动…", "Starting AnY…"), file=sys.stderr, flush=True)
                 with ThreadPoolExecutor(max_workers=1) as executor:
                     backend = executor.submit(ensure_backend, args.port)
                     try:
@@ -1508,7 +1808,7 @@ def main(argv=None):
                     except ModuleNotFoundError as error:
                         if error.name not in ("textual", "rich"):
                             raise
-                        raise CliError('请先在源码目录运行 python -m pip install -e ".[cli]"。') from error
+                        raise CliError(missing_tui_msg) from error
                     resolved_port = backend.result()
                     if isinstance(resolved_port, int):
                         client.port = resolved_port
@@ -1518,7 +1818,7 @@ def main(argv=None):
                 except ModuleNotFoundError as error:
                     if error.name not in ("textual", "rich"):
                         raise
-                    raise CliError('请先在源码目录运行 python -m pip install -e ".[cli]"。') from error
+                    raise CliError(missing_tui_msg) from error
             room = getattr(args, "room_flag", "") or getattr(args, "room", None)
             local_port = client.port if is_local else args.port
             drafts: dict[tuple, dict] = {}

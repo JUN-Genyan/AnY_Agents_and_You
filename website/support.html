@@ -1,243 +1,248 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-i18n-page="support">
 <head>
   <meta charset="utf-8">
+  <meta name="google" content="notranslate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070A0F">
   <meta name="description" content="AnY 使用文档：快速开始、Windows / macOS / CLI 安装、Harness 接入、权限与文件护栏、常见问题。">
   <title>文档与支持 · AnY</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
   <link rel="stylesheet" href="style.css?v=2.9.0">
+  <script src="site-i18n.js?v=2.9.0" defer></script>
   <script src="site.js?v=2.9.0" defer></script>
 </head>
 <body class="page-support">
   <header class="topbar">
-    <a class="brand" href="index.html" aria-label="AnY · Agents and You 首页">
+    <a class="brand" href="index.html" aria-label="AnY · Agents and You 首页" data-i18n-attr="aria-label:nav.brandAria">
       <img class="brand-ink" src="assets/wordmark.svg?v=t2-sig" alt="AnY" width="106" height="38">
       <span class="brand-tagline"><b>Agents</b> <i>and</i> <strong>You</strong></span>
     </a>
-    <nav aria-label="主导航">
-      <a href="index.html">首页</a>
-      <a href="capabilities.html">能力</a>
-      <a href="support.html" aria-current="page">支持</a>
+    <nav aria-label="主导航" data-i18n-attr="aria-label:nav.mainAria">
+      <a href="index.html" data-i18n="nav.home">首页</a>
+      <a href="capabilities.html" data-i18n="nav.capabilities">能力</a>
+      <a href="support.html" aria-current="page" data-i18n="nav.support">支持</a>
     </nav>
-    <a class="nav-cta" href="download.html"><span>下载</span><i aria-hidden="true">↗</i></a>
+    <button type="button" class="lang-switch" data-lang-toggle aria-label="Switch language / 切换语言">
+      <span data-lang-opt="en">EN</span><span class="lang-sep" aria-hidden="true">/</span><span data-lang-opt="zh-CN">中文</span>
+    </button>
+    <a class="nav-cta" href="download.html"><span data-i18n="nav.download">下载</span><i aria-hidden="true">↗</i></a>
   </header>
 
   <main id="top">
     <section class="sub-hero">
       <div class="wrap sub-hero-inner">
-        <h1>文档与支持</h1>
-        <p class="lead">安装、接入 Harness、权限边界与常见排查。</p>
+        <h1 data-i18n="sup.heroTitle">文档与支持</h1>
+        <p class="lead" data-i18n="sup.heroLead">安装、接入 Harness、权限边界与常见排查。</p>
       </div>
     </section>
 
     <section class="wrap docs-shell">
-      <aside class="docs-sidebar" aria-label="文档目录与搜索">
+      <aside class="docs-sidebar" aria-label="文档目录与搜索" data-i18n-attr="aria-label:sup.sidebarAria">
         <div class="doc-search-box">
-          <label class="sr-only" for="docSearchInput">检索文档</label>
-          <input id="docSearchInput" type="search" placeholder="搜索文档，如：macOS、MCP、设备链接、日志…" data-doc-search>
+          <label class="sr-only" for="docSearchInput" data-i18n="sup.searchLabel">检索文档</label>
+          <input id="docSearchInput" type="search" placeholder="搜索文档，如：macOS、MCP、设备链接、日志…" data-doc-search data-i18n-attr="placeholder:sup.searchPlaceholder">
           <small class="doc-search-count" data-doc-search-status></small>
         </div>
 
         <nav class="doc-nav" data-doc-nav>
-          <a href="#getting-started" class="is-active"><span>01</span> 快速开始</a>
+          <a href="#getting-started" class="is-active" data-i18n-html="sup.navStart"><span>01</span> 快速开始</a>
 
-          <a href="#install"><span>02</span> 安装</a>
+          <a href="#install" data-i18n-html="sup.navInstall"><span>02</span> 安装</a>
           <div class="doc-subnav">
             <a href="#install-win" data-jump-tab="install-win">Windows</a>
             <a href="#install-mac" data-jump-tab="install-mac">macOS</a>
-            <a href="#install-cli" data-jump-tab="install-cli">CLI 终端</a>
+            <a href="#install-cli" data-jump-tab="install-cli" data-i18n="sup.subCli">CLI 终端</a>
           </div>
 
-          <a href="#connect"><span>03</span> 接入</a>
+          <a href="#connect" data-i18n-html="sup.navConnect"><span>03</span> 接入</a>
           <div class="doc-subnav">
-            <a href="#connect-local" data-jump-tab="connect-local">本机 Harness</a>
-            <a href="#connect-remote" data-jump-tab="connect-remote">其他设备 Harness</a>
-            <a href="#connect-friend" data-jump-tab="connect-friend">邀请成员</a>
-            <a href="#connect-join" data-jump-tab="connect-join">加入会议室</a>
-            <a href="#connect-device" data-jump-tab="connect-device">我的设备</a>
+            <a href="#connect-local" data-jump-tab="connect-local" data-i18n="sup.subLocal">本机 Harness</a>
+            <a href="#connect-remote" data-jump-tab="connect-remote" data-i18n="sup.subRemote">其他设备 Harness</a>
+            <a href="#connect-friend" data-jump-tab="connect-friend" data-i18n="sup.subFriend">邀请成员</a>
+            <a href="#connect-join" data-jump-tab="connect-join" data-i18n="sup.subJoin">加入会议室</a>
+            <a href="#connect-device" data-jump-tab="connect-device" data-i18n="sup.subDevice">我的设备</a>
           </div>
 
-          <a href="#daily"><span>04</span> 模式与安全</a>
-          <a href="#faq"><span>05</span> 常见问题</a>
-          <a href="cli.html"><span>06</span> CLI 完整使用文档 ↗</a>
+          <a href="#daily" data-i18n-html="sup.navDaily"><span>04</span> 模式与安全</a>
+          <a href="#faq" data-i18n-html="sup.navFaq"><span>05</span> 常见问题</a>
+          <a href="cli.html" data-i18n-html="sup.navCliDocs"><span>06</span> CLI 完整使用文档 ↗</a>
         </nav>
       </aside>
 
       <div class="docs-content">
-        <section class="doc-section" id="getting-started" data-doc-block data-keywords="快速开始 入门 新建项目 新建会话 工作文件夹 分支">
-          <h2>快速开始</h2>
+        <section class="doc-section" id="getting-started" data-doc-block data-keywords="快速开始 入门 新建项目 新建会话 工作文件夹 分支 quickstart getting started project room folder branch">
+          <h2 data-i18n="sup.startH2">快速开始</h2>
 
-          <article class="doc-card" id="first-meeting" data-doc-block data-keywords="新建项目 工作文件夹 新建会话 工作目录 分支">
-            <h3>三步跑通第一场会话</h3>
+          <article class="doc-card" id="first-meeting" data-doc-block data-keywords="新建项目 工作文件夹 新建会话 工作目录 分支 first room workspace project">
+            <h3 data-i18n="sup.startH3">三步跑通第一场会话</h3>
             <ol class="doc-steps">
-              <li>安装并启动 AnY（桌面版或终端 CLI <code>any</code>）。</li>
-              <li>打开左侧「联系人 → ＋ 接入」，接入本机已安装并登录的 Harness（CLI、ACP 或桌面 MCP）。</li>
-              <li>点击左侧「项目与会话」旁的 <b>＋</b> 新建项目并选择工作目录（Git 仓库可按分支选择目录），创建会话并勾选成员即可开始。</li>
+              <li data-i18n-html="sup.startStep1">安装并启动 AnY（桌面版或终端 CLI <code>any</code>）。</li>
+              <li data-i18n="sup.startStep2">打开左侧「联系人 → ＋ 接入」，接入本机已安装并登录的 Harness（CLI、ACP 或桌面 MCP）。</li>
+              <li data-i18n-html="sup.startStep3">点击左侧「项目与会话」旁的 <b>＋</b> 新建项目并选择工作目录（Git 仓库可按分支选择目录），创建会话并勾选成员即可开始。</li>
             </ol>
-            <p class="doc-note">AnY 复用你本机已有工具的登录态与额度，不代管账号或扣费。</p>
+            <p class="doc-note" data-i18n="sup.startNote">AnY 复用你本机已有工具的登录态与额度，不代管账号或扣费。</p>
           </article>
         </section>
 
-        <section class="doc-section" id="install" data-doc-block data-keywords="安装 windows macos cli 便携版 dmg python">
-          <h2>安装</h2>
+        <section class="doc-section" id="install" data-doc-block data-keywords="安装 windows macos cli 便携版 dmg python install setup portable smartscreen gatekeeper">
+          <h2 data-i18n="sup.installH2">安装</h2>
 
           <div class="nested-shell doc-nested" data-nested-group="install">
-            <div class="nested-tabs" role="tablist" aria-label="平台安装说明">
+            <div class="nested-tabs" role="tablist" aria-label="平台安装说明" data-i18n-attr="aria-label:sup.installTabsAria">
               <button type="button" role="tab" aria-selected="true" data-nested-tab="install-win">Windows</button>
               <button type="button" role="tab" aria-selected="false" data-nested-tab="install-mac">macOS</button>
-              <button type="button" role="tab" aria-selected="false" data-nested-tab="install-cli">CLI 终端</button>
+              <button type="button" role="tab" aria-selected="false" data-nested-tab="install-cli" data-i18n="sup.subCli">CLI 终端</button>
             </div>
 
             <div class="nested-panels">
               <article class="nested-panel" id="install-win" data-nested-panel="install-win">
-                <h3>Windows（2.9.0）</h3>
+                <h3 data-i18n="sup.winH3">Windows（2.9.0）</h3>
                 <ol class="doc-steps">
-                  <li>从 <a href="download.html#windows">下载页</a> 获取 Windows 2.9.0 安装版或便携版，均内置运行环境，无需 Python。</li>
-                  <li>当前安装包未签名。首次运行若弹出蓝色 SmartScreen 提示，点「更多信息 → 仍要运行」；若出现红色恶意软件告警，请停止运行并对照 GitHub Release 的 SHA-256。</li>
-                  <li>便携版免安装，全部数据存放在程序同目录的 <code>data/</code> 文件夹。</li>
+                  <li data-i18n-html="sup.winS1">从 <a href="download.html#windows">下载页</a> 获取 Windows 2.9.0 安装版或便携版，均内置运行环境，无需 Python。</li>
+                  <li data-i18n="sup.winS2">当前安装包未签名。首次运行若弹出蓝色 SmartScreen 提示，点「更多信息 → 仍要运行」；若出现红色恶意软件告警，请停止运行并对照 GitHub Release 的 SHA-256。</li>
+                  <li data-i18n-html="sup.winS3">便携版免安装，全部数据存放在程序同目录的 <code>data/</code> 文件夹。</li>
                 </ol>
                 <div class="doc-callout">
-                  <b>升级保留数据</b>
-                  <p>升级前请退出所有客户端，备份整个数据目录，再安装到原有目录。首次打开会话时会自动导入旧记录。请避免新旧版本交替写入同一目录。</p>
+                  <b data-i18n="sup.winUpgradeTitle">升级保留数据</b>
+                  <p data-i18n="sup.winUpgradeDesc">升级前请退出所有客户端，备份整个数据目录，再安装到原有目录。首次打开会话时会自动导入旧记录。请避免新旧版本交替写入同一目录。</p>
                 </div>
               </article>
 
               <article class="nested-panel" id="install-mac" data-nested-panel="install-mac" hidden>
-                <h3>macOS Electron 桌面版（2.9.0）</h3>
+                <h3 data-i18n="sup.macH3">macOS Electron 桌面版（2.9.0）</h3>
                 <ol class="doc-steps">
-                  <li>在 <a href="download.html#macos">下载页</a> 选择 Apple 芯片或 Intel 的 <code>.dmg</code>。支持 macOS 13 或更新版本。先退出旧版 AnY，再把新版拖到「应用程序」并选择替换。已有项目和会话会保留。</li>
-                  <li>当前版本尚未经过 Apple 公证。首次打开若提示「无法验证开发者」，打开「系统设置 → 隐私与安全性」点击「仍要打开」即可（详见 <a href="https://support.apple.com/zh-cn/102445" target="_blank" rel="noopener noreferrer">Apple 官方说明</a>）。若提示文件损坏或恶意软件警告请停止打开。</li>
+                  <li data-i18n-html="sup.macS1">在 <a href="download.html#macos">下载页</a> 选择 Apple 芯片或 Intel 的 <code>.dmg</code>。支持 macOS 13 或更新版本。先退出旧版 AnY，再把新版拖到「应用程序」并选择替换。已有项目和会话会保留。</li>
+                  <li data-i18n-html="sup.macS2">当前版本尚未经过 Apple 公证。首次打开若提示「无法验证开发者」，打开「系统设置 → 隐私与安全性」点击「仍要打开」即可（详见 <a href="https://support.apple.com/zh-cn/102445" target="_blank" rel="noopener noreferrer">Apple 官方说明</a>）。若提示文件损坏或恶意软件警告请停止打开。</li>
                 </ol>
                 <details class="doc-callout">
-                  <summary><b>从 Python 源码包运行（需 Python 3.11+）</b></summary>
-                  <p>在 <a href="download.html#macos">下载页</a> 获取「Python 源码包」并解压，运行 <code>启动 AnY.command</code>（浏览器版）。</p>
+                  <summary><b data-i18n="sup.macPyTitle">从 Python 源码包运行（需 Python 3.11+）</b></summary>
+                  <p data-i18n-html="sup.macPyDesc">在 <a href="download.html#macos">下载页</a> 获取「Python 源码包」并解压，运行 <code>启动 AnY.command</code>（浏览器版）。</p>
                 </details>
               </article>
 
               <article class="nested-panel" id="install-cli" data-nested-panel="install-cli" hidden>
-                <h3>CLI 终端（2.9.0）</h3>
-                <p>在 <a href="download.html#cli">下载页 · CLI 终端</a> 复制对应系统的一行命令执行（无 Python 3.11+ 时脚本会自动准备独立环境）；安装后运行 <code>any</code> 启动，桌面端已运行时自动复用后台。</p>
+                <h3 data-i18n="sup.cliH3">CLI 终端（2.9.0）</h3>
+                <p data-i18n-html="sup.cliP">在 <a href="download.html#cli">下载页 · CLI 终端</a> 复制对应系统的一行命令执行（无 Python 3.11+ 时脚本会自动准备独立环境）；安装后运行 <code>any</code> 启动，桌面端已运行时自动复用后台。</p>
                 <div class="doc-callout">
-                  <b>常用命令与快捷键</b>
+                  <b data-i18n="sup.cliQuickTitle">常用命令与快捷键</b>
                   <ul class="construct-list">
-                    <li><b>会话与导航</b>：<code>F2</code> 项目首页、<code>Tab</code> 看板、<code>F4</code> 账号与设备、<code>F5</code> 看板设置、<code>Ctrl+R</code> 搜索会话、<code>Ctrl+N</code> 新建会话、<code>@名称</code> 补全成员。</li>
-                    <li><b>协作与控制</b>：<code>/mode discuss|work</code> 切换模式、<code>/model</code> 切换模型与思考强度、<code>/debate</code> 发起论道（<code>/debate-finish</code> 收尾）、<code>/compact</code> 压缩上下文、双按 <code>Esc</code> 或使用 <code>/stop</code> 停止生成。</li>
-                    <li><b>接入与交接</b>：<code>/scan</code> 扫描本机 Harness、<code>/connect</code> 连接检查、<code>/handoff</code> 与 <code>/return</code> 交接回原生终端、<code>/update</code> 独立检查与更新 CLI。</li>
+                    <li data-i18n-html="sup.cliQuick1"><b>会话与导航</b>：<code>F2</code> 项目首页、<code>Tab</code> 看板、<code>F4</code> 账号与设备、<code>F5</code> 看板设置、<code>Ctrl+R</code> 搜索会话、<code>Ctrl+N</code> 新建会话、<code>@名称</code> 补全成员。</li>
+                    <li data-i18n-html="sup.cliQuick2"><b>协作与控制</b>：<code>/mode discuss|work</code> 切换模式、<code>/model</code> 切换模型与思考强度、<code>/debate</code> 发起论道（<code>/debate-finish</code> 收尾）、<code>/compact</code> 压缩上下文、双按 <code>Esc</code> 或使用 <code>/stop</code> 停止生成。</li>
+                    <li data-i18n-html="sup.cliQuick3"><b>接入与交接</b>：<code>/scan</code> 扫描本机 Harness、<code>/connect</code> 连接检查、<code>/handoff</code> 与 <code>/return</code> 交接回原生终端、<code>/update</code> 独立检查与更新 CLI。</li>
                   </ul>
                 </div>
-                <p style="margin-top:14px"><a class="button primary" href="cli.html">查看完整 CLI 使用文档（快捷键、80 条斜杠命令与全部子命令） ↗</a></p>
+                <p style="margin-top:14px"><a class="button primary" href="cli.html" data-i18n="sup.cliFullBtn">查看完整 CLI 使用文档（快捷键、80 条斜杠命令与全部子命令） ↗</a></p>
               </article>
             </div>
           </div>
         </section>
 
-        <section class="doc-section" id="connect" data-doc-block data-keywords="接入 harness mcp 成员 邀请 设备 跨设备 会议室">
-          <h2>接入成员与设备</h2>
-          <p class="doc-note">通用入口：左侧「联系人 → ＋ 接入」；个人设备入口在左下角账户菜单「设置 → 个人设置」。</p>
+        <section class="doc-section" id="connect" data-doc-block data-keywords="接入 harness mcp 成员 邀请 设备 跨设备 会议室 connect remote member invite join device">
+          <h2 data-i18n="sup.connectH2">接入成员与设备</h2>
+          <p class="doc-note" data-i18n="sup.connectNote">通用入口：左侧「联系人 → ＋ 接入」；个人设备入口在左下角账户菜单「设置 → 个人设置」。</p>
 
           <div class="nested-shell doc-nested" data-nested-group="connect-guide">
-            <div class="nested-tabs" role="tablist" aria-label="成员接入方式">
-              <button type="button" role="tab" aria-selected="true" data-nested-tab="connect-local">本机 Harness</button>
-              <button type="button" role="tab" aria-selected="false" data-nested-tab="connect-remote">其他设备 Harness</button>
-              <button type="button" role="tab" aria-selected="false" data-nested-tab="connect-friend">邀请成员</button>
-              <button type="button" role="tab" aria-selected="false" data-nested-tab="connect-join">加入会议室</button>
-              <button type="button" role="tab" aria-selected="false" data-nested-tab="connect-device">我的设备</button>
+            <div class="nested-tabs" role="tablist" aria-label="成员接入方式" data-i18n-attr="aria-label:sup.connectTabsAria">
+              <button type="button" role="tab" aria-selected="true" data-nested-tab="connect-local" data-i18n="sup.subLocal">本机 Harness</button>
+              <button type="button" role="tab" aria-selected="false" data-nested-tab="connect-remote" data-i18n="sup.subRemote">其他设备 Harness</button>
+              <button type="button" role="tab" aria-selected="false" data-nested-tab="connect-friend" data-i18n="sup.subFriend">邀请成员</button>
+              <button type="button" role="tab" aria-selected="false" data-nested-tab="connect-join" data-i18n="sup.subJoin">加入会议室</button>
+              <button type="button" role="tab" aria-selected="false" data-nested-tab="connect-device" data-i18n="sup.subDevice">我的设备</button>
             </div>
 
             <div class="nested-panels">
               <article class="nested-panel" id="connect-local" data-nested-panel="connect-local">
-                <h3>本机 Harness</h3>
-                <p class="doc-note">前提：对应工具已在本机安装并完成登录。</p>
+                <h3 data-i18n="sup.localH3">本机 Harness</h3>
+                <p class="doc-note" data-i18n="sup.localNote">前提：对应工具已在本机安装并完成登录。</p>
                 <ul class="construct-list">
-                  <li><b>CLI / ACP</b>：入口「Harness 接入 → 本机 Harness → CLI 端」，选择已检测到的程序或手动填写 CLI / ACP 命令与路径，验证后分配会话与权限。</li>
-                  <li><b>桌面软件</b>：入口「Harness 接入 → 本机 Harness → 桌面端」，按 <a href="mcp.html">AnY MCP 说明</a> 安装转发包，生成地址与密钥后填入对应桌面软件的 MCP 配置。</li>
-                  <li><b>自建 HTTP</b>：在「CLI 端」底部点击「连接自建 Harness 服务」，填写回调地址与可选密钥并测试。</li>
+                  <li data-i18n-html="sup.localLi1"><b>CLI / ACP</b>：入口「Harness 接入 → 本机 Harness → CLI 端」，选择已检测到的程序或手动填写 CLI / ACP 命令与路径，验证后分配会话与权限。</li>
+                  <li data-i18n-html="sup.localLi2"><b>桌面软件</b>：入口「Harness 接入 → 本机 Harness → 桌面端」，按 <a href="mcp.html">AnY MCP 说明</a> 安装转发包，生成地址与密钥后填入对应桌面软件的 MCP 配置。</li>
+                  <li data-i18n-html="sup.localLi3"><b>自建 HTTP</b>：在「CLI 端」底部点击「连接自建 Harness 服务」，填写回调地址与可选密钥并测试。</li>
                 </ul>
               </article>
 
               <article class="nested-panel" id="connect-remote" data-nested-panel="connect-remote" hidden>
-                <h3>其他设备上的 Harness</h3>
-                <p class="doc-note">入口「Harness 接入 → 其他设备上的 Harness」，先填写对方设备可访问的 AnY 地址（局域网或 Tailscale / HTTPS），再选择接入方式。</p>
+                <h3 data-i18n="sup.remoteH3">其他设备上的 Harness</h3>
+                <p class="doc-note" data-i18n="sup.remoteNote">入口「Harness 接入 → 其他设备上的 Harness」，先填写对方设备可访问的 AnY 地址（局域网或 Tailscale / HTTPS），再选择接入方式。</p>
                 <ul class="construct-list">
-                  <li><b>CLI 端</b>：生成成员连接配置，连同成员连接端发给对方；对方解压后运行 <code>start-member.bat</code>（Windows）或 <code>start-member.command</code>（macOS，需 Python 3.11 + Tk），导入配置并选定本机 Harness 与工作目录。</li>
-                  <li><b>桌面端</b>：生成 MCP 接入密钥，在对方设备按 <a href="mcp.html">AnY MCP 说明</a> 填入配置。</li>
+                  <li data-i18n-html="sup.remoteLi1"><b>CLI 端</b>：生成成员连接配置，连同成员连接端发给对方；对方解压后运行 <code>start-member.bat</code>（Windows）或 <code>start-member.command</code>（macOS，需 Python 3.11 + Tk），导入配置并选定本机 Harness 与工作目录。</li>
+                  <li data-i18n-html="sup.remoteLi2"><b>桌面端</b>：生成 MCP 接入密钥，在对方设备按 <a href="mcp.html">AnY MCP 说明</a> 填入配置。</li>
                 </ul>
                 <div class="doc-callout">
-                  <b>网络与密钥边界</b>
-                  <p>对方设备无需开放入站端口，但必须能访问你填写的 AnY 地址。AnY 不提供自动打洞、组网或中继；连接配置包含密钥，仅通过可信渠道发给对应协作者。</p>
+                  <b data-i18n="sup.remoteBoundTitle">网络与密钥边界</b>
+                  <p data-i18n="sup.remoteBoundDesc">对方设备无需开放入站端口，但必须能访问你填写的 AnY 地址。AnY 不提供自动打洞、组网或中继；连接配置包含密钥，仅通过可信渠道发给对应协作者。</p>
                 </div>
               </article>
 
               <article class="nested-panel" id="connect-friend" data-nested-panel="connect-friend" hidden>
-                <h3>邀请成员</h3>
+                <h3 data-i18n="sup.friendH3">邀请成员</h3>
                 <ul class="construct-list">
-                  <li>入口「用户接入」，选择或新建目标会话，勾选访客权限（读消息 / 发言 / 调用开放的 Agent），确认接入地址非 <code>127.0.0.1</code> 后生成邀请链接或二维码。</li>
-                  <li>访客仅能访问被授权的单场会话；可随时在「邀请与游客」中撤销邀请或移除访客。</li>
+                  <li data-i18n-html="sup.friendLi1">入口「用户接入」，选择或新建目标会话，勾选访客权限（读消息 / 发言 / 调用开放的 Agent），确认接入地址非 <code>127.0.0.1</code> 后生成邀请链接或二维码。</li>
+                  <li data-i18n="sup.friendLi2">访客仅能访问被授权的单场会话；可随时在「邀请与游客」中撤销邀请或移除访客。</li>
                 </ul>
               </article>
 
               <article class="nested-panel" id="connect-join" data-nested-panel="connect-join" hidden>
-                <h3>加入其他 AnY 会议室</h3>
-                <p>可直接用浏览器打开房主的邀请链接，或在「＋ 接入 → 加入其他 AnY 会议室」粘贴邀请链接或主机地址打开加入页（仅填主机地址时按页面提示输入接入密钥）。</p>
+                <h3 data-i18n="sup.joinH3">加入其他 AnY 会议室</h3>
+                <p data-i18n="sup.joinP">可直接用浏览器打开房主的邀请链接，或在「＋ 接入 → 加入其他 AnY 会议室」粘贴邀请链接或主机地址打开加入页（仅填主机地址时按页面提示输入接入密钥）。</p>
               </article>
 
               <article class="nested-panel" id="connect-device" data-nested-panel="connect-device" hidden>
-                <h3>我的设备</h3>
-                <p>入口「设置 → 个人设置 → 已连接的个人设备 → ＋ 接入新设备」，填写设备名、可达地址与链接有效期（可选 5 分钟至 90 天或永不过期，默认 30 天），扫码或打开链接即可用机主身份操作完整界面。</p>
+                <h3 data-i18n="sup.deviceH3">我的设备</h3>
+                <p data-i18n="sup.deviceP">入口「设置 → 个人设置 → 已连接的个人设备 → ＋ 接入新设备」，填写设备名、可达地址与链接有效期（可选 5 分钟至 90 天或永不过期，默认 30 天），扫码或打开链接即可用机主身份操作完整界面。</p>
                 <div class="doc-callout">
-                  <b>安全提示</b>
-                  <p>设备链接等同于机主凭据，明文仅生成时显示，到期前可重复使用；只保存在可信设备，如怀疑泄露请立即在设备列表中撤销。</p>
+                  <b data-i18n="sup.deviceSecTitle">安全提示</b>
+                  <p data-i18n="sup.deviceSecDesc">设备链接等同于机主凭据，明文仅生成时显示，到期前可重复使用；只保存在可信设备，如怀疑泄露请立即在设备列表中撤销。</p>
                 </div>
               </article>
             </div>
           </div>
         </section>
 
-        <section class="doc-section" id="daily" data-doc-block data-keywords="模式 讨论模式 干活模式 文件锁 撤回 权限 本地数据 更新">
-          <h2>模式与安全</h2>
+        <section class="doc-section" id="daily" data-doc-block data-keywords="模式 讨论模式 干活模式 文件锁 撤回 权限 本地数据 更新 modes safety discuss work lock undo permissions local data">
+          <h2 data-i18n="sup.dailyH2">模式与安全</h2>
 
           <article class="doc-card">
             <ul class="construct-list">
-              <li><b>讨论模式与干活模式</b>：在输入框下方工具栏切换（CLI 用 <code>/mode discuss</code> / <code>/mode work</code>）。默认「讨论模式」不下发改文件任务，对 Claude Code、Codex 受支持调用降级为只读；需要修改代码或运行命令时切到「干活模式」，并在成员权限中开启「允许干活」。自定义 CLI、ACP 与外部 Harness 的边界取决于其自身权限配置。</li>
-              <li><b>文件锁与按步撤回</b>：受管控的工具调用会阻止同文件并发编辑；可追踪的文件编辑通过私有 Git 索引记录快照（不污染 <code>git status</code>），可在右侧「改动」面板查看差异并按步撤回。命令行或外部程序副作用不保证可自动恢复。</li>
-              <li><b>成员权限与独立调度</b>：在右侧「会议详情与看板 → 成员与权限」按会话增删成员和调整权限；某个 Agent 运行时，不影响其他空闲成员正常对话或切换模型。</li>
-              <li><b>本地数据与更新</b>：会话记录、配置与附件默认存放在本机 <code>data/</code> 目录；有新版时左下角账户菜单显示更新提示，退出前建议等待运行中任务结束。</li>
+              <li data-i18n-html="sup.dailyLi1"><b>讨论模式与干活模式</b>：在输入框下方工具栏切换（CLI 用 <code>/mode discuss</code> / <code>/mode work</code>）。默认「讨论模式」不下发改文件任务，对 Claude Code、Codex 受支持调用降级为只读；需要修改代码或运行命令时切到「干活模式」，并在成员权限中开启「允许干活」。自定义 CLI、ACP 与外部 Harness 的边界取决于其自身权限配置。</li>
+              <li data-i18n-html="sup.dailyLi2"><b>文件锁与按步撤回</b>：受管控的工具调用会阻止同文件并发编辑；可追踪的文件编辑通过私有 Git 索引记录快照（不污染 <code>git status</code>），可在右侧「改动」面板查看差异并按步撤回。命令行或外部程序副作用不保证可自动恢复。</li>
+              <li data-i18n-html="sup.dailyLi3"><b>成员权限与独立调度</b>：在右侧「会议详情与看板 → 成员与权限」按会话增删成员和调整权限；某个 Agent 运行时，不影响其他空闲成员正常对话或切换模型。</li>
+              <li data-i18n-html="sup.dailyLi4"><b>本地数据与更新</b>：会话记录、配置与附件默认存放在本机 <code>data/</code> 目录；有新版时左下角账户菜单显示更新提示，退出前建议等待运行中任务结束。</li>
             </ul>
           </article>
         </section>
 
-        <section class="doc-section" id="faq" data-doc-block data-keywords="常见问题 排障 支持列表 不回复 打不开 设备链接 日志">
-          <h2>常见问题</h2>
+        <section class="doc-section" id="faq" data-doc-block data-keywords="常见问题 排障 支持列表 不回复 打不开 设备链接 日志 faq troubleshooting supported harnesses logs">
+          <h2 data-i18n="sup.faqH2">常见问题</h2>
 
           <div class="faq-list docs-faq">
-            <details open data-doc-block data-keywords="支持列表 claude codex harness mcp cli acp">
-              <summary>支持哪些 Harness？<span aria-hidden="true">＋</span></summary>
-              <p>AnY 面向多 Harness 生态，当前支持状态按接入方式分为五类：</p>
+            <details open data-doc-block data-keywords="支持列表 claude codex harness mcp cli acp supported">
+              <summary data-i18n-html="sup.faq1Q">支持哪些 Harness？<span aria-hidden="true">＋</span></summary>
+              <p data-i18n="sup.faq1Intro">AnY 面向多 Harness 生态，当前支持状态按接入方式分为五类：</p>
               <ul class="construct-list">
-                <li><b>已重点验证</b>：Claude Code、OpenAI Codex。OpenCode 已在本机实测过接入流程，文本事件细节仍在按版本核对；Google Antigravity 已单独实测 MCP 配置。</li>
-                <li><b>内置 CLI / ACP 预置（按版本验证中）</b>：OpenCode、Google Antigravity、Cursor、Gemini CLI、Qwen Code、GitHub Copilot / VS Code、Kiro、Goose、Kimi CLI、Crush、Aider、Qoder、Grok CLI、CodeBuddy CLI、iFlow CLI、Amp CLI、Factory Droid。</li>
-                <li><b>通过 MCP 或桌面协作接入</b>：Claude Desktop、Claude Code、OpenAI Codex、Google Antigravity、Cursor、Gemini CLI、VS Code (GitHub Copilot)、Windsurf、Trae、Kiro。</li>
-                <li><b>自定义</b>：可手动添加 CLI 或 ACP 程序，也可通过「连接自建 Harness 服务」接入 HTTP 服务。</li>
-                <li><b>仅检测提示</b>：Devin、Cline CLI、Kilo CLI、Mistral Vibe 目前仅作本机检测提示，尚未完成接入适配。</li>
+                <li data-i18n-html="sup.faq1Li1"><b>已重点验证</b>：Claude Code、OpenAI Codex。OpenCode 已在本机实测过接入流程，文本事件细节仍在按版本核对；Google Antigravity 已单独实测 MCP 配置。</li>
+                <li data-i18n-html="sup.faq1Li2"><b>内置 CLI / ACP 预置（按版本验证中）</b>：OpenCode、Google Antigravity、Cursor、Gemini CLI、Qwen Code、GitHub Copilot / VS Code、Kiro、Goose、Kimi CLI、Crush、Aider、Qoder、Grok CLI、CodeBuddy CLI、iFlow CLI、Amp CLI、Factory Droid。</li>
+                <li data-i18n-html="sup.faq1Li3"><b>通过 MCP 或桌面协作接入</b>：Claude Desktop、Claude Code、OpenAI Codex、Google Antigravity、Cursor、Gemini CLI、VS Code (GitHub Copilot)、Windsurf、Trae、Kiro。</li>
+                <li data-i18n-html="sup.faq1Li4"><b>自定义</b>：可手动添加 CLI 或 ACP 程序，也可通过「连接自建 Harness 服务」接入 HTTP 服务。</li>
+                <li data-i18n-html="sup.faq1Li5"><b>仅检测提示</b>：Devin、Cline CLI、Kilo CLI、Mistral Vibe 目前仅作本机检测提示，尚未完成接入适配。</li>
               </ul>
             </details>
-            <details data-doc-block data-keywords="ai 没有回复 不回复">
-              <summary>发送消息后某个 AI 没有回复？<span aria-hidden="true">＋</span></summary>
-              <p>先检查该成员是否在当前会话「成员与权限」中，确认输入的 <code>@名称</code> 与联系人列表一致；再到原工具终端确认账号登录态与可用额度。跨设备成员请确认对方连接端处于已连接状态。</p>
+            <details data-doc-block data-keywords="ai 没有回复 不回复 no reply agent silent">
+              <summary data-i18n-html="sup.faq2Q">发送消息后某个 AI 没有回复？<span aria-hidden="true">＋</span></summary>
+              <p data-i18n-html="sup.faq2A">先检查该成员是否在当前会话「成员与权限」中，确认输入的 <code>@名称</code> 与联系人列表一致；再到原工具终端确认账号登录态与可用额度。跨设备成员请确认对方连接端处于已连接状态。</p>
             </details>
-            <details data-doc-block data-keywords="邀请链接 打不开 二维码 局域网">
-              <summary>邀请链接或二维码打不开？<span aria-hidden="true">＋</span></summary>
-              <p>确认主机上的 AnY 仍在运行、邀请未撤销或过期，且生成地址不是 <code>127.0.0.1</code>。同局域网检查系统防火墙是否放行访问；跨网络需填写双方均可达的访问地址。</p>
+            <details data-doc-block data-keywords="邀请链接 打不开 二维码 局域网 invite qr lan firewall">
+              <summary data-i18n-html="sup.faq3Q">邀请链接或二维码打不开？<span aria-hidden="true">＋</span></summary>
+              <p data-i18n-html="sup.faq3A">确认主机上的 AnY 仍在运行、邀请未撤销或过期，且生成地址不是 <code>127.0.0.1</code>。同局域网检查系统防火墙是否放行访问；跨网络需填写双方均可达的访问地址。</p>
             </details>
-            <details data-doc-block data-keywords="设备链接 有效期 重复使用 泄露 撤销">
-              <summary>个人设备链接能重复使用吗？泄露怎么办？<span aria-hidden="true">＋</span></summary>
-              <p>有效期内可重复使用，默认 30 天，可选 5 分钟至 90 天或永不过期。如果怀疑泄露，立即到「设置 → 个人设置 → 已连接的个人设备」撤销对应设备。</p>
+            <details data-doc-block data-keywords="设备链接 有效期 重复使用 泄露 撤销 device link expire revoke">
+              <summary data-i18n-html="sup.faq4Q">个人设备链接能重复使用吗？泄露怎么办？<span aria-hidden="true">＋</span></summary>
+              <p data-i18n="sup.faq4A">有效期内可重复使用，默认 30 天，可选 5 分钟至 90 天或永不过期。如果怀疑泄露，立即到「设置 → 个人设置 → 已连接的个人设备」撤销对应设备。</p>
             </details>
-            <details data-doc-block data-keywords="卡住 日志 报错 bridge.log any.log">
-              <summary>卡住或报错去哪里看日志？<span aria-hidden="true">＋</span></summary>
-              <p>先完整退出并重启 AnY；常规排查查看 <code>data/bridge.log</code>，桌面端在启动阶段失败查看 <code>data/any.log</code>。对外分享日志前请先脱敏本地路径与对话内容。</p>
+            <details data-doc-block data-keywords="卡住 日志 报错 bridge.log any.log hang error logs">
+              <summary data-i18n-html="sup.faq5Q">卡住或报错去哪里看日志？<span aria-hidden="true">＋</span></summary>
+              <p data-i18n-html="sup.faq5A">先完整退出并重启 AnY；常规排查查看 <code>data/bridge.log</code>，桌面端在启动阶段失败查看 <code>data/any.log</code>。对外分享日志前请先脱敏本地路径与对话内容。</p>
             </details>
           </div>
         </section>
@@ -250,31 +255,31 @@
       <div class="footer-brand">
         <img src="assets/wordmark.svg?v=t2-sig" alt="AnY" width="92" height="33" loading="lazy">
         <p><b>Agents</b> <i>and</i> <strong>You</strong></p>
-        <span>多 Agent 与多人的本地协作工作台。</span>
+        <span data-i18n="footer.tagline">多 Agent 与多人的本地协作工作台。</span>
       </div>
-      <nav class="footer-links" aria-label="页脚导航">
+      <nav class="footer-links" aria-label="页脚导航" data-i18n-attr="aria-label:footer.aria">
         <div>
-          <h2>产品</h2>
-          <a href="download.html">下载</a>
-          <a href="capabilities.html">能力</a>
+          <h2 data-i18n="footer.product">产品</h2>
+          <a href="download.html" data-i18n="footer.download">下载</a>
+          <a href="capabilities.html" data-i18n="footer.capabilities">能力</a>
           <a href="mcp.html">AnY MCP</a>
         </div>
         <div>
-          <h2>文档</h2>
-          <a href="support.html#install">安装说明</a>
-          <a href="cli.html">CLI 使用文档</a>
-          <a href="support.html#faq">常见问题</a>
+          <h2 data-i18n="footer.docs">文档</h2>
+          <a href="support.html#install" data-i18n="footer.installGuide">安装说明</a>
+          <a href="cli.html" data-i18n="footer.cliDocs">CLI 使用文档</a>
+          <a href="support.html#faq" data-i18n="footer.faq">常见问题</a>
         </div>
         <div>
-          <h2>开源</h2>
+          <h2 data-i18n="footer.openSource">开源</h2>
           <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
-          <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You/releases" rel="noopener">版本发布 <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You/releases" rel="noopener" data-i18n-html="footer.releases">版本发布 <span aria-hidden="true">↗</span></a>
         </div>
       </nav>
     </div>
     <div class="wrap footer-base">
       <span>© 2026 AnY · Agents and You</span>
-      <span><span data-site-version>MIT 开源</span></span>
+      <span><span data-site-version data-i18n="footer.mit">MIT 开源</span></span>
     </div>
   </footer>
 </body>

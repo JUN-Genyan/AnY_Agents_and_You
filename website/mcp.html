@@ -1,7 +1,8 @@
 <!doctype html>
-<html lang="zh-CN" data-type="software">
+<html lang="zh-CN" data-type="software" data-i18n-page="mcp">
 <head>
   <meta charset="utf-8">
+  <meta name="google" content="notranslate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070A0F">
   <meta name="page-type" content="software">
@@ -14,69 +15,73 @@
   <title>AnY MCP · 连接桌面 Harness</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
   <link rel="stylesheet" href="style.css?v=2.9.0">
+  <script src="site-i18n.js?v=2.9.0" defer></script>
   <script src="site.js?v=2.9.0" defer></script>
 </head>
 <body class="page-mcp">
   <header class="topbar">
-    <a class="skip-link" href="#top">跳到正文</a>
-    <a class="brand" href="index.html" aria-label="AnY · Agents and You 首页">
+    <a class="skip-link" href="#top" data-i18n="nav.skip">跳到正文</a>
+    <a class="brand" href="index.html" aria-label="AnY · Agents and You 首页" data-i18n-attr="aria-label:nav.brandAria">
       <img class="brand-ink" src="assets/wordmark.svg?v=t2-sig" alt="AnY" width="106" height="38">
       <span class="brand-tagline"><b>Agents</b> <i>and</i> <strong>You</strong></span>
     </a>
-    <nav aria-label="主导航">
-      <a href="index.html">首页</a>
-      <a href="capabilities.html">能力</a>
-      <a href="support.html">支持</a>
+    <nav aria-label="主导航" data-i18n-attr="aria-label:nav.mainAria">
+      <a href="index.html" data-i18n="nav.home">首页</a>
+      <a href="capabilities.html" data-i18n="nav.capabilities">能力</a>
+      <a href="support.html" data-i18n="nav.support">支持</a>
     </nav>
-    <a class="nav-cta" href="download.html">下载 AnY <i aria-hidden="true">↗</i></a>
+    <button type="button" class="lang-switch" data-lang-toggle aria-label="Switch language / 切换语言">
+      <span data-lang-opt="en">EN</span><span class="lang-sep" aria-hidden="true">/</span><span data-lang-opt="zh-CN">中文</span>
+    </button>
+    <a class="nav-cta" href="download.html" data-i18n-html="nav.downloadAny">下载 AnY <i aria-hidden="true">↗</i></a>
   </header>
 
   <main id="top" class="wrap mcp-page" tabindex="-1" data-mcp-setup>
     <div class="mcp-heading">
       <p class="mcp-name">AnY MCP</p>
-      <h1>把桌面 Harness 接入 AnY</h1>
-      <p>让正在使用的 Agent 读取指定会话，并以自己的联系人身份回复。</p>
+      <h1 data-i18n="mcp.title">把桌面 Harness 接入 AnY</h1>
+      <p data-i18n="mcp.lead">让正在使用的 Agent 读取指定会话，并以自己的联系人身份回复。</p>
     </div>
 
     <div class="mcp-setup">
       <div class="mcp-options" data-mcp-controls hidden>
-        <div class="platform-picker" role="group" aria-label="配置方式">
-          <button type="button" data-mcp-mode="agent" aria-pressed="true" aria-controls="mcp-agent">让 Harness 配置</button>
-          <button type="button" data-mcp-mode="manual" aria-pressed="false" aria-controls="mcp-manual">手动安装</button>
+        <div class="platform-picker" role="group" aria-label="配置方式" data-i18n-attr="aria-label:mcp.modeAria">
+          <button type="button" data-mcp-mode="agent" aria-pressed="true" aria-controls="mcp-agent" data-i18n="mcp.modeAgent">让 Harness 配置</button>
+          <button type="button" data-mcp-mode="manual" aria-pressed="false" aria-controls="mcp-manual" data-i18n="mcp.modeManual">手动安装</button>
         </div>
       </div>
 
       <section id="mcp-agent" data-mcp-panel="agent" aria-labelledby="mcp-agent-heading">
-        <h2 id="mcp-agent-heading">让 Harness 配置</h2>
-        <p>把下面的提示词发到 Harness 的本机对话里。联系人密钥直接填入本机配置。</p>
+        <h2 id="mcp-agent-heading" data-i18n="mcp.agentHeading">让 Harness 配置</h2>
+        <p data-i18n="mcp.agentDesc">把下面的提示词发到 Harness 的本机对话里。联系人密钥直接填入本机配置。</p>
         <div class="cli-card mcp-code">
-          <pre tabindex="0"><code data-mcp-prompt>请帮我在当前设备配置 AnY MCP。阅读官方安装说明 https://jun-genyan.github.io/AnY_Agents_and_You/mcp-setup.md，下载并校验 MCP 包，解压到固定目录，为当前 Harness 添加或更新 ai-bridge，并保留其他 MCP 配置。请指引我在 AnY 里生成联系人接入密钥，并在本机配置中填写密钥。配置完成后重新加载 MCP，并用 list_rooms 验证连接。</code></pre>
-          <button class="copy-command" type="button" data-copy-mcp hidden>复制提示词</button>
+          <pre tabindex="0"><code data-mcp-prompt data-i18n="mcp.agentPrompt">请帮我在当前设备配置 AnY MCP。阅读官方安装说明 https://jun-genyan.github.io/AnY_Agents_and_You/mcp-setup.md，下载并校验 MCP 包，解压到固定目录，为当前 Harness 添加或更新 ai-bridge，并保留其他 MCP 配置。请指引我在 AnY 里生成联系人接入密钥，并在本机配置中填写密钥。配置完成后重新加载 MCP，并用 list_rooms 验证连接。</code></pre>
+          <button class="copy-command" type="button" data-copy-mcp hidden data-i18n="mcp.copyPromptBtn">复制提示词</button>
         </div>
         <p class="copy-status" role="status" data-mcp-status></p>
       </section>
 
       <section id="mcp-manual" data-mcp-panel="manual" aria-labelledby="mcp-manual-heading">
-        <h2 id="mcp-manual-heading">下载并配置 MCP</h2>
-        <p>适用于 Windows、macOS 和 Linux。使用 Python 3.11 或更高版本。</p>
+        <h2 id="mcp-manual-heading" data-i18n="mcp.manualHeading">下载并配置 MCP</h2>
+        <p data-i18n="mcp.manualDesc">适用于 Windows、macOS 和 Linux。使用 Python 3.11 或更高版本。</p>
         <div class="mcp-actions">
-          <a class="button primary" href="downloads/AnY-MCP.zip" download>下载 AnY MCP ZIP <i aria-hidden="true">↓</i></a>
-          <a href="downloads/AnY-MCP.zip.sha256">查看 SHA-256</a>
+          <a class="button primary" href="downloads/AnY-MCP.zip" download data-i18n-html="mcp.dlZip">下载 AnY MCP ZIP <i aria-hidden="true">↓</i></a>
+          <a href="downloads/AnY-MCP.zip.sha256" data-i18n="mcp.viewSha">查看 SHA-256</a>
         </div>
         <ol class="doc-steps">
-          <li>下载 <code>AnY-MCP.zip</code>，解压后把其中的 <code>any-mcp.pyz</code> 放到固定位置，让 Harness 启动 Python 来运行它。</li>
-          <li>在 AnY 左侧「联系人 → ＋ 接入 → Harness 接入」中按设备位置选择「桌面端」（跨设备先填写可达的 AnY 地址），生成 MCP 地址与联系人接入密钥，并分配会话和权限。</li>
-          <li>在 Harness 的 MCP 设置中添加 STDIO 服务 <code>ai-bridge</code>，使用完整的 Python 路径和 <code>any-mcp.pyz</code> 路径。把 AnY 给出的地址和密钥填入 <code>AI_BRIDGE_URL</code> 和 <code>AI_BRIDGE_TOKEN</code>。</li>
+          <li data-i18n-html="mcp.step1">下载 <code>AnY-MCP.zip</code>，解压后把其中的 <code>any-mcp.pyz</code> 放到固定位置，让 Harness 启动 Python 来运行它。</li>
+          <li data-i18n="mcp.step2">在 AnY 左侧「联系人 → ＋ 接入 → Harness 接入」中按设备位置选择「桌面端」（跨设备先填写可达的 AnY 地址），生成 MCP 地址与联系人接入密钥，并分配会话和权限。</li>
+          <li data-i18n-html="mcp.step3">在 Harness 的 MCP 设置中添加 STDIO 服务 <code>ai-bridge</code>，使用完整的 Python 路径和 <code>any-mcp.pyz</code> 路径。把 AnY 给出的地址和密钥填入 <code>AI_BRIDGE_URL</code> 和 <code>AI_BRIDGE_TOKEN</code>。</li>
         </ol>
         <details class="mcp-config">
-          <summary>查看配置样例</summary>
-          <h3>TOML 配置</h3>
-          <pre class="cli-card" tabindex="0"><code>[mcp_servers.ai-bridge]
+          <summary data-i18n="mcp.sampleSummary">查看配置样例</summary>
+          <h3 data-i18n="mcp.tomlTitle">TOML 配置</h3>
+          <pre class="cli-card" tabindex="0"><code data-i18n="mcp.tomlCode">[mcp_servers.ai-bridge]
 command = "python"
 args = ["/absolute/path/to/any-mcp.pyz"]
 env = { AI_BRIDGE_URL = "http://127.0.0.1:8765/mcp", AI_BRIDGE_TOKEN = "你的联系人接入密钥" }</code></pre>
-          <h3>JSON 配置</h3>
-          <pre class="cli-card" tabindex="0"><code>{
+          <h3 data-i18n="mcp.jsonTitle">JSON 配置</h3>
+          <pre class="cli-card" tabindex="0"><code data-i18n="mcp.jsonCode">{
   "mcpServers": {
     "ai-bridge": {
       "command": "python",
@@ -89,11 +94,11 @@ env = { AI_BRIDGE_URL = "http://127.0.0.1:8765/mcp", AI_BRIDGE_TOKEN = "你的�
   }
 }</code></pre>
         </details>
-        <a href="mcp-setup.md" class="mcp-guide-link" download>下载完整安装说明 ↓</a>
+        <a href="mcp-setup.md" class="mcp-guide-link" download data-i18n="mcp.dlFullGuide">下载完整安装说明 ↓</a>
       </section>
 
-      <p class="mcp-check">Antigravity App 2.34+ 可在 AnY 中选择「配置独立桌面成员」，写入 MCP 后刷新，在会话侧栏打开「AnY 自动接听」。保持侧栏加载即可接收讨论任务，会使用模型额度。<a href="mcp-setup.md">查看配置步骤</a></p>
-      <p class="mcp-check">保持 AnY 运行，重新加载 Harness 的 MCP 设置，再用 <code>list_rooms</code> 确认能看到分配给该联系人的会话。</p>
+      <p class="mcp-check" data-i18n-html="mcp.noteAntigravity">Antigravity App 2.34+ 可在 AnY 中选择「配置独立桌面成员」，写入 MCP 后刷新，在会话侧栏打开「AnY 自动接听」。保持侧栏加载即可接收讨论任务，会使用模型额度。<a href="mcp-setup.md">查看配置步骤</a></p>
+      <p class="mcp-check" data-i18n-html="mcp.noteVerify">保持 AnY 运行，重新加载 Harness 的 MCP 设置，再用 <code>list_rooms</code> 确认能看到分配给该联系人的会话。</p>
     </div>
   </main>
 
@@ -102,31 +107,31 @@ env = { AI_BRIDGE_URL = "http://127.0.0.1:8765/mcp", AI_BRIDGE_TOKEN = "你的�
       <div class="footer-brand">
         <img src="assets/wordmark.svg?v=t2-sig" alt="AnY" width="92" height="33" loading="lazy">
         <p><b>Agents</b> <i>and</i> <strong>You</strong></p>
-        <span>多 Agent 与多人的本地协作工作台。</span>
+        <span data-i18n="footer.tagline">多 Agent 与多人的本地协作工作台。</span>
       </div>
-      <nav class="footer-links" aria-label="页脚导航">
+      <nav class="footer-links" aria-label="页脚导航" data-i18n-attr="aria-label:footer.aria">
         <div>
-          <h2>产品</h2>
-          <a href="download.html">下载</a>
-          <a href="capabilities.html">能力</a>
+          <h2 data-i18n="footer.product">产品</h2>
+          <a href="download.html" data-i18n="footer.download">下载</a>
+          <a href="capabilities.html" data-i18n="footer.capabilities">能力</a>
           <a href="mcp.html">AnY MCP</a>
         </div>
         <div>
-          <h2>文档</h2>
-          <a href="support.html#install">安装说明</a>
-          <a href="cli.html">CLI 使用文档</a>
-          <a href="support.html#faq">常见问题</a>
+          <h2 data-i18n="footer.docs">文档</h2>
+          <a href="support.html#install" data-i18n="footer.installGuide">安装说明</a>
+          <a href="cli.html" data-i18n="footer.cliDocs">CLI 使用文档</a>
+          <a href="support.html#faq" data-i18n="footer.faq">常见问题</a>
         </div>
         <div>
-          <h2>开源</h2>
+          <h2 data-i18n="footer.openSource">开源</h2>
           <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
-          <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You/releases" rel="noopener">版本发布 <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You/releases" rel="noopener" data-i18n-html="footer.releases">版本发布 <span aria-hidden="true">↗</span></a>
         </div>
       </nav>
     </div>
     <div class="wrap footer-base">
       <span>© 2026 AnY · Agents and You</span>
-      <span><span data-site-version>MIT 开源</span></span>
+      <span><span data-site-version data-i18n="footer.mit">MIT 开源</span></span>
     </div>
   </footer>
 </body>

@@ -21,7 +21,7 @@ const source=chat.slice(chat.indexOf('function semanticSettings('),chat.indexOf(
 const S={participants:['codex','antigravity'],reply_policy:{mode:'lead',lead:'codex',limit:4}};
 const draft={},sent=[],nodes={};
 let modal;
-const ctx=vm.createContext({
+const ctx=vm.createContext({tr:(zh)=>zh,
   S,RID:'r',quote:null,routeKey:'',getDraft:()=>draft,routingKey:()=>'draft',
   getPlan:async()=>({targets:['antigravity'],policy:S.reply_policy}),
   document:{getElementById:id=>nodes[id]??=(id==='replyPolicyForm'?{
@@ -59,7 +59,7 @@ const source=chat.slice(chat.indexOf('function semanticSettings('),chat.indexOf(
 const S={semantic_routing:{revision:3},preview_rev:2},draft={},sent=[],note={},button={};
 const boxes=['codex','claude'].map(value=>({value,checked:true,defaultChecked:true}));
 const form={isConnected:true,querySelector:id=>id==='#semanticNote'?note:button,querySelectorAll:()=>boxes};
-const ctx=vm.createContext({ta:{value:'侧栏按钮歪了'},S,RID:'r',pend:[],quote:null,esc:String,
+const ctx=vm.createContext({tr:(zh)=>zh, ta:{value:'侧栏按钮歪了'},S,RID:'r',pend:[],quote:null,esc:String,
   getDraft:()=>draft,routingKey:()=>'key',api:s=>s,post:async(path,data)=>{
     sent.push([path,data.text,data.suggest]);
     return [true,{preview_rev:2,branch_rev:0,targets:['codex','claude'],
@@ -93,7 +93,7 @@ const send=chat.slice(chat.indexOf('async function send(){'),chat.indexOf("docum
 const draft={text:'可以',attachments:[]}, sent=[], errors=[];
 const S={reply_policy:{},participants:['codex','claude'],task_waits:[{message_id:1}]};
 const ta={value:''};
-const ctx=vm.createContext({ta,S,RID:'r',quote:null,pend:[],sendingRooms:new Set(),uploads:new Map(),
+const ctx=vm.createContext({tr:(zh)=>zh, ta,S,RID:'r',quote:null,pend:[],sendingRooms:new Set(),uploads:new Map(),
   getDraft:()=>draft,persistDraft(){},saveDraft(){},restoreDraft(){},poll(){},setTimeout(){},api:s=>s,
   routingKey:()=>'x',routeKey:'',routePlan:null,alert:msg=>errors.push(msg),
   getPlan:async()=>S.task_waits.length ? {targets:['codex'],relay:['codex'],wait_message_id:1,preview_rev:2}
@@ -145,7 +145,7 @@ const source=chat.slice(chat.indexOf('let pend=[];'),chat.indexOf('const pendEl=
 function storage(){const data=new Map();return {getItem:key=>data.get(key)||null,setItem:(key,val)=>data.set(key,val),removeItem:key=>data.delete(key)}}
 const localStorage=storage();
 function windowContext(sessionStorage){
-  const context=vm.createContext({RID:'first',ta:{},localStorage,sessionStorage,renderQuote(){},resizeComposer(){},drawPend(){}});
+  const context=vm.createContext({tr:(zh)=>zh, RID:'first',ta:{},localStorage,sessionStorage,renderQuote(){},resizeComposer(){},drawPend(){}});
   vm.runInContext(source+'\nlet quote=null;',context);return context;
 }
 const session=storage();
@@ -175,7 +175,7 @@ const metadata=new Map(),files=new Map(),localStorage={getItem:k=>metadata.get(k
  setItem:(k,v)=>metadata.set(k,v),removeItem:k=>metadata.delete(k)};
 const picture={name:'粘贴.png',size:256};
 function openWindow(fetch){
-  const context=vm.createContext({RID:'room-one',ta:{value:'保留的文字'},localStorage,
+  const context=vm.createContext({tr:(zh)=>zh, RID:'room-one',ta:{value:'保留的文字'},localStorage,
     sessionStorage:{getItem(){},removeItem(){}},renderQuote(){},resizeComposer(){},drawPend(){},
     crypto:{getRandomValues:()=>[1,2,3,4]},alert:message=>{throw Error(message)},fetch});
   vm.runInContext(draft+'\nlet quote=null;\n'+upload,context);
@@ -212,7 +212,7 @@ const uploadPart=chat.slice(chat.indexOf('async function upload('),chat.indexOf(
 const onchangeLine=chat.match(/fileEl\.onchange=\(\)=>\{[^\n]+\};/)[0];
 const storage=new Map(),localStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
 const requests=[],alerts=[];
-const ctx=vm.createContext({
+const ctx=vm.createContext({tr:(zh)=>zh,
   RID:'room-mobile',
   ta:{value:''},
   fileEl:{files:[{name:'',type:'image/jpeg',size:4,arrayBuffer:async()=>new Uint8Array([1,2,3,4]).buffer}],value:'C:\\fakepath\\x.jpg'},
@@ -257,7 +257,7 @@ const send=chat.slice(chat.indexOf('async function send(){'),chat.indexOf("docum
 const data=new Map(),storage={getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
 let value='第一条',writes=0,finish;
 const ta={get value(){return value},set value(next){writes++;value=next}};
-const context=vm.createContext({RID:'first',ta,localStorage:storage,sessionStorage:{getItem(){},removeItem(){}},
+const context=vm.createContext({tr:(zh)=>zh, RID:'first',ta,localStorage:storage,sessionStorage:{getItem(){},removeItem(){}},
  renderQuote(){},resizeComposer(){},drawPend(){},poll(){},setTimeout(){},api:()=>'/api/send',
  alert:message=>{throw Error(message)},fetch:(url,{body})=>{
    assert.equal(JSON.parse(body).text,'第一条');
@@ -307,7 +307,7 @@ const origMsg={id:5,speaker:'你',time:'15:00',text:'撤回这句话',attachment
 const ta={value:'',selection:null,focused:false,focus(){this.focused=true},setSelectionRange(a,b){this.selection=[a,b]}};
 let pendingResolve,synced=0,polled=0;
 const feedMap=new Map([[5,{className:'msg me'}]]);
-const ctx=vm.createContext({
+const ctx=vm.createContext({tr:(zh)=>zh,
   RID:'room-a',ta,localStorage,sessionStorage:{getItem(){},removeItem(){}},
   renderQuote(){},resizeComposer(){},drawPend(){},hideMenu(){},poll(){polled++;},
   syncComposerBar(){synced++;},confirm:()=>true,alert:m=>{throw Error(m)},api:a=>'/api/r/'+ctx.RID+'/'+a,
@@ -362,7 +362,7 @@ const source=fs.readFileSync('static/workspace.js','utf8');
 const part=source.slice(source.indexOf('let contactsRequestSequence'),source.indexOf('function drawRoomIdentity'));
 let pending=[],urls=[],writes=0,markup='';
 const list={scrollTop:37,set innerHTML(v){writes++;markup=v},get innerHTML(){return markup}};
-const context=vm.createContext({fetch:url=>{urls.push(url);return new Promise(resolve=>pending.push(resolve))},
+const context=vm.createContext({tr:(zh)=>zh, fetch:url=>{urls.push(url);return new Promise(resolve=>pending.push(resolve))},
  document:{activeElement:null,getElementById:id=>id==='contactList'?list:{}},
  esc:String,CONTACTS:[],agCat:{},drawQuick:()=>{}});
 vm.runInContext(part,context);
@@ -395,7 +395,7 @@ const quick=meeting.match(/function drawQuick\(\)\{[\s\S]*?\n\}/)[0];
 const boxes={contactList:{innerHTML:''},contactCount:{},quick:{innerHTML:'',dataset:{},querySelectorAll(){return []}}};
 const contacts=[{id:'codex',label:'我的 Codex',kind:'agent',driver:'codex',enabled:true,builtin:true,color:'#fff',letter:'C'},
  {id:'friend-codex',label:'朋友的 Codex',kind:'agent',driver:'external',enabled:true,user:true,color:'#fff',letter:'C'}];
-const ctx=vm.createContext({document:{getElementById:id=>boxes[id]},esc:s=>String(s),CONTACTS:contacts,
+const ctx=vm.createContext({tr:(zh)=>zh, document:{getElementById:id=>boxes[id]},esc:s=>String(s),CONTACTS:contacts,
  agCat:{owner_devices:[{label:'我的手机',online:true}],connections:{'friend-codex':{state:'connected',label:'已连接'}},members:{'friend-codex':{automatic:true,device:'朋友的 Mac'}}},
  AG_DRV:{},S:{participants:['codex','friend-codex']},quickEl:boxes.quick});
 vm.runInContext(part+'\n'+quick,ctx);ctx.drawContacts();ctx.drawQuick();
@@ -414,7 +414,7 @@ const fs=require('fs'), vm=require('vm'), assert=require('assert/strict');
 const runtime=require('./tests/frontend_sources.cjs')('app-runtime.js');
 const source=runtime.match(/async function poll\(\)\{[\s\S]*?\n\}/)[0];
 let rendered=[], yielded=0;
-const context=vm.createContext({RID:'first', roomViewGeneration:0, polling:null, S:{}, since:0, curMeeting:'first',
+const context=vm.createContext({tr:(zh)=>zh, RID:'first', roomViewGeneration:0, polling:null, S:{}, since:0, curMeeting:'first',
  api:()=>'', fetch:async()=>({status:200,json:async()=>({meeting:'first',messages:Array.from({length:45},(_,id)=>({id})),next:45})}),
  feed:{scrollHeight:0,scrollTop:0,clientHeight:0}, add:m=>rendered.push(m.id), syncUndo:()=>{},
  setTimeout:f=>{yielded++; if(yielded===1)context.roomViewGeneration++; f()},
@@ -440,7 +440,7 @@ const picker=workspace.match(/function attachWorkspaceFolderPicker\(inputId\)\{[
 const agCat={local_workspace:true,macos_workspace_picker:true};
 let next='/Users/demo/项目 A', events=0, button;
 const input={value:'old',parentElement:{after(b){button=b}},dispatchEvent(){events++}};
-const context=vm.createContext({agCat,document:{getElementById:()=>input,createElement:()=>({setAttribute(){}})},
+const context=vm.createContext({tr:(zh)=>zh, agCat,document:{getElementById:()=>input,createElement:()=>({setAttribute(){}})},
   post:async url=>{assert.equal(url,'/api/projects/choose-workdir');return [true,{workdir:next}]},
   Event:function(){},alert:()=>{throw Error('unexpected alert')}});
 vm.runInContext(picker,context);
@@ -472,7 +472,7 @@ const source=fs.readFileSync('static/workspace.js','utf8');
 const helper=source.match(/function attachWorkspaceFolderPicker\(inputId\)\{[\s\S]*?\n\}/)[0];
 let button, next='D:\\Project';
 const parent={after(b){button=b}}, input={value:'old',parentElement:parent,dispatchEvent(){}};
-const context=vm.createContext({document:{getElementById:()=>input,createElement:()=>({setAttribute(){}})},
+const context=vm.createContext({tr:(zh)=>zh, document:{getElementById:()=>input,createElement:()=>({setAttribute(){}})},
  window:{pywebview:{api:{choose_workdir:async()=>next}},addEventListener(){}},Event:function(){},alert:()=>{throw Error('unexpected alert')}});
 vm.runInContext(helper,context);context.attachWorkspaceFolderPicker('pWd');
 (async()=>{assert.equal(button.hidden,false);await button.onclick();assert.equal(input.value,'D:\\Project');
@@ -492,7 +492,7 @@ const pickerHelper=ws.match(/function attachWorkspaceFolderPicker\(inputId\)\{[\
 const invocations=[];
 let button;
 const input={value:'old',parentElement:{after(b){button=b}},dispatchEvent(){}};
-const ctx=vm.createContext({
+const ctx=vm.createContext({tr:(zh)=>zh,
   document:{getElementById:()=>input,createElement:()=>({setAttribute(){}})},
   Event:function(){},
   alert:()=>{throw Error('unexpected alert')},
@@ -531,7 +531,7 @@ const source=meeting.match(/async function loadTools\(a,x\)\{[\s\S]*?\n\}/)[0];
 (async()=>{
  for(const replace of [true,false]){
   let pending,box={innerHTML:'original'},old=box;
-  const ctx=vm.createContext({RID:'room-a',api:()=>'/api/r/room-a/tools',fetch:()=>new Promise(resolve=>pending=resolve),document:{getElementById:id=>{if(id==='toolsBox')return box;throw Error('stale dialog access')}}});
+  const ctx=vm.createContext({tr:(zh)=>zh, RID:'room-a',api:()=>'/api/r/room-a/tools',fetch:()=>new Promise(resolve=>pending=resolve),document:{getElementById:id=>{if(id==='toolsBox')return box;throw Error('stale dialog access')}}});
   vm.runInContext(source,ctx);
   const request=ctx.loadTools('claude',{});
   if(replace)box={innerHTML:'new dialog'};else ctx.RID='room-b';
@@ -553,7 +553,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const html = fs.readFileSync('static/join.html', 'utf8');
 const match = html.match(/function invitationKey\(value\) \{[\s\S]*?\n\}/);
 assert.ok(match, 'invitationKey missing');
-const context = vm.createContext({URL, URLSearchParams});
+const context = vm.createContext({tr:(zh)=>zh, URL, URLSearchParams});
 vm.runInContext(match[0], context);
 const key = 'VOTx5vAXUUhog34gr3_xomX_RhsF4KLFcpklNsDCVrA';
 assert.equal(context.invitationKey('http://192.168.1.5:8766/join#key=' + key), key);
@@ -583,7 +583,7 @@ function node(id) {
   return elements[id];
 }
 const calls = [], historyCalls = [];
-const context = vm.createContext({
+const context = vm.createContext({tr:(zh)=>zh,
   URL, URLSearchParams,
   document: { getElementById: node, createElement: () => node('created-' + Math.random()) },
   location: { hash: '#key=' + key, pathname: '/join', search: '' },
@@ -632,7 +632,7 @@ const node=id=>elements[id]||(elements[id]={value:'',textContent:'',disabled:fal
  children:[],replaceChildren(){this.children=[]},append(v){this.children.push(v)},
  classList:{toggle(){}},scrollTop:0,scrollHeight:0});
 let available=false;
-const ctx=vm.createContext({URL,URLSearchParams,document:{getElementById:node,createElement:()=>node('child'+Math.random())},
+const ctx=vm.createContext({tr:(zh)=>zh, URL,URLSearchParams,document:{getElementById:node,createElement:()=>node('child'+Math.random())},
  location:{hash:'',pathname:'/join',search:''},history:{replaceState(){}},setInterval(fn){timers.push(fn)},
  localStorage:{getItem:k=>storage[k]||null,setItem:(k,v)=>storage[k]=v,removeItem:k=>delete storage[k]},
  fetch:async(url)=>{if(url==='/')return {text:async()=> 'guest page'};
@@ -658,7 +658,7 @@ const node=id=>elements[id]||(elements[id]={value:'',textContent:'',disabled:fal
  children:[],replaceChildren(){this.children=[]},append(v){this.children.push(v)},
  classList:{toggle(){}},scrollTop:0,scrollHeight:0});
 const calls=[];
-const ctx=vm.createContext({URL,URLSearchParams,document:{getElementById:node,createElement:()=>node('child'+Math.random())},
+const ctx=vm.createContext({tr:(zh)=>zh, URL,URLSearchParams,document:{getElementById:node,createElement:()=>node('child'+Math.random())},
  location:{hash:'',pathname:'/join',search:''},history:{replaceState(){}},setInterval(){},
  localStorage:{getItem:k=>storage[k]||null,setItem:(k,v)=>storage[k]=v,removeItem:k=>delete storage[k]},
  fetch:async(url,opts)=>{calls.push(url);if(url==='/')return {text:async()=> 'guest page'};
@@ -681,7 +681,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const html = fs.readFileSync('static/join.html', 'utf8');
 const match = html.match(/function invitationValue\(value\) \{[\s\S]*?\n\}/);
 assert.ok(match, 'invitationValue missing');
-const helpers = vm.createContext({URL, URLSearchParams});
+const helpers = vm.createContext({tr:(zh)=>zh, URL, URLSearchParams});
 vm.runInContext(match[0], helpers);
 assert.equal(helpers.invitationValue('http://192.168.1.5:8766/join#invite=inv_abc.def'), 'inv_abc.def');
 assert.equal(helpers.invitationValue('  inv_abc.def  '), 'inv_abc.def');
@@ -700,7 +700,7 @@ function node(id) {
 const calls = [], historyCalls = [], saved = {};
 const store = {getItem: k => (k in saved ? saved[k] : null), setItem: (k, v) => { saved[k] = String(v); },
                removeItem: k => { delete saved[k]; }};
-const context = vm.createContext({
+const context = vm.createContext({tr:(zh)=>zh,
   URL, URLSearchParams,
   document: { getElementById: node, createElement: () => node('created-' + Math.random()) },
   location: { hash: '#invite=inv_abc.def', pathname: '/join', search: '' },
@@ -768,7 +768,7 @@ const html=fs.readFileSync('static/join.html','utf8');
 const source=html.match(/async function restoreOwnDevice\(\)\{[\s\S]*?\n  \}/)[0];
 async function run(revoked, acceptsCookie, hash='', remembered=true) {
  let removed=false, redirected=false, destination='', requests=[]; const own='dev_abc';
- const ctx=vm.createContext({URLSearchParams,saved:()=>remembered?own:'',save:(key,value)=>{if(!value)removed=true},location:{hash,replace:value=>{redirected=true;destination=value}},
+ const ctx=vm.createContext({tr:(zh)=>zh, URLSearchParams,saved:()=>remembered?own:'',save:(key,value)=>{if(!value)removed=true},location:{hash,replace:value=>{redirected=true;destination=value}},
   fetch:async (url,options)=>{requests.push(url); if(url==='/api/devices/restore')return {status:revoked?401:200,ok:!revoked};
    if(url==='/api/invites/resolve-owner')return {ok:true,json:async()=>({room:'room-1'})};
    return {text:async()=>acceptsCookie?'<meta name="rt-token" content="dev_abc">':'join page'};}});
@@ -789,7 +789,7 @@ async function run(revoked, acceptsCookie, hash='', remembered=true) {
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const js = require('./tests/frontend_sources.cjs')('connections.js');
-const context = vm.createContext({uiIcon: () => '', URL, Date});
+const context = vm.createContext({tr:(zh)=>zh, uiIcon: () => '', URL, Date});
 vm.runInContext(js, context);
 assert.equal(context.connectionGuestUrl('http://192.168.1.9:8766/', 'inv_abc.def'),
              'http://192.168.1.9:8766/join#invite=inv_abc.def');
@@ -807,7 +807,7 @@ assert.equal(context.connectionInviteStatus({expires: 9999999999, guest_count: 0
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const input = {value: ''}, form = {elements: {address: input}}, error = {textContent: ''}, opened = [];
-const context = vm.createContext({
+const context = vm.createContext({tr:(zh)=>zh,
   uiIcon: () => '', URL, TypeError,
   document: {getElementById: id => id === 'connJoinRoom' ? form : error},
   window: {open: (...args) => opened.push(args)},
@@ -847,7 +847,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const source=fs.readFileSync('static/enroll.html','utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
 let saved={},calls=[],redirect='',clean='';const els={};
 const el=id=>els[id]||(els[id]={value:'',textContent:'',disabled:false,hidden:false});
-const ctx=vm.createContext({URLSearchParams,navigator:{userAgent:'iPhone'},document:{getElementById:el},
+const ctx=vm.createContext({tr:(zh)=>zh, URLSearchParams,navigator:{userAgent:'iPhone'},document:{getElementById:el},
  location:{hash:'#device=dev_test',pathname:'/enroll',search:'',origin:'http://example',replace:x=>redirect=x},
  history:{replaceState:(a,b,c)=>clean=c},localStorage:{getItem:k=>saved[k]||'',setItem:(k,v)=>saved[k]=v,removeItem:k=>delete saved[k]},
  fetch:async(url,options)=>{calls.push({url,body:JSON.parse(options.body)});return {ok:true,status:200}}});
@@ -873,7 +873,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const js=require('./tests/frontend_sources.cjs')('connections.js');
 const fn=js.match(/async function pollDeviceEnrollment\(w, id\) \{[\s\S]*?\n\}/)[0];
 let closed=0, refreshed=0, cleared=0, status={devices:[]}, message={textContent:''};
-const ctx=vm.createContext({wizardCurrent:()=>true, clearInterval:()=>cleared++,
+const ctx=vm.createContext({tr:(zh)=>zh, wizardCurrent:()=>true, clearInterval:()=>cleared++,
  connectionGet:async()=>[true,status], refreshContacts:async()=>{refreshed++},
  connectionLeaveModal:()=>{assert.equal(refreshed,1);closed++},document:{getElementById:()=>message}});
 vm.runInContext(fn,ctx);
@@ -893,7 +893,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const elements = {};
 function node(id) { return elements[id] ||= {value:'', hidden:false, innerHTML:'', textContent:'',
   replaceChildren(...children){this.children=children}, classList:{toggle(){}}, querySelectorAll(){return []}}; }
-const context = vm.createContext({URL, uiIcon:()=>'', esc:s=>s,
+const context = vm.createContext({tr:(zh)=>zh, URL, uiIcon:()=>'', esc:s=>s,
   location:{origin:'any-desktop://app'}, document:{createElement:()=>({}),getElementById:id=>id==='connEvidence'?null:node(id),
     querySelector:selector=>selector==='meta[name=any-browser-origin]' ? {content:'http://127.0.0.1:8765'} : null},
   fetch:async()=>({ok:true,json:async()=>({account:{},devices:[]})})});
@@ -946,7 +946,7 @@ const roomChecks = [
   { dataset: { deviceRoom: 'r1' }, checked: true },
   { dataset: { deviceRoom: 'r2' }, checked: false },
 ];
-const context = vm.createContext({
+const context = vm.createContext({tr:(zh)=>zh,
   URL, esc: s => String(s), uiIcon: () => '', agCat: { local_workspace: true },
   post: async (url, body) => { posted.push([url, body]); return [true, { device: { id: 'dev_1', ...body } }]; },
   refreshContacts: async () => {}, loadState: async () => {},
@@ -1002,7 +1002,7 @@ vm.runInContext(require('./tests/frontend_sources.cjs')('connections.js'), conte
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const js = require('./tests/frontend_sources.cjs')('connections.js');
-const context = vm.createContext({uiIcon: () => '', URL});
+const context = vm.createContext({tr:(zh)=>zh, uiIcon: () => '', URL});
 vm.runInContext(js, context);
 const origin = 'http://127.0.0.1:8765', lan = 'http://192.168.1.5:8766';
 assert.equal(context.connectionDefaultBase('user', {lan_url: lan}, origin), lan);
@@ -1055,7 +1055,7 @@ const runtimeJs = require('./tests/frontend_sources.cjs')('app-runtime.js');
 const valid = 'A'.repeat(32);
 const idMatch = coreJs.match(/function ownerTabId\(search\)\{[\s\S]*?\n\}/);
 assert.ok(idMatch, 'ownerTabId missing');
-const idContext = vm.createContext({URLSearchParams});
+const idContext = vm.createContext({tr:(zh)=>zh, URLSearchParams});
 vm.runInContext(idMatch[0], idContext);
 assert.equal(idContext.ownerTabId('?owner_tab=' + valid), valid);
 assert.equal(idContext.ownerTabId('?owner_tab=short'), '');
@@ -1069,7 +1069,7 @@ function runOwner(search, reloaded, stored) {
   const end = coreJs.indexOf('})();', begin) + 5;
   const source = coreJs.slice(begin, end);
   const calls = [], listeners = [], storedWrites = [];
-  const context = vm.createContext({
+  const context = vm.createContext({tr:(zh)=>zh,
     URLSearchParams,
     crypto: {randomUUID: () => '11111111-2222-3333-4444-555555555555'},
     performance: {getEntriesByType: () => [{type: reloaded ? 'reload' : 'navigate'}]},
@@ -1111,7 +1111,7 @@ const nativeInstanceMatch = coreJs.match(/function ownerInstance\(\)\{[\s\S]*?\n
 const nativeBegin = coreJs.indexOf('(function(){', coreJs.indexOf(nativeMarker));
 const nativeEnd = coreJs.indexOf('})();', nativeBegin) + 5;
 const nativeCalls = [], nativeListeners = [];
-const nativeCtx = vm.createContext({
+const nativeCtx = vm.createContext({tr:(zh)=>zh,
   URLSearchParams,
   crypto: {randomUUID: () => '11111111-2222-3333-4444-555555555555'},
   performance: {getEntriesByType: () => [{type: 'navigate'}]},
@@ -1138,7 +1138,7 @@ assert.ok(resetMatch, 'resetRoomView missing');
 let pushed = null;
 const draftByRoom = {'room-1':'第一场', 'room-2':''};
 const composer = {value:'', blur(){}};
-const roomContext = vm.createContext({
+const roomContext = vm.createContext({tr:(zh)=>zh,
   RID: null, roomViewGeneration: 0, ta: composer,
   restoreDraft: () => {composer.value=draftByRoom[roomContext.RID]}, post: () => {}, api: () => '', drawRooms: () => {},
   hideMenu(){}, setMeetingSide(){}, selectionTools:{}, msgById:{},
@@ -1178,7 +1178,7 @@ const begin = coreJs.indexOf('(function(){', coreJs.indexOf(marker));
 const end = coreJs.indexOf('})();', begin) + 5;
 const source = coreJs.slice(begin, end);
 const calls = [], storedWrites = [];
-const context = vm.createContext({
+const context = vm.createContext({tr:(zh)=>zh,
   URLSearchParams,
   crypto: {},
   performance: {getEntriesByType: () => [{type: 'navigate'}]},
@@ -1213,7 +1213,7 @@ class DeviceWizard(unittest.TestCase):
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const js = require('./tests/frontend_sources.cjs')('connections.js');
-const context = vm.createContext({uiIcon: () => '', URL});
+const context = vm.createContext({tr:(zh)=>zh, uiIcon: () => '', URL});
 vm.runInContext(js, context);
 assert.equal(context.connectionDeviceName('  '), '我的设备');
 assert.equal(context.connectionDeviceName('  我的 iPhone  '), '我的 iPhone');
@@ -1232,7 +1232,7 @@ class BrowserErrors(unittest.TestCase):
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const coreJs = fs.readFileSync('static/app-core.js', 'utf8');
 const js = require('./tests/frontend_sources.cjs')('connections.js');
-const context = vm.createContext({});
+const context = vm.createContext({tr:(zh)=>zh, });
 vm.runInContext(coreJs.match(/^function apiError.*$/m)[0], context);
 vm.runInContext(coreJs.match(/^async function post.*$/m)[0], context);
 vm.runInContext(js.match(/async function checkConnectionBackend\(signal\) \{[\s\S]*?\n\}/)[0], context);
@@ -1283,7 +1283,7 @@ let restored=false,removed=false,focused=false,payload='',allowCopy=true;
 const range={cloneRange(){return this}},selection={rangeCount:1,getRangeAt(){return range},
  removeAllRanges(){restored=false},addRange(r){assert.equal(r,range);restored=true}};
 const textarea={value:'',style:{},setAttribute(){},select(){payload=this.value},remove(){removed=true}};
-const context=vm.createContext({window:{isSecureContext:false},navigator:{},getSelection:()=>selection,
+const context=vm.createContext({tr:(zh)=>zh, window:{isSecureContext:false},navigator:{},getSelection:()=>selection,
  document:{activeElement:{focus(){focused=true}},createElement:()=>textarea,body:{appendChild(){}},
  execCommand(command){assert.equal(command,'copy');return allowCopy}}});
 vm.runInContext(source,context);
@@ -1324,7 +1324,7 @@ const mbox = {
   },
   querySelector: () => null,
 };
-const context = vm.createContext({
+const context = vm.createContext({tr:(zh)=>zh,
   URL, uiIcon: () => '', esc: s => String(s ?? ''), mbox,
   agCat: {members: {antigravity: {standby: true}}},
   document: {getElementById: node, body: {classList: {remove() {}}}},
@@ -1394,7 +1394,7 @@ const picker = source.slice(source.indexOf('let initialRoomLoadFailed'), source.
 const interval = source.split('\n').find(line => line.startsWith('setInterval') && line.includes('3000'));
 const feed = { innerHTML: '' }, retry = {};
 let next = null, timer, reloads = 0, opened = null;
-const ctx = vm.createContext({
+const ctx = vm.createContext({tr:(zh)=>zh,
   RID: null, feed, stream: null,
   document: { hidden: false, getElementById(id) { return feed.innerHTML.includes('id="' + id + '"') ? retry : null; } },
   location: { reload() { reloads++; } },
@@ -1441,7 +1441,7 @@ const doc = {
 };
 const intervals = [];
 const counts = { markSeen: 0, poll: 0, pollRooms: 0, refresh: 0 };
-const ctx = vm.createContext({
+const ctx = vm.createContext({tr:(zh)=>zh,
   document: doc, stream: null,
   RID: 'r1',
   initialRoomLoadFailed: false,
@@ -1766,7 +1766,7 @@ function canvas(name,width,height){
   return {name,width,height,getContext:()=>ctx};
 }
 const base=canvas('base',100,100),layer=canvas('layer',100,100),preview=canvas('preview',100,100);
-const context=vm.createContext({ed:{base,layer},vCv:preview,vctx:preview.getContext(),fitCanvas(){},
+const context=vm.createContext({tr:(zh)=>zh, ed:{base,layer},vCv:preview,vctx:preview.getContext(),fitCanvas(){},
  document:{createElement:()=>canvas('pixels')}});
 vm.runInContext(source,context);
 context.applyEdit({tool:'mosaic',rect:{x:4,y:8,w:32,h:24},block:8});
@@ -1787,7 +1787,7 @@ const source=fs.readFileSync('static/app-core.js','utf8');
 const part=source.slice(source.indexOf('let modalBackdropPress'),source.indexOf('function apiError'));
 const handlers={};let closed=0;
 const modal={addEventListener:(name,fn)=>handlers[name]=fn};
-const ctx=vm.createContext({modal,hideModal:()=>closed++,requestCloseModal:()=>closed++});vm.runInContext(part,ctx);
+const ctx=vm.createContext({tr:(zh)=>zh, modal,hideModal:()=>closed++,requestCloseModal:()=>closed++});vm.runInContext(part,ctx);
 const inside={};
 function event(target,x=10,y=10){return {target,clientX:x,clientY:y,pointerId:1,button:0,isPrimary:true}}
 function gesture(start,end,move){handlers.pointerdown(start);if(move)handlers.pointermove(move);handlers.pointerup(end);modal.onclick(end)}
@@ -1814,7 +1814,7 @@ const part=source.slice(source.indexOf('let attachmentPreviewController'),source
 let frames=[],fetches=0,resolveFetch,alerts=[];const status={textContent:''},content={appendChild:el=>frames.push(el)};
 const mbox={classList:{add(){}},querySelector:()=>frames.find(f=>!f.removed)||null};
 let ctx;
-ctx=vm.createContext({URL,AbortController,location:{origin:'http://127.0.0.1:8765'},mbox,
+ctx=vm.createContext({tr:(zh)=>zh, URL,AbortController,location:{origin:'http://127.0.0.1:8765'},mbox,
  esc:s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;'),alert:s=>alerts.push(s),apiError:()=> 'error',
  showModal:()=>ctx.stopAttachmentPreview(),feed:{addEventListener(){}},
  document:{getElementById:id=>id==='attachmentContent'?content:status,createElement:tag=>({tag,setAttribute(k,v){this[k]=v},remove(){this.removed=true}})},

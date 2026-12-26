@@ -1,37 +1,42 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-i18n-page="download">
 <head>
   <meta charset="utf-8">
+  <meta name="google" content="notranslate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070A0F">
   <meta name="description" content="下载 AnY：选择 Windows、macOS、终端 CLI 或 MCP。">
   <title>下载 AnY</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
   <link rel="stylesheet" href="style.css?v=2.9.0">
+  <script src="site-i18n.js?v=2.9.0" defer></script>
   <script src="site.js?v=2.9.0" defer></script>
 </head>
 <body class="page-download">
   <header class="topbar">
-    <a class="brand" href="index.html" aria-label="AnY · Agents and You 首页">
+    <a class="brand" href="index.html" aria-label="AnY · Agents and You 首页" data-i18n-attr="aria-label:nav.brandAria">
       <img class="brand-ink" src="assets/wordmark.svg?v=t2-sig" alt="AnY" width="106" height="38">
       <span class="brand-tagline"><b>Agents</b> <i>and</i> <strong>You</strong></span>
     </a>
-    <nav aria-label="主导航">
-      <a href="index.html">首页</a>
-      <a href="capabilities.html">能力</a>
-      <a href="support.html">支持</a>
+    <nav aria-label="主导航" data-i18n-attr="aria-label:nav.mainAria">
+      <a href="index.html" data-i18n="nav.home">首页</a>
+      <a href="capabilities.html" data-i18n="nav.capabilities">能力</a>
+      <a href="support.html" data-i18n="nav.support">支持</a>
     </nav>
-    <a class="nav-cta" href="download.html" aria-current="page"><span>下载</span><i aria-hidden="true">↗</i></a>
+    <button type="button" class="lang-switch" data-lang-toggle aria-label="Switch language / 切换语言">
+      <span data-lang-opt="en">EN</span><span class="lang-sep" aria-hidden="true">/</span><span data-lang-opt="zh-CN">中文</span>
+    </button>
+    <a class="nav-cta" href="download.html" aria-current="page"><span data-i18n="nav.download">下载</span><i aria-hidden="true">↗</i></a>
   </header>
 
   <main id="top">
     <section class="wrap download-center" data-download-selector>
       <div class="dl-heading">
-        <h1>下载 AnY</h1>
-        <p>选择桌面安装包、终端 CLI 或 MCP。</p>
+        <h1 data-i18n="dl.title">下载 AnY</h1>
+        <p data-i18n="dl.lead">选择桌面安装包、终端 CLI 或 MCP。</p>
       </div>
 
-      <div class="platform-tiles" role="tablist" aria-label="下载选项">
+      <div class="platform-tiles" role="tablist" aria-label="下载选项" data-i18n-attr="aria-label:dl.tablistAria">
         <button type="button" class="platform-tile" role="tab" id="tab-windows" aria-controls="windows" aria-selected="true" data-platform-tile="windows">
           <svg class="tile-icon" viewBox="0 0 48 48" aria-hidden="true">
             <rect x="7" y="8" width="15" height="15" rx="2"/>
@@ -55,7 +60,7 @@
             <rect x="6" y="9" width="36" height="30" rx="5" fill="none" stroke="currentColor" stroke-width="3.2"/>
             <path d="M14 19l7 5-7 5M24 29h10" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
-          <span>CLI 终端</span>
+          <span data-i18n="dl.tileCli">CLI 终端</span>
         </button>
         <button type="button" class="platform-tile" role="tab" id="tab-mcp" aria-controls="mcp" aria-selected="false" tabindex="-1" data-platform-tile="mcp">
           <svg class="tile-icon" viewBox="0 0 48 48" aria-hidden="true">
@@ -67,102 +72,102 @@
 
       <div class="wechat-tip-banner" data-wechat-banner hidden>
         <div>
-          <b>当前为手机或内置浏览器</b>
-          <p>桌面安装包请在电脑浏览器中打开下载：</p>
+          <b data-i18n="dl.mobileBannerTitle">当前为手机或内置浏览器</b>
+          <p data-i18n="dl.mobileBannerDesc">桌面安装包请在电脑浏览器中打开下载：</p>
         </div>
         <div class="wechat-tip-actions">
           <code data-share-url>https://jun-genyan.github.io/AnY_Agents_and_You/download.html</code>
-          <button type="button" class="copy-command" data-copy-share>复制下载页链接</button>
+          <button type="button" class="copy-command" data-copy-share data-i18n="dl.copyShareBtn">复制下载页链接</button>
         </div>
       </div>
 
       <div class="platform-panels">
         <div class="platform-panel" id="windows" role="tabpanel" aria-labelledby="tab-windows" data-platform-panel="windows">
           <h2>Windows</h2>
-          <p class="platform-requirements">Windows 10 / 11 · 64 位 · 内置运行环境</p>
+          <p class="platform-requirements" data-i18n="dl.winReq">Windows 10 / 11 · 64 位 · 内置运行环境</p>
           <a class="dl-primary-btn" href="downloads/AnY-Setup-2.9.0.exe" download data-dl-target="win-setup" data-guide-trigger="windows">
-            <span>下载安装版</span>
+            <span data-i18n="dl.winSetupBtn">下载安装版</span>
             <i aria-hidden="true">↓</i>
           </a>
-          <p class="dl-subnote">2.9.0 · 未签名，安装版与便携版均无需另装 Python。</p>
+          <p class="dl-subnote" data-i18n="dl.winSubnote">2.9.0 · 未签名，安装版与便携版均无需另装 Python。</p>
           <div class="platform-links">
-            <a href="downloads/AnY-Portable-2.9.0.exe" download data-dl-target="win-portable" data-guide-trigger="windows">下载便携版 ↓</a>
-            <a href="support.html#install-win">安装说明 ↗</a>
+            <a href="downloads/AnY-Portable-2.9.0.exe" download data-dl-target="win-portable" data-guide-trigger="windows" data-i18n="dl.winPortable">下载便携版 ↓</a>
+            <a href="support.html#install-win" data-i18n="guide.supportLink">安装说明 ↗</a>
           </div>
         </div>
 
         <div class="platform-panel" id="macos" role="tabpanel" aria-labelledby="tab-macos" data-platform-panel="macos" hidden>
           <h2>macOS</h2>
-          <p class="platform-requirements">macOS 13 或更新版本。内置运行环境，无需另装 Python。</p>
+          <p class="platform-requirements" data-i18n="dl.macReq">macOS 13 或更新版本。内置运行环境，无需另装 Python。</p>
           <div class="mac-arch-actions">
             <a class="dl-primary-btn" href="downloads/AnY-macOS-arm64.dmg" download data-dl-target="mac-arm64" data-guide-trigger="macos">
-              <span>Apple 芯片 (.dmg)</span>
+              <span data-i18n="dl.macArmBtn">Apple 芯片 (.dmg)</span>
               <i aria-hidden="true">↓</i>
             </a>
             <a class="dl-primary-btn dl-secondary-btn" href="downloads/AnY-macOS-x86_64.dmg" download data-dl-target="mac-x86_64" data-guide-trigger="macos">
-              <span>Intel 芯片 (.dmg)</span>
+              <span data-i18n="dl.macIntelBtn">Intel 芯片 (.dmg)</span>
               <i aria-hidden="true">↓</i>
             </a>
           </div>
-          <p class="dl-subnote">Electron 桌面版 2.9.0（ABI 6）已验证 Apple 芯片和 Intel 版本，尚未经过 Apple 公证。</p>
+          <p class="dl-subnote" data-i18n="dl.macSubnote">Electron 桌面版 2.9.0（ABI 6）已验证 Apple 芯片和 Intel 版本，尚未经过 Apple 公证。</p>
           <div class="platform-links">
-            <a href="support.html#install-mac">macOS 安装说明 ↗</a>
-            <a href="downloads/AnY-macOS-Python.zip" download data-dl-target="mac-python">Python 源码包 2.9.0 ↓</a>
-            <span class="dl-link-note">源码包为进阶备用形态，未经 Mac 实机验收；日常使用请选上方 DMG。</span>
+            <a href="support.html#install-mac" data-i18n="dl.macGuideLink">macOS 安装说明 ↗</a>
+            <a href="downloads/AnY-macOS-Python.zip" download data-dl-target="mac-python" data-i18n="dl.macPythonLink">Python 源码包 2.9.0 ↓</a>
+            <span class="dl-link-note" data-i18n="dl.macPythonNote">源码包为进阶备用形态，未经 Mac 实机验收；日常使用请选上方 DMG。</span>
           </div>
         </div>
 
         <div class="platform-panel" id="cli" role="tabpanel" aria-labelledby="tab-cli" data-platform-panel="cli" hidden>
-          <h2>CLI 终端</h2>
-          <p class="platform-requirements">macOS / Linux / Windows · 一行命令安装（无 Python 3.11+ 时自动准备环境）</p>
+          <h2 data-i18n="dl.cliTitle">CLI 终端</h2>
+          <p class="platform-requirements" data-i18n="dl.cliReq">macOS / Linux / Windows · 一行命令安装（无 Python 3.11+ 时自动准备环境）</p>
           <div class="cli-card" data-installer>
             <div class="cli-card-bar">
-              <div class="platform-picker" aria-label="终端系统">
+              <div class="platform-picker" aria-label="终端系统" data-i18n-attr="aria-label:dl.cliOsAria">
                 <button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button>
                 <button type="button" data-platform="windows" aria-pressed="false">Windows PowerShell</button>
                 <button type="button" data-platform="cmd" aria-pressed="false">Windows CMD</button>
               </div>
-              <button class="copy-command" type="button" data-copy>复制安装命令</button>
+              <button class="copy-command" type="button" data-copy data-i18n="dl.copyCmdBtn">复制安装命令</button>
             </div>
             <pre tabindex="0"><code data-command data-windows-command="irm https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.ps1 | iex" data-cmd-command='powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.ps1 | iex"'>curl -fsSL https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.sh | bash</code></pre>
             <noscript><p class="noscript-tip">Windows 请在 PowerShell 执行 <code>irm https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.ps1 | iex</code>，或在 CMD 执行 <code>powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.ps1 | iex"</code>。</p></noscript>
           </div>
           <p class="copy-status" data-copy-status role="status" aria-live="polite"></p>
-          <p class="dl-subnote">当前 CLI 版本 2.9.0（独立于桌面端版本更新）。</p>
-          <div class="platform-links"><a href="cli.html">CLI 完整使用文档 ↗</a></div>
+          <p class="dl-subnote" data-i18n="dl.cliSubnote">当前 CLI 版本 2.9.0（独立于桌面端版本更新）。</p>
+          <div class="platform-links"><a href="cli.html" data-i18n="dl.cliDocsLink">CLI 完整使用文档 ↗</a></div>
         </div>
 
         <div class="platform-panel" id="mcp" role="tabpanel" aria-labelledby="tab-mcp" data-platform-panel="mcp" hidden>
           <h2>AnY MCP</h2>
-          <p class="platform-requirements">将支持 STDIO MCP 的 Harness 接入 AnY 会话，需 Python 3.11+。</p>
+          <p class="platform-requirements" data-i18n="dl.mcpReq">将支持 STDIO MCP 的 Harness 接入 AnY 会话，需 Python 3.11+。</p>
           <a class="dl-primary-btn" href="downloads/AnY-MCP.zip" download>
-            <span>下载 MCP ZIP</span>
+            <span data-i18n="dl.mcpBtn">下载 MCP ZIP</span>
             <i aria-hidden="true">↓</i>
           </a>
-          <p class="dl-subnote">当前为 2.9.0。</p>
+          <p class="dl-subnote" data-i18n="dl.mcpSubnote">当前为 2.9.0。</p>
           <div class="platform-links">
-            <a href="mcp.html">配置说明与提示词 ↗</a>
-            <a href="downloads/AnY-MCP.zip.sha256">SHA-256 校验值 ↓</a>
+            <a href="mcp.html" data-i18n="dl.mcpGuideLink">配置说明与提示词 ↗</a>
+            <a href="downloads/AnY-MCP.zip.sha256" data-i18n="dl.mcpShaLink">SHA-256 校验值 ↓</a>
           </div>
         </div>
       </div>
-      <p class="dl-compat-note">Windows、macOS 双架构桌面安装包与 Python 源码包均已更新到 2.9.0（ABI 6）。CLI 2.9.0、成员连接端和 MCP 按接口版本协商兼容。升级前请备份数据目录，避免新旧版本交替写入。</p>
+      <p class="dl-compat-note" data-i18n="dl.compatNote">Windows、macOS 双架构桌面安装包与 Python 源码包均已更新到 2.9.0（ABI 6）。CLI 2.9.0、成员连接端和 MCP 按接口版本协商兼容。升级前请备份数据目录，避免新旧版本交替写入。</p>
     </section>
 
     <dialog class="install-guide-dialog" data-install-guide aria-labelledby="installGuideTitle">
       <div class="install-guide-head">
-        <h3 id="installGuideTitle" data-guide-title>下载已开始</h3>
-        <button type="button" class="guide-close-btn" data-guide-close aria-label="关闭引导">✕</button>
+        <h3 id="installGuideTitle" data-guide-title data-i18n="guide.title">下载已开始</h3>
+        <button type="button" class="guide-close-btn" data-guide-close aria-label="关闭引导" data-i18n-attr="aria-label:guide.closeAria">✕</button>
       </div>
       <div class="install-guide-body" data-guide-body="windows" hidden>
-        <p class="guide-lead">当前 2.9.0 安装包未签名。若 Windows 弹出 SmartScreen 提示，点「更多信息 → 仍要运行」；如出现红色恶意软件告警，请停止运行并前往 <a href="support.html#install-win">安装说明</a> 核对校验值。升级前先退出旧版并安装到原目录，历史会话会保留。</p>
+        <p class="guide-lead" data-i18n-html="guide.winBody">当前 2.9.0 安装包未签名。若 Windows 弹出 SmartScreen 提示，点「更多信息 → 仍要运行」；如出现红色恶意软件告警，请停止运行并前往 <a href="support.html#install-win">安装说明</a> 核对校验值。升级前先退出旧版并安装到原目录，历史会话会保留。</p>
       </div>
       <div class="install-guide-body" data-guide-body="macos" hidden>
-        <p class="guide-lead">退出旧版 AnY，打开 .dmg，将 AnY 拖入「应用程序」并选择替换。新版会读取已有项目和会话。当前版本未经过 Apple 公证，若首次打开时被拦截，在「系统设置 → 隐私与安全性」选择「仍要打开」。</p>
+        <p class="guide-lead" data-i18n="guide.macBodyFull">退出旧版 AnY，打开 .dmg，将 AnY 拖入「应用程序」并选择替换。新版会读取已有项目和会话。当前版本未经过 Apple 公证，若首次打开时被拦截，在「系统设置 → 隐私与安全性」选择「仍要打开」。</p>
       </div>
       <div class="install-guide-foot">
-        <a class="button" href="support.html#install" data-guide-support-link>安装说明 ↗</a>
-        <button type="button" class="button primary" data-guide-close>我知道了</button>
+        <a class="button" href="support.html#install" data-guide-support-link data-i18n="guide.supportLink">安装说明 ↗</a>
+        <button type="button" class="button primary" data-guide-close data-i18n="guide.gotIt">我知道了</button>
       </div>
     </dialog>
   </main>
@@ -172,31 +177,31 @@
       <div class="footer-brand">
         <img src="assets/wordmark.svg?v=t2-sig" alt="AnY" width="92" height="33" loading="lazy">
         <p><b>Agents</b> <i>and</i> <strong>You</strong></p>
-        <span>多 Agent 与多人的本地协作工作台。</span>
+        <span data-i18n="footer.tagline">多 Agent 与多人的本地协作工作台。</span>
       </div>
-      <nav class="footer-links" aria-label="页脚导航">
+      <nav class="footer-links" aria-label="页脚导航" data-i18n-attr="aria-label:footer.aria">
         <div>
-          <h2>产品</h2>
-          <a href="download.html">下载</a>
-          <a href="capabilities.html">能力</a>
+          <h2 data-i18n="footer.product">产品</h2>
+          <a href="download.html" data-i18n="footer.download">下载</a>
+          <a href="capabilities.html" data-i18n="footer.capabilities">能力</a>
           <a href="mcp.html">AnY MCP</a>
         </div>
         <div>
-          <h2>文档</h2>
-          <a href="support.html#install">安装说明</a>
-          <a href="cli.html">CLI 使用文档</a>
-          <a href="support.html#faq">常见问题</a>
+          <h2 data-i18n="footer.docs">文档</h2>
+          <a href="support.html#install" data-i18n="footer.installGuide">安装说明</a>
+          <a href="cli.html" data-i18n="footer.cliDocs">CLI 使用文档</a>
+          <a href="support.html#faq" data-i18n="footer.faq">常见问题</a>
         </div>
         <div>
-          <h2>开源</h2>
+          <h2 data-i18n="footer.openSource">开源</h2>
           <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
-          <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You/releases" rel="noopener">版本发布 <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You/releases" rel="noopener" data-i18n-html="footer.releases">版本发布 <span aria-hidden="true">↗</span></a>
         </div>
       </nav>
     </div>
     <div class="wrap footer-base">
       <span>© 2026 AnY · Agents and You</span>
-      <span><span data-site-version>MIT 开源</span></span>
+      <span><span data-site-version data-i18n="footer.mit">MIT 开源</span></span>
     </div>
   </footer>
 </body>

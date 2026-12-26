@@ -59,3 +59,11 @@ form label:not(:first-child) { margin-top: 12px; }
 #revoke-dialog { width: min(calc(100% - 32px), 430px); border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); padding: 24px; }
 #revoke-dialog h2 { margin: 0; }
 #revoke-dialog::backdrop { background: #0007; }
+#trust-dialog { width: min(calc(100% - 32px), 430px); border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); padding: 24px; }
+#trust-dialog h2 { margin: 0; }
+#trust-dialog::backdrop { background: #0007; }
+.pair-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.pair-topbar .brand { margin: 0; }
+.pair-lang-toggle { width: auto; min-height: 34px; margin: 0; padding: 4px 10px; font-size: .82rem; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; color: var(--muted); border-radius: 999px; }
+.pair-lang-toggle [data-lang-opt].is-active { color: var(--accent); font-weight: 700; }
+.pair-lang-toggle .lang-sep { opacity: .45; }

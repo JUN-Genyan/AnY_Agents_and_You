@@ -16,6 +16,7 @@ from textual.widgets.option_list import Option
 
 from . import app_settings
 from .cli import CliError, target_label
+from .i18n import get_lang_pref, save_lang_pref, tr
 from .terminal_appearance import (
     ACCENT_SWATCHES,
     BG_MODES,
@@ -105,17 +106,92 @@ _APPEARANCE_CYCLE_FIELDS: list[tuple[str, str, list[tuple[str, str]]]] = [
 ]
 
 
+_SETTING_LABEL_EN: dict[str, str] = {
+    "response_language": "Default reply language",
+    "default_room_mode": "Default new room mode",
+    "non_git_work_policy": "Non-Git work policy",
+    "invite_default_post": "Guest invite: allow post",
+    "invite_default_trigger": "Guest invite: allow AI",
+    "approval_timeout_seconds": "Approval timeout (sec)",
+    "file_guard_auto_idle_minutes": "Auto file lock idle (min)",
+    "file_claim_default_minutes": "Default file lock (min)",
+    "file_claim_max_minutes": "Max file lock (min)",
+    "invite_expiry_days": "Guest invite expiry (days)",
+    "trash_retention_days": "Trash retention (0=forever)",
+    "default_workdir": "Default working directory",
+    "global_instructions": "Global collaboration notes",
+}
+
+_SETTING_HINT_EN: dict[str, str] = {
+    "approval_timeout_seconds": "30–600 seconds",
+    "file_guard_auto_idle_minutes": "5–240 minutes",
+    "file_claim_default_minutes": "5–720 minutes",
+    "file_claim_max_minutes": "30–720 minutes",
+    "invite_expiry_days": "1–30 days",
+    "trash_retention_days": "0–90 days, 0 keeps forever",
+    "default_workdir": "Leave blank to use launch dir, or enter a full path",
+    "global_instructions": "Shared preferences across all sessions; leave blank to clear",
+}
+
+_ENUM_EN: dict[str, str] = {
+    "自动跟随对话": "Auto (match conversation)",
+    "讨论模式": "Discuss mode",
+    "干活模式": "Work mode",
+    "提醒后继续": "Warn and continue",
+    "禁止干活修改": "Block edits",
+}
+
+_APPEARANCE_FIELD_EN: dict[str, str] = {
+    "bg_mode": "Background mode",
+    "border_style": "Border shape",
+    "input_style": "Input style",
+    "select_style": "Selection highlight",
+    "button_style": "Button style",
+    "icon_pack": "Icon pack",
+    "message_style": "Message style",
+    "density": "Layout density",
+    "color_mode": "Color mode",
+    "motion": "Motion style",
+    "code_theme": "Code highlight theme",
+}
+
+
+def _format_ui_lang_pref(pref: str) -> str:
+    if pref == "en":
+        return "English"
+    if pref == "zh-CN":
+        return "简体中文"
+    return tr("自动跟随系统 (Auto)", "Auto (System)")
+
+
+def _network_modes() -> list[tuple[str, str, str]]:
+    return [
+        ("local_only", tr("仅本机 (local_only)", "Local only (local_only)"), tr("只监听 127.0.0.1，不接受外部设备接入", "Listen on 127.0.0.1 only; no external connections")),
+        ("direct", tr("局域网与 Tailscale 直连 (direct)", "LAN & Tailscale direct (direct)"), tr("适合同一内网或已配置 Tailscale 的设备", "Best for same LAN or Tailscale-connected devices")),
+        ("cloud_relay", tr("AnY 加密云中继 (cloud_relay)", "AnY encrypted cloud relay (cloud_relay)"), tr("免配置穿透，登录云账号后跨网直连本机", "Zero-config traversal; connect across networks via cloud account")),
+    ]
+
+
+def _sharing_modes() -> list[tuple[str, str]]:
+    return [
+        ("local_only", tr("仅本机（不共享给其他设备）", "Local only (no sharing)")),
+        ("view_only", tr("同账号只读查看历史", "Same-account read-only history")),
+        ("view_post", tr("同账号查看并发言", "Same-account view & post")),
+    ]
+
+
 def _format_setting_value(key: str, val: Any, kind: str, meta: Any) -> str:
     if kind == "bool":
-        return "✓ 开启" if bool(val) else "✗ 关闭"
+        return tr("✓ 开启", "✓ On") if bool(val) else tr("✗ 关闭", "✗ Off")
     if kind == "enum":
         mapping = dict(meta)
-        return mapping.get(str(val), str(val))
+        zh = str(mapping.get(str(val), str(val)))
+        return tr(zh, _ENUM_EN.get(zh, zh))
     if key == "trash_retention_days" and int(val or 0) == 0:
-        return "0（永久保留）"
+        return tr("0（永久保留）", "0 (keep forever)")
     text = str(val or "").strip()
     if not text:
-        return "（未设置）"
+        return tr("（未设置）", "(not set)")
     return text if len(text) <= 34 else text[:33] + "…"
 
 
@@ -142,7 +218,7 @@ class TextPromptModal(ModalScreen[str | None]):
         initial: str = "",
         placeholder: str = "",
         allow_empty: bool = False,
-        confirm_label: str = "保存",
+        confirm_label: str | None = None,
     ):
         super().__init__()
         self.title_text = title
@@ -150,7 +226,7 @@ class TextPromptModal(ModalScreen[str | None]):
         self.initial_value = initial
         self.placeholder_text = placeholder
         self.allow_empty = allow_empty
-        self.confirm_label = confirm_label
+        self.confirm_label = confirm_label if confirm_label is not None else tr("保存", "Save")
 
     def compose(self):
         with Vertical(id="tp-panel"):
@@ -160,8 +236,8 @@ class TextPromptModal(ModalScreen[str | None]):
             yield Input(self.initial_value, placeholder=self.placeholder_text, id="tp-input")
             with Horizontal(id="tp-actions"):
                 yield Button(self.confirm_label, id="tp-ok", variant="primary", compact=True)
-                yield Button("取消", id="tp-cancel", compact=True)
-            yield Static("Enter 确认    Esc 取消", id="tp-hint")
+                yield Button(tr("取消", "Cancel"), id="tp-cancel", compact=True)
+            yield Static(tr("Enter 确认    Esc 取消", "Enter Confirm    Esc Cancel"), id="tp-hint")
 
     def on_mount(self):
         inp = self.query_one("#tp-input", Input)
@@ -173,7 +249,7 @@ class TextPromptModal(ModalScreen[str | None]):
     def submit(self):
         val = self.query_one("#tp-input", Input).value.strip()
         if not val and not self.allow_empty:
-            self.notify("请输入内容", severity="warning")
+            self.notify(tr("请输入内容", "Please enter a value"), severity="warning")
             return
         self.dismiss(val)
 
@@ -197,6 +273,12 @@ class SettingsCenterModal(ModalScreen):
         "network": "网络接入",
         "workspace": "跨设备共享",
         "theme": "外观与主题",
+    }
+    _TAB_LABELS_EN = {
+        "app": "General",
+        "network": "Network",
+        "workspace": "Sharing",
+        "theme": "Appearance",
     }
     DEFAULT_CSS = """
     SettingsCenterModal { align: center middle; }
@@ -229,17 +311,33 @@ class SettingsCenterModal(ModalScreen):
         """Expose plain summary text for screen-reader and compatibility checks."""
         return self._last_summary
 
+    def _tab_label(self, tab_id: str) -> str:
+        return tr(self.TAB_LABELS[tab_id], self._TAB_LABELS_EN[tab_id])
+
+    def _refresh_locale_chrome(self):
+        if not self.is_attached:
+            return
+        with suppress(Exception):
+            self.query_one("#sc-heading", Label).update(
+                tr(f"设置中心 · {plain(target_label(self.client))}", f"Settings · {plain(target_label(self.client))}")
+            )
+            for tab_id in self.TABS:
+                self.query_one(f"#sc-tab-{tab_id}", Button).label = self._tab_label(tab_id)
+            self.query_one("#sc-hint", Static).update(
+                tr("← → 切分类    ↑↓ 选项目    Enter / 空格 切换或编辑    Esc 关闭", "← → Switch tab    ↑↓ Select    Enter / Space Toggle or edit    Esc Close")
+            )
+
     def compose(self):
         with Vertical(id="sc-box"):
-            yield Label(f"设置中心 · {plain(target_label(self.client))}", classes="heading")
+            yield Label(tr(f"设置中心 · {plain(target_label(self.client))}", f"Settings · {plain(target_label(self.client))}"), id="sc-heading", classes="heading")
             with Horizontal(id="sc-tabs"):
                 for tab_id in self.TABS:
-                    yield Button(self.TAB_LABELS[tab_id], id=f"sc-tab-{tab_id}", compact=True)
-            yield Static("正在加载设置…", id="sc-summary", markup=False)
+                    yield Button(self._tab_label(tab_id), id=f"sc-tab-{tab_id}", compact=True)
+            yield Static(tr("正在加载设置…", "Loading settings…"), id="sc-summary", markup=False)
             yield Static("", id="sc-preview")
             yield OptionList(id="sc-list", compact=True)
             yield Static("", id="sc-status", markup=False)
-            yield Static("← → 切分类    ↑↓ 选项目    Enter / 空格 切换或编辑    Esc 关闭", id="sc-hint")
+            yield Static(tr("← → 切分类    ↑↓ 选项目    Enter / 空格 切换或编辑    Esc 关闭", "← → Switch tab    ↑↓ Select    Enter / Space Toggle or edit    Esc Close"), id="sc-hint")
 
     def on_mount(self):
         self._sync_tab_buttons()
@@ -327,42 +425,52 @@ class SettingsCenterModal(ModalScreen):
         options: list[Option] = []
 
         if self.tab == "app":
-            self._set_summary("本机应用设置（与桌面端共用）· 按 Enter 或空格直接切换/修改")
-            for key, label, kind, meta in APP_SETTING_ITEMS:
+            self._set_summary(tr("本机应用设置（与桌面端共用）· 按 Enter 或空格直接切换/修改", "Local app settings (shared with Desktop) · Press Enter or Space to edit"))
+            for idx, (key, label, kind, meta) in enumerate(APP_SETTING_ITEMS):
+                loc_label = tr(label, _SETTING_LABEL_EN.get(key, label))
                 val_str = _format_setting_value(key, self.app_cfg.get(key), kind, meta)
                 options.append(Option(
-                    Text.assemble((f"{label:<22}", "bold"), f"  {val_str}"),
+                    Text.assemble((f"{loc_label:<24}", "bold"), f"  {val_str}"),
                     id=f"app:{key}",
                 ))
-            options.append(Option(Text("↺ 恢复全部默认设置", style="bold yellow"), id="app:__reset__"))
+                if idx == 0:
+                    ui_lang_label = tr("界面语言 (Language)", "UI Language")
+                    options.append(Option(
+                        Text.assemble((f"{ui_lang_label:<24}", "bold"), f"  {_format_ui_lang_pref(get_lang_pref())}"),
+                        id="app:__ui_lang__",
+                    ))
+            options.append(Option(Text(tr("↺ 恢复全部默认设置", "↺ Reset all defaults"), style="bold yellow"), id="app:__reset__"))
 
         elif self.tab == "network":
             mode = str(self.net_cfg.get("mode") or "direct")
             lines = [
-                f"网络模式：{mode}",
-                f"首选主入口：{self.net_cfg.get('preferred_public_base') or '（仅本机）'}",
+                tr(f"网络模式：{mode}", f"Network mode: {mode}"),
+                tr(
+                    f"首选主入口：{self.net_cfg.get('preferred_public_base') or '（仅本机）'}",
+                    f"Preferred endpoint: {self.net_cfg.get('preferred_public_base') or '(local only)'}",
+                ),
             ]
             relay = self.net_cfg.get("cloud_relay")
             if isinstance(relay, dict) and (mode == "cloud_relay" or relay.get("public_url")):
                 relay_state = {
-                    "connected": "已连接",
-                    "connecting": "连接中",
-                    "reconnecting": "重连中",
-                    "signed_out": "未登录云账号",
-                    "disabled": "未启用",
-                }.get(str(relay.get("state") or ""), str(relay.get("state") or "未启用"))
-                region = f"（{relay['region']}）" if relay.get("region") else ""
-                lines.append(f"云中继：{relay_state}{region}")
+                    "connected": tr("已连接", "Connected"),
+                    "connecting": tr("连接中", "Connecting"),
+                    "reconnecting": tr("重连中", "Reconnecting"),
+                    "signed_out": tr("未登录云账号", "Not signed in"),
+                    "disabled": tr("未启用", "Disabled"),
+                }.get(str(relay.get("state") or ""), str(relay.get("state") or tr("未启用", "Disabled")))
+                region = tr(f"（{relay['region']}）", f" ({relay['region']})") if relay.get("region") else ""
+                lines.append(tr(f"云中继：{relay_state}{region}", f"Cloud relay: {relay_state}{region}"))
                 if relay.get("public_url"):
-                    lines.append(f"云中继入口：{relay['public_url']}")
+                    lines.append(tr(f"云中继入口：{relay['public_url']}", f"Relay URL: {relay['public_url']}"))
             if self.net_cfg.get("lan_url"):
-                lines.append(f"局域网：{self.net_cfg['lan_url']}")
+                lines.append(tr(f"局域网：{self.net_cfg['lan_url']}", f"LAN: {self.net_cfg['lan_url']}"))
             if self.net_cfg.get("tailscale_serve_url"):
-                lines.append(f"Tailscale Serve：{self.net_cfg['tailscale_serve_url']}")
+                lines.append(f"Tailscale Serve: {self.net_cfg['tailscale_serve_url']}")
             elif self.net_cfg.get("tailscale_url"):
-                lines.append(f"Tailscale：{self.net_cfg['tailscale_url']}")
+                lines.append(f"Tailscale: {self.net_cfg['tailscale_url']}")
             self._set_summary("\n".join(lines))
-            for m_id, m_label, m_desc in _NETWORK_MODES:
+            for m_id, m_label, m_desc in _network_modes():
                 mark = "● " if m_id == mode else "○ "
                 options.append(Option(
                     Text.assemble((mark + m_label, "bold" if m_id == mode else ""), f"  ·  {m_desc}"),
@@ -371,33 +479,38 @@ class SettingsCenterModal(ModalScreen):
 
         elif self.tab == "workspace":
             mode = str(self.ws_cfg.get("sharing_mode") or "local_only")
-            mode_label = dict(_SHARING_MODES).get(mode, mode)
+            s_modes = _sharing_modes()
+            mode_label = dict(s_modes).get(mode, mode)
             allow_ai = bool(self.ws_cfg.get("allow_ai"))
             allow_create = bool(self.ws_cfg.get("allow_create"))
             raw_active = self.ws_cfg.get("active_sessions")
             active_n = len(raw_active) if isinstance(raw_active, (list, tuple, set)) else (
                 int(raw_active) if isinstance(raw_active, (int, float)) and not isinstance(raw_active, bool) else 0
             )
-            self._set_summary(
+            yes_no = (tr("是", "Yes"), tr("否", "No"))
+            self._set_summary(tr(
                 f"共享模式：{mode_label} ({mode})\n"
-                f"活跃跨设备会话：{active_n} 个 · 允许唤起 AI：{'是' if allow_ai else '否'} · 允许新建会话：{'是' if allow_create else '否'}"
-            )
-            for m_id, m_label in _SHARING_MODES:
+                f"活跃跨设备会话：{active_n} 个 · 允许唤起 AI：{yes_no[0] if allow_ai else yes_no[1]} · 允许新建会话：{yes_no[0] if allow_create else yes_no[1]}",
+                f"Sharing mode: {mode_label} ({mode})\n"
+                f"Active sessions: {active_n} · Allow AI: {yes_no[0] if allow_ai else yes_no[1]} · Allow new rooms: {yes_no[0] if allow_create else yes_no[1]}",
+            ))
+            for m_id, m_label in s_modes:
                 mark = "● " if m_id == mode else "○ "
                 options.append(Option(
                     Text.assemble((mark + m_label, "bold" if m_id == mode else ""), f"  ({m_id})"),
                     id=f"ws:mode:{m_id}",
                 ))
+            on_l, off_l = tr("✓ 开启", "✓ On"), tr("✗ 关闭", "✗ Off")
             options.append(Option(
-                Text.assemble(("允许跨设备发言唤起 AI", "bold"), f"    {'✓ 开启' if allow_ai else '✗ 关闭'}"),
+                Text.assemble((tr("允许跨设备发言唤起 AI", "Allow cross-device posts to wake AI"), "bold"), f"    {on_l if allow_ai else off_l}"),
                 id="ws:toggle:allow_ai",
             ))
             options.append(Option(
-                Text.assemble(("允许跨设备新建会话", "bold"), f"      {'✓ 开启' if allow_create else '✗ 关闭'}"),
+                Text.assemble((tr("允许跨设备新建会话", "Allow cross-device room creation"), "bold"), f"      {on_l if allow_create else off_l}"),
                 id="ws:toggle:allow_create",
             ))
             options.append(Option(
-                Text(f"✕ 立即断开所有活跃跨设备会话（当前 {active_n} 个）", style="bold red"),
+                Text(tr(f"✕ 立即断开所有活跃跨设备会话（当前 {active_n} 个）", f"✕ Disconnect all active cross-device sessions ({active_n})"), style="bold red"),
                 id="ws:revoke",
             ))
 
@@ -407,35 +520,38 @@ class SettingsCenterModal(ModalScreen):
             cfg = self._current_appearance()
             preview.update(build_preview_panel(cfg))
             cur = str(getattr(self.app, "theme", cfg.preset) or cfg.preset)
-            self._set_summary(
-                f"当前：{PRESETS.get(cur, PRESETS['any']).label} · 实时保存至 {appearance_path().name}（Enter/空格 切换）"
-            )
-            for t_id, t_label, t_desc in _THEME_ITEMS:
-                mark = "● " if t_id == cur else "○ "
+            self._set_summary(tr(
+                f"当前：{PRESETS.get(cur, PRESETS['any']).label} · 实时保存至 {appearance_path().name}（Enter/空格 切换）",
+                f"Current: {PRESETS.get(cur, PRESETS['any']).label} · Saved live to {appearance_path().name} (Enter/Space to cycle)",
+            ))
+            for pid in PRESET_ORDER:
+                spec = PRESETS[pid]
+                mark = "● " if pid == cur else "○ "
                 options.append(Option(
-                    Text.assemble((mark + t_label, "bold" if t_id == cur else ""), f"  ·  {t_desc}"),
-                    id=f"theme:{t_id}",
+                    Text.assemble((mark + spec.label, "bold" if pid == cur else ""), f"  ·  {spec.desc}"),
+                    id=f"theme:{pid}",
                 ))
-            options.append(Option(Text("── 细节外观定制 ──", style="dim"), disabled=True))
+            options.append(Option(Text(tr("── 细节外观定制 ──", "── Fine-tuned Appearance ──"), style="dim"), disabled=True))
             options.append(Option(
-                Text.assemble((f"{'主强调色':<16}", "bold"), f"  {format_accent_label(cfg.accent)}"),
+                Text.assemble((f"{tr('主强调色', 'Accent color'):<18}", "bold"), f"  {format_accent_label(cfg.accent)}"),
                 id="appearance:accent",
             ))
             options.append(Option(
-                Text.assemble((f"{'自定义强调色':<16}", "bold"), "  输入 #RRGGBB 十六进制色"),
+                Text.assemble((f"{tr('自定义强调色', 'Custom accent'):<18}", "bold"), tr("  输入 #RRGGBB 十六进制色", "  Enter #RRGGBB hex color")),
                 id="appearance:accent_custom",
             ))
             for field_name, label, choices in _APPEARANCE_CYCLE_FIELDS:
                 val = str(getattr(cfg, field_name))
+                loc_field = tr(label, _APPEARANCE_FIELD_EN.get(field_name, label))
                 options.append(Option(
-                    Text.assemble((f"{label:<16}", "bold"), f"  {format_option_label(choices, val)}"),
+                    Text.assemble((f"{loc_field:<18}", "bold"), f"  {format_option_label(choices, val)}"),
                     id=f"appearance:{field_name}",
                 ))
             options.append(Option(
-                Text.assemble((f"{'启动动画':<16}", "bold"), f"  {'✓ 开启' if cfg.splash else '✗ 关闭'}"),
+                Text.assemble((f"{tr('启动动画', 'Startup splash'):<18}", "bold"), f"  {tr('✓ 开启', '✓ On') if cfg.splash else tr('✗ 关闭', '✗ Off')}"),
                 id="appearance:splash",
             ))
-            options.append(Option(Text("↺ 恢复默认外观（暖糖轻盈 + 透明底 + 圆角）", style="bold yellow"), id="appearance:__reset__"))
+            options.append(Option(Text(tr("↺ 恢复默认外观（暖糖轻盈 + 透明底 + 圆角）", "↺ Reset appearance (Cozy Sugar + transparent + rounded)"), style="bold yellow"), id="appearance:__reset__"))
 
         ol.set_options(options)
         target_idx = 0
@@ -462,6 +578,22 @@ class SettingsCenterModal(ModalScreen):
     def _handle_selection(self, oid: str):
         if self.busy:
             return
+        if oid == "app:__ui_lang__":
+            cycle = ("auto", "en", "zh-CN")
+            cur_pref = get_lang_pref()
+            nxt_pref = cycle[(cycle.index(cur_pref) + 1) % len(cycle)] if cur_pref in cycle else "auto"
+            save_lang_pref(nxt_pref)
+            self._refresh_locale_chrome()
+            refresh_fn = getattr(self.app, "refresh_locale", None)
+            if callable(refresh_fn):
+                refresh_fn()
+            self._set_status(tr(
+                f"界面语言已切换：{_format_ui_lang_pref(nxt_pref)}",
+                f"UI language switched to: {_format_ui_lang_pref(nxt_pref)}",
+            ))
+            self._render_current_tab(preserve_id=oid)
+            return
+
         if oid == "app:__reset__":
             from .terminal_modals import ConfirmModal
 
@@ -472,7 +604,13 @@ class SettingsCenterModal(ModalScreen):
                     self.query_one("#sc-list", OptionList).focus()
 
             self.app.push_screen(
-                ConfirmModal("恢复默认设置", "将所有本机应用设置恢复为默认值，确认继续？", confirm_label="确认恢复", danger=True, default_cancel=True),
+                ConfirmModal(
+                    tr("恢复默认设置", "Reset default settings"),
+                    tr("将所有本机应用设置恢复为默认值，确认继续？", "Reset all local app settings to defaults?"),
+                    confirm_label=tr("确认恢复", "Reset"),
+                    danger=True,
+                    default_cancel=True,
+                ),
                 do_reset,
             )
             return
@@ -483,6 +621,8 @@ class SettingsCenterModal(ModalScreen):
             if not spec:
                 return
             _, label, kind, meta = spec
+            loc_label = tr(label, _SETTING_LABEL_EN.get(key, label))
+            loc_meta = tr(str(meta or ""), _SETTING_HINT_EN.get(key, str(meta or ""))) if not isinstance(meta, list) else meta
             cur = self.app_cfg.get(key)
             if kind == "bool":
                 self._save_app_setting(key, not bool(cur), oid)
@@ -499,7 +639,7 @@ class SettingsCenterModal(ModalScreen):
                         try:
                             parsed: Any = int(val)
                         except ValueError:
-                            self._set_status(f"「{label}」需要填写整数（{meta}）")
+                            self._set_status(tr(f"「{loc_label}」需要填写整数（{loc_meta}）", f'"{loc_label}" requires an integer ({loc_meta})'))
                             self.query_one("#sc-list", OptionList).focus()
                             return
                         self._save_app_setting(key, parsed, oid)
@@ -508,8 +648,8 @@ class SettingsCenterModal(ModalScreen):
 
                 self.app.push_screen(
                     TextPromptModal(
-                        f"修改 {label}",
-                        subtitle=str(meta or ""),
+                        tr(f"修改 {loc_label}", f"Edit {loc_label}"),
+                        subtitle=str(loc_meta or ""),
                         initial="" if cur is None else str(cur),
                         allow_empty=(kind == "text"),
                     ),
@@ -520,7 +660,7 @@ class SettingsCenterModal(ModalScreen):
         if oid.startswith("net:"):
             mode = oid[4:]
             if mode == str(self.net_cfg.get("mode") or ""):
-                self._set_status(f"当前已是 {mode} 模式。")
+                self._set_status(tr(f"当前已是 {mode} 模式。", f"Already in {mode} mode."))
                 return
             from .terminal_modals import ConfirmModal
 
@@ -531,7 +671,12 @@ class SettingsCenterModal(ModalScreen):
                     self.query_one("#sc-list", OptionList).focus()
 
             self.app.push_screen(
-                ConfirmModal("切换网络访问模式", f"{target_label(self.client)} → {mode}", confirm_label="确认切换", default_cancel=True),
+                ConfirmModal(
+                    tr("切换网络访问模式", "Switch network mode"),
+                    f"{target_label(self.client)} → {mode}",
+                    confirm_label=tr("确认切换", "Switch"),
+                    default_cancel=True,
+                ),
                 confirm_net,
             )
             return
@@ -559,7 +704,13 @@ class SettingsCenterModal(ModalScreen):
                     self.query_one("#sc-list", OptionList).focus()
 
             self.app.push_screen(
-                ConfirmModal("断开跨设备访问", "立即断开所有活跃的同账号跨设备会话？", confirm_label="确认断开", danger=True, default_cancel=True),
+                ConfirmModal(
+                    tr("断开跨设备访问", "Disconnect cross-device access"),
+                    tr("立即断开所有活跃的同账号跨设备会话？", "Disconnect all active same-account cross-device sessions now?"),
+                    confirm_label=tr("确认断开", "Disconnect"),
+                    danger=True,
+                    default_cancel=True,
+                ),
                 confirm_revoke,
             )
             return
@@ -567,17 +718,25 @@ class SettingsCenterModal(ModalScreen):
         if oid.startswith("theme:"):
             theme_id = oid[len("theme:"):]
             cfg = replace(self._current_appearance(), preset=theme_id)
-            self._apply_appearance_update(cfg, f"已切换外观预设：{PRESETS.get(theme_id, PRESETS['any']).label}", preserve_id=oid)
+            self._apply_appearance_update(
+                cfg,
+                tr(f"已切换外观预设：{PRESETS.get(theme_id, PRESETS['any']).label}", f"Switched theme preset: {PRESETS.get(theme_id, PRESETS['any']).label}"),
+                preserve_id=oid,
+            )
             return
 
         if oid == "appearance:__reset__":
-            self._apply_appearance_update(default_appearance(), "已恢复默认外观配置。", preserve_id=oid)
+            self._apply_appearance_update(default_appearance(), tr("已恢复默认外观配置。", "Appearance reset to defaults."), preserve_id=oid)
             return
 
         if oid == "appearance:splash":
             cfg = self._current_appearance()
             nxt_cfg = replace(cfg, splash=not cfg.splash)
-            self._apply_appearance_update(nxt_cfg, f"启动动画：{'开启' if nxt_cfg.splash else '关闭'}", preserve_id=oid)
+            self._apply_appearance_update(
+                nxt_cfg,
+                tr(f"启动动画：{'开启' if nxt_cfg.splash else '关闭'}", f"Startup splash: {'On' if nxt_cfg.splash else 'Off'}"),
+                preserve_id=oid,
+            )
             return
 
         if oid == "appearance:accent":
@@ -585,7 +744,11 @@ class SettingsCenterModal(ModalScreen):
             swatch_keys = [k for k, _, _ in ACCENT_SWATCHES]
             nxt = swatch_keys[(swatch_keys.index(cfg.accent) + 1) % len(swatch_keys)] if cfg.accent in swatch_keys else swatch_keys[1]
             nxt_cfg = replace(cfg, accent=nxt)
-            self._apply_appearance_update(nxt_cfg, f"主强调色：{format_accent_label(nxt)}", preserve_id=oid)
+            self._apply_appearance_update(
+                nxt_cfg,
+                tr(f"主强调色：{format_accent_label(nxt)}", f"Accent color: {format_accent_label(nxt)}"),
+                preserve_id=oid,
+            )
             return
 
         if oid == "appearance:accent_custom":
@@ -597,20 +760,28 @@ class SettingsCenterModal(ModalScreen):
                     return
                 cleaned = val.strip().lower()
                 if not cleaned:
-                    self._apply_appearance_update(replace(cfg, accent="auto"), "主强调色已恢复跟随主题。", preserve_id="appearance:accent")
+                    self._apply_appearance_update(
+                        replace(cfg, accent="auto"),
+                        tr("主强调色已恢复跟随主题。", "Accent color reset to follow theme."),
+                        preserve_id="appearance:accent",
+                    )
                     return
                 if not cleaned.startswith("#") and len(cleaned) == 6:
                     cleaned = "#" + cleaned
                 if not _HEX_COLOR_RE.match(cleaned):
-                    self._set_status("请输入 6 位十六进制颜色，例如 #ff9e6d 或留空恢复自动。")
+                    self._set_status(tr("请输入 6 位十六进制颜色，例如 #ff9e6d 或留空恢复自动。", "Enter a 6-digit hex color like #ff9e6d, or leave blank for auto."))
                     self.query_one("#sc-list", OptionList).focus()
                     return
-                self._apply_appearance_update(replace(cfg, accent=cleaned), f"已设置自定义强调色：{cleaned}", preserve_id="appearance:accent")
+                self._apply_appearance_update(
+                    replace(cfg, accent=cleaned),
+                    tr(f"已设置自定义强调色：{cleaned}", f"Custom accent color set: {cleaned}"),
+                    preserve_id="appearance:accent",
+                )
 
             self.app.push_screen(
                 TextPromptModal(
-                    "自定义主强调色",
-                    subtitle="输入 #RRGGBB（例如 #ff9e6d 蜜桃橙、#7cc6fe 晴空蓝），留空恢复跟随主题",
+                    tr("自定义主强调色", "Custom accent color"),
+                    subtitle=tr("输入 #RRGGBB（例如 #ff9e6d 蜜桃橙、#7cc6fe 晴空蓝），留空恢复跟随主题", "Enter #RRGGBB (e.g. #ff9e6d Peach, #7cc6fe Sky), leave blank for auto"),
                     initial=cfg.accent if cfg.accent.startswith("#") else "",
                     placeholder="#ff9e6d",
                     allow_empty=True,
@@ -625,6 +796,7 @@ class SettingsCenterModal(ModalScreen):
             if not field_spec:
                 return
             _, label, choices = field_spec
+            loc_field = tr(label, _APPEARANCE_FIELD_EN.get(field_name, label))
             cfg = self._current_appearance()
             keys = [k for k, _ in choices]
             cur_val = str(getattr(cfg, field_name))
@@ -632,7 +804,7 @@ class SettingsCenterModal(ModalScreen):
             nxt_cfg = sanitize_appearance({**cfg.to_dict(), field_name: nxt_val})
             self._apply_appearance_update(
                 nxt_cfg,
-                f"{label}：{format_option_label(choices, nxt_val)}",
+                tr(f"{loc_field}：{format_option_label(choices, nxt_val)}", f"{loc_field}: {format_option_label(choices, nxt_val)}"),
                 preserve_id=oid,
             )
 
@@ -658,7 +830,7 @@ class SettingsCenterModal(ModalScreen):
                 self.app_cfg = {**app_settings.DEFAULTS, **res["settings"]}
             else:
                 self.app_cfg[key] = value
-            self._set_status(f"已保存：{key}")
+            self._set_status(tr(f"已保存：{key}", f"Saved: {key}"))
             if self.is_attached and self.tab == "app":
                 self._render_current_tab(preserve_id=preserve_id)
         except CliError as error:
@@ -677,7 +849,7 @@ class SettingsCenterModal(ModalScreen):
                 self.app_cfg = {**app_settings.DEFAULTS, **res["settings"]}
             else:
                 self.app_cfg = dict(app_settings.DEFAULTS)
-            self._set_status("已恢复全部默认设置。")
+            self._set_status(tr("已恢复全部默认设置。", "All default settings restored."))
             if self.is_attached and self.tab == "app":
                 self._render_current_tab()
         except CliError as error:
@@ -688,10 +860,10 @@ class SettingsCenterModal(ModalScreen):
     @work(group="sc-save")
     async def _save_network_mode(self, mode: str, preserve_id: str):
         self.busy = True
-        self._set_status(f"正在切换网络模式为 {mode}…")
+        self._set_status(tr(f"正在切换网络模式为 {mode}…", f"Switching network mode to {mode}…"))
         try:
             await asyncio.to_thread(self.client.call, "/api/settings/network", {"mode": mode})
-            self._set_status(f"已切换网络模式：{mode}")
+            self._set_status(tr(f"已切换网络模式：{mode}", f"Network mode switched to: {mode}"))
             self.reload_tab(preserve_id=preserve_id)
         except CliError as error:
             self._set_status(str(error))
@@ -706,7 +878,7 @@ class SettingsCenterModal(ModalScreen):
             pol = res.get("policy") if isinstance(res, dict) and isinstance(res.get("policy"), dict) else res
             if isinstance(pol, dict):
                 self.ws_cfg = dict(pol)
-            self._set_status("已保存跨设备共享策略。")
+            self._set_status(tr("已保存跨设备共享策略。", "Cross-device sharing policy saved."))
             if self.is_attached and self.tab == "workspace":
                 self._render_current_tab(preserve_id=preserve_id)
         except CliError as error:
@@ -719,7 +891,10 @@ class SettingsCenterModal(ModalScreen):
         self.busy = True
         try:
             res = await asyncio.to_thread(self.client.call, "/api/workspace/sessions/revoke", {})
-            self._set_status(f"已断开所有活跃跨设备会话（共 {res.get('revoked', 0)} 个）。")
+            self._set_status(tr(
+                f"已断开所有活跃跨设备会话（共 {res.get('revoked', 0)} 个）。",
+                f"Disconnected all active cross-device sessions ({res.get('revoked', 0)}).",
+            ))
             self.reload_tab(preserve_id=preserve_id)
         except CliError as error:
             self._set_status(str(error))
@@ -747,14 +922,14 @@ class UpdateModal(ModalScreen[bool]):
 
     def compose(self):
         with Vertical(id="upd-panel"):
-            yield Label("AnY CLI 更新", classes="heading")
+            yield Label(tr("AnY CLI 更新", "AnY CLI Update"), classes="heading")
             yield Static(self.text, id="upd-body", markup=False)
             opts = []
             if self.can_install:
-                opts.append(Option("立即下载并安装新版 CLI（不影响桌面端）", id="install"))
-            opts.append(Option("稍后再说", id="later"))
+                opts.append(Option(tr("立即下载并安装新版 CLI（不影响桌面端）", "Download and install new CLI now (does not affect Desktop)"), id="install"))
+            opts.append(Option(tr("稍后再说", "Later"), id="later"))
             yield OptionList(*opts, id="upd-list", compact=True)
-            yield Static("↑↓ 选择    Enter 确认    Esc 关闭", id="upd-hint")
+            yield Static(tr("↑↓ 选择    Enter 确认    Esc 关闭", "↑↓ Select    Enter Confirm    Esc Close"), id="upd-hint")
 
     def on_mount(self):
         ol = self.query_one("#upd-list", OptionList)

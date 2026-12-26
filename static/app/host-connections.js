@@ -1,6 +1,7 @@
 import { connConfirm, connectionBaseWarning, connectionGet, wizardCurrent, wizardError } from '../connections.js';
 import { renderConnectionQrUrl } from './device-pairing.js';
 import { captureConnectionForm, renderConnectionWizard, saveConnectionContact, setConnectionBusy } from './contacts.js';
+import { tr } from './theme-i18n.js';
 
 function validConnectionBase(base) {
   try {
@@ -10,26 +11,26 @@ function validConnectionBase(base) {
 }
 async function generateConnection(w) {
   if (w.busy) return; wizardError(''); captureConnectionForm(w);
-  if (!validConnectionBase(w.base)) { wizardError('请填写 AnY 根地址，例如 http://127.0.0.1:8765 或 https://bridge.example.com'); return; }
-  if ((w.status && w.status.has_key || w.token) && !await connConfirm('重新生成会使这个联系人的旧密钥和邀请立即失效，继续？', {title:'重新生成密钥',confirmText:'重新生成',danger:true})) return;
+  if (!validConnectionBase(w.base)) { wizardError(tr('请填写 AnY 根地址，例如 http://127.0.0.1:8765 或 https://bridge.example.com', 'Enter a valid AnY root URL, e.g. http://127.0.0.1:8765 or https://bridge.example.com')); return; }
+  if ((w.status && w.status.has_key || w.token) && !await connConfirm(tr('重新生成会使这个联系人的旧密钥和邀请立即失效，继续？', 'Regenerating will immediately revoke this contact\'s previous key and invites. Continue?'), {title:tr('重新生成密钥', 'Regenerate Key'),confirmText:tr('重新生成', 'Regenerate'),danger:true})) return;
   setConnectionBusy(w, true);
   try {
     await saveConnectionContact(w); if (!wizardCurrent(w)) return;
-    const [ok, j] = await post('/api/contacts/key', {id: w.id}); if (!ok) throw Error(j.error || '生成失败');
+    const [ok, j] = await post('/api/contacts/key', {id: w.id}); if (!ok) throw Error(j.error || tr('生成失败', 'Generation failed'));
     if (!wizardCurrent(w)) return;
-    w.token = j.token; w.member = {automatic:false}; w.status = {state: 'waiting', label: '等待对方连接', has_key: true};
+    w.token = j.token; w.member = {automatic:false}; w.status = {state: 'waiting', label: tr('等待对方连接', 'Waiting for connection'), has_key: true};
     renderConnectionWizard();
-  } catch (e) { if (wizardCurrent(w)) wizardError(e.message || '生成失败'); }
+  } catch (e) { if (wizardCurrent(w)) wizardError(e.message || tr('生成失败', 'Generation failed')); }
   finally { if (wizardCurrent(w)) setConnectionBusy(w, false); }
 }
 function connectionGuestUrl(base, token) {
   return base.replace(/\/+$/, '') + '/join#invite=' + encodeURIComponent(token);
 }
 function connectionInviteStatus(invite) {
-  if (!invite || invite.revoked) return '已撤销';
-  if (!invite.expires || invite.expires * 1000 < Date.now()) return '已过期';
-  if (invite.guest_count) return '已加入 ' + invite.guest_count + ' 位游客';
-  return '等待加入';
+  if (!invite || invite.revoked) return tr('已撤销', 'Revoked');
+  if (!invite.expires || invite.expires * 1000 < Date.now()) return tr('已过期', 'Expired');
+  if (invite.guest_count) return tr('已加入 ' + invite.guest_count + ' 位游客', invite.guest_count + ' guest(s) joined');
+  return tr('等待加入', 'Waiting to join');
 }
 async function renderGuestSetup(w) {
   const select = document.getElementById('connGuestRoom');
@@ -42,7 +43,7 @@ async function renderGuestSetup(w) {
   const hint = document.getElementById('connBaseHint');
   const showHint = () => {
     const issue = connectionBaseWarning(w.base);
-    hint.textContent = issue || '游客的手机/电脑要能打开这个地址。跨网络需要你提供双方可达的地址。';
+    hint.textContent = issue || tr('游客的手机/电脑要能打开这个地址。跨网络需要你提供双方可达的地址。', 'Guests must be able to reach this URL from their phone or computer. For cross-network access, provide a publicly reachable address.');
     hint.classList.toggle('warn', !!issue);
   };
   if (baseInput) {
@@ -63,7 +64,7 @@ async function renderGuestSetup(w) {
 async function loadGuestInvites(w) {
   try {
     const [ok, data] = await connectionGet('/api/invites');
-    if (!ok) throw Error(data.error || '读取邀请失败');
+    if (!ok) throw Error(data.error || tr('读取邀请失败', 'Failed to load invites'));
     w.invites = data.invites || [];
     const defaults = data.defaults || null;
     if (defaults && !w.inviteDefaultsLoaded) {
@@ -88,11 +89,11 @@ function renderGuestInviteResult(w) {
   const box = document.getElementById('connGuestResult');
   if (!box) return;
   const issue = connectionBaseWarning(w.base);
-  box.innerHTML = (issue ? '<p class="hint connection-base-warning">' + esc(issue) + ' 先换一个对方能打开的地址。</p>' : '')
-    + '<div class="connection-link-row"><input id="connGuestUrl" readonly aria-label="邀请链接"><button id="connGuestCopy">复制邀请链接</button></div>'
-    + (issue ? '' : '<div id="connGuestQr" class="connection-qr" aria-label="邀请二维码"></div>');
+  box.innerHTML = (issue ? '<p class="hint connection-base-warning">' + esc(issue) + tr(' 先换一个对方能打开的地址。', ' Switch to an address the guest can reach first.') + '</p>' : '')
+    + '<div class="connection-link-row"><input id="connGuestUrl" readonly aria-label="' + esc(tr('邀请链接', 'Invite link')) + '"><button id="connGuestCopy">' + esc(tr('复制邀请链接', 'Copy Invite Link')) + '</button></div>'
+    + (issue ? '' : '<div id="connGuestQr" class="connection-qr" aria-label="' + esc(tr('邀请二维码', 'Invite QR code')) + '"></div>');
   document.getElementById('connGuestUrl').value = w.inviteUrl;
-  document.getElementById('connGuestCopy').onclick = async event => { await copyText(w.inviteUrl); event.target.textContent = '已复制'; };
+  document.getElementById('connGuestCopy').onclick = async event => { await copyText(w.inviteUrl); event.target.textContent = tr('已复制', 'Copied'); };
   if (!issue) renderConnectionQrUrl('connGuestQr', w.inviteUrl);
 }
 function renderGuestInviteList(w) {
@@ -101,11 +102,11 @@ function renderGuestInviteList(w) {
   box.innerHTML = (w.invites || []).map(invite => {
     const room = ROOMS.find(r => r.id === invite.room);
     return '<div class="connection-invite"><span><b>' + esc((room || {}).title || invite.room) + '</b><small>'
-      + esc(connectionInviteStatus(invite)) + ' · 创建于 ' + new Date((invite.created || 0) * 1000).toLocaleString()
-      + ' · 有效至 ' + new Date((invite.expires || 0) * 1000).toLocaleString() + '</small>'
-      + (invite.guests || []).map(guest => '<small class="connection-guest">' + esc(guest.label) + ' · ' + esc(guest.device || '设备未知') + (guest.online ? ' · 在线' : '') + ' <button data-guest-remove="' + esc(guest.id) + '">移除</button></small>').join('')
-      + '</span>' + (invite.revoked ? '' : '<button data-invite-revoke="' + esc(invite.id) + '">撤销邀请</button>') + '</div>';
-  }).join('') || '<p class="hint">还没有邀请。生成后会出现在这里。</p>';
+      + esc(connectionInviteStatus(invite)) + tr(' · 创建于 ', ' · Created ') + new Date((invite.created || 0) * 1000).toLocaleString()
+      + tr(' · 有效至 ', ' · Expires ') + new Date((invite.expires || 0) * 1000).toLocaleString() + '</small>'
+      + (invite.guests || []).map(guest => '<small class="connection-guest">' + esc(guest.label) + ' · ' + esc(guest.device || tr('设备未知', 'Unknown device')) + (guest.online ? tr(' · 在线', ' · Online') : '') + ' <button data-guest-remove="' + esc(guest.id) + '">' + esc(tr('移除', 'Remove')) + '</button></small>').join('')
+      + '</span>' + (invite.revoked ? '' : '<button data-invite-revoke="' + esc(invite.id) + '">' + esc(tr('撤销邀请', 'Revoke Invite')) + '</button>') + '</div>';
+  }).join('') || '<p class="hint">' + esc(tr('还没有邀请。生成后会出现在这里。', 'No invites yet. Generated invites will appear here.')) + '</p>';
   box.querySelectorAll('[data-invite-revoke]').forEach(button => {
     button.onclick = () => revokeGuestInvite(w, button.dataset.inviteRevoke);
   });
@@ -126,18 +127,18 @@ async function generateGuestInvite(w) {
   try {
     if (w.target === '__new__') {
       const [ok, created] = await post('/api/rooms/new', {
-        project: (PROJECTS[0] || {}).id || '', title: (title && title.value.trim()) || '与朋友协作', participants: []
+        project: (PROJECTS[0] || {}).id || '', title: (title && title.value.trim()) || tr('与朋友协作', 'Guest Collaboration'), participants: []
       });
-      if (!ok) throw Error(created.error || '会话创建失败');
+      if (!ok) throw Error(created.error || tr('会话创建失败', 'Failed to create session'));
       w.target = created.id;
       await pollRooms();
     }
     const days = Number(document.getElementById('connGuestDays')?.value || w.inviteExpiryDays || 7);
-    if (!Number.isInteger(days) || days < 1 || days > 30) throw Error('邀请有效期必须是 1 到 30 天的整数');
+    if (!Number.isInteger(days) || days < 1 || days > 30) throw Error(tr('邀请有效期必须是 1 到 30 天的整数', 'Invite expiry must be a whole number between 1 and 30 days'));
     const [ok, data] = await post('/api/invites', {
-      room: w.target, permissions: w.permissions, label: '游客邀请', expires_days: days, base: w.base
+      room: w.target, permissions: w.permissions, label: tr('游客邀请', 'Guest Invite'), expires_days: days, base: w.base
     });
-    if (!ok) throw Error(data.error || '邀请生成失败');
+    if (!ok) throw Error(data.error || tr('邀请生成失败', 'Failed to generate invite'));
     w.inviteUrl = data.url || connectionGuestUrl(w.base, data.token);
     w.step = 2;
     renderConnectionWizard();
@@ -148,15 +149,15 @@ async function generateGuestInvite(w) {
   }
 }
 async function revokeGuestInvite(w, id) {
-  if (!await connConfirm('撤销后，这张邀请不能再兑换；已加入的游客不受影响。继续？', {title:'撤销邀请',confirmText:'撤销邀请',danger:true})) return;
+  if (!await connConfirm(tr('撤销后，这张邀请不能再兑换；已加入的游客不受影响。继续？', 'Once revoked, this invite link can no longer be redeemed. Guests who already joined are not affected. Continue?'), {title:tr('撤销邀请', 'Revoke Invite'),confirmText:tr('撤销邀请', 'Revoke Invite'),danger:true})) return;
   const [ok, data] = await post('/api/invites/revoke', {id});
-  if (!ok) return wizardError(data.error || '撤销失败');
+  if (!ok) return wizardError(data.error || tr('撤销失败', 'Failed to revoke'));
   await loadGuestInvites(w);
 }
 async function removeGuest(w, id) {
-  if (!await connConfirm('移除后，这位游客会退出所有会话，密钥立即失效。继续？', {title:'移除游客',confirmText:'移除游客',danger:true})) return;
+  if (!await connConfirm(tr('移除后，这位游客会退出所有会话，密钥立即失效。继续？', 'This guest will be removed from all sessions and their key will be revoked immediately. Continue?'), {title:tr('移除游客', 'Remove Guest'),confirmText:tr('移除游客', 'Remove Guest'),danger:true})) return;
   const [ok, data] = await post('/api/guests/remove', {id});
-  if (!ok) return wizardError(data.error || '移除失败');
+  if (!ok) return wizardError(data.error || tr('移除失败', 'Failed to remove'));
   await loadGuestInvites(w);
 }
 

@@ -1,3 +1,4 @@
+var tr=(zh,en)=>(typeof window!=='undefined'&&typeof window.anyTr==='function'?window.anyTr(zh,en):(typeof globalThis!=='undefined'&&typeof globalThis.anyTr==='function'?globalThis.anyTr(zh,en):zh));
 function highlightCode(code,lang){
   const safe=esc(code);
   if(!lang||lang.length>24)return safe;
@@ -128,7 +129,7 @@ function attHtml(list){
     const u=esc(a.url||''),n=esc(a.name);
     if(a.kind==='image')return '<a class="img" href="'+u+'" data-name="'+n+'" target="_blank" rel="noopener"><img src="'+u+'" alt="'+n+'" loading="lazy"></a>';
     if(a.kind==='audio')return '<audio controls preload="none" src="'+u+'"></audio>';
-    return '<span class="file-actions"><a class="file" href="'+u+'" data-name="'+n+'" title="预览文件">'+n+' · '+fmtSize(a.size)+'</a><a class="file-download" href="'+u+'" download="'+n+'" aria-label="下载 '+n+'">下载</a></span>';
+    return '<span class="file-actions"><a class="file" href="'+u+'" data-name="'+n+'" title="'+esc(tr('预览文件','Preview file'))+'">'+n+' · '+fmtSize(a.size)+'</a><a class="file-download" href="'+u+'" download="'+n+'" aria-label="'+esc(tr('下载 ','Download '))+n+'">'+tr('下载','Download')+'</a></span>';
   }).join('')+'</div>';
 }
 function add(m,existing){
@@ -140,25 +141,27 @@ function add(m,existing){
   else d.style.removeProperty('--c');
   if(cls==='ai'||cls==='human')d.dataset.l=agentLetter(m.speaker);
   const tag=(m.branch_name?'<span class="tag">'+esc(m.branch_name)+'</span>':'')+
-    (m.origin==='debate-summary'?'<span class="tag debate-summary">论道总结</span>':m.to_user?'<span class="tag">→ 用户</span>':'');
-  const share=canShareRoomResult(m)?'<button type="button" class="share-result">确认分享</button>':'';
-  const actions=m.recalled?'':'<span class="message-actions"><button type="button" class="mc" title="复制消息文字">复制</button><button type="button" class="rp" title="选中文字可引用片段">引用</button>'+(cls==='me'?'<button type="button" class="recall">撤回</button>':'')+share+'</span>';
-  const srcTag=m.source_device&&m.source_device.label?'<span class="speaker-kind">来自 '+esc(m.source_device.label)+'</span>':'';
-  const who=cls==='sys'?'':'<div class="who"><span class="nm">'+esc(speaker?.label||m.speaker)+'</span>'+(cls==='ai'?'<span class="speaker-kind">AI</span>':cls==='human'?'<span class="speaker-kind">成员</span>':'')+srcTag+'<span class="tm">'+esc(m.time)+'</span>'+tag+actions+'</div>';
-  const q=m.reply_to?'<div class="qt" data-to="'+m.reply_to.id+'">'+esc(m.reply_to.speaker)+'：'+(m.reply_to.part?'“'+esc(m.reply_to.text)+'”':esc(m.reply_to.text))+'</div>':'';
+    (m.origin==='debate-summary'?'<span class="tag debate-summary">'+tr('论道总结','Debate Summary')+'</span>':m.to_user?'<span class="tag">'+tr('→ 用户','→ You')+'</span>':'');
+  const share=canShareRoomResult(m)?'<button type="button" class="share-result">'+tr('确认分享','Share')+'</button>':'';
+  const actions=m.recalled?'':'<span class="message-actions"><button type="button" class="mc" title="'+esc(tr('复制消息文字','Copy message'))+'">'+tr('复制','Copy')+'</button><button type="button" class="rp" title="'+esc(tr('选中文字可引用片段','Select text to quote a snippet'))+'">'+tr('引用','Quote')+'</button>'+(cls==='me'?'<button type="button" class="recall">'+tr('撤回','Recall')+'</button>':'')+share+'</span>';
+  const srcTag=m.source_device&&m.source_device.label?'<span class="speaker-kind">'+tr('来自 ','From ')+esc(m.source_device.label)+'</span>':'';
+  const displaySpeaker=speaker?.label||(m.speaker==='你'?tr('你','You'):m.speaker);
+  const who=cls==='sys'?'':'<div class="who"><span class="nm">'+esc(displaySpeaker)+'</span>'+(cls==='ai'?'<span class="speaker-kind">AI</span>':cls==='human'?'<span class="speaker-kind">'+tr('成员','Member')+'</span>':'')+srcTag+'<span class="tm">'+esc(m.time)+'</span>'+tag+actions+'</div>';
+  const replySpeaker=m.reply_to?(m.reply_to.speaker==='你'?tr('你','You'):m.reply_to.speaker):'';
+  const q=m.reply_to?'<div class="qt" data-to="'+m.reply_to.id+'">'+esc(replySpeaker)+tr('：',': ')+(m.reply_to.part?tr('“','"')+esc(m.reply_to.text)+tr('”','"'):esc(m.reply_to.text))+'</div>':'';
   d.dataset.id=m.id;msgById[m.id]=m;
   const md=cls==='ai'||cls==='human'||cls==='me';
   const rawText=m.text||'';
   const isDebateSummary=m.origin==='debate-summary'&&!m.recalled;
   const debateMatch=cls==='sys'?rawText.match(/^(开始论道：|继续论道：|恢复论道：)([\s\S]*)$/):null;
   if(debateMatch){
-    const lead=debateMatch[1]==='继续论道：'?'继续了论道':debateMatch[1]==='恢复论道：'?'恢复了论道':'开始了论道';
+    const lead=debateMatch[1]==='继续论道：'?tr('继续了论道','Continued debate'):debateMatch[1]==='恢复论道：'?tr('恢复了论道','Resumed debate'):tr('开始了论道','Started debate');
     const firstLine=(debateMatch[2].trim().split(/\r?\n/)[0]||'').trim();
     const snippet=firstLine.length>42?firstLine.slice(0,42)+'…':firstLine;
     d.classList.add('debate-event');
     d.innerHTML='<div class="body"><span class="debate-event-label">'+esc(lead)+'</span>'
       +(snippet?'<span class="debate-event-snippet">'+esc(snippet)+'</span>':'')
-      +'<button type="button" class="debate-event-open">查看议题</button></div>';
+      +'<button type="button" class="debate-event-open">'+tr('查看议题','View Topic')+'</button></div>';
     const openBtn=d.querySelector('.debate-event-open');
     if(openBtn)openBtn.onclick=()=>{if(typeof setDebateBarOpen==='function')setDebateBarOpen(true);};
   }else if(isDebateSummary){
@@ -167,22 +170,22 @@ function add(m,existing){
     d.innerHTML='<div class="debate-summary-banner">'
       +'<div class="debate-summary-title">'
       +'<span class="debate-summary-emblem" aria-hidden="true">✦</span>'
-      +'<span class="debate-summary-heading">论道总结</span>'
-      +'<span class="debate-summary-by">由 '+esc(modName)+' 综合结论</span>'
+      +'<span class="debate-summary-heading">'+tr('论道总结','Debate Summary')+'</span>'
+      +'<span class="debate-summary-by">'+tr('由 ','Synthesized by ')+esc(modName)+tr(' 综合结论','')+'</span>'
       +'</div>'
       +'<div class="debate-summary-meta">'
       +'<span class="tm">'+esc(m.time)+'</span>'
-      +'<button type="button" class="debate-summary-topic-btn" title="查看论道议题与轮次记录">查看议题</button>'
+      +'<button type="button" class="debate-summary-topic-btn" title="'+esc(tr('查看论道议题与轮次记录','View debate topic and rounds'))+'">'+tr('查看议题','View Topic')+'</button>'
       +actions
       +'</div></div>'
       +q+(rawText?'<div class="body md debate-summary-body">'+render(rawText,true)+'</div>':'')
       +attHtml(m.attachments)
-      +(m.step!=null?'<button type="button" class="undo" data-step="'+m.step+'">撤回这一步</button>':'');
+      +(m.step!=null?'<button type="button" class="undo" data-step="'+m.step+'">'+tr('撤回这一步','Undo Step')+'</button>':'');
     const topicBtn=d.querySelector('.debate-summary-topic-btn');
     if(topicBtn)topicBtn.onclick=()=>{if(typeof setDebateBarOpen==='function')setDebateBarOpen(true);};
   }else{
     if(cls==='sys'&&(rawText.length>90||rawText.includes('\n')))d.classList.add('is-multiline');
-    d.innerHTML=who+q+(rawText?'<div class="body'+(md?' md':'')+'">'+render(rawText,md)+'</div>':'')+attHtml(m.attachments)+(m.step!=null?'<button type="button" class="undo" data-step="'+m.step+'">撤回这一步</button>':'');
+    d.innerHTML=who+q+(rawText?'<div class="body'+(md?' md':'')+'">'+render(rawText,md)+'</div>':'')+attHtml(m.attachments)+(m.step!=null?'<button type="button" class="undo" data-step="'+m.step+'">'+tr('撤回这一步','Undo Step')+'</button>':'');
   }
   if(typeof attachAgentProgress==='function')attachAgentProgress(m,d);
   if(typeof attachRoomFeedback==='function')attachRoomFeedback(m,d);
@@ -206,8 +209,8 @@ function openRoomResultShare(m){
   const rid=RID;
   const recipients=roomShareRecipients().map(a=>'<label><input type="checkbox" data-share-user="'+esc(a.id)+'">'+esc(a.label||a.id)+'</label>').join('');
   const files=(m.attachments||[]).map((a,i)=>'<label><input type="checkbox" data-share-file="'+i+'">'+esc(a.name)+'</label>').join('');
-  const text=m.text?'<label><input type="checkbox" id="shareResultText">分享下方正文</label><details><summary>查看正文</summary><pre class="message-text">'+esc(m.text)+'</pre></details>':'';
-  showModal('<h3>确认分享给外部成员</h3><p class="hint">请选择接收人和要发出的内容。</p><div class="perm-grid">'+recipients+'</div>'+text+'<div class="perm-grid">'+files+'</div><div class="btns"><button id="cancelResultShare">取消</button><button class="pri" id="submitResultShare">确认分享</button></div>');
+  const text=m.text?'<label><input type="checkbox" id="shareResultText">'+tr('分享下方正文','Share message text below')+'</label><details><summary>'+tr('查看正文','Preview text')+'</summary><pre class="message-text">'+esc(m.text)+'</pre></details>':'';
+  showModal('<h3>'+tr('确认分享给外部成员','Share with External Members')+'</h3><p class="hint">'+tr('请选择接收人和要发出的内容。','Select recipients and content to share.')+'</p><div class="perm-grid">'+recipients+'</div>'+text+'<div class="perm-grid">'+files+'</div><div class="btns"><button id="cancelResultShare">'+tr('取消','Cancel')+'</button><button class="pri" id="submitResultShare">'+tr('确认分享','Share')+'</button></div>');
   document.getElementById('cancelResultShare').onclick=hideModal;
   document.getElementById('submitResultShare').onclick=async e=>{
     if(rid!==RID)return;
@@ -215,11 +218,11 @@ function openRoomResultShare(m){
     const recipients=[...mbox.querySelectorAll('[data-share-user]:checked')].map(i=>i.dataset.shareUser);
     const attachments=[...mbox.querySelectorAll('[data-share-file]:checked')].map(i=>Number(i.dataset.shareFile));
     const share_text=!!document.getElementById('shareResultText')?.checked;
-    if(!recipients.length||(!share_text&&!attachments.length))return typeof uiAlert==='function'?await uiAlert('请选择接收人，以及要分享的正文或附件。',{title:'无法分享'}):alert('请选择接收人，以及要分享的正文或附件。');
+    if(!recipients.length||(!share_text&&!attachments.length))return typeof uiAlert==='function'?await uiAlert(tr('请选择接收人，以及要分享的正文或附件。','Select at least one recipient and either message text or an attachment.'),{title:tr('无法分享','Cannot Share')}):alert(tr('请选择接收人，以及要分享的正文或附件。','Select at least one recipient and either message text or an attachment.'));
     button.disabled=true;
     try{
       const [ok,result]=await post('/api/r/'+encodeURIComponent(rid)+'/contact/share',{id:m.id,recipients,attachments,share_text});
-      if(!ok)return typeof uiAlert==='function'?await uiAlert(result.error||'分享失败',{title:'分享失败'}):alert(result.error||'分享失败');
+      if(!ok)return typeof uiAlert==='function'?await uiAlert(result.error||tr('分享失败','Share failed'),{title:tr('分享失败','Share Failed')}):alert(result.error||tr('分享失败','Share failed'));
       if(rid===RID){hideModal();await poll();}
     }finally{button.disabled=false;}
   };
@@ -228,13 +231,15 @@ function applyMessageRecalls(ids){
   if(!ids?.length)return;
   const recalled=new Set(ids);
   if(quote&&recalled.has(quote.id))setQuote(null);
+  const recalledText=tr('消息已撤回','Message recalled');
   for(const m of Object.values(msgById)){
     if(recalled.has(m.id)&&!m.recalled){
-      add({id:m.id,speaker:m.speaker,time:m.time,text:'消息已撤回',recalled:true},feed.querySelector('.msg[data-id="'+m.id+'"]'));
+      add({id:m.id,speaker:m.speaker,time:m.time,text:recalledText,recalled:true},feed.querySelector('.msg[data-id="'+m.id+'"]'));
     }else if(m.reply_to&&recalled.has(m.reply_to.id)){
-      m.reply_to={id:m.reply_to.id,speaker:m.reply_to.speaker,text:'消息已撤回'};
+      m.reply_to={id:m.reply_to.id,speaker:m.reply_to.speaker,text:recalledText};
       const q=feed.querySelector('.msg[data-id="'+m.id+'"] .qt');
-      if(q)q.textContent=m.reply_to.speaker+'：消息已撤回';
+      const sp=m.reply_to.speaker==='你'?tr('你','You'):m.reply_to.speaker;
+      if(q)q.textContent=sp+tr('：',': ')+recalledText;
     }
   }
   hideMenu();
@@ -250,16 +255,17 @@ function restoreRecalledDraft(rid,recalled){
     }
   }
   const rt=recalled.reply_to;
-  if(!draft.quote&&rt&&rt.id!=null&&rt.text!=='消息已撤回'){
+  if(!draft.quote&&rt&&rt.id!=null&&rt.text!=='消息已撤回'&&rt.text!=='Message recalled'){
     const known=rid===RID?msgById[rt.id]:null;
     if(!known||!known.recalled){
       const partText=rt.part&&typeof rt.text==='string'?rt.text:'';
       const qText=typeof rt.text==='string'?rt.text:'';
+      const sp=(rt.speaker==='你'?tr('你','You'):rt.speaker)||'';
       draft.quote={
         id:rt.id,
         speaker:rt.speaker||'',
         part:partText,
-        label:partText?'回复 '+(rt.speaker||'')+' 这段：“'+partText+'”':'回复 '+(rt.speaker||'')+'：'+qText,
+        label:partText?tr('回复 '+sp+' 这段：“'+partText+'”','Quoting '+sp+': "'+partText+'"'):tr('回复 '+sp+'：'+qText,'Replying to '+sp+': '+qText),
       };
     }
   }
@@ -281,16 +287,16 @@ async function recallMessage(id){
   const url=api('recall');
   recallingMessages.add(key);
   try{
-    const message='撤回这条消息并放回输入框？AnY 会取消它触发的任务，并撤回能关联到它的 Agent 回复。读过撤回内容的本机 Agent 会在下次运行时重建会话。';
+    const message=tr('撤回这条消息并放回输入框？AnY 会取消它触发的任务，并撤回能关联到它的 Agent 回复。读过撤回内容的本机 Agent 会在下次运行时重建会话。','Recall this message back to the composer? AnY will cancel triggered tasks and recall linked Agent replies. Local agents that already read it will reset their session on the next turn.');
     const confirmed=typeof uiConfirm==='function'
-      ? await uiConfirm(message,{title:'撤回消息',confirmText:'撤回消息',danger:true})
+      ? await uiConfirm(message,{title:tr('撤回消息','Recall Message'),confirmText:tr('撤回消息','Recall'),danger:true})
       : confirm(message);
     if(!confirmed||rid!==RID)return;
     const orig=cached?{text:cached.text||'',attachments:Array.isArray(cached.attachments)?cached.attachments:[],reply_to:cached.reply_to||null}:null;
     const [ok,j]=await post(url,{id});
     if(ok)restoreRecalledDraft(rid,j.draft||orig);
     if(rid!==RID)return;
-    if(ok){applyMessageRecalls(j.recalled||[id]);if(j.stop_error)(typeof uiAlert==='function'?await uiAlert(j.stop_error,{title:'撤回提示'}):alert(j.stop_error));poll()}else (typeof uiAlert==='function'?await uiAlert(j.error||'撤回失败',{title:'撤回失败'}):alert(j.error||'撤回失败'));
+    if(ok){applyMessageRecalls(j.recalled||[id]);if(j.stop_error)(typeof uiAlert==='function'?await uiAlert(j.stop_error,{title:tr('撤回提示','Recall Notice')}):alert(j.stop_error));poll()}else (typeof uiAlert==='function'?await uiAlert(j.error||tr('撤回失败','Recall failed'),{title:tr('撤回失败','Recall Failed')}):alert(j.error||tr('撤回失败','Recall failed')));
   }finally{recallingMessages.delete(key)}
 }
 let attachmentPreviewController=null;
@@ -311,11 +317,11 @@ async function attachmentHtml(text,file,controller){
     const resource=new URL(value,directory),decoded=decodeURIComponent(resource.pathname);
     if(resource.origin!==file.origin||!resource.pathname.startsWith(directory.pathname)||decoded.includes('\\')||decoded.split('/').some(p=>p==='..'||p==='.'))continue;
     const response=await fetch(resource.href,{signal:controller.signal});if(!response.ok)continue;
-    if(Number(response.headers.get('Content-Length'))+total>8*1024*1024)throw Error('页面引用的附件超过 8 MB，请下载后打开。');
+    if(Number(response.headers.get('Content-Length'))+total>8*1024*1024)throw Error(tr('页面引用的附件超过 8 MB，请下载后打开。','Referenced assets exceed 8 MB. Download to view.'));
     const blob=await response.blob();total+=blob.size;
-    if(total>8*1024*1024)throw Error('页面引用的附件超过 8 MB，请下载后打开。');
+    if(total>8*1024*1024)throw Error(tr('页面引用的附件超过 8 MB，请下载后打开。','Referenced assets exceed 8 MB. Download to view.'));
     if(controller.signal.aborted)throw new DOMException('Preview closed','AbortError');
-    const url=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('附件资源读取失败。'));reader.readAsDataURL(blob)});
+    const url=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error(tr('附件资源读取失败。','Failed to read attachment asset.')));reader.readAsDataURL(blob)});
     if(controller.signal.aborted)throw new DOMException('Preview closed','AbortError');
     node.setAttribute(attr,url);
   }
@@ -330,22 +336,22 @@ function attachmentPreviewType(name){
 }
 async function openAttachment(url,name){
   const file=new URL(url,location.origin);
-  if(file.origin!==location.origin||!file.pathname.startsWith('/files/')){if(typeof uiAlert==='function')await uiAlert('附件地址无效，请刷新会话后重试。',{title:'附件无效'});else alert('附件地址无效，请刷新会话后重试。');return}
-  showModal('<div class="attachment-heading"><h3>'+esc(name)+'</h3><div><a class="attachment-download" href="'+esc(file.href)+'" download="'+esc(name)+'">下载</a><button type="button" data-modal-close>关闭</button></div></div><p id="attachmentStatus" class="hint" role="status">正在打开文件…</p><div id="attachmentContent"></div>');
+  if(file.origin!==location.origin||!file.pathname.startsWith('/files/')){if(typeof uiAlert==='function')await uiAlert(tr('附件地址无效，请刷新会话后重试。','Invalid attachment URL. Refresh the session and retry.'),{title:tr('附件无效','Invalid Attachment')});else alert(tr('附件地址无效，请刷新会话后重试。','Invalid attachment URL. Refresh the session and retry.'));return}
+  showModal('<div class="attachment-heading"><h3>'+esc(name)+'</h3><div><a class="attachment-download" href="'+esc(file.href)+'" download="'+esc(name)+'">'+tr('下载','Download')+'</a><button type="button" data-modal-close>'+tr('关闭','Close')+'</button></div></div><p id="attachmentStatus" class="hint" role="status">'+tr('正在打开文件…','Opening file…')+'</p><div id="attachmentContent"></div>');
   mbox.classList.add('file-preview');
   const content=document.getElementById('attachmentContent'),status=document.getElementById('attachmentStatus');
   const type=attachmentPreviewType(name),controller=new AbortController();attachmentPreviewController=controller;
-  if(!type){status.textContent='此格式暂不支持内嵌预览，请下载后用系统应用打开。';return}
+  if(!type){status.textContent=tr('此格式暂不支持内嵌预览，请下载后用系统应用打开。','Inline preview is not supported for this file format. Download to open locally.');return}
   try{
     if(type==='pdf'){
       const frame=document.createElement('iframe');frame.className='attachment-frame';frame.title=name;frame.src=file.href;
-      content.appendChild(frame);status.textContent='PDF 预览；若设备不支持显示，可使用上方下载。';return;
+      content.appendChild(frame);status.textContent=tr('PDF 预览；若设备不支持显示，可使用上方下载。','PDF preview (use Download above if your browser cannot render it).');return;
     }
     const response=await fetch(file.href,{signal:controller.signal});
-    if(!response.ok)throw Error(response.status===404?'文件不存在或已被移除。':apiError(response.status));
+    if(!response.ok)throw Error(response.status===404?tr('文件不存在或已被移除。','File not found or was removed.'):apiError(response.status));
     const max=4*1024*1024;
-    if(Number(response.headers.get('Content-Length'))>max)throw Error('文件超过 4 MB，请下载后打开。');
-    const blob=await response.blob();if(blob.size>max)throw Error('文件超过 4 MB，请下载后打开。');
+    if(Number(response.headers.get('Content-Length'))>max)throw Error(tr('文件超过 4 MB，请下载后打开。','File exceeds 4 MB. Download to view.'));
+    const blob=await response.blob();if(blob.size>max)throw Error(tr('文件超过 4 MB，请下载后打开。','File exceeds 4 MB. Download to view.'));
     const text=await blob.text();
     if(controller.signal.aborted||attachmentPreviewController!==controller)return;
     if(type==='html'){
@@ -354,11 +360,11 @@ async function openAttachment(url,name){
       const frame=document.createElement('iframe');frame.className='attachment-frame';frame.title=name;
       frame.setAttribute('sandbox','allow-scripts');frame.setAttribute('referrerpolicy','no-referrer');
       frame.srcdoc=html;
-      content.appendChild(frame);status.textContent='HTML 预览';
+      content.appendChild(frame);status.textContent=tr('HTML 预览','HTML preview');
     }else{
-      const pre=document.createElement('pre');pre.className='attachment-text';pre.textContent=text;content.appendChild(pre);status.textContent='文本预览';
+      const pre=document.createElement('pre');pre.className='attachment-text';pre.textContent=text;content.appendChild(pre);status.textContent=tr('文本预览','Text preview');
     }
-  }catch(error){if(!controller.signal.aborted&&attachmentPreviewController===controller)status.textContent='无法预览：'+error.message+' 可使用上方下载。'}
+  }catch(error){if(!controller.signal.aborted&&attachmentPreviewController===controller)status.textContent=tr('无法预览：','Preview unavailable: ')+error.message+tr(' 可使用上方下载。',' Use Download above.')}
 }
 feed.addEventListener('click',e=>{
   const a=e.target.closest('.atts a.file');
@@ -437,14 +443,14 @@ function drawPend(){
   pendEl.innerHTML='';pendEl.style.display=(pend.length||uploading)?'flex':'none';
   pend.forEach((a,i)=>{
     const c=document.createElement('div');c.className='chip';
-    c.innerHTML=(a.kind==='image'?'<button type="button" class="chip-image" aria-label="查看或编辑 '+esc(a.name)+'"><img src="'+esc(a.url)+'" alt=""></button><span>'+esc(a.name)+'</span>':'<button class="chip-open" type="button" title="预览文件">'+esc(a.name)+'</button>')+'<button class="x" type="button" aria-label="移除 '+esc(a.name)+'">&times;</button>';
+    c.innerHTML=(a.kind==='image'?'<button type="button" class="chip-image" aria-label="'+esc(tr('查看或编辑 ','View or annotate ')+a.name)+'"><img src="'+esc(a.url)+'" alt=""></button><span>'+esc(a.name)+'</span>':'<button class="chip-open" type="button" title="'+esc(tr('预览文件','Preview file'))+'">'+esc(a.name)+'</button>')+'<button class="x" type="button" aria-label="'+esc(tr('移除 ','Remove ')+a.name)+'">&times;</button>';
     c.querySelector('.x').onclick=()=>{pend.splice(i,1);saveDraft();drawPend()};
     const fileButton=c.querySelector('.chip-open');if(fileButton)fileButton.onclick=()=>openAttachment(a.url,a.name);
     const im=c.querySelector('.chip-image');
     if(im)im.onclick=()=>{const ims=pend.filter(p=>p.kind==='image').map(p=>({url:p.url,name:p.name,attachment:p}));openViewer(ims,ims.findIndex(p=>p.attachment===a))};
     pendEl.appendChild(c);
   });
-  if(uploading){const c=document.createElement('div');c.className='chip';c.textContent='上传中 '+uploading+' 个…';pendEl.appendChild(c)}
+  if(uploading){const c=document.createElement('div');c.className='chip';c.textContent=tr('上传中 ','Uploading ')+uploading+tr(' 个…','…');pendEl.appendChild(c)}
 }
 async function upload(f,rid=RID,replace=null,edit=null,saved=null){
   if(!rid||!f)return false;
@@ -454,7 +460,7 @@ async function upload(f,rid=RID,replace=null,edit=null,saved=null){
       return await new Promise((resolve,reject)=>{
         const reader=new FileReader();
         reader.onload=()=>resolve(reader.result);
-        reader.onerror=()=>reject(reader.error||new Error('读取文件失败'));
+        reader.onerror=()=>reject(reader.error||new Error(tr('读取文件失败','Failed to read file')));
         reader.readAsArrayBuffer(file);
       });
     }
@@ -478,11 +484,11 @@ async function upload(f,rid=RID,replace=null,edit=null,saved=null){
     finally{if(timer)clearTimeout(timer)}
   };
   const name=(saved&&saved.fileName)||uploadName(f);
-  if(typeof f.size==='number'&&f.size>25*1024*1024){if(rid===RID){if(typeof uiAlert==='function')await uiAlert('附件必须大于 0 字节且不超过 25 MB：'+name,{title:'附件超出限制'});else alert('附件必须大于 0 字节且不超过 25 MB：'+name);}return false}
+  if(typeof f.size==='number'&&f.size>25*1024*1024){if(rid===RID){if(typeof uiAlert==='function')await uiAlert(tr('附件必须大于 0 字节且不超过 25 MB：','Attachment must be non-empty and under 25 MB: ')+name,{title:tr('附件超出限制','File Too Large')});else alert(tr('附件必须大于 0 字节且不超过 25 MB：','Attachment must be non-empty and under 25 MB: ')+name);}return false}
   let bytes=null;
-  try{bytes=await readFileBytes(f)}catch(e){if(rid===RID){if(typeof uiAlert==='function')await uiAlert('无法读取文件：'+name+'\n'+((e&&e.message)||e),{title:'无法读取文件'});else alert('无法读取文件：'+name+'\n'+((e&&e.message)||e));}return false}
+  try{bytes=await readFileBytes(f)}catch(e){if(rid===RID){if(typeof uiAlert==='function')await uiAlert(tr('无法读取文件：','Unable to read file: ')+name+'\n'+((e&&e.message)||e),{title:tr('无法读取文件','File Read Error')});else alert(tr('无法读取文件：','Unable to read file: ')+name+'\n'+((e&&e.message)||e));}return false}
   const byteSize=bytes?bytes.byteLength:(typeof f.size==='number'?f.size:0);
-  if(!byteSize||byteSize>25*1024*1024){if(rid===RID){if(typeof uiAlert==='function')await uiAlert('附件必须大于 0 字节且不超过 25 MB：'+name,{title:'附件超出限制'});else alert('附件必须大于 0 字节且不超过 25 MB：'+name);}return false}
+  if(!byteSize||byteSize>25*1024*1024){if(rid===RID){if(typeof uiAlert==='function')await uiAlert(tr('附件必须大于 0 字节且不超过 25 MB：','Attachment must be non-empty and under 25 MB: ')+name,{title:tr('附件超出限制','File Too Large')});else alert(tr('附件必须大于 0 字节且不超过 25 MB：','Attachment must be non-empty and under 25 MB: ')+name);}return false}
   const storedFile=(bytes&&typeof Blob==='function')?new Blob([bytes],{type:(f&&f.type)||'application/octet-stream'}):f;
   const uid=(typeof crypto!=='undefined'&&crypto.getRandomValues)?crypto.getRandomValues(new Uint32Array(4)).join('-'):(Date.now()+'-'+Math.random().toString(16).slice(2));
   const record=saved||{id:uid,rid,file:storedFile,fileName:name,replacePath:replace?.path,edit};
@@ -500,7 +506,7 @@ async function upload(f,rid=RID,replace=null,edit=null,saved=null){
     let j={};
     if(typeof r.text==='function'){
       const raw=await r.text();
-      try{j=raw?JSON.parse(raw):{}}catch(err){if(!r.ok)throw new Error('HTTP '+r.status);throw new Error('服务器返回格式异常')}
+      try{j=raw?JSON.parse(raw):{}}catch(err){if(!r.ok)throw new Error('HTTP '+r.status);throw new Error(tr('服务器返回格式异常','Unexpected server response'))}
     }else{
       j=await r.json();
     }
@@ -513,7 +519,7 @@ async function upload(f,rid=RID,replace=null,edit=null,saved=null){
     persistDraft(rid,draft);
     await safeUploadStoreOp('readwrite',s=>s.delete(record.id));
     return !replace||at>=0;
-  }catch(e){if(rid===RID){if(typeof uiAlert==='function')await uiAlert('上传失败：'+name+'\n'+e.message,{title:'上传失败'});else alert('上传失败：'+name+'\n'+e.message);}return false}
+  }catch(e){if(rid===RID){if(typeof uiAlert==='function')await uiAlert(tr('上传失败：','Upload failed: ')+name+'\n'+e.message,{title:tr('上传失败','Upload Failed')});else alert(tr('上传失败：','Upload failed: ')+name+'\n'+e.message);}return false}
   finally{
     release();if(uploadTransfers.get(rid)===transfer)uploadTransfers.delete(rid);
     activeUploads.delete(record.id);
@@ -531,7 +537,7 @@ ta.addEventListener('paste',e=>{
   const t=new Date(),stamp=[t.getHours(),t.getMinutes(),t.getSeconds()].map(n=>String(n).padStart(2,'0')).join('');
   const rid=RID;
   fs.forEach((file,i)=>{let f=file;
-    if(!f.name||/^image\.\w+$/i.test(f.name)){const ext=(f.type.split('/')[1]||'png').replace('jpeg','jpg');f=new File([f],'粘贴_'+stamp+(fs.length>1?'_'+(i+1):'')+'.'+ext,{type:f.type})}
+    if(!f.name||/^image\.\w+$/i.test(f.name)){const ext=(f.type.split('/')[1]||'png').replace('jpeg','jpg');f=new File([f],tr('粘贴_','paste_')+stamp+(fs.length>1?'_'+(i+1):'')+'.'+ext,{type:f.type})}
     upload(f,rid)});
 });
 // 拖文件到页面上也行
@@ -563,14 +569,15 @@ const quoteEl=document.getElementById('quote');
 function renderQuote(){
   quoteEl.classList.toggle('on',!!quote);
   refreshRouting();
-  if(quote)quoteEl.querySelector('.qtx').textContent=quote.label||'回复 '+quote.speaker;
+  if(quote)quoteEl.querySelector('.qtx').textContent=quote.label||(tr('回复 ','Replying to ')+(quote.speaker==='你'?tr('你','You'):quote.speaker));
 }
 function setQuote(m,part){
   if(!m){quote=null;renderQuote();saveDraft();return}
   if(m.recalled)return;
   part=(part||'').replace(/\s+/g,' ').trim();
-  const t=(m.text||'').replace(/\*\*|__|~~|`+/g,'').replace(/^\s*(#+|[-*>])\s+/gm,'').replace(/\s+/g,' ').trim()||((m.attachments||[]).length?'（附件）':'');
-  quote={id:m.id,speaker:m.speaker,part,label:part?'回复 '+m.speaker+' 这段：“'+part+'”':'回复 '+m.speaker+'：'+t};
+  const t=(m.text||'').replace(/\*\*|__|~~|`+/g,'').replace(/^\s*(#+|[-*>])\s+/gm,'').replace(/\s+/g,' ').trim()||((m.attachments||[]).length?tr('（附件）','(Attachment)'):'');
+  const sp=m.speaker==='你'?tr('你','You'):m.speaker;
+  quote={id:m.id,speaker:m.speaker,part,label:part?tr('回复 '+sp+' 这段：“'+part+'”','Quoting '+sp+': "'+part+'"'):tr('回复 '+sp+'：'+t,'Replying to '+sp+': '+t)};
   renderQuote();saveDraft();ta.focus();
 }
 document.getElementById('quoteX').onclick=()=>setQuote(null);
@@ -584,17 +591,25 @@ function selIn(){
   return {id:+el.dataset.id,text};
 }
 const cmenu=document.getElementById('cmenu');
-cmenu.setAttribute('role','menu');cmenu.setAttribute('aria-label','消息操作');
+cmenu.setAttribute('role','menu');cmenu.setAttribute('aria-label',tr('消息操作','Message actions'));
 const selectionTools=document.createElement('div');
 selectionTools.id='selectionTools';selectionTools.hidden=true;
-selectionTools.setAttribute('role','group');selectionTools.setAttribute('aria-label','选中文字操作');
-selectionTools.innerHTML='<button type="button" data-selection="copy">复制选中</button><button type="button" data-selection="quote">引用选中</button>';
+selectionTools.setAttribute('role','group');
+function syncSelectionToolsI18n(){
+  cmenu.setAttribute('aria-label',tr('消息操作','Message actions'));
+  selectionTools.setAttribute('aria-label',tr('选中文字操作','Selected text actions'));
+  selectionTools.innerHTML='<button type="button" data-selection="copy">'+tr('复制选中','Copy Selection')+'</button><button type="button" data-selection="quote">'+tr('引用选中','Quote Selection')+'</button>';
+}
+syncSelectionToolsI18n();
+if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
+  window.addEventListener('any:lang-changed',()=>{syncSelectionToolsI18n();refreshRouting();});
+}
 document.body.appendChild(selectionTools);
 const copyNotice=document.createElement('div');copyNotice.id='copyNotice';copyNotice.setAttribute('role','status');document.body.appendChild(copyNotice);
 let copyNoticeTimer;
 async function copyMessageText(text){
   const ok=await copyText(text);
-  copyNotice.textContent=ok?'已复制':'复制失败，请选中文字后按 Ctrl/Cmd+C';
+  copyNotice.textContent=ok?tr('已复制','Copied'):tr('复制失败，请选中文字后按 Ctrl/Cmd+C','Copy failed — select text and press Ctrl/Cmd+C');
   copyNotice.classList.add('on');clearTimeout(copyNoticeTimer);
   copyNoticeTimer=setTimeout(()=>copyNotice.classList.remove('on'),2500);
 }
@@ -628,12 +643,12 @@ feed.addEventListener('contextmenu',e=>{
   const codeText=codePre?(codePre.querySelector('code')?.textContent??[...codePre.childNodes].filter(n=>!n.classList?.contains('any-code-copy-btn')).map(n=>n.textContent).join('')):'';
   e.preventDefault();selectionTools.hidden=true;
   const items=[];
-  if(part){items.push(['复制选中文字',()=>copyMessageText(part)]);items.push(['引用选中片段',()=>setQuote(m,part)])}
-  if(codeText)items.push(['复制代码块',()=>copyMessageText(codeText)]);
-  items.push(['复制整条消息',()=>copyMessageText(m.text||'')]);
-  if(m.speaker==='你'||isAgent(m.speaker))items.push(['引用整条消息',()=>setQuote(m)]);
-  if(canShareRoomResult(m))items.push(['确认分享给外部成员',()=>openRoomResultShare(m)]);
-  if(m.speaker==='你'){items.push(['---']);items.push(['撤回消息',()=>recallMessage(m.id),'danger'])}
+  if(part){items.push([tr('复制选中文字','Copy Selection'),()=>copyMessageText(part)]);items.push([tr('引用选中片段','Quote Selection'),()=>setQuote(m,part)])}
+  if(codeText)items.push([tr('复制代码块','Copy Code Block'),()=>copyMessageText(codeText)]);
+  items.push([tr('复制整条消息','Copy Message'),()=>copyMessageText(m.text||'')]);
+  if(m.speaker==='你'||isAgent(m.speaker))items.push([tr('引用整条消息','Quote Message'),()=>setQuote(m)]);
+  if(canShareRoomResult(m))items.push([tr('确认分享给外部成员','Share with External Members'),()=>openRoomResultShare(m)]);
+  if(m.speaker==='你'){items.push(['---']);items.push([tr('撤回消息','Recall Message'),()=>recallMessage(m.id),'danger'])}
   cmenu.innerHTML='';
   items.forEach(([t,f,cls])=>{
     if(t==='---'){const sep=document.createElement('div');sep.className='cm-sep';cmenu.appendChild(sep);return}
@@ -680,7 +695,7 @@ function previewMentions(){
 async function getPlan(key){
   const [ok,p]=await post(api('dispatch/preview'),{text:previewMentions(),reply_to:quote?.id,targets:getDraft(RID).targets});
   if(!RID||key!==routingKey())return null;
-  if(!ok)throw new Error(p.error||'暂时无法预览');
+  if(!ok)throw new Error(p.error||tr('暂时无法预览','Preview unavailable'));
   routeKey=key;routePlan=p;
   if(p.refresh_after_ms)setTimeout(()=>{
     if(routePlan===p&&RID&&key===routingKey()){routePlan=null;refreshRouting()}
@@ -695,17 +710,17 @@ function refreshRouting(){
   if(button.hidden)return;
   requests.replaceChildren();
   const rid=RID,targets=getDraft(rid).targets;
-  button.textContent=targets===undefined?'回复设置':targets.length?'本条已指定回复':'本条仅记录';
+  button.textContent=targets===undefined?tr('回复设置','Reply Settings'):targets.length?tr('本条已指定回复','Custom Recipients'):tr('本条仅记录','Log Only');
   button.onclick=editRouting;
   for(const req of S.takeovers||[]){
     const b=document.createElement('button');
     b.type='button';b.className='composer-chip';
-    b.textContent=req.lead+' 未完成 #'+req.source+' · 让本机 '+req.target+' 接替';
+    b.textContent=req.lead+tr(' 未完成 #',' did not finish #')+req.source+tr(' · 让本机 ',' · Let local ')+req.target+tr(' 接替',' take over');
     b.onclick=async()=>{
       if(rid!==RID)return;
       b.disabled=true;
       const [ok,j]=await post(api('dispatch/takeover'),req);
-      if(!ok)await uiAlert(j.error||'接替失败');
+      if(!ok)await uiAlert(j.error||tr('接替失败','Takeover failed'));
       poll();
     };
     requests.append(b);
@@ -713,12 +728,12 @@ function refreshRouting(){
   for(const req of S.relay_requests||[]){
     const b=document.createElement('button');
     b.type='button';b.className='composer-chip';
-    b.textContent=req.caller+' 邀请 '+req.target+' · 允许本次接力';
+    b.textContent=req.caller+tr(' 邀请 ',' invites ')+req.target+tr(' · 允许本次接力',' · Allow Relay');
     b.onclick=async()=>{
       if(rid!==RID)return;
       b.disabled=true;
       const [ok,j]=await post(api('dispatch/approve'),req);
-      if(!ok)await uiAlert(j.error||'接力失败');
+      if(!ok)await uiAlert(j.error||tr('接力失败','Relay failed'));
       poll();
     };
     requests.append(b);
@@ -732,39 +747,39 @@ function refreshRouting(){
 function semanticSettings(profile,ids,label){
   if(!profile)return '';
   const stats=profile.stats;
-  return '<details><summary>本地话题选人</summary>'+
-    '<p class="hint">仅用于自由群聊中的讨论。只分析当前消息，不调用厂商模型，不自动改派。更改设置后重新统计。</p>'+
-    '<label>选人方式<select name="semanticMode">'+[['off','关闭'],['shadow','仅对比已发送的消息'],['suggest','发送前可查看建议']].map(([value,name])=>
+  return '<details><summary>'+tr('本地话题选人','Local Topic Routing')+'</summary>'+
+    '<p class="hint">'+tr('仅用于自由群聊中的讨论。只分析当前消息，不调用厂商模型，不自动改派。更改设置后重新统计。','For Discuss mode in Free Chat only. Analyzes only the current message locally without calling any LLM or auto-rerouting. Stats reset on change.')+'</p>'+
+    '<label>'+tr('选人方式','Routing Mode')+'<select name="semanticMode">'+[['off',tr('关闭','Off')],['shadow',tr('仅对比已发送的消息','Shadow (compare sent messages only)')],['suggest',tr('发送前可查看建议','Suggest before sending')]].map(([value,name])=>
       '<option value="'+value+'" '+(profile.mode===value?'selected':'')+'>'+name+'</option>').join('')+'</select></label>'+
-    Object.entries(profile.topics).map(([topic,name])=>'<label>'+esc(name)+'<select name="topic-'+esc(topic)+'"><option value="">不指定</option>'+
+    Object.entries(profile.topics).map(([topic,name])=>'<label>'+esc(name)+'<select name="topic-'+esc(topic)+'"><option value="">'+tr('不指定','Unassigned')+'</option>'+
       ids.map(a=>'<option value="'+esc(a)+'" '+(profile.owners[topic]===a?'selected':'')+'>'+label(a)+'</option>').join('')+'</select></label>').join('')+
-    '<p class="hint">已对比 '+stats.evaluated+' 条，有建议 '+stats.suggested+' 条，与手选一致 '+stats.agreed+'/'+stats.manual+' 条。</p>'+
-    '<button type="button" id="saveSemantic">保存话题分工</button></details>';
+    '<p class="hint">'+tr('已对比 ','Evaluated: ')+stats.evaluated+tr(' 条，有建议 ',' · Suggested: ')+stats.suggested+tr(' 条，与手选一致 ',' · Matched manual: ')+stats.agreed+'/'+stats.manual+tr(' 条。','.')+'</p>'+
+    '<button type="button" id="saveSemantic">'+tr('保存话题分工','Save Topic Owners')+'</button></details>';
 }
 async function suggestRecipients(form,key){
   const button=form.querySelector('#suggestRecipients'),note=form.querySelector('#semanticNote');
   if(!button||key!==routingKey()||pend.length||quote||getDraft(RID).targets!==undefined)return;
   const boxes=Array.from(form.querySelectorAll('input[name=target]'));
   const changed=()=>boxes.some(b=>b.checked!==b.defaultChecked);
-  if(changed()){note.textContent='已手动勾选，保留你的选择。';return}
+  if(changed()){note.textContent=tr('已手动勾选，保留你的选择。','Manual selection detected — keeping your choices.');return}
   button.disabled=true;
   try{
     const [ok,p]=await post(api('dispatch/preview'),{text:ta.value.trim(),suggest:true});
     if(!form.isConnected)return;
-    if(changed()){note.textContent='已手动勾选，保留你的选择。';return}
+    if(changed()){note.textContent=tr('已手动勾选，保留你的选择。','Manual selection detected — keeping your choices.');return}
     if(key!==routingKey()||pend.length||quote||getDraft(RID).targets!==undefined||
        ok&&(p.preview_rev!==S.preview_rev||p.branch_rev!==(S.task_branches?.revision||0)||
            p.suggestion&&p.suggestion.revision!==S.semantic_routing.revision)){
-      note.textContent='草稿或房间已变化，请重新打开接收者设置。';return;
+      note.textContent=tr('草稿或房间已变化，请重新打开接收者设置。','Draft or session changed — reopen Reply Settings.');return;
     }
-    if(!ok)throw new Error(p.error||'暂时无法提供建议');
+    if(!ok)throw new Error(p.error||tr('暂时无法提供建议','Unable to suggest recipients right now'));
     const s=p.suggestion;
     if(!s?.target||!p.targets.includes(s.target)){
-      note.textContent='没有明确人选，保留原选择。';return;
+      note.textContent=tr('没有明确人选，保留原选择。','No clear match — keeping current selection.');return;
     }
     if(!boxes.some(b=>b.value===s.target))return;
     for(const b of boxes)b.checked=b.value===s.target;
-    note.textContent=s.topic+' · 建议只叫 '+s.target+'。点击“应用本次选择”后生效。';
+    note.textContent=s.topic+tr(' · 建议只叫 ',' · Suggested: only ')+s.target+tr('。点击“应用本次选择”后生效。','. Click "Apply for This Message" to confirm.');
   }catch(e){note.textContent=e.message}
   finally{button.disabled=false}
 }
@@ -774,18 +789,18 @@ async function editRouting(){
   try{p=key===routeKey?routePlan:await getPlan(key)}catch(e){await uiAlert(e.message);return}
   if(!p||rid!==RID)return;
   const ids=S.participants.filter(a=>S.members?.[a]?.transport!=='human');
-  const label=a=>esc(a)+(S.execution?.[a]?.endpoint==='member'?' · 远端额度':'');
+  const label=a=>esc(a)+(S.execution?.[a]?.endpoint==='member'?tr(' · 远端额度',' · Remote quota'):'');
   const profile=S.semantic_routing;
   const suggest=profile?.mode==='suggest'&&p.policy.mode==='free'&&S.mode==='discuss'&&
     !quote&&!pend.length&&getDraft(RID).targets===undefined&&ta.value.trim()&&p.targets.length>1;
-  showModal('<form id="routingForm"><h3>本条消息由谁回复</h3>'+
-    '<p class="hint">勾选发送后要请来回复的 AI。手动选择会覆盖本条消息里的 @ 点名，发送后恢复按会话规则选人。聊天记录仍按会话权限可见。</p>'+
-    (p.wait_hint?'<p class="hint">'+esc(p.wait_hint)+'</p>':p.backup?'<p class="hint">主答离线，已预选本机替补 '+label(p.backup)+'。</p>':'')+
+  showModal('<form id="routingForm"><h3>'+tr('本条消息由谁回复','Who Replies to This Message')+'</h3>'+
+    '<p class="hint">'+tr('勾选发送后要请来回复的 AI。手动选择会覆盖本条消息里的 @ 点名，发送后恢复按会话规则选人。聊天记录仍按会话权限可见。','Check the AIs you want to reply to this message. Manual selection overrides @mentions for this message only, then reverts to session defaults.')+'</p>'+
+    (p.wait_hint?'<p class="hint">'+esc(p.wait_hint)+'</p>':p.backup?'<p class="hint">'+tr('主答离线，已预选本机替补 ','Lead is offline; preselected local backup ')+label(p.backup)+tr('。','.')+'</p>':'')+
     '<div class="perm-grid">'+ids.map(a=>
     '<label class="contact-pick"><input type="checkbox" name="target" value="'+esc(a)+'" '+(p.targets.includes(a)?'checked':'')+'>'+label(a)+'</label>').join('')+
-    '</div><p class="hint">全部取消勾选后，这条消息只记入聊天，AI 不会回复。</p>'+
-    (suggest?'<button type="button" id="suggestRecipients">按话题建议人选</button><p class="hint" id="semanticNote" role="status">点击后将当前草稿交给房间主机分析，不发送给成员。</p>':'')+
-    '<div class="btns"><button type="button" id="openReplyPolicy">会话默认规则</button><button type="button" id="resetRouting">按会话规则选人</button><button class="pri">应用本次选择</button></div></form>');
+    '</div><p class="hint">'+tr('全部取消勾选后，这条消息只记入聊天，AI 不会回复。','Uncheck all to record the message without triggering any AI.')+'</p>'+
+    (suggest?'<button type="button" id="suggestRecipients">'+tr('按话题建议人选','Suggest by Topic')+'</button><p class="hint" id="semanticNote" role="status">'+tr('点击后将当前草稿交给房间主机分析，不发送给成员。','Analyzes your draft locally on the host without sending it to members.')+'</p>':'')+
+    '<div class="btns"><button type="button" id="openReplyPolicy">'+tr('会话默认规则','Session Defaults')+'</button><button type="button" id="resetRouting">'+tr('按会话规则选人','Use Session Rule')+'</button><button class="pri">'+tr('应用本次选择','Apply for This Message')+'</button></div></form>');
   const form=document.getElementById('routingForm');
   if(suggest)document.getElementById('suggestRecipients').onclick=()=>suggestRecipients(form,key);
   const apply=targets=>{
@@ -794,7 +809,7 @@ async function editRouting(){
   };
   form.onsubmit=e=>{
     e.preventDefault();
-    if(key!==routingKey()){hideModal();refreshRouting();uiAlert('草稿或房间已变化，请重新确认回复成员。');return}
+    if(key!==routingKey()){hideModal();refreshRouting();uiAlert(tr('草稿或房间已变化，请重新确认回复成员。','Draft or session changed — please reconfirm recipients.'));return}
     apply(new FormData(form).getAll('target'));
   };
   document.getElementById('resetRouting').onclick=()=>apply(undefined);
@@ -805,17 +820,17 @@ function editReplyPolicy(rid){
   const ids=S.participants.filter(a=>S.members?.[a]?.transport!=='human'&&S.execution?.[a]?.endpoint!=='member');
   const label=esc;
   const backups=ids.filter(a=>S.execution?.[a]?.endpoint==='cli');
-  showModal('<form id="replyPolicyForm"><h3>会话默认回复规则</h3>'+
-    '<p class="hint">决定未点名时通常由谁回复。你仍可用 @ 点名，或在「回复设置」里只调整当前这条消息。</p>'+
-    '<label>默认回复方式<select name="mode"><option value="free">自由群聊 · 请本机 AI 一起回复</option><option value="lead">主答协作 · 请指定 AI 主答</option><option value="named">严格点名 · 未点名时只记录</option></select></label>'+
-    '<label>主答<select name="lead">'+ids.filter(a=>S.execution?.[a]?.endpoint!=='member').map(a=>'<option value="'+esc(a)+'">'+label(a)+'</option>').join('')+'</select></label>'+
-    '<details><summary>讨论时允许本机替补</summary><p class="hint">仅限主答协作。主答持续离线时按顺序选一位，使用替补额度。点名和干活不自动替换。</p>'+
-    [0,1,2].map(i=>'<label>替补 '+(i+1)+'<select name="backup"><option value="">无</option>'+backups.map(a=>'<option value="'+esc(a)+'" '+(policy.backups?.[i]===a?'selected':'')+'>'+label(a)+'</option>').join('')+'</select></label>').join('')+'</details>'+
+  showModal('<form id="replyPolicyForm"><h3>'+tr('会话默认回复规则','Session Default Reply Policy')+'</h3>'+
+    '<p class="hint">'+tr('决定未点名时通常由谁回复。你仍可用 @ 点名，或在「回复设置」里只调整当前这条消息。','Determines who replies when no one is @mentioned. You can still @mention or override per message in Reply Settings.')+'</p>'+
+    '<label>'+tr('默认回复方式','Default Mode')+'<select name="mode"><option value="free">'+tr('自由群聊 · 请本机 AI 一起回复','Free Chat · Ask all local AIs')+'</option><option value="lead">'+tr('主答协作 · 请指定 AI 主答','Lead Mode · Ask designated lead AI')+'</option><option value="named">'+tr('严格点名 · 未点名时只记录','Mention Only · Log silently unless @mentioned')+'</option></select></label>'+
+    '<label>'+tr('主答','Lead AI')+'<select name="lead">'+ids.filter(a=>S.execution?.[a]?.endpoint!=='member').map(a=>'<option value="'+esc(a)+'">'+label(a)+'</option>').join('')+'</select></label>'+
+    '<details><summary>'+tr('讨论时允许本机替补','Allow Local Backups in Discuss Mode')+'</summary><p class="hint">'+tr('仅限主答协作。主答持续离线时按顺序选一位，使用替补额度。点名和干活不自动替换。','Lead mode only. Falls back in order if the lead stays offline (uses backup quota). Never replaces explicit @mentions or Work tasks.')+'</p>'+
+    [0,1,2].map(i=>'<label>'+tr('替补 ','Backup ')+(i+1)+'<select name="backup"><option value="">'+tr('无','None')+'</option>'+backups.map(a=>'<option value="'+esc(a)+'" '+(policy.backups?.[i]===a?'selected':'')+'>'+label(a)+'</option>').join('')+'</select></label>').join('')+'</details>'+
     semanticSettings(profile,ids,label)+
-    (S.task_branches?'<button type="button" id="manageTasks">任务分支与复核</button>':'')+
-    '<label>每条消息最多自动接力几次<input type="number" name="limit" required min="0" max="12" value="'+Number(policy.limit)+'"></label>'+
-    '<p class="hint">接力指回复中的 AI 再请其他 AI 参与。填 0 会关闭自动接力。</p>'+
-    '<div class="btns"><button type="button" id="backToReplyTargets">返回本条设置</button><button class="pri">保存默认规则</button></div></form>');
+    (S.task_branches?'<button type="button" id="manageTasks">'+tr('任务分支与复核','Task Branches & Checks')+'</button>':'')+
+    '<label>'+tr('每条消息最多自动接力几次','Max Auto-Relays per Message')+'<input type="number" name="limit" required min="0" max="12" value="'+Number(policy.limit)+'"></label>'+
+    '<p class="hint">'+tr('接力指回复中的 AI 再请其他 AI 参与。填 0 会关闭自动接力。','Relay lets a replying AI hand off to another AI. Set 0 to disable auto-relay.')+'</p>'+
+    '<div class="btns"><button type="button" id="backToReplyTargets">'+tr('返回本条设置','Back to Message Settings')+'</button><button class="pri">'+tr('保存默认规则','Save Default Policy')+'</button></div></form>');
   const form=document.getElementById('replyPolicyForm');
   if(profile)document.getElementById('saveSemantic').onclick=async()=>{
     if(rid!==RID)return;
@@ -844,18 +859,19 @@ function editReplyPolicy(rid){
 }
 function editTasks(rid){
   const {active,revision,items}=S.task_branches;
-  const choices=[{id:'',name:'主线'},...items];
-  const title=choices.find(b=>b.id===active)?.name||'主线';
-  showModal('<form id="taskForm"><h3>当前任务 · '+esc(title)+'</h3>'+
-    '<p class="hint">切换会影响整个房间。仅本机成员可在分支中工作。消息记录、看板和文件仍共享。合并会关闭分支，将确认结论发到主线。</p>'+
-    (items.length?'<label>切换到<select name="target">'+choices.filter(b=>b.id!==active).map(b=>'<option value="'+esc(b.id)+'">'+esc(b.name)+'</option>').join('')+'</select></label><button type="button" data-task="switch">切换任务</button>':'')+
-    '<label>新任务名称<input name="taskName" maxlength="60"></label><button type="button" data-task="create">创建并切换</button>'+
-    (active?'<label>向主线公开的结论<textarea name="conclusion" maxlength="2000"></textarea></label><button type="button" data-task="merge">合并并关闭分支</button>':'')+
-    '<h3>本机增量复核</h3><p class="hint">先自行验证，再登记通过的项目。只比对申报的文件、根目录常见依赖锁和环境，不会执行命令。</p>'+
-    '<label>复核项名称<input name="checkName" maxlength="80"></label><label>测试命令、工具版本和构建参数<input name="environment" maxlength="2048"></label>'+
-    '<label>相关文件（每行一个相对路径，含公共依赖）<textarea name="files"></textarea></label>'+
-    '<div class="btns"><button type="button" data-check="list">查看基准</button><button type="button" data-check="record">确认通过并登记</button><button type="button" data-check="compare">比对当前条件</button></div>'+
-    '<pre role="status"></pre><div class="btns"><button type="button" data-modal-close>关闭</button></div></form>');
+  const mainLabel=tr('主线','Main');
+  const choices=[{id:'',name:mainLabel},...items];
+  const title=choices.find(b=>b.id===active)?.name||mainLabel;
+  showModal('<form id="taskForm"><h3>'+tr('当前任务 · ','Current Task · ')+esc(title)+'</h3>'+
+    '<p class="hint">'+tr('切换会影响整个房间。仅本机成员可在分支中工作。消息记录、看板和文件仍共享。合并会关闭分支，将确认结论发到主线。','Switching affects the whole session. Only local members work in branches; chat, board, and files remain shared. Merging closes the branch and posts the conclusion to Main.')+'</p>'+
+    (items.length?'<label>'+tr('切换到','Switch To')+'<select name="target">'+choices.filter(b=>b.id!==active).map(b=>'<option value="'+esc(b.id)+'">'+esc(b.name)+'</option>').join('')+'</select></label><button type="button" data-task="switch">'+tr('切换任务','Switch Task')+'</button>':'')+
+    '<label>'+tr('新任务名称','New Task Name')+'<input name="taskName" maxlength="60"></label><button type="button" data-task="create">'+tr('创建并切换','Create & Switch')+'</button>'+
+    (active?'<label>'+tr('向主线公开的结论','Conclusion to Post to Main')+'<textarea name="conclusion" maxlength="2000"></textarea></label><button type="button" data-task="merge">'+tr('合并并关闭分支','Merge & Close Branch')+'</button>':'')+
+    '<h3>'+tr('本机增量复核','Local Incremental Verification')+'</h3><p class="hint">'+tr('先自行验证，再登记通过的项目。只比对申报的文件、根目录常见依赖锁和环境，不会执行命令。','Verify locally first, then record passing checks. Compares declared files, root lockfiles, and environment without running commands.')+'</p>'+
+    '<label>'+tr('复核项名称','Check Name')+'<input name="checkName" maxlength="80"></label><label>'+tr('测试命令、工具版本和构建参数','Test command, tool versions & build flags')+'<input name="environment" maxlength="2048"></label>'+
+    '<label>'+tr('相关文件（每行一个相对路径，含公共依赖）','Related files (one relative path per line, including shared deps)')+'<textarea name="files"></textarea></label>'+
+    '<div class="btns"><button type="button" data-check="list">'+tr('查看基准','View Baselines')+'</button><button type="button" data-check="record">'+tr('确认通过并登记','Record Pass')+'</button><button type="button" data-check="compare">'+tr('比对当前条件','Compare Now')+'</button></div>'+
+    '<pre role="status"></pre><div class="btns"><button type="button" data-modal-close>'+tr('关闭','Close')+'</button></div></form>');
   const form=document.getElementById('taskForm'),result=form.querySelector('pre');
   form.onsubmit=e=>e.preventDefault();
   form.onclick=async e=>{
@@ -869,10 +885,10 @@ function editTasks(rid){
     try{
       const [ok,j]=await post(api(branch?'dispatch/branch':'dispatch/check'),body);
       if(rid!==RID||!form.isConnected)return;
-      if(!ok){result.textContent=j.error||'操作失败';return}
+      if(!ok){result.textContent=j.error||tr('操作失败','Action failed');return}
       if(branch){
         S.task_branches=j;delete getDraft(rid).targets;saveDraft();hideModal();refreshRouting();poll();
-      }else result.textContent=j.message||j.items.map(x=>x.name+(x.status==='recheck'?' · 待复核\n':' · 曾验证通过\n')+x.files.join('\n')).join('\n\n')||'当前任务尚无基准';
+      }else result.textContent=j.message||j.items.map(x=>x.name+(x.status==='recheck'?tr(' · 待复核\n',' · Needs recheck\n'):tr(' · 曾验证通过\n',' · Verified\n'))+x.files.join('\n')).join('\n\n')||tr('当前任务尚无基准','No verification baselines recorded yet');
     }catch(err){result.textContent=err.message}finally{b.disabled=false}
   };
 }
@@ -882,7 +898,7 @@ async function send(){
   const harness=typeof window!=='undefined'&&(window.AnYHarness||window.CojamHarness);
   let text=original.trim();
   if(!rid||sendingRooms.has(rid))return;
-  if(uploads.get(rid)){if(typeof uiAlert==='function')await uiAlert('附件还在上传，稍等一下',{title:'正在上传附件'});else alert('附件还在上传，稍等一下');return}
+  if(uploads.get(rid)){if(typeof uiAlert==='function')await uiAlert(tr('附件还在上传，稍等一下','Attachments are still uploading — please wait a moment.'),{title:tr('正在上传附件','Uploading Attachments')});else alert(tr('附件还在上传，稍等一下','Attachments are still uploading — please wait a moment.'));return}
   if(!text&&!pend.length)return;
   const atts=pend.slice(),qm=quote;
   const escapedSlash=text.startsWith('//');
@@ -922,7 +938,7 @@ async function send(){
       const key=routingKey();
       const plan=key===routeKey?routePlan:await getPlan(key);
       if(!plan||rid!==RID||original!==ta.value)return;
-      if((plan.branch_id||'')!==(body.branch_id||'')||(plan.branch_rev||0)!==(body.branch_rev||0))throw new Error('当前任务已变化，请刷新后确认再发送');
+      if((plan.branch_id||'')!==(body.branch_id||'')||(plan.branch_rev||0)!==(body.branch_rev||0))throw new Error(tr('当前任务已变化，请刷新后确认再发送','Current task branch changed — refresh and confirm before sending'));
       if(plan.wait_hint)throw new Error(plan.wait_hint);
       body.targets=plan.targets;body.relay_targets=plan.relay;revision=plan.preview_rev;
       if(plan.wait_message_id!==undefined)body.wait_message_id=plan.wait_message_id;
@@ -946,7 +962,7 @@ async function send(){
         delete pending.sendAttempt;persistDraft(rid,pending);
         routeKey='';routePlan=null;refreshRouting();
       }
-      throw new Error((await r.json()).error||'发送失败');
+      throw new Error((await r.json()).error||tr('发送失败','Send failed'));
     }
     delete pending.sendAttempt;
     delete pending.targets;
@@ -957,7 +973,7 @@ async function send(){
     if(draft.quote===qm)draft.quote=null;
     persistDraft(rid,draft);
     if(rid===RID){restoreDraft();poll();setTimeout(()=>{if(rid===RID)feed.scrollTop=feed.scrollHeight},100)}
-  }catch(e){if(rid===RID){if(typeof uiAlert==='function')await uiAlert(e.message||'发送失败，草稿已保留',{title:'发送失败'});else alert(e.message||'发送失败，草稿已保留');}}
+  }catch(e){if(rid===RID){if(typeof uiAlert==='function')await uiAlert(e.message||tr('发送失败，草稿已保留','Send failed — your draft was kept'),{title:tr('发送失败','Send Failed')});else alert(e.message||tr('发送失败，草稿已保留','Send failed — your draft was kept'));}}
   finally{sendingRooms.delete(rid)}
 }
 document.getElementById('send').onclick=send;
@@ -1011,15 +1027,15 @@ setInterval(queueJump,1500);
 const tocEl=document.getElementById('toc'),tocList=document.getElementById('tocList'),tocQ=document.getElementById('tocQ');
 const narrow=()=>innerWidth<=700;
 function tocLine(m){
-  const t=(m.text||'').replace(/```[\s\S]*?(```|$)/g,' [代码] ').replace(/\s+/g,' ').trim();
+  const t=(m.text||'').replace(/```[\s\S]*?(```|$)/g,' '+tr('[代码]','[code]')+' ').replace(/\s+/g,' ').trim();
   const n=(m.attachments||[]).length;
-  return (t||'')+(n?(t?' ':'')+'📎'+n:'')||'（空）';
+  return (t||'')+(n?(t?' ':'')+'📎'+n:'')||tr('（空）','(empty)');
 }
 function curMine(){const mid=feedTop()+feed.clientHeight/3;return myMsgs().filter(e=>e.getBoundingClientRect().top<=mid).pop()}
 function drawToc(){
   const q=tocQ.value.trim().toLowerCase(),cur=curMine();
   const els=myMsgs();
-  document.getElementById('tocN').textContent=els.length+' 条';
+  document.getElementById('tocN').textContent=els.length+tr(' 条',' msg(s)');
   tocList.innerHTML='';
   let curLi=null;
   els.forEach((el,i)=>{
@@ -1033,7 +1049,7 @@ function drawToc(){
     li.onclick=()=>{goTo(el);if(narrow())closeToc();else{tocList.querySelectorAll('.cur').forEach(x=>x.classList.remove('cur'));li.classList.add('cur')}};
     tocList.appendChild(li);
   });
-  if(!tocList.children.length){const li=document.createElement('li');li.className='empty';li.textContent=q?'没搜到':'你还没发过言';tocList.appendChild(li)}
+  if(!tocList.children.length){const li=document.createElement('li');li.className='empty';li.textContent=q?tr('没搜到','No matches'):tr('你还没发过言','You haven’t sent any messages yet');tocList.appendChild(li)}
   if(curLi)curLi.scrollIntoView({block:'center'});
 }
 function placeToc(){
@@ -1061,7 +1077,7 @@ function ensureRoomSearchBar(){
   bar.id='roomSearchBar';
   bar.className='room-search-bar';
   bar.hidden=true;
-  bar.innerHTML='<input id="roomSearchInput" type="search" placeholder="搜索本会话全部消息…" aria-label="搜索本会话消息"><span id="roomSearchCount" class="room-search-count"></span><button type="button" id="roomSearchPrev" title="上一条 (Shift+Enter)">↑</button><button type="button" id="roomSearchNext" title="下一条 (Enter)">↓</button><button type="button" id="roomSearchClose" aria-label="关闭搜索">×</button>';
+  bar.innerHTML='<input id="roomSearchInput" type="search" placeholder="'+esc(tr('搜索本会话全部消息…','Search all messages in this session…'))+'" aria-label="'+esc(tr('搜索本会话消息','Search session messages'))+'"><span id="roomSearchCount" class="room-search-count"></span><button type="button" id="roomSearchPrev" title="'+esc(tr('上一条 (Shift+Enter)','Previous (Shift+Enter)'))+'">↑</button><button type="button" id="roomSearchNext" title="'+esc(tr('下一条 (Enter)','Next (Enter)'))+'">↓</button><button type="button" id="roomSearchClose" aria-label="'+esc(tr('关闭搜索','Close search'))+'">×</button>';
   feed?.parentNode?.insertBefore(bar,feed);
   const inp=bar.querySelector('#roomSearchInput');
   const cnt=bar.querySelector('#roomSearchCount');
@@ -1076,7 +1092,7 @@ function ensureRoomSearchBar(){
       const hay=((m.speaker||'')+' '+(m.text||'')).toLowerCase();
       if(hay.includes(q))roomSearchMatches.push(el);
     }
-    if(!roomSearchMatches.length){cnt.textContent='0 条';return}
+    if(!roomSearchMatches.length){cnt.textContent=tr('0 条','0 matches');return}
     roomSearchIdx=roomSearchMatches.length-1;
     cnt.textContent=(roomSearchIdx+1)+' / '+roomSearchMatches.length;
     if(jump)goTo(roomSearchMatches[roomSearchIdx]);
@@ -1133,7 +1149,7 @@ function syncScrollBottomPill(addedCount=0){
     return;
   }
   if(addedCount>0)unseenBelowCount+=addedCount;
-  pill.textContent=unseenBelowCount>0?('↓ 有 '+unseenBelowCount+' 条新消息'):'↓ 回到底部';
+  pill.textContent=unseenBelowCount>0?(tr('↓ 有 ','↓ ')+unseenBelowCount+tr(' 条新消息',' new message(s)')):tr('↓ 回到底部','↓ Back to bottom');
   pill.hidden=false;
 }
 feed?.addEventListener?.('scroll',()=>syncScrollBottomPill(0));

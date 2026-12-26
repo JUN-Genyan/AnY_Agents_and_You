@@ -26,6 +26,7 @@ from textual.widgets import Button, Checkbox, Input, Label, OptionList, RichLog,
 from textual.widgets.option_list import Option
 
 from . import cli_updater, terminal_commands, terminal_widgets
+from .i18n import tr
 from .cli import (
     CliError,
     approve_device,
@@ -446,6 +447,30 @@ class AnYTerminal(App):
             if self._transcript_items:
                 self._rebuild_transcript(restyle=True)
 
+    def refresh_locale(self) -> None:
+        if not self.is_running:
+            return
+        with suppress(Exception):
+            self.query_one("#home-search", HomeSearch).placeholder = tr("搜索项目或会话，输入 / 查看命令", "Search projects or sessions, or type / for commands")
+        with suppress(Exception):
+            self.query_one("#home-refresh", Button).label = tr("刷新 F5", "Refresh F5")
+            self.query_one("#home-new", Button).label = tr("新建会话 Ctrl+N", "New Session Ctrl+N")
+            self.query_one("#home-project", Button).label = tr("新建项目", "New Project")
+            self.query_one("#home-tools", Static).update(tr(
+                "/theme 外观    /settings 设置    /contact-add 联系人    /network 网络    /update 更新",
+                "/theme Theme    /settings Settings    /contact-add Contacts    /network Network    /update Update",
+            ))
+            self.query_one("#show-members", Button).label = tr("看板 Tab", "Board Tab")
+            self.query_one("#approval-allow", Button).label = tr("F7 批准", "F7 Approve")
+            self.query_one("#approval-deny", Button).label = tr("F8 拒绝", "F8 Reject")
+            self.query_one("#hide-members", Button).label = tr("关闭 Tab", "Close Tab")
+            self.query_one("#board-help", Static).update(tr("F5 设置    PgUp/PgDn 翻页", "F5 Configure    PgUp/PgDn Scroll"))
+        with suppress(Exception):
+            self.composer.refresh_locale()
+        with suppress(Exception):
+            self.refresh_account()
+        self._refresh_appearance_views()
+
     def apply_appearance(self, config: AppearanceConfig, *, persist: bool = True) -> None:
         self._applying_appearance = True
         try:
@@ -456,7 +481,7 @@ class AnYTerminal(App):
                 try:
                     save_appearance(config)
                 except OSError as exc:
-                    self.notify(f"外观已应用但无法写入配置 · {exc}", severity="warning", markup=False)
+                    self.notify(tr(f"外观已应用但无法写入配置 · {exc}", f"Appearance applied but could not be saved · {exc}"), severity="warning", markup=False)
             register_all_themes(self, config)
             self.update_classes(appearance_classes(config), update=False)
             if self.theme != config.preset:
@@ -490,16 +515,21 @@ class AnYTerminal(App):
                 with Horizontal(id="masthead"):
                     yield WelcomeMark(id="welcome")
                     yield Static(id="masthead-info", markup=False)
-                yield HomeSearch(select_on_focus=False, placeholder="搜索项目或会话，输入 / 查看命令", id="home-search")
+                yield HomeSearch(select_on_focus=False, placeholder=tr("搜索项目或会话，输入 / 查看命令", "Search projects or sessions, or type / for commands"), id="home-search")
                 with Horizontal(id="project-actions"):
-                    yield Label("项目与会话", id="projects-heading", classes="heading")
-                    yield Button("刷新 F5", id="home-refresh", compact=True, classes="link-button")
-                    yield Button("新建会话 Ctrl+N", id="home-new", compact=True, classes="link-button")
-                    yield Button("新建项目", id="home-project", compact=True, classes="link-button")
-                yield Static("/theme 外观    /settings 设置    /contact-add 联系人    /network 网络    /update 更新",
-                             id="home-tools")
+                    yield Label(tr("项目与会话", "Projects & Sessions"), id="projects-heading", classes="heading")
+                    yield Button(tr("刷新 F5", "Refresh F5"), id="home-refresh", compact=True, classes="link-button")
+                    yield Button(tr("新建会话 Ctrl+N", "New Session Ctrl+N"), id="home-new", compact=True, classes="link-button")
+                    yield Button(tr("新建项目", "New Project"), id="home-project", compact=True, classes="link-button")
+                yield Static(tr(
+                    "/theme 外观    /settings 设置    /contact-add 联系人    /network 网络    /update 更新",
+                    "/theme Theme    /settings Settings    /contact-add Contacts    /network Network    /update Update",
+                ), id="home-tools")
                 yield OptionList(id="rooms", compact=True)
-                yield Static("↑↓ 选择    Enter 打开    F5 刷新    / 命令    F4 账号    F6 主机    F1 帮助", id="home-help")
+                yield Static(tr(
+                    "↑↓ 选择    Enter 打开    F5 刷新    / 命令    F4 账号    F6 主机    F1 帮助",
+                    "↑↓ Select    Enter Open    F5 Refresh    / Commands    F4 Account    F6 Hosts    F1 Help",
+                ), id="home-help")
             with Vertical(id="chat"):
                 with Horizontal(id="chat-heading"):
                     yield Button("‹ F2", id="back-projects", compact=True, classes="link-button")
@@ -507,33 +537,33 @@ class AnYTerminal(App):
                     yield Static(id="meeting-mode", markup=False)
                 with Horizontal(id="roster-bar"):
                     with HorizontalScroll(id="roster-scroll"):
-                        yield Static("你", id="roster", markup=False)
-                    yield Button("看板 Tab", id="show-members", compact=True, classes="link-button")
+                        yield Static(tr("你", "You"), id="roster", markup=False)
+                    yield Button(tr("看板 Tab", "Board Tab"), id="show-members", compact=True, classes="link-button")
                 with Vertical(id="debate-bar"):
                     with Horizontal(id="debate-bar-head"):
                         yield Static("", id="debate-bar-summary", markup=False)
-                        yield Button("展开 ▾", id="debate-bar-toggle", compact=True, classes="link-button")
+                        yield Button(tr("展开 ▾", "Expand ▾"), id="debate-bar-toggle", compact=True, classes="link-button")
                     yield Static("", id="debate-bar-body", markup=False)
                 yield RichLog(id="transcript", wrap=True, auto_scroll=False, max_lines=4000, min_width=10)
                 yield Static(id="live-preview", markup=False)
                 with Horizontal(id="approval-bar"):
                     yield Static("", id="approval-text", markup=False)
-                    yield Button("F7 批准", id="approval-allow", compact=True, variant="primary")
-                    yield Button("F8 拒绝", id="approval-deny", compact=True, variant="error")
+                    yield Button(tr("F7 批准", "F7 Approve"), id="approval-allow", compact=True, variant="primary")
+                    yield Button(tr("F8 拒绝", "F8 Reject"), id="approval-deny", compact=True, variant="error")
                 yield Static(id="quote-bar", markup=False)
                 yield ReplyActivity(id="activity", markup=False)
                 yield Composer(self.complete_argument)
             with Vertical(id="details-pane"):
                 with Horizontal(id="details-heading"):
-                    yield Label("看板与成员", id="details-label", classes="heading")
-                    yield Button("关闭 Tab", id="hide-members", compact=True, classes="link-button")
+                    yield Label(tr("看板与成员", "Board & Members"), id="details-label", classes="heading")
+                    yield Button(tr("关闭 Tab", "Close Tab"), id="hide-members", compact=True, classes="link-button")
                 with VerticalScroll(id="board-scroll"):
                     yield Static(id="details", markup=False)
-                yield Static("F5 设置    PgUp/PgDn 翻页", id="board-help")
+                yield Static(tr("F5 设置    PgUp/PgDn 翻页", "F5 Configure    PgUp/PgDn Scroll"), id="board-help")
         with Horizontal(id="terminal-footer") as footer:
             footer.display = self.room is None
-            yield Static("正在连接 " + target_label(self.client) + "…", id="status", markup=False)
-            yield Button(ACCOUNT_LABELS["loading"] + " F4", id="terminal-account",
+            yield Static(tr("正在连接 " + target_label(self.client) + "…", "Connecting to " + target_label(self.client) + "…"), id="status", markup=False)
+            yield Button(account_label("loading") + " F4", id="terminal-account",
                          compact=True, classes="link-button")
 
     def on_mount(self):
@@ -613,7 +643,7 @@ class AnYTerminal(App):
     def show_result(self, heading, text):
         if self.room is not None or self.screen is not self.default_screen:
             self.pending_result = (heading, text)
-            self.notify("操作已完成，按 F2 回首页查看结果。")
+            self.notify(tr("操作已完成，按 F2 回首页查看结果。", "Done. Press F2 to view results on Home."))
             return
         self.push_screen(HomeResult(heading, text))
 
@@ -664,7 +694,10 @@ class AnYTerminal(App):
 
         def after_trust(ok):
             if ok:
-                self.notify(f"已完成对「{plain(label)}」的设备信任验证，正在加载会话…", markup=False)
+                self.notify(tr(
+                    f"已完成对「{plain(label)}」的设备信任验证，正在加载会话…",
+                    f'Verified trust for "{plain(label)}". Loading sessions…',
+                ), markup=False)
                 self._force_directory_refresh = True
             self.focus_main()
 
@@ -700,7 +733,7 @@ class AnYTerminal(App):
 
     @work(exclusive=True, group="manual-refresh")
     async def _manual_refresh_directory(self):
-        self.notify("正在刷新本机与同账号跨设备主机…", markup=False)
+        self.notify(tr("正在刷新本机与同账号跨设备主机…", "Refreshing local and cross-device hosts…"), markup=False)
         try:
             if not getattr(self.client, "base", ""):
                 dir_payload = await self.request("/api/workspace/directory?refresh=1")
@@ -717,15 +750,18 @@ class AnYTerminal(App):
                         }, force=True)
                     remotes = [h for h in self.workspace_hosts if not h.get("is_local")]
                     online = sum(1 for h in remotes if h.get("status") == "online")
-                    self.notify(f"已刷新 · 共 {len(remotes)} 台跨设备主机，{online} 台在线", markup=False)
+                    self.notify(tr(
+                        f"已刷新 · 共 {len(remotes)} 台跨设备主机，{online} 台在线",
+                        f"Refreshed · {len(remotes)} remote host(s), {online} online",
+                    ), markup=False)
                     return
             rooms_payload = await self.request("/api/rooms")
             if not self.is_running:
                 return
             self.render_rooms(rooms_payload, force=True)
-            self.notify("已刷新项目与会话列表", markup=False)
+            self.notify(tr("已刷新项目与会话列表", "Refreshed projects and sessions"), markup=False)
         except CliError as error:
-            self.notify(f"刷新失败：{plain(error)}", severity="warning", markup=False)
+            self.notify(tr(f"刷新失败：{plain(error)}", f"Refresh failed: {plain(error)}"), severity="warning", markup=False)
 
     async def on_unmount(self):
         self.workers.cancel_group(self, "refresh")
@@ -783,7 +819,7 @@ class AnYTerminal(App):
         wanted = CLI_VIAS if data["via"] == "cli" else ("acp",)
         via = next((mode for mode in candidate.get("options", []) if mode in wanted), None)
         if via is None:
-            raise CliError("未找到对应的本机程序或接入方式，请用 /scan 查看可用接入。")
+            raise CliError(tr("未找到对应的本机程序或接入方式，请用 /scan 查看可用接入。", "No matching local CLI or harness found. Run /scan to see available options."))
         return await self.request("/api/discovery/connect", {"id": pid, "via": via})
 
     def select_room(self, room, *, remote_host=None):
@@ -819,17 +855,20 @@ class AnYTerminal(App):
         self._sync_approval_bar()
         self._sync_quote_bar()
         if self.remote_host:
-            hlabel = plain(self.remote_host.get("label") or self.remote_host.get("host_id") or "远程主机")
+            hlabel = plain(self.remote_host.get("label") or self.remote_host.get("host_id") or tr("远程主机", "Remote host"))
             rm_meta: dict[str, Any] = next((item for item in (self.remote_host.get("rooms") or []) if item.get("id") == room), {})
             rtitle = plain(rm_meta.get("title") or room or "AnY")
-            mode_tag = "只读" if self.remote_host.get("sharing_mode") == "view_only" else "可发言"
+            mode_tag = tr("只读", "Read-only") if self.remote_host.get("sharing_mode") == "view_only" else tr("可发言", "Can post")
             self.query_one("#title", Static).update(Text.assemble((f"[{hlabel} · {mode_tag}] ", f"bold {MINT}"), (rtitle, f"bold {PAPER}")))
             self.query_one("#meeting-mode", Static).update(Text(f" {mode_tag} ", style=f"bold {INK} on {SILVER}"))
-            self.query_one("#roster", Static).update(f"远程主机：{hlabel}（Esc/F2 返回目录 · /more 加载更早消息）")
+            self.query_one("#roster", Static).update(tr(
+                f"远程主机：{hlabel}（Esc/F2 返回目录 · /more 加载更早消息）",
+                f"Remote host: {hlabel} (Esc/F2 Back · /more Load earlier)",
+            ))
         else:
             title = next((item["title"] for item in self.rooms if item["id"] == room), room)
             self.query_one("#title", Static).update(plain(title or "AnY"))
-            self.query_one("#roster", Static).update("你")
+            self.query_one("#roster", Static).update(tr("你", "You"))
         self.query_one(ReplyActivity).show([])
         self.query_one("#details", Static).update("")
         self.query_one("#board-scroll").scroll_home(animate=False)
@@ -879,7 +918,7 @@ class AnYTerminal(App):
                             if new_scope != self.account_scope:
                                 self.account_scope = new_scope
                                 if self.remote_host is not None:
-                                    self.notify("云账号状态已变化，已返回本机目录。", severity="warning")
+                                    self.notify(tr("云账号状态已变化，已返回本机目录。", "Cloud account changed; returned to local directory."), severity="warning")
                                     self.select_room(None)
                             self.workspace_hosts = list(dir_payload["hosts"])
                             local_host = next((h for h in self.workspace_hosts if h.get("is_local")), None)
@@ -926,7 +965,7 @@ class AnYTerminal(App):
                             if batch.get("room") and isinstance(batch["room"], dict):
                                 rtitle = plain(batch["room"].get("title") or room)
                                 hlabel = plain(batch.get("host_label") or rhost.get("label") or hid)
-                                mode_tag = "只读" if self.remote_host.get("sharing_mode") == "view_only" else "可发言"
+                                mode_tag = tr("只读", "Read-only") if self.remote_host.get("sharing_mode") == "view_only" else tr("可发言", "Can post")
                                 self.query_one("#title", Static).update(Text.assemble((f"[{hlabel} · {mode_tag}] ", f"bold {MINT}"), (rtitle, f"bold {PAPER}")))
                                 self.query_one("#meeting-mode", Static).update(Text(f" {mode_tag} ", style=f"bold {INK} on {SILVER}"))
                             self.render_messages({"messages": batch.get("messages") or [], "next": int(batch.get("next") or self.cursor), "recalled": [], "live": {}})
@@ -935,9 +974,9 @@ class AnYTerminal(App):
                         if not self.is_running:
                             break
                         if self._remote_view_gen == view_gen and self.room == room:
-                            self.status(f"远程主机异常：{rerr}")
+                            self.status(tr(f"远程主机异常：{rerr}", f"Remote host error: {rerr}"))
                             if not self._remote_warning_shown:
-                                self.notify(plain(rerr), title="远程主机连接异常", severity="warning", markup=False)
+                                self.notify(plain(rerr), title=tr("远程主机连接异常", "Remote host connection error"), severity="warning", markup=False)
                                 self._remote_warning_shown = True
                     await asyncio.sleep(1.0)
                     continue
@@ -963,15 +1002,15 @@ class AnYTerminal(App):
                             self.render_messages(batch)
                 self._connection_warning = False
                 if self.sending:
-                    self.status("正在处理命令…")
+                    self.status(tr("正在处理命令…", "Running command…"))
                 else:
-                    self.status(self.state.get("workdir") or ("正在加载会话…" if room else ""))
+                    self.status(self.state.get("workdir") or (tr("正在加载会话…", "Loading session…") if room else ""))
             except CliError as error:
                 if not self.is_running:
                     break
                 self.status(str(error))
                 if self.room is not None and not self._connection_warning:
-                    self.notify(plain(error), title="会话连接中断", severity="error", markup=False)
+                    self.notify(plain(error), title=tr("会话连接中断", "Session disconnected"), severity="error", markup=False)
                     self._connection_warning = True
                 lease_due = 0
                 if error.status == 404 and room is not None and room == self.room:

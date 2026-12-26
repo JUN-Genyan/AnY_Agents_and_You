@@ -46,6 +46,7 @@ WEBSITE_HTML_FILES = (
     "website/support.html",
     "website/capabilities.html",
     "website/pair-device.html",
+    "website/site-i18n.js",
 )
 
 PREFLIGHT_TESTS = (

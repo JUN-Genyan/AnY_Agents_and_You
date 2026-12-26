@@ -1,6 +1,8 @@
 """Room picker query language, independent of Textual."""
 from typing import Any
 
+from .i18n import tr
+
 
 def parse_room_filter_query(value: str) -> dict[str, Any]:
     """Parse TUI room filter string supporting keywords plus p:/@/a:/m:/s: tokens."""
@@ -57,7 +59,7 @@ def filter_tui_rooms(rooms, projects_map, value: str):
         participants = [str(p).casefold() for p in (item.get("participants") or ())]
         if parsed["agent"] and parsed["agent"] not in participants:
             continue
-        project_name = projects_map.get(item.get("project"), "独立会话")
+        project_name = projects_map.get(item.get("project"), tr("独立会话", "Standalone"))
         if parsed["project"]:
             if parsed["project"] in ("standalone", "独立", "独立会话"):
                 if item.get("project"):

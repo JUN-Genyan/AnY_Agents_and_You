@@ -1,4 +1,4 @@
-import { notifyAlert, root, t } from './theme-i18n.js';
+import { isEn, notifyAlert, root, t, tr } from './theme-i18n.js';
 import { SLASH_COMMANDS, agentDisplayName, applySlashSelection, blockedWorkTargets, buildMentionItems, buildModelChipState, buildSlashMenuModel, composerMention, getRoomAiIds, isDesktopManaged, parseComposerSlashCommand, parseMentionQuery, parseSlashQuery, resolveComposerTarget } from './harness-models.js';
 import { ensureRoomTools } from './inspector-tabs.js';
 import { openAppSettings } from './settings-center.js';
@@ -30,7 +30,7 @@ function syncComposerBar() {
     modeBtn.classList.toggle('work', work);
     modeBtn.textContent = work ? t('mode.work') : t('mode.discuss');
     const restricted = work ? (state.participants || []).filter(id=>state.ais?.[id]&&state.permissions?.[id]?.work===false) : [];
-    modeBtn.title = restricted.length ? '仅只读：' + restricted.map(id=>agentDisplayName(state,contacts,id)).join('、') : '切换讨论 / 干活模式';
+    modeBtn.title = restricted.length ? tr('仅只读：', 'Read-only: ') + restricted.map(id=>agentDisplayName(state,contacts,id)).join(tr('、', ', ')) : tr('切换讨论 / 干活模式', 'Switch Discuss / Work mode');
   }
   if (extBtn) {
     extBtn.disabled = !has;
@@ -44,11 +44,11 @@ function syncComposerBar() {
     const chip = buildModelChipState(taEl ? taEl.value : '', state, contacts);
     modelBtn.disabled = chip.disabled;
     if (chip.disabled) {
-      if (!has) modelBtn.title = '请先新建或打开一个会话';
-      else if (!getRoomAiIds(state).length) modelBtn.title = '当前会话暂无 AI 成员，请先在「成员与权限」中邀请 AI';
-      else modelBtn.title = '当前仅 @ 人类成员，无需切换 AI 模型';
+      if (!has) modelBtn.title = tr('请先新建或打开一个会话', 'Create or open a session first');
+      else if (!getRoomAiIds(state).length) modelBtn.title = tr('当前会话暂无 AI 成员，请先在「成员与权限」中邀请 AI', 'No AI members in this session yet — invite one in Members & Permissions');
+      else modelBtn.title = tr('当前仅 @ 人类成员，无需切换 AI 模型', 'Only human members are @mentioned — no AI model to switch');
     } else {
-      modelBtn.title = '查看或切换当前会话模型';
+      modelBtn.title = tr('查看或切换当前会话模型', 'View or switch session models');
     }
     modelBtn.classList.toggle('readonly', chip.readonly);
     modelBtn.classList.toggle('pending', chip.pending);
@@ -59,9 +59,9 @@ function syncComposerBar() {
       if (!has || !chip.target.aiIds.length) {
         targetHint.innerHTML = '';
       } else if (blocked.length) {
-        const bNames = blocked.map(id => agentDisplayName(state, contacts, id)).join('、');
-        targetHint.innerHTML = '<button type="button" data-composer-perms style="border:0;background:none;padding:0;color:var(--work);font:inherit;cursor:pointer" title="点击打开成员与权限设置">'
-          + esc(bNames) + ' 仅只读（点此开启允许干活）</button>';
+        const bNames = blocked.map(id => agentDisplayName(state, contacts, id)).join(tr('、', ', '));
+        targetHint.innerHTML = '<button type="button" data-composer-perms style="border:0;background:none;padding:0;color:var(--work);font:inherit;cursor:pointer" title="' + esc(tr('点击打开成员与权限设置', 'Open Members & Permissions')) + '">'
+          + esc(bNames) + tr(' 仅只读（点此开启允许干活）', ' read-only (click to allow work)') + '</button>';
       } else if (chip.target.explicit && !state.reply_policy) {
         const names = (chip.target.mode === 'single' ? [chip.target.aiId] : chip.target.aiIds)
           .map(id => '@' + agentDisplayName(state, contacts, id));
@@ -111,19 +111,19 @@ function renderComposerModelPopover() {
     const statusText = busy ? t('composer.busy') : (mo.apply_status === 'pending' ? t('composer.pending') : ((mo.label && mo.label !== '未获取模型索引') ? mo.label : ''));
     const modelOptions = models.length
       ? models.map(v => '<option value="' + esc(v) + '"' + (v === curModel ? ' selected' : '') + '>' + esc(modelOptionLabel(mo, v)) + '</option>').join('')
-      : '<option value="" disabled selected>未获取到模型索引（点刷新）</option>';
+      : '<option value="" disabled selected>' + tr('未获取到模型索引（点刷新）', 'Catalog unavailable (click Refresh)') + '</option>';
     const effortOptions = efforts.length
       ? '<label class="pop-agent-field"><span>' + esc(t('composer.effortField')) + '</span><select data-pop-effort="' + esc(id) + '"' + (busy ? ' disabled' : '') + '>'
-        + efforts.map(e => '<option value="' + esc(e) + '"' + (e === curEffort ? ' selected' : '') + '>' + esc((EFFORT_LABELS[e] || e)) + '</option>').join('') + '</select></label>'
+        + efforts.map(e => '<option value="' + esc(e) + '"' + (e === curEffort ? ' selected' : '') + '>' + esc(typeof effortLabel === 'function' ? effortLabel(e) : (EFFORT_LABELS[e] || e)) + '</option>').join('') + '</select></label>'
       : '';
     return '<div class="pop-agent-row" data-pop-ai="' + esc(id) + '">'
       + '<div class="pop-agent-top"><b>' + esc(name) + '</b><span class="pop-agent-status">' + esc(statusText) + '</span></div>'
       + '<div class="pop-agent-controls"><label class="pop-agent-field"><span>' + esc(t('composer.modelField')) + '</span><select data-pop-model="' + esc(id) + '"' + (busy ? ' disabled' : '') + '>' + modelOptions + '</select></label>' + effortOptions + '</div>'
-      + '<div class="pop-agent-foot"><button type="button" data-pop-refresh="' + esc(id) + '"' + (busy ? ' disabled' : '') + '>刷新索引</button><button type="button" data-pop-open="' + esc(id) + '">' + esc(t('composer.openFull')) + '</button>'
+      + '<div class="pop-agent-foot"><button type="button" data-pop-refresh="' + esc(id) + '"' + (busy ? ' disabled' : '') + '>' + tr('刷新索引', 'Refresh') + '</button><button type="button" data-pop-open="' + esc(id) + '">' + esc(t('composer.openFull')) + '</button>'
       + '<button type="button" class="pri" data-pop-save="' + esc(id) + '"' + (busy ? ' disabled' : '') + '>' + esc(t('composer.save')) + '</button></div></div>';
   }).join('');
 
-  pop.innerHTML = '<div class="composer-popover-head"><strong>' + esc(t('composer.model')) + '</strong><button type="button" id="popCloseBtn" aria-label="关闭">&times;</button></div>' + rows;
+  pop.innerHTML = '<div class="composer-popover-head"><strong>' + esc(t('composer.model')) + '</strong><button type="button" id="popCloseBtn" aria-label="' + esc(tr('关闭', 'Close')) + '">&times;</button></div>' + rows;
   pop.hidden = false;
   if (btn) btn.setAttribute('aria-expanded', 'true');
   const closeBtn = document.getElementById('popCloseBtn');
@@ -154,9 +154,9 @@ function openSlashSkillsModal(preferredAi) {
   const activeAi = (preferredAi && configurable.includes(preferredAi)) ? preferredAi : (configurable[0] || '');
   const canBack = typeof hasModalBack === 'function' && hasModalBack();
   let html = '<div id="slashSkillsModal">'
-    + (canBack ? '<div class="connection-heading"><button type="button" class="modal-back" id="skillsBackBtn">← 返回</button><h3>技能与工具配置（当前会话）</h3><button type="button" id="skillsHeaderClose" aria-label="关闭">×</button></div>' : '<h3>技能与工具配置（当前会话）</h3>');
+    + (canBack ? '<div class="connection-heading"><button type="button" class="modal-back" id="skillsBackBtn">' + tr('← 返回', '← Back') + '</button><h3>' + tr('技能与工具配置（当前会话）', 'Skills & Tools (Current Session)') + '</h3><button type="button" id="skillsHeaderClose" aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div>' : '<h3>' + tr('技能与工具配置（当前会话）', 'Skills & Tools (Current Session)') + '</h3>');
   if (preferredAi && isDesktopManaged(S, preferredAi)) {
-    html += '<p class="hint">' + esc(agentDisplayName(S, CONTACTS, preferredAi)) + ' 为桌面端接入，技能与扩展由原软件管理，请在原软件中使用。</p>';
+    html += '<p class="hint">' + esc(agentDisplayName(S, CONTACTS, preferredAi)) + tr(' 为桌面端接入，技能与扩展由原软件管理，请在原软件中使用。', ' is connected via desktop app. Manage its skills and extensions in the host app.') + '</p>';
   }
   if (configurable.length > 1) {
     html += '<div class="ext-subtabs" role="tablist" style="margin-bottom:10px">'
@@ -164,11 +164,11 @@ function openSlashSkillsModal(preferredAi) {
       + '</div>';
   }
   if (activeAi) {
-    html += '<div id="toolsBox"><div class="hint">读取中…</div></div>';
+    html += '<div id="toolsBox"><div class="hint">' + tr('读取中…', 'Loading…') + '</div></div>';
   } else {
-    html += '<p class="hint">' + (desktopIds.length ? '当前会话的成员均为桌面端管理，请在原软件中管理技能与工具。' : '当前会话没有可配置的 Agent 成员。') + '</p>';
+    html += '<p class="hint">' + (desktopIds.length ? tr('当前会话的成员均为桌面端管理，请在原软件中管理技能与工具。', 'All members in this session are managed by their desktop apps. Manage skills and tools in each host app.') : tr('当前会话没有可配置的 Agent 成员。', 'No configurable agent members in this session.')) + '</p>';
   }
-  html += '<div class="btns" style="margin-top:14px"><button type="button" id="skillsOpenExt">全局扩展与导入</button><button type="button" id="skillsCloseBtn">关闭</button></div></div>';
+  html += '<div class="btns" style="margin-top:14px"><button type="button" id="skillsOpenExt">' + tr('全局扩展与导入', 'Global Extensions & Import') + '</button><button type="button" id="skillsCloseBtn">' + tr('关闭', 'Close') + '</button></div></div>';
   showModal(html);
   const backBtn = canBack && document.getElementById('skillsBackBtn');
   if (backBtn) backBtn.onclick = () => popModalBack();
@@ -198,25 +198,25 @@ async function executeSlashCompact(targetIds, explicitTarget) {
       const name = agentDisplayName(S, CONTACTS, id);
       const x = (S.ais && S.ais[id]) || {};
       if (isDesktopManaged(S, id)) {
-        await notifyAlert(name + ' 当前不由 CLI 执行，请在当前执行端压缩。', { title: '无法压缩' });
+        await notifyAlert(name + tr(' 当前不由 CLI 执行，请在当前执行端压缩。', ' is not running via CLI. Compact it in its current endpoint.'), { title: tr('无法压缩', 'Cannot Compact') });
         return false;
       }
       if (x.handed_off) {
-        await notifyAlert(name + ' 在终端里，收回来再压。', { title: '无法压缩' });
+        await notifyAlert(name + tr(' 在终端里，收回来再压。', ' is handed off to terminal. Return it first to compact.'), { title: tr('无法压缩', 'Cannot Compact') });
         return false;
       }
       if (x.compacting) {
-        await notifyAlert(name + ' 正在压缩中。', { title: '正在压缩' });
+        await notifyAlert(name + tr(' 正在压缩中。', ' is already compacting.'), { title: tr('正在压缩', 'Compacting') });
         return false;
       }
       if (x.can_compact === false) {
-        await notifyAlert(name + ' 还没建会话，或暂无可压缩的新记录。', { title: '暂无可压缩内容' });
+        await notifyAlert(name + tr(' 还没建会话，或暂无可压缩的新记录。', ' has no session yet or no new turns to compact.'), { title: tr('暂无可压缩内容', 'Nothing to Compact') });
         return false;
       }
     }
     for (const id of ids) {
       const [ok, j] = await post(api('compact'), { ai: id });
-      if (!ok) { await notifyAlert((j && j.error) || '压缩失败', { title: '压缩失败' }); return false; }
+      if (!ok) { await notifyAlert((j && j.error) || tr('压缩失败', 'Compact failed'), { title: tr('压缩失败', 'Compact Failed') }); return false; }
     }
   } else {
     const compressible = ids.filter(id => {
@@ -224,16 +224,16 @@ async function executeSlashCompact(targetIds, explicitTarget) {
       return !isDesktopManaged(S, id) && !x.handed_off && !x.compacting && x.can_compact !== false;
     });
     if (!compressible.length) {
-      await notifyAlert('当前没有可压缩的成员（可能尚未建立会话、无可压缩新记录或由桌面端管理）。', { title: '无法压缩' });
+      await notifyAlert(tr('当前没有可压缩的成员（可能尚未建立会话、无可压缩新记录或由桌面端管理）。', 'No members can be compacted right now (no active session, no new turns, or desktop-managed).'), { title: tr('无法压缩', 'Cannot Compact') });
       return false;
     }
     if (compressible.length === aiIds.length) {
       const [ok, j] = await post(api('compact'), {});
-      if (!ok) { await notifyAlert((j && j.error) || '压缩失败', { title: '压缩失败' }); return false; }
+      if (!ok) { await notifyAlert((j && j.error) || tr('压缩失败', 'Compact failed'), { title: tr('压缩失败', 'Compact Failed') }); return false; }
     } else {
       for (const id of compressible) {
         const [ok, j] = await post(api('compact'), { ai: id });
-        if (!ok) { await notifyAlert((j && j.error) || '压缩失败', { title: '压缩失败' }); return false; }
+        if (!ok) { await notifyAlert((j && j.error) || tr('压缩失败', 'Compact failed'), { title: tr('压缩失败', 'Compact Failed') }); return false; }
       }
     }
   }
@@ -244,15 +244,18 @@ async function executeSlashCompact(targetIds, explicitTarget) {
 
 function showSlashHelpModal() {
   if (typeof showModal !== 'function') return;
-  const rows = SLASH_COMMANDS.map(cmd =>
-    '<tr><td><code>/' + esc(cmd.name) + (cmd.argsHint ? ' ' + esc(cmd.argsHint) : '') + '</code></td><td>' + esc(cmd.desc) + '</td></tr>'
-  ).join('');
+  const en = isEn();
+  const rows = SLASH_COMMANDS.map(cmd => {
+    const hint = en ? (cmd.argsHintEn ?? cmd.argsHint) : cmd.argsHint;
+    const desc = en ? (cmd.descEn || cmd.desc) : cmd.desc;
+    return '<tr><td><code>/' + esc(cmd.name) + (hint ? ' ' + esc(hint) : '') + '</code></td><td>' + esc(desc) + '</td></tr>';
+  }).join('');
   showModal(
     '<div id="slashHelpModal">'
-    + '<div class="connection-heading"><h3>全部内置命令</h3><button type="button" id="slashHelpClose" aria-label="关闭">×</button></div>'
+    + '<div class="connection-heading"><h3>' + tr('全部内置命令', 'All Built-in Commands') + '</h3><button type="button" id="slashHelpClose" aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div>'
     + '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">'
-    + '<p class="hint" style="margin:0;flex:1 1 260px">在输入框输入 <code>/</code> 可同时检索内置命令与各 Agent 技能；发送以斜杠开头的普通文字可用 <code>//</code> 开头。</p>'
-    + '<button type="button" class="pri" id="slashHelpOpenGuide">使用教学与动态演示</button>'
+    + '<p class="hint" style="margin:0;flex:1 1 260px">' + tr('在输入框输入 <code>/</code> 可同时检索内置命令与各 Agent 技能；发送以斜杠开头的普通文字可用 <code>//</code> 开头。', 'Type <code>/</code> in the composer to search built-in commands and agent skills; start with <code>//</code> to send plain text beginning with a slash.') + '</p>'
+    + '<button type="button" class="pri" id="slashHelpOpenGuide">' + tr('使用教学与动态演示', 'Interactive Guide & Demos') + '</button>'
     + '</div>'
     + '<div style="max-height:55vh;overflow:auto"><table class="slash-help-table"><tbody>' + rows + '</tbody></table></div>'
     + '</div>'
@@ -276,7 +279,7 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
       const arg = String(argText || '').trim().toLowerCase();
       if (!arg) return await toggleMode();
       const want = (arg === 'work' || arg === '干活') ? 'work' : ((arg === 'discuss' || arg === '讨论') ? 'discuss' : '');
-      if (!want) { await notifyAlert('用法：/mode discuss 或 /mode work', { title: '命令用法' }); return false; }
+      if (!want) { await notifyAlert(tr('用法：/mode discuss 或 /mode work', 'Usage: /mode discuss or /mode work'), { title: tr('命令用法', 'Command Usage') }); return false; }
       return await toggleMode(want);
     }
     case 'model':
@@ -299,7 +302,7 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
     }
     case 'debate-resume': {
       if (typeof canResumeDebate !== 'function' || !canResumeDebate()) {
-        await notifyAlert('当前没有可从断点恢复的论道。', { title: '无法恢复论道' });
+        await notifyAlert(tr('当前没有可从断点恢复的论道。', 'No interrupted debate available to resume.'), { title: tr('无法恢复论道', 'Cannot Resume Debate') });
         return false;
       }
       openDebateResume();
@@ -307,7 +310,7 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
     }
     case 'debate-continue': {
       if (typeof canContinueDebate !== 'function' || !canContinueDebate()) {
-        await notifyAlert('当前没有可继续的论道。', { title: '无法继续论道' });
+        await notifyAlert(tr('当前没有可继续的论道。', 'No finished debate available to continue.'), { title: tr('无法继续论道', 'Cannot Continue Debate') });
         return false;
       }
       openDebateContinue();
@@ -318,7 +321,7 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
     }
     case 'debate-finish': {
       const [ok, j] = await post(api('debate/finish'), {});
-      if (!ok) { await notifyAlert((j && j.error) || '当前没有可结束的论道', { title: '操作失败' }); return false; }
+      if (!ok) { await notifyAlert((j && j.error) || tr('当前没有可结束的论道', 'No active debate to finish'), { title: tr('操作失败', 'Action Failed') }); return false; }
       if (S && j && j.debate) S.debate = j.debate;
       if (typeof drawDebate === 'function') drawDebate();
       if (typeof poll === 'function') poll();
@@ -354,9 +357,9 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
         const candidates = Object.keys(S.ais).filter(id => command === 'return' ? S.ais[id].handed_off : !S.ais[id].handed_off);
         if (candidates.length === 1) ai = candidates[0];
       }
-      if (!ai) { await notifyAlert('请指定要操作的 @成员，例如：/' + command + ' claude', { title: '缺少成员' }); return false; }
+      if (!ai) { await notifyAlert(tr('请指定要操作的 @成员，例如：/', 'Specify a target @member, e.g. /') + command + ' claude', { title: tr('缺少成员', 'Member Required') }); return false; }
       const [ok, j] = await post(api('handoff'), { ai, on: command === 'handoff' });
-      if (!ok) { await notifyAlert((j && j.error) || '操作失败', { title: '操作失败' }); return false; }
+      if (!ok) { await notifyAlert((j && j.error) || tr('操作失败', 'Action failed'), { title: tr('操作失败', 'Action Failed') }); return false; }
       await loadState();
       if (typeof poll === 'function') poll();
       if (command === 'handoff' && typeof openAi === 'function') openAi(ai);
@@ -365,7 +368,7 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
     case 'announce':
       if (argText) {
         const [ok, j] = await post(api('announcement'), { text: argText });
-        if (!ok) { await notifyAlert((j && j.error) || '公告保存失败', { title: '保存失败' }); return false; }
+        if (!ok) { await notifyAlert((j && j.error) || tr('公告保存失败', 'Failed to save goal'), { title: tr('保存失败', 'Save Failed') }); return false; }
         await loadState();
         if (typeof poll === 'function') poll();
       } else {
@@ -383,7 +386,7 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
       return true;
     case 'done': {
       const m = String(argText || '').match(/\d+/);
-      if (!m) { await notifyAlert('用法：/done #待办编号', { title: '命令用法' }); return false; }
+      if (!m) { await notifyAlert(tr('用法：/done #待办编号', 'Usage: /done #<id>'), { title: tr('命令用法', 'Command Usage') }); return false; }
       if (typeof boardPost === 'function') await boardPost({ op: 'done', id: Number(m[0]) });
       return true;
     }
@@ -391,7 +394,7 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
       const steps = ((S && S.steps) || []).filter(st => !st.undone);
       if (!steps.length) {
         if (typeof setMeetingSide === 'function') setMeetingSide(true);
-        await notifyAlert('当前会话暂无可撤回的文件修改步骤。', { title: '暂无可撤回步骤' });
+        await notifyAlert(tr('当前会话暂无可撤回的文件修改步骤。', 'No file-edit steps to undo in this session.'), { title: tr('暂无可撤回步骤', 'Nothing to Undo') });
         return false;
       }
       if (typeof undoStep === 'function') await undoStep(steps[steps.length - 1].seq);
@@ -411,7 +414,7 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
     case 'rename':
       if (argText) {
         const [ok, j] = await post(api('rename'), { title: argText });
-        if (!ok) { await notifyAlert((j && j.error) || '重命名失败', { title: '重命名失败' }); return false; }
+        if (!ok) { await notifyAlert((j && j.error) || tr('重命名失败', 'Rename failed'), { title: tr('重命名失败', 'Rename Failed') }); return false; }
         await loadState();
         if (typeof pollRooms === 'function') await pollRooms();
       } else if (typeof openRename === 'function' && S) {
@@ -440,7 +443,7 @@ async function handleComposerSlashCommand(text) {
   const parsed = parseComposerSlashCommand(text, S);
   if (!parsed) return { handled: false };
   if (parsed.error) {
-    await notifyAlert(parsed.error, { title: '命令提示' });
+    await notifyAlert(parsed.error, { title: tr('命令提示', 'Command Notice') });
     return { handled: true, clear: false };
   }
   const ok = await executeSlashCommand(parsed.command, parsed.targetIds, parsed.explicitTarget, parsed.argText);
@@ -488,7 +491,7 @@ function updateSlashMenu() {
     if (!items.length) return closeSlashMenu();
     slashActiveIndex = Math.min(slashActiveIndex, items.length - 1);
     slashState = { items, mention, isMention: true };
-    menu.innerHTML = '<div class="slash-section-head"><span>@ 提及成员</span><span class="slash-section-meta">' + items.length + ' 位</span></div>'
+    menu.innerHTML = '<div class="slash-section-head"><span>' + tr('@ 提及成员', '@ Mention Member') + '</span><span class="slash-section-meta">' + items.length + tr(' 位', '') + '</span></div>'
       + items.map((item, idx) => '<button type="button" class="slash-item' + (idx === slashActiveIndex ? ' active' : '') + '" role="option" aria-selected="' + String(idx === slashActiveIndex) + '" data-slash-idx="' + idx + '"><span class="slash-name">@' + esc(item.id) + '</span><span class="slash-desc">' + esc(item.label) + ' · ' + esc(item.role) + ' · ' + esc(item.status) + '</span></button>').join('');
     menu.hidden = false;
     return;
@@ -521,14 +524,14 @@ function drawSlashMenu(menu, value, cursor, roomId, needIds, loading) {
   } else {
     let cursorIdx = 0;
     if (model.commandItems.length) {
-      html += '<div class="slash-section-head"><span>内置命令 · Harness 与会话</span><span class="slash-section-meta">' + model.commandItems.length + ' 项</span></div>';
+      html += '<div class="slash-section-head"><span>' + tr('内置命令 · Harness 与会话', 'Built-in Commands · Harness & Session') + '</span><span class="slash-section-meta">' + model.commandItems.length + tr(' 项', '') + '</span></div>';
       html += model.commandItems.map(item => renderSlashItem(item, cursorIdx++, false)).join('');
     }
     if (model.skillItems.length) {
       const ownerMeta = model.singleSkillOwnerLabel
-        ? esc(model.singleSkillOwnerLabel) + ' · ' + model.skillItems.length + ' 项'
-        : '多成员 · ' + model.skillItems.length + ' 项';
-      html += '<div class="slash-section-head"><span>Agent 技能</span><span class="slash-section-meta">' + ownerMeta + '</span></div>';
+        ? esc(model.singleSkillOwnerLabel) + ' · ' + model.skillItems.length + tr(' 项', '')
+        : tr('多成员 · ', 'Multiple · ') + model.skillItems.length + tr(' 项', '');
+      html += '<div class="slash-section-head"><span>' + tr('Agent 技能', 'Agent Skills') + '</span><span class="slash-section-meta">' + ownerMeta + '</span></div>';
       html += model.skillItems.map(item => renderSlashItem(item, cursorIdx++, model.showPerSkillOwnerTags)).join('');
     }
   }

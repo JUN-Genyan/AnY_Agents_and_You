@@ -1,4 +1,4 @@
-import { SIDE_TAB_KEY, getLangPref, notifyAlert, notifyConfirm, resolveLang, safeStorageGet, safeStorageSet, t } from './theme-i18n.js';
+import { SIDE_TAB_KEY, getLangPref, notifyAlert, notifyConfirm, resolveLang, safeStorageGet, safeStorageSet, t, tr } from './theme-i18n.js';
 import { HR_RING_C, HR_RING_R, agentDisplayName, buildHeaderRosterPillModel, buildOnboardingState, buildVerificationTrackerState, getRoomAiIds, isDesktopManaged } from './harness-models.js';
 import { toolsCache, toolsRequests } from './composer-bar.js';
 import { openAppSettings } from './settings-center.js';
@@ -139,7 +139,7 @@ function renderOnboarding(container) {
         if (!ok) {
           verifyTracker = null;
           actionBtn.disabled = false;
-          await notifyAlert(data.error || '发送失败，请重试。', { title: '发送失败' });
+          await notifyAlert(data.error || tr('发送失败，请重试。', 'Send failed. Please retry.'), { title: tr('发送失败', 'Send Failed') });
         } else {
           if (card.isConnected) hideModal();
           poll();
@@ -252,19 +252,20 @@ function drawChangesPane() {
   const rows = (S?.steps || []).slice().reverse();
   if (inspectedStep?.archived && !rows.some(row => row.seq === inspectedStep.seq)) rows.push(inspectedStep.archived);
   const step = rows.find(row => row.seq === inspectedStep?.seq) || rows[0];
-  const signature = JSON.stringify([room, rows, step?.seq, S?.steps_undone]);
+  const lang = resolveLang(getLangPref());
+  const signature = JSON.stringify([lang, room, rows, step?.seq, S?.steps_undone]);
   if (signature === changesPaneSignature) return;
   changesPaneSignature = signature;
   if (!step) {
-    pane.innerHTML = '<p class="hint">这场会话还没有记录到文件改动。</p>';
+    pane.innerHTML = '<p class="hint">' + tr('这场会话还没有记录到文件改动。', 'No file changes recorded in this session yet.') + '</p>';
     return;
   }
   const undone = (S?.steps_undone || []).includes(step.seq);
-  pane.innerHTML = '<label class="change-step-label">改动步骤<select data-change-step>' + rows.map(row =>
-    '<option value="' + esc(String(row.seq)) + '"' + (row.seq === step.seq ? ' selected' : '') + '>第 ' + esc(String(row.seq)) + ' 步 · ' + esc(row.ai) + ' · ' + esc(row.time || '') + '</option>').join('')
+  pane.innerHTML = '<label class="change-step-label">' + tr('改动步骤', 'Edit Step') + '<select data-change-step>' + rows.map(row =>
+    '<option value="' + esc(String(row.seq)) + '"' + (row.seq === step.seq ? ' selected' : '') + '>' + tr('第 ', 'Step ') + esc(String(row.seq)) + tr(' 步 · ', ' · ') + esc(row.ai) + ' · ' + esc(row.time || '') + '</option>').join('')
     + '</select></label><div class="change-files">' + step.files.map(file => '<button type="button" data-change-file="' + esc(file.path) + '" aria-pressed="false"><span>' + esc(file.st) + '</span>' + esc(file.path) + '</button>').join('')
-    + '</div><div class="change-diff" aria-live="polite">选择文件查看差异。</div>'
-    + (undone ? '<p class="hint">这一步已撤回。</p>' : '<button type="button" data-change-undo>预览撤回这一步</button>');
+    + '</div><div class="change-diff" aria-live="polite">' + tr('选择文件查看差异。', 'Select a file to inspect its diff.') + '</div>'
+    + (undone ? '<p class="hint">' + tr('这一步已撤回。', 'This step has been undone.') + '</p>' : '<button type="button" data-change-undo>' + tr('预览撤回这一步', 'Preview Undo Step') + '</button>');
   pane.querySelector('[data-change-step]').onchange = event => openStepChanges(Number(event.target.value));
   const undo = pane.querySelector('[data-change-undo]');
   if (undo) undo.onclick = () => undoStep(step.seq);
@@ -275,11 +276,11 @@ function drawChangesPane() {
       const request = {};
       diffRequest = request;
       pane.querySelectorAll('[data-change-file]').forEach(file => file.setAttribute('aria-pressed', String(file === button)));
-      output.textContent = '正在读取差异…';
+      output.textContent = tr('正在读取差异…', 'Loading diff…');
       const [ok, data] = await post(api('step/diff'), {step:step.seq, path:button.dataset.changeFile});
       if (room !== S?.meeting || diffRequest !== request || !output.isConnected) return;
       if (!ok || !data.diff) {
-        output.textContent = data.reason || data.error || '这份文件没有可显示的差异。';
+        output.textContent = data.reason || data.error || tr('这份文件没有可显示的差异。', 'No diff available for this file.');
         return;
       }
       const rawLines = data.diff.split('\n');
@@ -301,10 +302,10 @@ function drawChangesPane() {
       }
       const bar = document.createElement('div');
       bar.className = 'diff-stats';
-      bar.innerHTML = '<span><b class="diff-add-n">+' + addCount + '</b> <b class="diff-del-n">-' + delCount + '</b></span><button type="button" class="diff-expand-btn">放大查看</button>';
+      bar.innerHTML = '<span><b class="diff-add-n">+' + addCount + '</b> <b class="diff-del-n">-' + delCount + '</b></span><button type="button" class="diff-expand-btn">' + tr('放大查看', 'Expand') + '</button>';
       bar.querySelector('.diff-expand-btn').onclick = () => {
         if (typeof showModal === 'function') {
-          showModal('<h3>' + esc(button.dataset.changeFile) + '（+' + addCount + ' -' + delCount + '）</h3><div class="change-diff change-diff-modal"></div><div class="btns"><button type="button" id="diffModalClose">关闭</button></div>');
+          showModal('<h3>' + esc(button.dataset.changeFile) + tr('（+', ' (+') + addCount + ' -' + delCount + tr('）', ')') + '</h3><div class="change-diff change-diff-modal"></div><div class="btns"><button type="button" id="diffModalClose">' + tr('关闭', 'Close') + '</button></div>');
           const mount = document.querySelector('.change-diff-modal');
           if (mount) mount.appendChild(pre.cloneNode(true));
           const closeBtn = document.getElementById('diffModalClose');
@@ -324,7 +325,7 @@ async function openStepChanges(seq) {
   if (!(S.steps || []).some(row => row.seq === seq)) {
     const [ok, data] = await post(api('step/info'), {step:seq});
     if (room !== S?.meeting || inspectedStep !== request) return;
-    if (!ok) return await notifyAlert('这一步的改动记录已不可用。', { title: '记录不可用' });
+    if (!ok) return await notifyAlert(tr('这一步的改动记录已不可用。', 'The edit record for this step is no longer available.'), { title: tr('记录不可用', 'Record Unavailable') });
     request.archived = data.step;
   }
   openInspectorTab('changes');
@@ -335,7 +336,7 @@ function attachRoomFeedback(message, element) {
     const inspect = document.createElement('button');
     inspect.type = 'button';
     inspect.className = 'inspect-step';
-    inspect.textContent = '查看改动';
+    inspect.textContent = tr('查看改动', 'View Changes');
     inspect.onclick = () => openStepChanges(message.step);
     element.appendChild(inspect);
   }
@@ -364,9 +365,9 @@ function updateApprovalCountdowns() {
     if (!note || !deadline) return;
     const secs = Math.max(0, Math.ceil((deadline - now) / 1000));
     if (secs > 0) {
-      note.textContent = '这次操作需要你确认（剩余 ' + secs + ' 秒，超时将自动拒绝）。';
+      note.textContent = tr('这次操作需要你确认（剩余 ', 'Approval required (') + secs + tr(' 秒，超时将自动拒绝）。', 's left; auto-denies on timeout).');
     } else {
-      note.textContent = '确认已超时，正在刷新状态…';
+      note.textContent = tr('确认已超时，正在刷新状态…', 'Approval timed out — refreshing…');
       delete card.dataset.approvalDeadline;
       expired = true;
     }
@@ -401,7 +402,8 @@ function syncRoomFeedback() {
     } else {
       delete card.dataset.approvalDeadline;
     }
-    const signature = JSON.stringify([active, S.mode, S.running, S.queued, S.steps_undone, (S.claims || []).map(claim => claim.key)]);
+    const lang = resolveLang(getLangPref());
+    const signature = JSON.stringify([lang, active, S.mode, S.running, S.queued, S.steps_undone, (S.claims || []).map(claim => claim.key)]);
     if (card.dataset.state === signature) return;
     card.dataset.state = signature;
     card.closest('.msg').classList.toggle('awaiting-confirmation', Boolean(approval && active));
@@ -418,7 +420,7 @@ function syncRoomFeedback() {
       button.textContent = label;
       button.onclick = async () => {
         if (submitting) return;
-        if (confirmText && !await notifyConfirm(confirmText, { title: '请确认', confirmText: '继续', cancelText: '取消' })) return;
+        if (confirmText && !await notifyConfirm(confirmText, { title: tr('请确认', 'Confirm'), confirmText: tr('继续', 'Continue'), cancelText: tr('取消', 'Cancel') })) return;
         submitting = true;
         actions.querySelectorAll('button').forEach(action => { action.disabled = true; });
         error.hidden = true;
@@ -426,13 +428,13 @@ function syncRoomFeedback() {
         if (room !== S?.meeting || !card.isConnected) return;
         if (!ok) {
           submitting = false;
-          error.textContent = data.error || '操作失败，请重试。';
+          error.textContent = data.error || tr('操作失败，请重试。', 'Action failed. Please retry.');
           error.hidden = false;
           actions.querySelectorAll('button').forEach(action => { action.disabled = false; });
         } else {
           delete card.dataset.approvalDeadline;
           actions.replaceChildren();
-          note.textContent = approval ? '确认已提交。' : '已安排重试。';
+          note.textContent = approval ? tr('确认已提交。', 'Decision submitted.') : tr('已安排重试。', 'Retry queued.');
           poll();
         }
       };
@@ -443,31 +445,31 @@ function syncRoomFeedback() {
         const dl = Number(card.dataset.approvalDeadline || 0);
         const secs = dl ? Math.max(0, Math.ceil((dl - Date.now()) / 1000)) : 0;
         note.textContent = secs > 0
-          ? '这次操作需要你确认（剩余 ' + secs + ' 秒，超时将自动拒绝）。'
-          : '这次操作需要你确认。';
-        addAction('仅允许这次', 'turn/approval', {id:approval.id, decision:'allow'});
-        addAction('拒绝', 'turn/approval', {id:approval.id, decision:'deny'});
+          ? tr('这次操作需要你确认（剩余 ', 'Approval required (') + secs + tr(' 秒，超时将自动拒绝）。', 's left; auto-denies on timeout).')
+          : tr('这次操作需要你确认。', 'Approval required for this action.');
+        addAction(tr('仅允许这次', 'Allow Once'), 'turn/approval', {id:approval.id, decision:'allow'});
+        addAction(tr('拒绝', 'Deny'), 'turn/approval', {id:approval.id, decision:'deny'});
       } else {
-        note.textContent = '确认已结束。';
+        note.textContent = tr('确认已结束。', 'Approval closed.');
       }
       return;
     }
-    note.textContent = failure.changes === 'recorded' ? '这一步有已记录的文件改动。'
-      : failure.changes === 'unknown' ? '这一步的改动无法确认，请先检查工作区。' : '这一步在讨论模式下失败。';
+    note.textContent = failure.changes === 'recorded' ? tr('这一步有已记录的文件改动。', 'This step recorded file changes.')
+      : failure.changes === 'unknown' ? tr('这一步的改动无法确认，请先检查工作区。', 'Changes from this step could not be verified — check your workspace first.') : tr('这一步在讨论模式下失败。', 'This step failed in Discuss mode.');
     if (failure.step != null) {
       const inspect = document.createElement('button');
       inspect.type = 'button';
-      inspect.textContent = '查看改动';
+      inspect.textContent = tr('查看改动', 'View Changes');
       inspect.onclick = () => openStepChanges(failure.step);
       actions.appendChild(inspect);
     }
     if (!active) return;
-    addAction(failure.mode === 'work' ? '保留现状并重试' : '重试', 'turn/retry', {id, action:'continue'},
-      failure.changes === 'unknown' ? '这一步可能已修改文件。确认按当前工作区状态重试？' : '');
+    addAction(failure.mode === 'work' ? tr('保留现状并重试', 'Keep Changes & Retry') : tr('重试', 'Retry'), 'turn/retry', {id, action:'continue'},
+      failure.changes === 'unknown' ? tr('这一步可能已修改文件。确认按当前工作区状态重试？', 'This step may have modified files. Retry using the current workspace state?') : '');
     if (failure.undo_possible) {
       post(api('turn/retry/preview'), {id}).then(([ok, data]) => {
         if (submitting || room !== S?.meeting || !card.isConnected || card.dataset.state !== signature) return;
-        if (ok) addAction('撤回后重试', 'turn/retry', {id, action:'undo'}, '撤回这一步的 ' + data.plan.items.length + ' 个文件改动后重试？');
+        if (ok) addAction(tr('撤回后重试', 'Undo & Retry'), 'turn/retry', {id, action:'undo'}, tr('撤回这一步的 ', 'Undo ') + data.plan.items.length + tr(' 个文件改动后重试？', ' file change(s) from this step and retry?'));
       });
     }
   });
@@ -514,7 +516,7 @@ function drawSideAgentsPane() {
   const contacts = typeof CONTACTS !== 'undefined' ? CONTACTS : [];
   const aiIds = getRoomAiIds(state);
   if (!state || !state.meeting || !aiIds.length) {
-    pane.innerHTML = '<p class="hint">当前会话还没有 AI 成员。可在会话管理中邀请成员。</p>';
+    pane.innerHTML = '<p class="hint">' + tr('当前会话还没有 AI 成员。可在会话管理中邀请成员。', 'No AI members in this session yet. Invite members from session settings.') + '</p>';
     return;
   }
   pane.innerHTML = aiIds.map(id => {
@@ -524,26 +526,26 @@ function drawSideAgentsPane() {
     const name = agentDisplayName(state, contacts, id);
     const color = typeof agentColor === 'function' ? agentColor(id) : '#888';
     const legacyDirect = state.agents?.some(agent => agent.id === id && typeof isLegacyDirectContact === 'function' && isLegacyDirectContact(agent));
-    const endpointLabel = legacyDirect ? '已停用' : desktop ? t('composer.desktopManaged') : ((state.execution && state.execution[id] && state.execution[id].endpoint) || 'CLI').toUpperCase();
+    const endpointLabel = legacyDirect ? tr('已停用', 'Discontinued') : desktop ? t('composer.desktopManaged') : ((state.execution && state.execution[id] && state.execution[id].endpoint) || 'CLI').toUpperCase();
     const modelDesc = legacyDirect
-      ? 'API Key 直连已停用'
+      ? tr('API Key 直连已停用', 'Direct API Key discontinued')
       : desktop
-        ? (mo.observed && mo.observed.model ? '实际回报：' + mo.observed.model : t('composer.desktopManaged'))
+        ? (mo.observed && mo.observed.model ? tr('实际回报：', 'Reported: ') + mo.observed.model : t('composer.desktopManaged'))
         : ((mo.label && mo.label !== '未获取模型索引') ? mo.label : inheritModelText(mo));
     const ctxDesc = typeof ctxTitle === 'function' ? ctxTitle(x) : '';
     const permBlocked = state.mode === 'work' && state.permissions && state.permissions[id] && state.permissions[id].work === false;
-    const [activity, activityClass] = x.approval ? ['等你确认', 'is-approval']
-      : x.busy ? ['运行中', 'is-running'] : x.failure != null ? ['执行失败', 'is-failed'] : [];
+    const [activity, activityClass] = x.approval ? [tr('等你确认', 'Awaiting approval'), 'is-approval']
+      : x.busy ? [tr('运行中', 'Running'), 'is-running'] : x.failure != null ? [tr('执行失败', 'Failed'), 'is-failed'] : [];
     return '<div class="side-agent-card" data-side-agent="' + esc(id) + '">'
       + '<div class="side-agent-head"><span class="side-agent-dot" style="--c:' + esc(color) + '"></span>'
       + '<span class="side-agent-name">' + esc(name) + '</span>'
       + '<span class="side-agent-badge' + (desktop ? ' desktop' : '') + '">' + esc(endpointLabel) + '</span></div>'
       + (activity ? '<p class="side-agent-meta side-agent-activity ' + activityClass + '">' + esc(activity) + '</p>' : '')
-      + (permBlocked ? '<p class="side-agent-meta" style="color:var(--work)">当前会议已切到干活模式，但此成员未开启「允许干活」权限，仍将只读。</p>' : '')
-      + '<p class="side-agent-meta">' + esc(modelDesc) + (legacyDirect ? '<br>仅保留历史数据，不能再参与讨论' : ctxDesc ? '<br>' + esc(ctxDesc) : '') + '</p>'
+      + (permBlocked ? '<p class="side-agent-meta" style="color:var(--work)">' + tr('当前会议已切到干活模式，但此成员未开启「允许干活」权限，仍将只读。', 'Session is in Work mode, but this member does not have "Allow Work" permission and remains read-only.') + '</p>' : '')
+      + '<p class="side-agent-meta">' + esc(modelDesc) + (legacyDirect ? '<br>' + tr('仅保留历史数据，不能再参与讨论', 'History preserved only; can no longer reply') : ctxDesc ? '<br>' + esc(ctxDesc) : '') + '</p>'
       + '<div class="side-agent-actions">'
-      + (permBlocked ? '<button type="button" data-open-perms="' + esc(id) + '">开启允许干活</button>' : '')
-      + '<button type="button" data-open-ai="' + esc(id) + '">模型与执行端</button>'
+      + (permBlocked ? '<button type="button" data-open-perms="' + esc(id) + '">' + tr('开启允许干活', 'Allow Work') + '</button>' : '')
+      + '<button type="button" data-open-ai="' + esc(id) + '">' + tr('模型与执行端', 'Model & Endpoint') + '</button>'
       + '</div></div>';
   }).join('');
 }
@@ -551,12 +553,12 @@ function drawSideAgentsPane() {
 // 具体生效的模型 / 强度文案：直接显示实际生效值，不再用「跟随接入设置」占位
 function inheritModelText(mo) {
   const v = (mo && (mo.model || mo.effective_model || mo.default_model || (mo.observed && mo.observed.model) || (mo.models && mo.models[0]))) || '';
-  if (!v) return '未获取模型索引';
+  if (!v) return tr('未获取模型索引', 'Model catalog unavailable');
   return typeof modelOptionLabel === 'function' ? modelOptionLabel(mo, v) : v;
 }
 function inheritEffortText(mo) {
   const e = (mo && (mo.effort || mo.effective_effort || mo.default_effort || (mo.observed && mo.observed.effort))) || '';
-  return e ? (EFFORT_LABELS[e] || e) : '';
+  return e ? (typeof effortLabel === 'function' ? effortLabel(e) : (EFFORT_LABELS[e] || e)) : '';
 }
 
 // ---- Wire DOM Events ----
@@ -570,13 +572,17 @@ function syncNonGitBanner() {
     if (banner) banner.hidden = true;
     return;
   }
+  const lang = resolveLang(getLangPref());
   if (!banner) {
     banner = document.createElement('div');
     banner.id = 'nonGitBanner';
     banner.className = 'non-git-banner';
     banner.setAttribute('role', 'status');
-    banner.innerHTML = '<span>当前工作目录不是 Git 仓库，干活模式将无法自动快照与按步撤回。建议切换到 Git 项目目录或在目录中运行 <code>git init</code>。</span><button type="button" id="nonGitDismiss" aria-label="忽略提示">知道了</button>';
     feedEl.parentNode.insertBefore(banner, feedEl);
+  }
+  if (banner.dataset.lang !== lang) {
+    banner.dataset.lang = lang;
+    banner.innerHTML = '<span>' + tr('当前工作目录不是 Git 仓库，干活模式将无法自动快照与按步撤回。建议切换到 Git 项目目录或在目录中运行 <code>git init</code>。', 'The working folder is not a Git repository, so Work mode cannot auto-snapshot or undo steps. Switch to a Git folder or run <code>git init</code>.') + '</span><button type="button" id="nonGitDismiss" aria-label="' + esc(tr('忽略提示', 'Dismiss notice')) + '">' + tr('知道了', 'Got it') + '</button>';
     banner.querySelector('#nonGitDismiss').onclick = () => {
       if (S && S.meeting) dismissedNonGitRooms.add(S.meeting);
       banner.hidden = true;
@@ -657,11 +663,11 @@ function renderHeaderRosterPopover(ai, anchor) {
     ? '<div class="hr-pop-bar"><div class="hr-pop-bar-fill' + levelCls + '" style="width:' + m.ctxPct + '%"></div></div>'
     : '';
   const noteHtml = m.isRemoteOffline
-    ? '<div class="hr-pop-note">当前连接已断开，请检查对应执行端或桌面端状态。</div>'
+    ? '<div class="hr-pop-note">' + tr('当前连接已断开，请检查对应执行端或桌面端状态。', 'Connection lost — check the corresponding endpoint or desktop app.') + '</div>'
     : m.hasFailure
-      ? '<div class="hr-pop-note">上一轮调用失败，可在右侧成员面板查看或重试。</div>'
+      ? '<div class="hr-pop-note">' + tr('上一轮调用失败，可在右侧成员面板查看或重试。', 'Last turn failed. Inspect or retry in the right Agents panel.') + '</div>'
       : m.hasApproval
-        ? '<div class="hr-pop-note">正在等待你的操作确认。</div>'
+        ? '<div class="hr-pop-note">' + tr('正在等待你的操作确认。', 'Waiting for your action approval.') + '</div>'
         : '';
   pop.innerHTML =
     '<div class="hr-pop-head">'
@@ -669,11 +675,11 @@ function renderHeaderRosterPopover(ai, anchor) {
     + '<span class="hr-pop-badge is-' + m.status + '">' + htmlEsc(m.statusText) + '</span>'
     + '</div>'
     + '<div class="hr-pop-rows">'
-    + '<div class="hr-pop-row"><span class="hr-pop-k">模型</span><span class="hr-pop-v">' + htmlEsc(m.modelLabel) + '</span></div>'
-    + '<div class="hr-pop-row"><span class="hr-pop-k">执行端</span><span class="hr-pop-v">' + htmlEsc(m.endpointLabel) + '</span></div>'
+    + '<div class="hr-pop-row"><span class="hr-pop-k">' + tr('模型', 'Model') + '</span><span class="hr-pop-v">' + htmlEsc(m.modelLabel) + '</span></div>'
+    + '<div class="hr-pop-row"><span class="hr-pop-k">' + tr('执行端', 'Endpoint') + '</span><span class="hr-pop-v">' + htmlEsc(m.endpointLabel) + '</span></div>'
     + '</div>'
     + '<div class="hr-pop-ctx">'
-    + '<div class="hr-pop-ctx-top"><span class="hr-pop-k">上下文使用</span><span class="hr-pop-ctx-pct' + levelCls + '">' + htmlEsc(m.ctxSummary) + '</span></div>'
+    + '<div class="hr-pop-ctx-top"><span class="hr-pop-k">' + tr('上下文使用', 'Context Usage') + '</span><span class="hr-pop-ctx-pct' + levelCls + '">' + htmlEsc(m.ctxSummary) + '</span></div>'
     + barHtml
     + '<div class="hr-pop-ctx-sub">' + htmlEsc(m.ctxDetail) + '</div>'
     + '</div>'
@@ -696,6 +702,11 @@ function syncHeaderRosterPills() {
   const heading = document.querySelector('.chat-toolbar .room-heading');
   if (!heading) return;
   let box = document.getElementById('headerRosterPills');
+  if (typeof window !== 'undefined' && window.anyWorkspaceDir?.isRemoteActive?.()) {
+    if (box) box.hidden = true;
+    hideHeaderRosterPopover(true);
+    return;
+  }
   const parts = (S && S.meeting && Array.isArray(S.participants)) ? S.participants : [];
   const ais = (S && S.ais) || {};
   const membersMap = (S && S.members) || {};

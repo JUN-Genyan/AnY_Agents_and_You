@@ -26,9 +26,9 @@ const relayBaseDomain = env("ANY_RELAY_BASE_DOMAIN").trim().toLowerCase().replac
 const relayRegion = (env("ANY_RELAY_REGION").trim().toLowerCase() || "tw-asia-east1");
 const relayControlUrl = env("ANY_RELAY_CONTROL_URL").trim();
 const relayEnabled = Boolean(supabase && service && relaySecret.length >= 32 && /^[a-z0-9.-]+$/.test(relayBaseDomain));
-const relayLeaseSeconds = 300;
-const relayRenewAfterSeconds = 150;
-const relayHeartbeatSeconds = 60;
+const relayLeaseSeconds = 900;
+const relayRenewAfterSeconds = 480;
+const relayHeartbeatSeconds = 180;
 const pairPage = (() => {
   try {
     const url = new URL(env("ANY_CLOUD_PAIR_PAGE") || (official ? officialPage : ""));

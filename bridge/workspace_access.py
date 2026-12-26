@@ -396,6 +396,7 @@ def sync_host_registration(*, offline: bool = False, rebind: bool = False, timeo
             "api_revision": API_REVISION,
             "capabilities": {"workspace_sessions": True, "pagination": True, "sse": True},
             "route_url": _resolve_route_url(),
+            "lease_seconds": 300,
         }
     status, res = cloud_account.workspace_request("workspace_host_register", payload, timeout=timeout)
     if status == 200 and isinstance(res, dict) and res.get("ok"):
@@ -955,4 +956,4 @@ def start_heartbeat_monitor(stop_event: threading.Event) -> None:
                 sync_host_registration(timeout=5.0)
         except Exception as exc:
             logger.debug("Workspace host heartbeat error: %s", exc)
-        stop_event.wait(45.0)
+        stop_event.wait(180.0)

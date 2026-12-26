@@ -1,29 +1,57 @@
 (() => {
   const endpoint = document.querySelector('meta[name="any-cloud-endpoint"]').content;
+  const i18n = window.AnYI18n || {
+    isEn: () => false,
+    onChange: () => () => {},
+  };
+  const isEn = () => i18n.isEn();
+  const tr = (zh, en) => (isEn() ? en : zh);
+
   let consent = '2026-12-relay';
   const keys = {
     pairing: 'any-pairing-code', oauth: 'any-pairing-oauth',
     token: 'any-mobile-session', installation: 'any-mobile-installation',
     workspace: 'any-mobile-workspace-origin', recent: 'any-mobile-recent-hosts',
   };
-  const messages = {
-    pair_expired: '配对码已过期或已使用。请在电脑上生成新码后再扫码。',
-    pair_account_mismatch: '这个账号与电脑上的账号不同。请改用与电脑相同的登录账号。',
-    pair_same_device: '请在另一台设备上打开这条链接。',
-    device_limit: '已达到登录设备上限。请先在电脑上将一台设备下线。',
-    invalid_code: '验证码错误或已过期，请核对后再试。',
-    invalid_callback: '登录授权已失效，请重新选择登录方式。',
-    email_failed: '验证码未发送，请核对邮箱后再试。',
-    auth_wait: '请求过于频繁，请稍后再试。',
-    channel_unavailable: '设备配对暂未开放，请稍后再试。',
-    cloud_unavailable: '暂时无法连接 AnY，请检查网络后重试。',
-    reauth_required: '请先获取账号邮箱验证码。',
-    reauth_unavailable: '此账号暂时无法通过邮箱验证，未下线设备。',
-    device_unavailable: '目标设备已下线，或已不在设备列表中。',
-    signed_out: '当前设备已退出云账号，请重新登录。',
+  const messagesByLang = {
+    'zh-CN': {
+      pair_expired: '配对码已过期或已使用。请在电脑上生成新码后再扫码。',
+      pair_account_mismatch: '这个账号与电脑上的账号不同。请改用与电脑相同的登录账号。',
+      pair_same_device: '请在另一台设备上打开这条链接。',
+      device_limit: '已达到登录设备上限。请先在电脑上将一台设备下线。',
+      invalid_code: '验证码错误或已过期，请核对后再试。',
+      invalid_callback: '登录授权已失效，请重新选择登录方式。',
+      email_failed: '验证码未发送，请核对邮箱后再试。',
+      auth_wait: '请求过于频繁，请稍后再试。',
+      channel_unavailable: '设备配对暂未开放，请稍后再试。',
+      cloud_unavailable: '暂时无法连接 AnY，请检查网络后重试。',
+      reauth_required: '请先获取账号邮箱验证码。',
+      reauth_unavailable: '此账号暂时无法通过邮箱验证，未下线设备。',
+      device_unavailable: '目标设备已下线，或已不在设备列表中。',
+      signed_out: '当前设备已退出云账号，请重新登录。',
+    },
+    en: {
+      pair_expired: 'Pairing code expired or already used. Generate a new code on your computer and scan again.',
+      pair_account_mismatch: 'This account does not match the account on your computer. Sign in with the same account.',
+      pair_same_device: 'Please open this link on a different device.',
+      device_limit: 'Maximum signed-in devices reached. Remove a device from your computer first.',
+      invalid_code: 'Verification code is invalid or expired. Check and try again.',
+      invalid_callback: 'Sign-in authorization expired. Please choose a sign-in method again.',
+      email_failed: 'Verification code could not be sent. Check your email address and try again.',
+      auth_wait: 'Too many requests. Please try again shortly.',
+      channel_unavailable: 'Device pairing is currently unavailable. Please try again later.',
+      cloud_unavailable: 'Unable to reach AnY right now. Check your connection and try again.',
+      reauth_required: 'Please request an account email verification code first.',
+      reauth_unavailable: 'Email verification is unavailable for this account; device was not removed.',
+      device_unavailable: 'That device is already signed out or no longer in the list.',
+      signed_out: 'This device has been signed out of the cloud account. Please sign in again.',
+    },
   };
+  const msg = code => (messagesByLang[isEn() ? 'en' : 'zh-CN'][code] || '');
+
   const get = id => document.getElementById(id);
   const output = get('status');
+  const intro = get('account-intro');
   const signIn = get('sign-in');
   const methods = get('methods');
   const sessionActions = get('session-actions');
@@ -56,6 +84,20 @@
   let installation;
   let token;
 
+  // Track dynamic renderers so live EN / 中文 toggles refresh rendered UI immediately.
+  let renderOutputFn = null;
+  let renderIntroFn = null;
+  let lastHostsResult = null;
+  let lastDevicesResult = null;
+  function setStatus(fn) {
+    renderOutputFn = fn;
+    output.textContent = fn();
+  }
+  function setIntro(fn) {
+    renderIntroFn = fn;
+    intro.textContent = fn();
+  }
+
   async function api(action, data = {}, sessionToken = '') {
     try {
       const headers = { 'Content-Type': 'application/json' };
@@ -72,7 +114,7 @@
   }
 
   function showError(error) {
-    output.textContent = messages[error] || '无法完成登录，请核对资料后再试。';
+    setStatus(() => msg(error) || tr('无法完成登录，请核对资料后再试。', 'Could not complete sign-in. Check your details and try again.'));
     if (error === 'pair_expired') {
       signIn.hidden = true;
       sessionStorage.removeItem(keys.pairing);
@@ -94,8 +136,11 @@
     }
     get('email-form').closest('details').hidden = !caps.email;
     signIn.hidden = !caps.email && !caps.oauth?.length;
-    output.textContent = signIn.hidden ? messages.channel_unavailable
-      : pairing ? '配对码有效，请选择登录方式。' : '请选择登录方式。';
+    setStatus(() => signIn.hidden
+      ? msg('channel_unavailable')
+      : pairing
+        ? tr('配对码有效，请选择登录方式。', 'Pairing code verified. Choose a sign-in method.')
+        : tr('请选择登录方式。', 'Choose a sign-in method.'));
   }
 
   const wsViewer = get('mobile-workspace-viewer');
@@ -150,17 +195,17 @@
     if (!target || target.protocol !== 'https:') return;
     closeMobileWs();
     if (wsViewer) wsViewer.hidden = false;
-    if (wsTitle) wsTitle.textContent = String(host.label || 'AnY 主机');
-    if (wsStatus) wsStatus.textContent = '正在建立临时会话…';
+    if (wsTitle) wsTitle.textContent = String(host.label || tr('AnY 主机', 'AnY Host'));
+    if (wsStatus) wsStatus.textContent = tr('正在建立临时会话…', 'Starting temporary session…');
     const issued = await api('workspace_access_issue', { host_id: host.host_id }, token);
     if (!issued.ok || !issued.ticket) {
-      if (wsStatus) wsStatus.textContent = issued.message || messages[issued.error] || '无法签发临时访问票据。';
+      if (wsStatus) wsStatus.textContent = issued.message || msg(issued.error) || tr('无法签发临时访问票据。', 'Could not issue a temporary access ticket.');
       return;
     }
     try {
       const redeemed = await hostWsJson(target.origin, '/api/workspace/session', { method: 'POST', body: { ticket: issued.ticket } });
       if (!redeemed.ok || !redeemed.data?.token) {
-        if (wsStatus) wsStatus.textContent = redeemed.data?.error || '主机拒绝了临时会话请求。';
+        if (wsStatus) wsStatus.textContent = redeemed.data?.error || tr('主机拒绝了临时会话请求。', 'Host rejected the temporary session request.');
         return;
       }
       const rawScope = redeemed.data.scope;
@@ -183,17 +228,21 @@
       };
       const cat = await hostWsJson(target.origin, '/api/workspace/rooms?limit=100', { wsToken: activeMobileWs.wsToken });
       if (!cat.ok) {
-        if (wsStatus) wsStatus.textContent = cat.data?.error || '读取会话列表失败。';
+        if (wsStatus) wsStatus.textContent = cat.data?.error || tr('读取会话列表失败。', 'Failed to load room list.');
         return;
       }
       const rooms = (cat.data.rooms || []).map(r => ({ ...r, id: r.id || r.room_id, project: r.project ?? r.project_id ?? '' }));
       const projMap = new Map((cat.data.projects || []).map(p => [p.id || p.project_id, p.name || p.id || p.project_id]));
       wsRoomsEl.replaceChildren();
       if (!rooms.length) {
-        if (wsStatus) wsStatus.textContent = '这台主机暂无可见会话。';
+        if (wsStatus) wsStatus.textContent = tr('这台主机暂无可见会话。', 'No visible rooms on this host yet.');
         return;
       }
-      if (wsStatus) wsStatus.textContent = (activeMobileWs.scope.sharing_mode === 'view_post' ? '可查看并发言' : '仅查看历史') + ' · 点击会话进入：';
+      if (wsStatus) {
+        wsStatus.textContent = activeMobileWs.scope.sharing_mode === 'view_post'
+          ? tr('可查看并发言 · 点击会话进入：', 'View & post · Tap a room to open:')
+          : tr('仅查看历史 · 点击会话进入：', 'View history only · Tap a room to open:');
+      }
       for (const r of rooms) {
         const li = document.createElement('li');
         const btn = document.createElement('button');
@@ -204,14 +253,16 @@
         wsRoomsEl.append(li);
       }
     } catch (_) {
-      if (wsStatus) wsStatus.textContent = '无法连接主机，请确认电脑在线并已开启云中继。';
+      if (wsStatus) wsStatus.textContent = tr('无法连接主机，请确认电脑在线并已开启云中继。', 'Unable to reach host. Make sure your computer is online with Cloud Relay enabled.');
     }
   }
 
   function appendMobileMessages(rows, prepend = false) {
     const build = m => {
       const li = document.createElement('li');
-      const src = m.source_device?.label ? '（来自 ' + m.source_device.label + '）' : '';
+      const src = m.source_device?.label
+        ? tr('（来自 ' + m.source_device.label + '）', ' (from ' + m.source_device.label + ')')
+        : '';
       li.textContent = `${m.speaker || ''}${src} [${m.time || ''}]: ${m.text || ''}`;
       return li;
     };
@@ -232,10 +283,10 @@
     activeMobileWs.hasMore = false;
     wsMessagesEl.replaceChildren();
     wsChat.hidden = false;
-    wsStatus.textContent = '正在加载「' + (room.title || room.id) + '」…';
+    wsStatus.textContent = tr('正在加载「' + (room.title || room.id) + '」…', 'Loading "' + (room.title || room.id) + '"…');
     const res = await hostWsJson(activeMobileWs.base, `/api/workspace/rooms/${encodeURIComponent(room.id)}/messages?limit=50`, { wsToken: activeMobileWs.wsToken });
     if (!res.ok) {
-      wsStatus.textContent = res.data?.error || '读取消息失败。';
+      wsStatus.textContent = res.data?.error || tr('读取消息失败。', 'Failed to load messages.');
       return;
     }
     const msgs = res.data.messages || [];
@@ -246,7 +297,7 @@
     wsMoreBtn.hidden = !activeMobileWs.hasMore;
     const canPost = Boolean(res.data.capabilities ? res.data.capabilities.post : (activeMobileWs.scope.sharing_mode === 'view_post'));
     wsForm.hidden = !canPost;
-    wsStatus.textContent = (room.title || room.id) + (canPost ? ' · 可发言' : ' · 只读');
+    wsStatus.textContent = (room.title || room.id) + (canPost ? tr(' · 可发言', ' · Can post') : tr(' · 只读', ' · Read-only'));
   }
 
   if (wsMoreBtn) wsMoreBtn.onclick = async () => {
@@ -278,7 +329,7 @@
         method: 'POST', body: { text, request_id: reqId }, wsToken: activeMobileWs.wsToken,
       });
       if (!res.ok) {
-        wsStatus.textContent = res.data?.error || '发送结果未确认，可重试（不会重复发送）。';
+        wsStatus.textContent = res.data?.error || tr('发送结果未确认，可重试（不会重复发送）。', 'Send status unconfirmed. Retry safely without duplicates.');
         return;
       }
       activeMobileWs.pendingReqId = '';
@@ -286,7 +337,7 @@
       wsInput.value = '';
       if (res.data.message) appendMobileMessages([res.data.message], false);
     } catch (_) {
-      wsStatus.textContent = '网络波动，发送结果未确认，请点击发送重试。';
+      wsStatus.textContent = tr('网络波动，发送结果未确认，请点击发送重试。', 'Network hiccup — send status unconfirmed. Tap Send to retry.');
     } finally {
       wsSendBtn.disabled = false;
     }
@@ -296,42 +347,28 @@
   if (trustSendBtn) trustSendBtn.onclick = async () => {
     if (!trustHost) return;
     trustSendBtn.disabled = true;
-    trustStatus.textContent = '正在发送验证邮件…';
+    trustStatus.textContent = tr('正在发送验证邮件…', 'Sending verification email…');
     const res = await api('workspace_trust_send', { host_id: trustHost.host_id }, token);
     trustSendBtn.disabled = false;
     if (res.trusted) { trustDialog.close(); await loadHosts(); return; }
-    trustStatus.textContent = res.ok ? '验证码已发送，请查收邮箱。' : (res.message || messages[res.error] || '发送失败。');
+    trustStatus.textContent = res.ok
+      ? tr('验证码已发送，请查收邮箱。', 'Verification code sent. Check your inbox.')
+      : (res.message || msg(res.error) || tr('发送失败。', 'Failed to send code.'));
   };
   if (get('trust-form')) get('trust-form').onsubmit = async event => {
     event.preventDefault();
     if (!trustHost) return;
     const code = trustCode.value.trim();
-    if (!code) { trustStatus.textContent = '请输入验证码。'; return; }
+    if (!code) { trustStatus.textContent = tr('请输入验证码。', 'Please enter the verification code.'); return; }
     trustSubmit.disabled = true;
     const res = await api('workspace_trust_verify', { host_id: trustHost.host_id, code }, token);
     trustSubmit.disabled = false;
-    if (!res.ok) { trustStatus.textContent = res.message || messages[res.error] || '验证失败。'; return; }
+    if (!res.ok) { trustStatus.textContent = res.message || msg(res.error) || tr('验证失败。', 'Verification failed.'); return; }
     trustDialog.close();
     await loadHosts();
   };
 
-  async function loadHosts() {
-    if (!token || refreshHosts.disabled) return;
-    const requestedToken = token;
-    refreshHosts.disabled = true;
-    hostsStatus.textContent = '正在查找同账号的主机…';
-    let result;
-    try {
-      result = await api('workspace_hosts', {}, requestedToken);
-      if (result.error === 'invalid_action') result = await api('hosts', {}, requestedToken);
-    }
-    finally { refreshHosts.disabled = false; }
-    if (requestedToken !== localStorage.getItem(keys.token)) return;
-    if (result.error === 'signed_out') return;
-    if (!Array.isArray(result.hosts)) {
-      hostsStatus.textContent = '暂时无法查询主机，请检查网络后重新查找。';
-      return;
-    }
+  function renderHosts(result) {
     cloudHostsList.replaceChildren();
     let online = false;
     const deviceTrusted = Boolean(result.trusted);
@@ -343,18 +380,18 @@
       const meta = document.createElement('div');
       meta.className = 'host-meta';
       const title = document.createElement('strong');
-      title.textContent = String(host.label || 'AnY 主机');
+      title.textContent = String(host.label || tr('AnY 主机', 'AnY Host'));
       const state = document.createElement('span');
       const cloudSt = String(host.status || '').toUpperCase();
       const tooOld = Boolean(host.client_too_old || host.error_code === 'CLIENT_TOO_OLD' || cloudSt === 'CLIENT_TOO_OLD');
       const isTrusted = Boolean('trusted' in host ? host.trusted : (deviceTrusted || cloudSt === 'AUTHORIZED'));
       const sharing = String(host.sharing_mode || 'local_only');
       state.className = host.online ? 'host-badge is-online' : 'host-badge';
-      state.textContent = tooOld ? '电脑端需更新'
-        : !host.online ? '离线'
-        : sharing === 'local_only' ? '在线 · 未开启共享'
-        : !isTrusted ? '在线 · 需验证信任'
-        : (sharing === 'view_post' ? '在线 · 可发言' : '在线 · 仅查看');
+      state.textContent = tooOld ? tr('电脑端需更新', 'Update desktop app')
+        : !host.online ? tr('离线', 'Offline')
+        : sharing === 'local_only' ? tr('在线 · 未开启共享', 'Online · Sharing off')
+        : !isTrusted ? tr('在线 · 需验证信任', 'Online · Verify trust')
+        : (sharing === 'view_post' ? tr('在线 · 可发言', 'Online · Can post') : tr('在线 · 仅查看', 'Online · View only'));
       meta.append(title, state);
       item.append(meta);
       if (host.online && !tooOld && sharing !== 'local_only') {
@@ -362,7 +399,7 @@
           const trustBtn = document.createElement('button');
           trustBtn.type = 'button';
           trustBtn.className = 'primary';
-          trustBtn.textContent = '验证信任';
+          trustBtn.textContent = tr('验证信任', 'Verify trust');
           trustBtn.onclick = () => {
             trustHost = host;
             if (trustTarget) trustTarget.textContent = String(host.label || host.host_id);
@@ -375,7 +412,7 @@
           const browseBtn = document.createElement('button');
           browseBtn.type = 'button';
           browseBtn.className = 'primary';
-          browseBtn.textContent = '查看会话';
+          browseBtn.textContent = tr('查看会话', 'View rooms');
           browseBtn.onclick = () => void openMobileWorkspaceHost(host);
           item.append(browseBtn);
         }
@@ -385,17 +422,71 @@
         link.className = 'host-open';
         link.href = target.origin + '/';
         link.rel = 'noreferrer';
-        link.textContent = '进入完整主机';
+        link.textContent = tr('进入完整主机', 'Open full host');
         link.onclick = () => saveOrigins([target.origin, ...savedOrigins().filter(entry => entry !== target.origin)]);
         item.append(link);
       }
       cloudHostsList.append(item);
     }
     hostsStatus.textContent = online
-      ? '选择在线主机查看同账号会话；未开启共享的主机需先在电脑端开启共享。'
+      ? tr('选择在线主机查看同账号会话；未开启共享的主机需先在电脑端开启共享。', 'Select an online host to browse rooms; enable sharing on desktop for hosts with sharing off.')
       : cloudHostsList.childElementCount
-        ? '主机当前离线。请打开主机上的 AnY，然后重新查找。'
-        : '暂无通过云中继连接的主机。请确认电脑端登录了同一账号并已开启云中继。';
+        ? tr('主机当前离线。请打开主机上的 AnY，然后重新查找。', 'Hosts are currently offline. Launch AnY on your computer, then refresh.')
+        : tr('暂无通过云中继连接的主机。请确认电脑端登录了同一账号并已开启云中继。', 'No Cloud Relay hosts found yet. Sign into the same account on desktop and enable Cloud Relay.');
+  }
+
+  async function loadHosts() {
+    if (!token || refreshHosts.disabled) return;
+    const requestedToken = token;
+    refreshHosts.disabled = true;
+    hostsStatus.textContent = tr('正在查找同账号的主机…', 'Searching for hosts on this account…');
+    let result;
+    try {
+      result = await api('workspace_hosts', {}, requestedToken);
+      if (result.error === 'invalid_action') result = await api('hosts', {}, requestedToken);
+    }
+    finally { refreshHosts.disabled = false; }
+    if (requestedToken !== localStorage.getItem(keys.token)) return;
+    if (result.error === 'signed_out') return;
+    if (!Array.isArray(result.hosts)) {
+      lastHostsResult = null;
+      hostsStatus.textContent = tr('暂时无法查询主机，请检查网络后重新查找。', 'Unable to query hosts right now. Check your network and try again.');
+      return;
+    }
+    lastHostsResult = result;
+    renderHosts(result);
+  }
+
+  function renderDevices(devices) {
+    list.replaceChildren();
+    for (const device of devices) {
+      const item = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = device.name + (device.current ? tr('（当前设备）', ' (This device)') : '');
+      item.append(label);
+      if (!device.current) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = tr('下线', 'Sign out');
+        button.setAttribute('aria-label', tr('下线 ', 'Sign out ') + device.name);
+        button.onclick = () => {
+          revokeAttempt = { id: device.id, token };
+          get('revoke-target').textContent = device.name;
+          revokeStatus.textContent = '';
+          revokeCode.value = '';
+          revokeCode.hidden = true;
+          revokeCode.required = false;
+          get('revoke-form').querySelector('label').hidden = true;
+          revokeSubmit.hidden = true;
+          revokeSend.textContent = tr('确认下线', 'Confirm sign-out');
+          revokeSend.disabled = false;
+          revokeSubmit.disabled = true;
+          revokeDialog.showModal();
+        };
+        item.append(button);
+      }
+      list.append(item);
+    }
   }
 
   async function loadDevices() {
@@ -407,35 +498,8 @@
       return check();
     }
     if (!Array.isArray(result.devices)) return showError(result.error);
-    list.replaceChildren();
-    for (const device of result.devices) {
-      const item = document.createElement('li');
-      const label = document.createElement('span');
-      label.textContent = device.name + (device.current ? '（当前设备）' : '');
-      item.append(label);
-      if (!device.current) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = '下线';
-        button.setAttribute('aria-label', '下线 ' + device.name);
-        button.onclick = () => {
-          revokeAttempt = { id: device.id, token };
-          get('revoke-target').textContent = device.name;
-          revokeStatus.textContent = '';
-          revokeCode.value = '';
-          revokeCode.hidden = true;
-          revokeCode.required = false;
-          get('revoke-form').querySelector('label').hidden = true;
-          revokeSubmit.hidden = true;
-          revokeSend.textContent = '确认下线';
-          revokeSend.disabled = false;
-          revokeSubmit.disabled = true;
-          revokeDialog.showModal();
-        };
-        item.append(button);
-      }
-      list.append(item);
-    }
+    lastDevicesResult = result.devices;
+    renderDevices(result.devices);
   }
 
   revokeDialog.onclose = () => {
@@ -451,12 +515,12 @@
     if (!attempt) return;
     revokeSend.disabled = true;
     revokeSubmit.disabled = true;
-    revokeStatus.textContent = '正在检查验证状态…';
+    revokeStatus.textContent = tr('正在检查验证状态…', 'Checking verification status…');
     const result = await api('revoke_prepare', { id: attempt.id }, attempt.token);
     if (revokeAttempt !== attempt || !revokeDialog.open) return;
     revokeSend.disabled = false;
     if (!result.ok) {
-      revokeStatus.textContent = messages[result.error] || '暂时无法发送验证邮件。';
+      revokeStatus.textContent = msg(result.error) || tr('暂时无法发送验证邮件。', 'Could not send verification email right now.');
       return;
     }
     if (result.verified) {
@@ -467,10 +531,10 @@
     revokeCode.required = true;
     revokeCode.hidden = false;
     get('revoke-form').querySelector('label').hidden = false;
-    revokeSend.textContent = '重新发送';
+    revokeSend.textContent = tr('重新发送', 'Resend');
     revokeSubmit.hidden = false;
     revokeSubmit.disabled = false;
-    revokeStatus.textContent = '验证码已发送，请查收邮件。';
+    revokeStatus.textContent = tr('验证码已发送，请查收邮件。', 'Verification code sent. Check your inbox.');
     revokeCode.focus();
   };
   get('revoke-form').onsubmit = async event => {
@@ -480,18 +544,18 @@
     revokeSubmit.disabled = true;
     revokeSend.disabled = true;
     revokeCancel.disabled = true;
-    revokeStatus.textContent = '正在验证并下线设备…';
+    revokeStatus.textContent = tr('正在验证并下线设备…', 'Verifying and signing out device…');
     const result = await api('revoke', { id: attempt.id, code: revokeCode.value }, attempt.token);
     revokeCancel.disabled = false;
     if (revokeAttempt !== attempt || !revokeDialog.open) return;
     if (!result.ok) {
-      revokeStatus.textContent = messages[result.error] || '下线失败，请稍后重试。';
+      revokeStatus.textContent = msg(result.error) || tr('下线失败，请稍后重试。', 'Could not sign out device. Please try again later.');
       revokeSubmit.disabled = false;
       revokeSend.disabled = false;
       return;
     }
     revokeDialog.close();
-    output.textContent = '设备已下线。';
+    setStatus(() => tr('设备已下线。', 'Device signed out.'));
     await loadDevices();
   };
 
@@ -535,8 +599,8 @@
       link.onclick = () => saveOrigins([origin, ...savedOrigins().filter(item => item !== origin)]);
       const remove = document.createElement('button');
       remove.type = 'button';
-      remove.textContent = '移除';
-      remove.setAttribute('aria-label', '移除 ' + origin);
+      remove.textContent = tr('移除', 'Remove');
+      remove.setAttribute('aria-label', tr('移除 ', 'Remove ') + origin);
       remove.onclick = () => {
         saveOrigins(savedOrigins().filter(item => item !== origin));
         showWorkspace();
@@ -547,7 +611,9 @@
     workspace.hidden = !saved;
     if (saved) workspace.href = saved.href;
     else workspace.removeAttribute('href');
-    get('workspace-link-summary').textContent = saved ? '使用其他连接链接' : '使用连接链接';
+    get('workspace-link-summary').textContent = saved
+      ? tr('使用其他连接链接', 'Use another connection link')
+      : tr('使用连接链接', 'Use a connection link');
     accountRooms.hidden = false;
   }
 
@@ -557,7 +623,7 @@
     if (accountRooms.hidden) return;
     const target = workspaceUrl(workspaceInput.value.trim());
     if (!target) {
-      workspaceInput.setCustomValidity('请粘贴 AnY 主机连接链接、主机地址或会议室邀请。');
+      workspaceInput.setCustomValidity(tr('请粘贴 AnY 主机连接链接、主机地址或会议室邀请。', 'Please paste an AnY host connection link, host URL, or room invite.'));
       workspaceInput.reportValidity();
       return;
     }
@@ -573,6 +639,8 @@
       localStorage.removeItem(keys.recent);
     }
     token = '';
+    lastHostsResult = null;
+    lastDevicesResult = null;
     hideSession();
   }
 
@@ -602,12 +670,14 @@
     sessionActions.hidden = false;
     showWorkspace();
     accountDevices.hidden = false;
-    output.textContent = paired ? '此设备已添加。回到电脑可刷新设备列表。' : '此设备已登录 AnY 云账号。';
+    setStatus(() => paired
+      ? tr('此设备已添加。回到电脑可刷新设备列表。', 'Device added. Return to your computer to refresh the device list.')
+      : tr('此设备已登录 AnY 云账号。', 'Signed in to AnY Cloud on this device.'));
     await Promise.all([loadDevices(), loadHosts()]);
   }
 
   function enrollment() {
-    name.setCustomValidity(name.value.trim() ? '' : '请输入设备名称。');
+    name.setCustomValidity(name.value.trim() ? '' : tr('请输入设备名称。', 'Please enter a device name.'));
     if (!name.reportValidity() || !agreed.reportValidity()) return null;
     return { consent, pairing, installation, name: name.value.trim() };
   }
@@ -618,7 +688,7 @@
     switchAccount.disabled = true;
     refresh.disabled = true;
     try { await task(); }
-    catch (_) { output.textContent = '无法保存登录状态。请在允许网站存储数据的浏览器中重试。'; }
+    catch (_) { setStatus(() => tr('无法保存登录状态。请在允许网站存储数据的浏览器中重试。', 'Unable to save session state. Try again in a browser that allows site storage.')); }
     finally { methods.disabled = false; logout.disabled = false; switchAccount.disabled = false; refresh.disabled = false; }
   }
 
@@ -649,7 +719,7 @@
     void run(async () => {
       const result = await api('email_send', { consent, pairing, email: email.value });
       if (result.ok) {
-        output.textContent = '验证码已发送，请查收邮件。';
+        setStatus(() => tr('验证码已发送，请查收邮件。', 'Verification code sent. Check your inbox.'));
         get('code').focus();
       } else showError(result.error);
     });
@@ -671,7 +741,9 @@
     clearSession();
     await check();
     if (!signIn.hidden && !pairing) {
-      output.textContent = switching ? '请选择要登录的账号。' : '已退出此设备的云账号。';
+      setStatus(() => switching
+        ? tr('请选择要登录的账号。', 'Choose an account to sign in.')
+        : tr('已退出此设备的云账号。', 'Signed out of AnY Cloud on this device.'));
     }
   }
   logout.onclick = () => void run(() => leaveAccount(false));
@@ -685,8 +757,8 @@
   });
 
   function startCliLogin() {
-    get('account-intro').textContent = '授权 AnY 命令行登录';
-    output.textContent = '请输入自己终端显示的设备码。';
+    setIntro(() => tr('授权 AnY 命令行登录', 'Authorize AnY CLI sign-in'));
+    setStatus(() => tr('请输入自己终端显示的设备码。', 'Enter the device code shown in your terminal.'));
     const form = get('cli-form');
     const confirm = get('cli-confirm');
     const submit = form.querySelector('button');
@@ -700,19 +772,19 @@
       event.preventDefault();
       const user_code = get('cli-code').value.toUpperCase().replace(/[-\s]/g, '');
       if (!/^[0-9A-F]{12}$/.test(user_code)) {
-        output.textContent = '请核对 12 位设备码。';
+        setStatus(() => tr('请核对 12 位设备码。', 'Please check the 12-character device code.'));
         return;
       }
       submit.disabled = true;
       const device = await api('cli_check', { user_code });
       submit.disabled = false;
       if (!device.challenge) {
-        output.textContent = messages[device.error] || '设备码无效或已过期，请在终端重新登录。';
+        setStatus(() => msg(device.error) || tr('设备码无效或已过期，请在终端重新登录。', 'Device code is invalid or expired. Start sign-in again in your terminal.'));
         return;
       }
       form.hidden = true;
       confirm.hidden = false;
-      output.textContent = '请核对设备名称和登录方式。';
+      setStatus(() => tr('请核对设备名称和登录方式。', 'Verify the device name and sign-in provider.'));
       get('cli-device').textContent = device.name + ' · ' +
         ({ google: 'Google', azure: 'Microsoft', github: 'GitHub' })[device.provider];
       get('cli-authorize').onclick = () => run(async () => {
@@ -727,16 +799,26 @@
     };
   }
 
+  i18n.onChange(() => {
+    if (renderIntroFn) intro.textContent = renderIntroFn();
+    if (renderOutputFn) output.textContent = renderOutputFn();
+    if (!accountRooms.hidden) showWorkspace();
+    if (lastHostsResult) renderHosts(lastHostsResult);
+    if (lastDevicesResult) renderDevices(lastDevicesResult);
+  });
+
   void run(async () => {
     const pending = sessionStorage.getItem('any-cli-approval');
     sessionStorage.removeItem('any-cli-approval');
     if (cliLogin) return startCliLogin();
     if (pending && (callback.has('code') || callback.has('error'))) {
-      get('account-intro').textContent = 'AnY 命令行登录';
+      setIntro(() => tr('AnY 命令行登录', 'AnY CLI sign-in'));
       const result = callback.has('code') && await api('cli_complete', {
         user_code: pending, code: callback.get('code'),
       });
-      output.textContent = result?.ok ? '已提交授权，请回到终端查看登录结果。' : '授权未完成，请在终端重新登录。';
+      setStatus(() => result?.ok
+        ? tr('已提交授权，请回到终端查看登录结果。', 'Authorization submitted. Return to your terminal to finish sign-in.')
+        : tr('授权未完成，请在终端重新登录。', 'Authorization did not complete. Start sign-in again in your terminal.'));
       return;
     }
     installation = localStorage.getItem(keys.installation) || crypto.randomUUID();
@@ -744,7 +826,7 @@
     token = localStorage.getItem(keys.token);
     if (pairingFromLink) sessionStorage.setItem(keys.pairing, pairingFromLink);
     pairing = sessionStorage.getItem(keys.pairing) || '';
-    if (pairing) get('account-intro').textContent = '请登录与电脑相同的 AnY 账号。';
+    if (pairing) setIntro(() => tr('请登录与电脑相同的 AnY 账号。', 'Sign in with the same AnY account used on your computer.'));
     const attempt = JSON.parse(sessionStorage.getItem(keys.oauth) || 'null');
     sessionStorage.removeItem(keys.oauth);
     const hasCallback = (callback.has('code') || callback.has('error')) && attempt?.pairing === pairing;
@@ -753,11 +835,11 @@
       if (result.error !== 'signed_out') {
         sessionActions.hidden = false;
         if (result.ok && pairing) {
-          output.textContent = '当前浏览器已有账号登录。切换账号后可继续扫码。';
+          setStatus(() => tr('当前浏览器已有账号登录。切换账号后可继续扫码。', 'This browser is already signed in. Switch accounts to continue scanning.'));
           return;
         }
         if (result.ok) {
-          output.textContent = '此设备已登录 AnY 云账号。';
+          setStatus(() => tr('此设备已登录 AnY 云账号。', 'Signed in to AnY Cloud on this device.'));
           showWorkspace();
           accountDevices.hidden = false;
           await Promise.all([loadDevices(), loadHosts()]);
@@ -778,7 +860,7 @@
         return finish(result);
       }
       await check();
-      if (!signIn.hidden) output.textContent = '登录授权未完成，请重新选择登录方式。';
+      if (!signIn.hidden) setStatus(() => tr('登录授权未完成，请重新选择登录方式。', 'Sign-in authorization did not complete. Please choose a sign-in method again.'));
       return;
     }
     await check();

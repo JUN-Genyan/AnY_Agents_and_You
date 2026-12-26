@@ -1,13 +1,71 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width">
-<title>AnY 云账号与云中继隐私政策</title>
-<main>
-  <h1>AnY 云账号与云中继隐私政策</h1>
-  <p>Google、Microsoft、GitHub 和邮箱验证码由 Supabase Auth 验证。AnY 用 Supabase 的用户编号识别云账号，并保存服务端验证后的邮箱与显示昵称用于界面展示。设备登记包含随机安装编号、设备名称及会话时间。</p>
-  <p>开启偏好同步后，AnY 仅上传外观主题和界面语言。开启云中继时，云端会记录该主机的设备名称、无语义随机短子域名及在线心跳时间，以便你登录同一账号的其他设备发现并直连。</p>
-  <p>通过 AnY 云中继远程访问本机工作区时，浏览器与中继、中继与本机之间均采用 TLS 加密传输；中继服务仅在内存中转发实时流量，<strong>不存储也不记录</strong>任何会议正文、附件、模型密钥、本机路径或访问凭证。模型密钥、代码仓库、会议正文和附件始终保留在你自己的电脑本地。</p>
-  <p>桌面端在本机保存云账号会话凭据。手机扫码登记后，配对网页在当前浏览器保存设备编号和会话凭据。退出云账号或从其他设备将本设备下线会撤销会话并停止中继续租。</p>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AnY Cloud Account &amp; Relay Privacy Policy</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.7; max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; color: #1f2328; background: #ffffff; }
+  @media (prefers-color-scheme: dark) { body { color: #e6edf3; background: #0d1117; } .lang-bar button { border-color: #30363d; color: #c9d1d9; } .lang-bar button[aria-pressed="true"] { background: #21262d; color: #fff; } .muted { color: #8b949e; } }
+  .lang-bar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 16px; }
+  .lang-bar button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid #d0d7de; background: transparent; cursor: pointer; }
+  .lang-bar button[aria-pressed="true"] { background: #f3f4f6; font-weight: 600; }
+  h1 { font-size: 24px; margin: 0 0 8px; }
+  h2 { font-size: 17px; margin: 24px 0 8px; }
+  .muted { color: #57606a; font-size: 13px; margin: 0 0 20px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="lang-bar" role="group" aria-label="Language">
+  <button type="button" data-set-lang="en" aria-pressed="true">English</button>
+  <button type="button" data-set-lang="zh-CN" aria-pressed="false">简体中文</button>
+</div>
+<main id="doc-en">
+  <h1>AnY Cloud Account &amp; Cloud Relay Privacy Policy</h1>
+  <p class="muted">Effective version: 2026-12-relay · Local-first architecture</p>
+  <h2>1. Identity &amp; Device Metadata</h2>
+  <p>Google, Microsoft, GitHub, and Email OTP sign-in are verified by Supabase Auth. AnY identifies your Cloud Account by its Supabase user UUID and stores your provider-verified email address and display name solely for account display and device verification. Device enrollment stores a random installation UUID, a user-editable device name, and session timestamps. Session credentials are stored only as cryptographic hashes on the server.</p>
+  <h2>2. Preference Sync &amp; Relay Discovery</h2>
+  <p>When preference sync is explicitly enabled, AnY syncs only your appearance theme and interface language. When Cloud Relay is enabled, AnY records your host display name, an opaque random relay subdomain, and online heartbeat timestamps so your other signed-in devices can discover and connect to your host.</p>
+  <h2>3. What Never Leaves Your Computer</h2>
+  <p>When accessing your local workspace via AnY Cloud Relay, traffic is TLS-encrypted between your browser and the relay node and between the relay node and your host. The relay forwards live traffic in memory only and <strong>never stores or logs</strong> conversation transcripts, file attachments, source code, model API keys, local directory paths, or host credentials. All workspaces, code repositories, messages, and model keys remain on your own machine.</p>
+  <h2>4. Local Storage &amp; Session Revocation</h2>
+  <p>The desktop and CLI clients store your Cloud Account session credential locally. When you sign in on the web pairing page, that browser stores the device identifier and session credential in browser storage. Signing out or revoking a device from another signed-in device immediately invalidates that session and stops relay lease renewal.</p>
 </main>
+<main id="doc-zh" lang="zh-CN" hidden>
+  <h1>AnY 云账号与云中继隐私政策</h1>
+  <p class="muted">生效版本：2026-12-relay · 本地优先架构</p>
+  <h2>一、身份与设备元数据</h2>
+  <p>Google、Microsoft、GitHub 和邮箱验证码由 Supabase Auth 验证。AnY 使用 Supabase 用户编号识别云账号，并仅保存服务端验证后的邮箱与显示昵称用于界面展示和敏感操作验证。设备登记包含随机安装编号、可修改的设备名称及会话时间；服务端仅保存会话凭据的密码学摘要。</p>
+  <h2>二、偏好同步与中继发现</h2>
+  <p>开启偏好同步后，AnY 仅上传外观主题和界面语言。开启云中继时，云端仅记录该主机的设备名称、无语义随机短子域名及在线心跳时间，以便你登录同一账号的其他设备发现并直连。</p>
+  <h2>三、始终留在你本地的数据</h2>
+  <p>通过 AnY 云中继远程访问本机工作区时，浏览器与中继、中继与本机之间均采用 TLS 加密传输；中继服务仅在内存中转发实时流量，<strong>不存储也不记录</strong>任何会议正文、附件、代码仓库、模型密钥、本机路径或访问凭证。模型密钥、代码仓库、会议正文和附件始终保留在你自己的电脑本地。</p>
+  <h2>四、本地存储与会话撤销</h2>
+  <p>桌面端与 CLI 在本机保存云账号会话凭据。手机扫码或网页登录后，配对网页在当前浏览器保存设备编号和会话凭据。退出云账号或从其他设备将本设备下线会立即撤销会话并停止中继续租。</p>
+</main>
+<script>
+(function () {
+  var pref = '';
+  try { pref = localStorage.getItem('any_lang') || localStorage.getItem('any_site_lang') || ''; } catch (e) {}
+  var lang = (pref === 'zh-CN' || pref === 'en') ? pref : ((navigator.language || 'en').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en');
+  function render(next) {
+    var zh = next === 'zh-CN';
+    document.documentElement.lang = zh ? 'zh-CN' : 'en';
+    document.title = zh ? 'AnY 云账号与云中继隐私政策' : 'AnY Cloud Account & Relay Privacy Policy';
+    document.getElementById('doc-en').hidden = zh;
+    document.getElementById('doc-zh').hidden = !zh;
+    document.querySelectorAll('[data-set-lang]').forEach(function (btn) {
+      btn.setAttribute('aria-pressed', btn.getAttribute('data-set-lang') === next ? 'true' : 'false');
+    });
+  }
+  document.querySelectorAll('[data-set-lang]').forEach(function (btn) {
+    btn.addEventListener('click', function () { render(btn.getAttribute('data-set-lang')); });
+  });
+  render(lang);
+})();
+</script>
+</body>
 </html>

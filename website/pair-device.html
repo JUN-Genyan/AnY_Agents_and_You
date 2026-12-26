@@ -1,7 +1,8 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-i18n-page="pair">
 <head>
   <meta charset="utf-8">
+  <meta name="google" content="notranslate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
@@ -9,130 +10,136 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https:; base-uri 'none'; form-action 'none'">
   <title>AnY 账号</title>
   <link rel="stylesheet" href="pair-device.css?v=2.9.0">
+  <script src="site-i18n.js?v=2.9.0" defer></script>
   <script src="pair-device.js?v=2.9.0" defer></script>
 </head>
 <body>
   <main>
-    <p class="brand">AnY</p>
-    <h1>AnY 账号</h1>
-    <p class="intro" id="account-intro">登录后可查找自己的 AnY 主机和管理账号设备。</p>
-    <p id="status" role="status">正在加载账号…</p>
+    <div class="pair-topbar">
+      <p class="brand">AnY</p>
+      <button type="button" class="pair-lang-toggle" data-lang-toggle aria-label="Switch language / 切换语言">
+        <span data-lang-opt="en">EN</span><span class="lang-sep" aria-hidden="true">/</span><span data-lang-opt="zh-CN">中文</span>
+      </button>
+    </div>
+    <h1 data-i18n="pair.title">AnY 账号</h1>
+    <p class="intro" id="account-intro" data-i18n="pair.introDefault">登录后可查找自己的 AnY 主机和管理账号设备。</p>
+    <p id="status" role="status" data-i18n="pair.statusLoading">正在加载账号…</p>
     <section id="cli-login" hidden>
       <form id="cli-form">
-        <label for="cli-code">终端设备码</label>
+        <label for="cli-code" data-i18n="pair.cliCodeLabel">终端设备码</label>
         <input id="cli-code" required autocomplete="off" autocapitalize="characters" maxlength="16" placeholder="XXXX-XXXX-XXXX">
-        <button type="submit" class="primary">核对设备</button>
+        <button type="submit" class="primary" data-i18n="pair.cliVerifyBtn">核对设备</button>
       </form>
       <div id="cli-confirm" hidden>
         <p id="cli-device"></p>
-        <p>只授权自己正在使用的终端。请勿输入他人发来的设备码。</p>
-        <p class="policies">继续即同意<a href="cloud-terms.html" target="_blank" rel="noopener">云账号协议</a>和<a href="cloud-privacy.html" target="_blank" rel="noopener">隐私政策</a></p>
-        <button type="button" class="primary" id="cli-authorize">确认授权</button>
-        <button type="button" id="cli-back">重新输入</button>
+        <p data-i18n="pair.cliWarn">只授权自己正在使用的终端。请勿输入他人发来的设备码。</p>
+        <p class="policies" data-i18n-html="pair.cliPolicies">继续即同意<a href="cloud-terms.html" target="_blank" rel="noopener">云账号协议</a>和<a href="cloud-privacy.html" target="_blank" rel="noopener">隐私政策</a></p>
+        <button type="button" class="primary" id="cli-authorize" data-i18n="pair.cliAuthBtn">确认授权</button>
+        <button type="button" id="cli-back" data-i18n="pair.cliBackBtn">重新输入</button>
       </div>
     </section>
-    <section id="sign-in" aria-label="登录 AnY" hidden>
-      <label for="device-name">设备名称</label>
+    <section id="sign-in" aria-label="登录 AnY" data-i18n-attr="aria-label:pair.signInAria" hidden>
+      <label for="device-name" data-i18n="pair.deviceNameLabel">设备名称</label>
       <input id="device-name" value="浏览器" maxlength="60" required>
       <label class="consent"><input id="consent" type="checkbox" required>
-        <span>我已阅读并同意云账号测试协议和隐私政策。</span>
+        <span data-i18n="pair.consentText">我已阅读并同意云账号用户协议和隐私政策。</span>
       </label>
-      <p class="policies"><a href="cloud-terms.html" target="_blank" rel="noopener">测试协议</a>
-        <a href="cloud-privacy.html" target="_blank" rel="noopener">隐私政策</a></p>
+      <p class="policies"><a href="cloud-terms.html" target="_blank" rel="noopener" data-i18n="pair.termsLink">用户协议</a>
+        <a href="cloud-privacy.html" target="_blank" rel="noopener" data-i18n="pair.privacyLink">隐私政策</a></p>
       <fieldset id="methods">
-        <legend>选择登录方式</legend>
-        <button type="button" data-provider="google">使用 Google 登录</button>
-        <button type="button" data-provider="azure">使用 Microsoft 登录</button>
-        <button type="button" data-provider="github">使用 GitHub 登录</button>
+        <legend data-i18n="pair.methodsLegend">选择登录方式</legend>
+        <button type="button" data-provider="google" data-i18n="pair.googleBtn">使用 Google 登录</button>
+        <button type="button" data-provider="azure" data-i18n="pair.msBtn">使用 Microsoft 登录</button>
+        <button type="button" data-provider="github" data-i18n="pair.githubBtn">使用 GitHub 登录</button>
         <details>
-          <summary>使用邮箱验证码</summary>
+          <summary data-i18n="pair.emailSummary">使用邮箱验证码</summary>
           <form id="email-form">
-            <label for="email">邮箱</label>
+            <label for="email" data-i18n="pair.emailLabel">邮箱</label>
             <input id="email" type="email" maxlength="254" autocomplete="email" required>
-            <button type="button" id="send-code">发送验证码</button>
-            <label for="code">验证码</label>
+            <button type="button" id="send-code" data-i18n="pair.sendCodeBtn">发送验证码</button>
+            <label for="code" data-i18n="pair.codeLabel">验证码</label>
             <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required>
-            <button type="submit" class="primary">登录</button>
+            <button type="submit" class="primary" data-i18n="pair.signInBtn">登录</button>
           </form>
         </details>
       </fieldset>
     </section>
     <section id="account-rooms" hidden>
-      <h2>我的主机</h2>
+      <h2 data-i18n="pair.myHostsTitle">我的主机</h2>
       <div id="cloud-hosts-block">
         <p class="intro" id="cloud-hosts-status" role="status"></p>
         <ul id="cloud-hosts"></ul>
-        <button type="button" id="refresh-hosts">重新查找主机</button>
+        <button type="button" id="refresh-hosts" data-i18n="pair.refreshHostsBtn">重新查找主机</button>
       </div>
       <section id="mobile-workspace-viewer" hidden>
         <div id="mobile-ws-head">
           <strong id="mobile-ws-title"></strong>
-          <button type="button" id="mobile-ws-back">返回主机列表</button>
+          <button type="button" id="mobile-ws-back" data-i18n="pair.wsBackBtn">返回主机列表</button>
         </div>
         <p class="intro" id="mobile-ws-status" role="status"></p>
         <ul id="mobile-ws-rooms"></ul>
         <div id="mobile-ws-chat" hidden>
-          <button type="button" id="mobile-ws-more" hidden>加载更早消息</button>
+          <button type="button" id="mobile-ws-more" hidden data-i18n="pair.wsMoreBtn">加载更早消息</button>
           <ul id="mobile-ws-messages"></ul>
           <form id="mobile-ws-form" hidden>
-            <label for="mobile-ws-input">发言（不会自动唤起 AI）</label>
-            <input id="mobile-ws-input" required autocomplete="off" placeholder="输入消息…">
-            <button type="submit" class="primary" id="mobile-ws-send">发送</button>
+            <label for="mobile-ws-input" data-i18n="pair.wsInputLabel">发言（不会自动唤起 AI）</label>
+            <input id="mobile-ws-input" required autocomplete="off" placeholder="输入消息…" data-i18n-attr="placeholder:pair.wsInputPlaceholder">
+            <button type="submit" class="primary" id="mobile-ws-send" data-i18n="pair.wsSendBtn">发送</button>
           </form>
         </div>
       </section>
       <dialog id="trust-dialog" aria-labelledby="trust-title">
-        <h2 id="trust-title">验证设备信任</h2>
+        <h2 id="trust-title" data-i18n="pair.trustTitle">验证设备信任</h2>
         <p id="trust-target"></p>
-        <p>首次访问这台同账号主机的会话前，需要通过账号邮箱验证码建立设备信任。</p>
+        <p data-i18n="pair.trustDesc">首次访问这台同账号主机的会话前，需要通过账号邮箱验证码建立设备信任。</p>
         <form id="trust-form">
-          <button type="button" id="trust-send">发送验证码</button>
-          <label for="trust-code">邮箱验证码</label>
+          <button type="button" id="trust-send" data-i18n="pair.sendCodeBtn">发送验证码</button>
+          <label for="trust-code" data-i18n="pair.trustCodeLabel">邮箱验证码</label>
           <input id="trust-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
-          <button type="submit" class="primary" id="trust-submit">验证并查看会话</button>
-          <button type="button" id="trust-cancel">取消</button>
+          <button type="submit" class="primary" id="trust-submit" data-i18n="pair.trustSubmitBtn">验证并查看会话</button>
+          <button type="button" id="trust-cancel" data-i18n="pair.cancelBtn">取消</button>
           <p id="trust-status" role="status"></p>
         </form>
       </dialog>
-      <a class="room-entry primary" id="open-workspace" rel="noreferrer" hidden>打开最近的主机</a>
+      <a class="room-entry primary" id="open-workspace" rel="noreferrer" hidden data-i18n="pair.openRecentHost">打开最近的主机</a>
       <details id="recent-workspaces" hidden>
-        <summary>最近使用的主机</summary>
+        <summary data-i18n="pair.recentHostsSummary">最近使用的主机</summary>
         <ul id="workspace-history"></ul>
-        <p class="intro">移除只清除此浏览器的地址记录。撤销授权请在主机上打开「我的设备」。</p>
+        <p class="intro" data-i18n="pair.recentHostsNote">移除只清除此浏览器的地址记录。撤销授权请在主机上打开「我的设备」。</p>
       </details>
       <details id="workspace-link-entry">
-        <summary id="workspace-link-summary">使用连接链接</summary>
-        <p class="intro" id="workspace-link-help">可粘贴主机地址，或使用电脑端「设置 → 我的设备」生成的连接链接。收到会议室邀请时，直接打开邀请即可加入。</p>
+        <summary id="workspace-link-summary" data-i18n="pair.useLinkSummary">使用连接链接</summary>
+        <p class="intro" id="workspace-link-help" data-i18n="pair.useLinkHelp">可粘贴主机地址，或使用电脑端「设置 → 我的设备」生成的连接链接。收到会议室邀请时，直接打开邀请即可加入。</p>
         <form id="workspace-link-form">
-          <label for="workspace-link">连接链接</label>
+          <label for="workspace-link" data-i18n="pair.useLinkLabel">连接链接</label>
           <input id="workspace-link" type="url" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="workspace-link-help">
-          <button type="submit" class="primary">打开链接</button>
+          <button type="submit" class="primary" data-i18n="pair.openLinkBtn">打开链接</button>
         </form>
       </details>
     </section>
     <section id="account-devices" hidden>
-      <h2>账号登录设备</h2>
+      <h2 data-i18n="pair.devicesTitle">账号登录设备</h2>
       <ul id="devices"></ul>
-      <button type="button" id="refresh-devices">刷新设备列表</button>
+      <button type="button" id="refresh-devices" data-i18n="pair.refreshDevicesBtn">刷新设备列表</button>
     </section>
     <div id="session-actions" hidden>
-      <button type="button" id="switch-account">切换账号</button>
-      <button type="button" id="logout">退出此设备的云账号</button>
+      <button type="button" id="switch-account" data-i18n="pair.switchAccountBtn">切换账号</button>
+      <button type="button" id="logout" data-i18n="pair.logoutBtn">退出此设备的云账号</button>
     </div>
     <dialog id="revoke-dialog" aria-labelledby="revoke-title">
-      <h2 id="revoke-title">验证后下线设备</h2>
+      <h2 id="revoke-title" data-i18n="pair.revokeTitle">验证后下线设备</h2>
       <p id="revoke-target"></p>
-      <p>下线后该设备需重新登录。主机访问权限另行管理。首次操作需要邮箱验证，10 分钟内可免重复验证。</p>
+      <p data-i18n="pair.revokeDesc">下线后该设备需重新登录。主机访问权限另行管理。首次操作需要邮箱验证，10 分钟内可免重复验证。</p>
       <form id="revoke-form">
-        <button type="button" id="revoke-send">继续</button>
-        <label for="revoke-code">下线验证码</label>
+        <button type="button" id="revoke-send" data-i18n="pair.continueBtn">继续</button>
+        <label for="revoke-code" data-i18n="pair.revokeCodeLabel">下线验证码</label>
         <input id="revoke-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required>
-        <button type="submit" class="primary" id="revoke-submit" disabled>验证并下线</button>
-        <button type="button" id="revoke-cancel">取消</button>
+        <button type="submit" class="primary" id="revoke-submit" disabled data-i18n="pair.revokeSubmitBtn">验证并下线</button>
+        <button type="button" id="revoke-cancel" data-i18n="pair.cancelBtn">取消</button>
         <p id="revoke-status" role="status"></p>
       </form>
     </dialog>
-    <noscript>请在允许 JavaScript 的浏览器里打开此链接。</noscript>
+    <noscript>Please open this link in a JavaScript-enabled browser. / 请在允许 JavaScript 的浏览器里打开此链接。</noscript>
   </main>
 </body>
 </html>

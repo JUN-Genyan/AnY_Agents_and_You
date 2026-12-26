@@ -24,6 +24,7 @@ from .cli import (
     share_room,
     target_label,
 )
+from .i18n import tr
 from .terminal_account import AccountScreen, account_label, account_state
 from .terminal_brand import (
     CORAL,
@@ -35,7 +36,6 @@ from .terminal_brand import (
 from .terminal_filter import parse_room_filter_query as parse_room_filter_query
 from .terminal_input import COMMANDS, Completion, Composer, plain, resolve_command_name
 from .terminal_modals import (
-    CLI_EFFORT_LABELS,
     ConfirmModal,
     ContactForm,
     CreateForm,
@@ -45,6 +45,7 @@ from .terminal_modals import (
     HostPicker,
     ModelPicker,
     SessionPicker,
+    effort_label,
     probe_terminal_host,
 )
 from .terminal_widgets import (
@@ -210,18 +211,30 @@ def _pending_approvals(self: "AnYTerminal"):
 def _resolve_approval_target(self: "AnYTerminal", argument, command):
     pending = self._pending_approvals()
     if not pending:
-        raise CliError("当前没有等待确认的操作。")
+        raise CliError(tr("当前没有等待确认的操作。", "No pending actions awaiting approval."))
     target = argument.strip().lstrip("@")
     if not target:
         if len(pending) == 1:
             return pending[0]
-        names = "、".join(member for member, _ in pending)
-        raise CliError(f"有多个成员等待确认（{names}），请指定：/{command} 成员ID")
+        names_zh = "、".join(member for member, _ in pending)
+        names_en = ", ".join(member for member, _ in pending)
+        raise CliError(
+            tr(
+                f"有多个成员等待确认（{names_zh}），请指定：/{command} 成员ID",
+                f"Multiple members awaiting approval ({names_en}). Specify: /{command} <member_id>",
+            )
+        )
     for member, approval in pending:
         if member.casefold() == target.casefold():
             return member, approval
-    names = "、".join(member for member, _ in pending)
-    raise CliError(f"{target} 当前没有等待确认的操作（等待中：{names}）。")
+    names_zh = "、".join(member for member, _ in pending)
+    names_en = ", ".join(member for member, _ in pending)
+    raise CliError(
+        tr(
+            f"{target} 当前没有等待确认的操作（等待中：{names_zh}）。",
+            f"{target} has no pending approval (waiting: {names_en}).",
+        )
+    )
 
 
 def _trigger_approval_shortcut(self: "AnYTerminal", decision):
@@ -286,7 +299,11 @@ def action_interrupt(self: "AnYTerminal"):
     now = time.monotonic()
     if now > self._esc_stop_until:
         self._esc_stop_until = now + 2.5
-        self.notify("再次按 Esc（2.5 秒内）确认停止当前全部进行中的回复", severity="warning", timeout=3)
+        self.notify(
+            tr("再次按 Esc（2.5 秒内）确认停止当前全部进行中的回复", "Press Esc again (within 2.5s) to stop all active replies"),
+            severity="warning",
+            timeout=3,
+        )
         return
     self._esc_stop_until = 0.0
     self.submit(room_path(self.room, "stop"), {})
@@ -348,21 +365,36 @@ def argument_values(self: "AnYTerminal", command, args, index, participants):
     if command == "connect" and index == 0:
         return self.discovered, " "
     if command == "connect" and index == 1:
-        return {"cli": "原生命令行", "acp": "Agent Client Protocol"}, ""
+        return {"cli": tr("原生命令行", "Native CLI"), "acp": "Agent Client Protocol"}, ""
     if index == 0:
         if command == "semantic":
-            return {"status": "查看分工和对比结果", "off": "关闭并清空分工",
-                    "shadow": "仅对比已发消息", "suggest": "发送前可查看建议"}, " "
+            return {
+                "status": tr("查看分工和对比结果", "View owners & comparison stats"),
+                "off": tr("关闭并清空分工", "Turn off and clear owners"),
+                "shadow": tr("仅对比已发消息", "Compare sent messages only"),
+                "suggest": tr("发送前可查看建议", "Suggest before sending"),
+            }, " "
         if command == "settings":
-            return {"list": "查看所有设置", "get": "查看字段", "set": "修改字段"}, " "
+            return {
+                "list": tr("查看所有设置", "List all settings"),
+                "get": tr("查看字段", "Get a setting"),
+                "set": tr("修改字段", "Update a setting"),
+            }, " "
         if command == "board":
-            return {"settings": "设置看板显示内容"}, ""
+            return {"settings": tr("设置看板显示内容", "Configure visible board sections")}, ""
         if command == "mode":
-            return {"discuss": "讨论模式", "work": "干活模式"}, ""
+            return {"discuss": tr("讨论模式", "Discussion mode"), "work": tr("干活模式", "Work mode")}, ""
         if command == "device":
-            return {"pending": "查看待审批设备登录请求", "approve": "输入 6 位码批准登录", "reject": "拒绝待审批请求"}, " "
+            return {
+                "pending": tr("查看待审批设备登录请求", "View pending device login requests"),
+                "approve": tr("输入 6 位码批准登录", "Approve login with 6-digit code"),
+                "reject": tr("拒绝待审批请求", "Reject a pending request"),
+            }, " "
         if command == "update":
-            return {"check": "检查 CLI 新版本", "install": "下载并安装 CLI 新版本"}, ""
+            return {
+                "check": tr("检查 CLI 新版本", "Check for CLI updates"),
+                "install": tr("下载并安装 CLI 新版本", "Download and install CLI update"),
+            }, ""
         if command == "invite":
             return {row["id"]: row["label"] for row in self.state.get("agents", [])
                     if row["enabled"] and row["id"] not in participants}, ""
@@ -370,22 +402,22 @@ def argument_values(self: "AnYTerminal", command, args, index, participants):
             return participants, ""
         if command == "theme":
             return {
-                "cozy": "暖糖轻盈（默认）",
-                "light": "奶油浅色",
-                "sky": "晴空马卡龙",
-                "clay": "陶土暖阳",
-                "midnight": "经典暗夜",
-                "ansi": "终端原生 ANSI（Linux 安全）",
+                "cozy": tr("暖糖轻盈（默认）", "Warm Sugar (default)"),
+                "light": tr("奶油浅色", "Cream Light"),
+                "sky": tr("晴空马卡龙", "Sky Macaron"),
+                "clay": tr("陶土暖阳", "Terracotta Sun"),
+                "midnight": tr("经典暗夜", "Classic Midnight"),
+                "ansi": tr("终端原生 ANSI（Linux 安全）", "Native Terminal ANSI (Linux-safe)"),
             }, ""
         if command == "appearance":
             return {
-                "reset": "恢复默认外观",
-                "transparent": "切换透明背景（on / off / full）",
-                "border": "切换边框风格（round / solid / double / heavy / none）",
-                "accent": "设置主强调色（peach / mint / sky / #RRGGBB）",
+                "reset": tr("恢复默认外观", "Reset appearance to defaults"),
+                "transparent": tr("切换透明背景（on / off / full）", "Toggle transparent background (on / off / full)"),
+                "border": tr("切换边框风格（round / solid / double / heavy / none）", "Switch border style (round / solid / double / heavy / none)"),
+                "accent": tr("设置主强调色（peach / mint / sky / #RRGGBB）", "Set accent color (peach / mint / sky / #RRGGBB)"),
             }, " "
         if command in ("approve", "reject"):
-            return {member: approval.get("title", "等待确认") for member, approval in self._pending_approvals()}, ""
+            return {member: approval.get("title", tr("等待确认", "Pending approval")) for member, approval in self._pending_approvals()}, ""
         if command in ("done", "undone", "board-del"):
             if command == "done":
                 return {str(row["id"]): row["text"] for row in self.state.get("board", [])
@@ -410,7 +442,13 @@ def send_message(self: "AnYTerminal", event):
         command = resolve_command_name(parts[0]) if parts else ""
         argument = parts[1] if len(parts) == 2 else ""
         if command not in COMMANDS:
-            self.notify("没有这个命令。输入 / 查看候选，发送以 / 开头的文字时用 //。", severity="warning")
+            self.notify(
+                tr(
+                    "没有这个命令。输入 / 查看候选，发送以 / 开头的文字时用 //。",
+                    "Unknown command. Type / to list commands, or prefix with // to send literal text starting with /.",
+                ),
+                severity="warning",
+            )
             return
     if not command:
         value = value.strip()
@@ -488,7 +526,13 @@ def send_message(self: "AnYTerminal", event):
             self.submit("/api/discovery/scan", {}, draft=event.text)
             return
         if len(parts) != 2 or parts[1] not in ("cli", "acp"):
-            self.notify("用法 /connect ID cli 或 /connect ID acp，或直接输入 /connect 弹窗选择。", severity="warning")
+            self.notify(
+                tr(
+                    "用法 /connect ID cli 或 /connect ID acp，或直接输入 /connect 弹窗选择。",
+                    "Usage: /connect <id> cli | /connect <id> acp, or run /connect to pick interactively.",
+                ),
+                severity="warning",
+            )
             return
         self.submit("/api/discovery/connect", {"id": parts[0], "via": parts[1]}, draft=event.text)
         return
@@ -536,7 +580,7 @@ def send_message(self: "AnYTerminal", event):
         if self.remote_host and self.room:
             self._load_more_remote_messages()
         else:
-            self.notify("当前为本机会话，已加载全部消息。", severity="information")
+            self.notify(tr("当前为本机会话，已加载全部消息。", "This is a local room; all messages are already loaded."), severity="information")
         return
     if command == "network":
         self.composer.set_text("")
@@ -548,18 +592,18 @@ def send_message(self: "AnYTerminal", event):
             def change_network(ok):
                 if ok:
                     self._run_network_command(mode)
-            self.push_screen(ConfirmModal("切换网络访问", f"{target_label(self.client)} → {mode}",
+            self.push_screen(ConfirmModal(tr("切换网络访问", "Switch Network Access"), f"{target_label(self.client)} → {mode}",
                                          default_cancel=True), change_network)
         else:
-            self.notify("用法 /network [local_only|direct|cloud_relay]", severity="warning")
+            self.notify(tr("用法 /network [local_only|direct|cloud_relay]", "Usage: /network [local_only|direct|cloud_relay]"), severity="warning")
         return
     if command == "update":
         sub = argument.strip().lower()
         if sub not in ("", "check", "install"):
-            self.notify("用法 /update、/update check 或 /update install", severity="warning")
+            self.notify(tr("用法 /update、/update check 或 /update install", "Usage: /update, /update check, or /update install"), severity="warning")
             return
         if self.updating_cli:
-            self.notify("正在检查或更新 CLI，请稍候…", severity="warning")
+            self.notify(tr("正在检查或更新 CLI，请稍候…", "Already checking or updating CLI, please wait…"), severity="warning")
             return
         self.composer.set_text("")
         self.run_cli_update(install=(sub == "install"))
@@ -588,20 +632,26 @@ def send_message(self: "AnYTerminal", event):
             self._run_trash(arg)
         return
     if not self.room:
-        self.notify("请先选择或创建会话。", severity="warning")
+        self.notify(tr("请先选择或创建会话。", "Please select or create a room first."), severity="warning")
         return
     if self.remote_host is not None:
         if command:
-            self.notify("远程跨设备会话当前仅支持浏览历史与直接发言（可用 /more 加载更早消息，按 F2 返回目录）。", severity="warning")
+            self.notify(
+                tr(
+                    "远程跨设备会话当前仅支持浏览历史与直接发言（可用 /more 加载更早消息，按 F2 返回目录）。",
+                    "Remote cross-device rooms currently only support reading history and posting messages (use /more for older messages, F2 for directory).",
+                ),
+                severity="warning",
+            )
             return
         if self.remote_host.get("sharing_mode") == "view_only":
-            self.notify("这台远程主机当前设为「仅查看」，无法发言。", severity="warning")
+            self.notify(tr("这台远程主机当前设为「仅查看」，无法发言。", "This remote host is set to Read-Only; posting is disabled."), severity="warning")
             return
         self._send_remote_workspace_message(value)
         return
     if command == "board":
         if argument not in ("", "settings"):
-            self.notify("用法 /board 或 /board settings", severity="warning")
+            self.notify(tr("用法 /board 或 /board settings", "Usage: /board or /board settings"), severity="warning")
             return
         self.composer.set_text("")
         if argument:
@@ -641,7 +691,10 @@ def send_message(self: "AnYTerminal", event):
             if len(ai_msgs) > 1:
                 from .terminal_pickers import ChoicePickerModal
                 opts = [(str(r["id"]), f"#{r['id']} [{r.get('speaker') or 'AI'}]", plain(r.get("text") or "").replace("\n", " ")[:48]) for r in ai_msgs[:20]]
-                self.push_screen(ChoicePickerModal("选择要复制的消息", opts), lambda mid: self._run_copy(mid) if mid else None)
+                self.push_screen(
+                    ChoicePickerModal(tr("选择要复制的消息", "Select Message to Copy"), opts),
+                    lambda mid: self._run_copy(mid) if mid else None,
+                )
                 return
         self._run_copy(arg)
         return
@@ -661,9 +714,16 @@ def send_message(self: "AnYTerminal", event):
                 from .terminal_pickers import ChoicePickerModal
                 opts = []
                 if self._pending_reply is not None:
-                    opts.append(("clear", "取消当前引用", f"当前引用 #{self._pending_reply}"))
+                    opts.append((
+                        "clear",
+                        tr("取消当前引用", "Clear current quote"),
+                        tr(f"当前引用 #{self._pending_reply}", f"Currently quoting #{self._pending_reply}"),
+                    ))
                 opts.extend((str(r["id"]), f"#{r['id']} [{r.get('speaker') or ''}]", plain(r.get("text") or "").replace("\n", " ")[:48]) for r in msgs[:20])
-                self.push_screen(ChoicePickerModal("选择要引用的消息", opts), lambda mid: self._set_reply(mid) if mid else None)
+                self.push_screen(
+                    ChoicePickerModal(tr("选择要引用的消息", "Select Message to Quote"), opts),
+                    lambda mid: self._set_reply(mid) if mid else None,
+                )
                 return
         self._set_reply(arg)
         return
@@ -677,17 +737,20 @@ def send_message(self: "AnYTerminal", event):
         if not target:
             self.composer.set_text("")
             if not participants:
-                self.notify("当前会话暂无成员。", severity="warning")
+                self.notify(tr("当前会话暂无成员。", "No members in this room."), severity="warning")
                 return
             labels = {row["id"]: row["label"] for row in self.state.get("agents", [])}
             from .terminal_pickers import ChoicePickerModal
             self.push_screen(
-                ChoicePickerModal("选择要重置底层会话的成员", [(pid, f"@{pid}", labels.get(pid, "")) for pid in participants]),
+                ChoicePickerModal(
+                    tr("选择要重置底层会话的成员", "Select Member for Session Reset"),
+                    [(pid, f"@{pid}", labels.get(pid, "")) for pid in participants],
+                ),
                 lambda picked: self._confirm_session_reset(picked, draft="") if picked else None,
             )
             return
         if target not in participants:
-            self.notify("用法 /session-reset 成员ID", severity="warning")
+            self.notify(tr("用法 /session-reset 成员ID", "Usage: /session-reset <member_id>"), severity="warning")
             return
         self._confirm_session_reset(target, draft=event.text)
         return
@@ -698,7 +761,7 @@ def send_message(self: "AnYTerminal", event):
         if not parts or (len(parts) == 1 and parts[0].lstrip("@") in participants):
             self.composer.set_text("")
             if not participants:
-                self.notify("当前会话暂无成员。", severity="warning")
+                self.notify(tr("当前会话暂无成员。", "No members in this room."), severity="warning")
                 return
             from .terminal_pickers import ChoicePickerModal
             room_now = self.room
@@ -713,8 +776,11 @@ def send_message(self: "AnYTerminal", event):
                         self.submit(room_path(room_now, "execution"), {"ai": member_id, "endpoint": ep, "version": cur_ver})
                 self.push_screen(
                     ChoicePickerModal(
-                        f"切换 @{member_id} 执行端（当前：{cur_ep}）",
-                        [("cli", "终端执行 (cli)", "在本机 CLI 后台执行"), ("desktop", "桌面执行 (desktop)", "由桌面客户端执行")],
+                        tr(f"切换 @{member_id} 执行端（当前：{cur_ep}）", f"Switch Execution Endpoint for @{member_id} (current: {cur_ep})"),
+                        [
+                            ("cli", tr("终端执行 (cli)", "Terminal (cli)"), tr("在本机 CLI 后台执行", "Run via local CLI backend")),
+                            ("desktop", tr("桌面执行 (desktop)", "Desktop (desktop)"), tr("由桌面客户端执行", "Run via desktop app")),
+                        ],
                         initial_id=cur_ep,
                     ),
                     _apply_ep,
@@ -724,12 +790,15 @@ def send_message(self: "AnYTerminal", event):
                 _pick_ep(parts[0].lstrip("@"))
             else:
                 self.push_screen(
-                    ChoicePickerModal("选择要切换执行端的成员", [(pid, f"@{pid}", labels.get(pid, "")) for pid in participants]),
+                    ChoicePickerModal(
+                        tr("选择要切换执行端的成员", "Select Member to Switch Endpoint"),
+                        [(pid, f"@{pid}", labels.get(pid, "")) for pid in participants],
+                    ),
                     _pick_ep,
                 )
             return
         if len(parts) != 2 or parts[1].lower() not in ("cli", "desktop"):
-            self.notify("用法 /endpoint 成员ID cli|desktop", severity="warning")
+            self.notify(tr("用法 /endpoint 成员ID cli|desktop", "Usage: /endpoint <member_id> cli|desktop"), severity="warning")
             return
         target = parts[0].lstrip("@")
         cur_ver = int(((self.state.get("execution") or {}).get(target) or {}).get("version") or 0)
@@ -744,11 +813,18 @@ def send_message(self: "AnYTerminal", event):
             steps = [s for s in (self.state.get("steps") or []) if s.get("seq") not in undone]
             if len(steps) > 1:
                 from .terminal_pickers import ChoicePickerModal
-                opts = [(str(s["seq"]), f"第 #{s['seq']} 步 ({s.get('ai') or 'AI'})", f"{len(s.get('files') or [])} 个文件") for s in reversed(steps[-20:])]
+                opts = [
+                    (
+                        str(s["seq"]),
+                        tr(f"第 #{s['seq']} 步 ({s.get('ai') or 'AI'})", f"Step #{s['seq']} ({s.get('ai') or 'AI'})"),
+                        tr(f"{len(s.get('files') or [])} 个文件", f"{len(s.get('files') or [])} file(s)"),
+                    )
+                    for s in reversed(steps[-20:])
+                ]
                 def _on_diff_seq(seq: str | None) -> None:
                     if seq:
                         self._run_diff(seq)
-                self.push_screen(ChoicePickerModal("选择要查看差异的步骤", opts), _on_diff_seq)
+                self.push_screen(ChoicePickerModal(tr("选择要查看差异的步骤", "Select Step to View Diff"), opts), _on_diff_seq)
                 return
         self._run_diff(arg)
         return
@@ -770,17 +846,20 @@ def send_message(self: "AnYTerminal", event):
         if not target:
             self.composer.set_text("")
             if not participants:
-                self.notify("当前会话暂无成员。", severity="warning")
+                self.notify(tr("当前会话暂无成员。", "No members in this room."), severity="warning")
                 return
             labels = {row["id"]: row["label"] for row in self.state.get("agents", [])}
             from .terminal_pickers import ChoicePickerModal
             self.push_screen(
-                ChoicePickerModal("选择要移出当前会话的成员", [(pid, f"@{pid}", labels.get(pid, "")) for pid in participants]),
+                ChoicePickerModal(
+                    tr("选择要移出当前会话的成员", "Select Member to Remove from Room"),
+                    [(pid, f"@{pid}", labels.get(pid, "")) for pid in participants],
+                ),
                 lambda picked: self._confirm_kick(picked, draft="") if picked else None,
             )
             return
         if target not in participants:
-            self.notify("用法 /kick 成员ID（成员需在当前会话中）。", severity="warning")
+            self.notify(tr("用法 /kick 成员ID（成员需在当前会话中）。", "Usage: /kick <member_id> (must be in the current room)."), severity="warning")
             return
         self._confirm_kick(target, draft=event.text)
         return
@@ -788,7 +867,7 @@ def send_message(self: "AnYTerminal", event):
         self.composer.set_text("")
         participants = list(self.state.get("participants") or [])
         if not participants:
-            self.write("当前会话暂无成员。", MUTED_TEXT)
+            self.write(tr("当前会话暂无成员。", "No members in this room."), MUTED_TEXT)
             return
         from .terminal_pickers import PermissionsModal
         room_now = self.room
@@ -823,7 +902,13 @@ def send_message(self: "AnYTerminal", event):
         participants_set = set(self.state.get("participants") or [])
         candidates = [a for a in self.state.get("agents", []) if a.get("enabled") and a.get("id") not in participants_set]
         if not candidates:
-            self.notify("没有可邀请的已启用联系人。可用 /scan 接入本机工具或 /contact-add 添加。", severity="warning")
+            self.notify(
+                tr(
+                    "没有可邀请的已启用联系人。可用 /scan 接入本机工具或 /contact-add 添加。",
+                    "No enabled contacts available to invite. Use /scan to connect local tools or /contact-add to add one.",
+                ),
+                severity="warning",
+            )
             return
         from .terminal_pickers import ChoicePickerModal
         room_now = self.room
@@ -835,7 +920,10 @@ def send_message(self: "AnYTerminal", event):
                 perms = {"read": True, "post": True, "trigger": True, **contact.get("default_permissions", {})}
                 self.submit(room_path(room_now, "invite"), {"contact": cid, "permissions": perms})
         self.push_screen(
-            ChoicePickerModal("邀请联系人加入当前会话", [(a["id"], plain(a.get("label") or a["id"]), a["id"]) for a in candidates]),
+            ChoicePickerModal(
+                tr("邀请联系人加入当前会话", "Invite Contact to Current Room"),
+                [(a["id"], plain(a.get("label") or a["id"]), a["id"]) for a in candidates],
+            ),
             _do_invite,
         )
         return
@@ -848,12 +936,16 @@ def send_message(self: "AnYTerminal", event):
         else:
             pool = participants
         if not pool:
-            self.notify("当前会话暂无可选成员。", severity="warning")
+            self.notify(tr("当前会话暂无可选成员。", "No selectable members in this room."), severity="warning")
             return
         labels = {row["id"]: row["label"] for row in self.state.get("agents", [])}
         from .terminal_pickers import ChoicePickerModal
         room_now = self.room
-        title = "选择要交给原生终端的成员" if command == "handoff" else "选择要从原生终端收回的成员"
+        title = (
+            tr("选择要交给原生终端的成员", "Select Member to Hand Off to Native Terminal")
+            if command == "handoff"
+            else tr("选择要从原生终端收回的成员", "Select Member to Return from Native Terminal")
+        )
         def _do_handoff(picked: str | None) -> None:
             if picked:
                 self.submit(room_path(room_now, "handoff"), {"ai": picked, "on": command == "handoff"}, handoff=(picked if command == "handoff" else None))
@@ -870,7 +962,11 @@ def send_message(self: "AnYTerminal", event):
             if new_title:
                 self.submit(room_path(room_now, "rename"), {"title": new_title})
         self.push_screen(
-            TextPromptModal("重命名当前会话", initial=str(self.state.get("title") or ""), placeholder="输入新会话名称"),
+            TextPromptModal(
+                tr("重命名当前会话", "Rename Current Room"),
+                initial=str(self.state.get("title") or ""),
+                placeholder=tr("输入新会话名称", "Enter new room title"),
+            ),
             _do_rename,
         )
         return
@@ -878,7 +974,7 @@ def send_message(self: "AnYTerminal", event):
         self.composer.set_text("")
         participants = list(self.state.get("participants") or [])
         if not participants:
-            self.notify("当前会话暂无成员。", severity="warning")
+            self.notify(tr("当前会话暂无成员。", "No members in this room."), severity="warning")
             return
         labels = {row["id"]: row["label"] for row in self.state.get("agents", [])}
         from .terminal_pickers import MultiSelectPickerModal
@@ -891,11 +987,19 @@ def send_message(self: "AnYTerminal", event):
                 if msg:
                     self.submit(room_path(room_now, "dispatch/send"), {"text": msg, "targets": targets}, clear_pending_send=True)
             self.push_screen(
-                TextPromptModal(f"定向发送给 {', '.join('@' + t for t in targets)}", placeholder="输入消息内容", confirm_label="发送"),
+                TextPromptModal(
+                    tr(f"定向发送给 {', '.join('@' + t for t in targets)}", f"Send to {', '.join('@' + t for t in targets)}"),
+                    placeholder=tr("输入消息内容", "Enter message"),
+                    confirm_label=tr("发送", "Send"),
+                ),
                 _do_send_to,
             )
         self.push_screen(
-            MultiSelectPickerModal("选择要唤醒的成员 (/to)", [(pid, f"@{pid}  {labels.get(pid, '')}".strip(), False) for pid in participants], allow_empty=False),
+            MultiSelectPickerModal(
+                tr("选择要唤醒的成员 (/to)", "Select Members to Trigger (/to)"),
+                [(pid, f"@{pid}  {labels.get(pid, '')}".strip(), False) for pid in participants],
+                allow_empty=False,
+            ),
             _picked_targets,
         )
         return
@@ -942,12 +1046,15 @@ def send_message(self: "AnYTerminal", event):
             from .terminal_pickers import ChoicePickerModal
             room_now = self.room
             dec = "allow" if command == "approve" else "deny"
-            opts = [(str(ap["id"]), f"@{m}", plain(ap.get("title") or "等待确认")) for m, ap in pending]
+            opts = [(str(ap["id"]), f"@{m}", plain(ap.get("title") or tr("等待确认", "Pending approval"))) for m, ap in pending]
             def _do_approval(aid: str | None) -> None:
                 if aid:
                     self.submit(room_path(room_now, "turn/approval"), {"id": aid, "decision": dec})
             self.push_screen(
-                ChoicePickerModal("批准待确认操作" if dec == "allow" else "拒绝待确认操作", opts),
+                ChoicePickerModal(
+                    tr("批准待确认操作", "Approve Pending Action") if dec == "allow" else tr("拒绝待确认操作", "Reject Pending Action"),
+                    opts,
+                ),
                 _do_approval,
             )
             return
@@ -958,12 +1065,14 @@ def send_message(self: "AnYTerminal", event):
             labels = {row["id"]: row["label"] for row in self.state.get("agents", [])}
             from .terminal_pickers import ChoicePickerModal
             room_now = self.room
-            opts = [("__all__", "全部成员", "压缩本房间所有成员上下文")] + [(pid, f"@{pid}", labels.get(pid, "")) for pid in participants]
+            opts = [
+                ("__all__", tr("全部成员", "All members"), tr("压缩本房间所有成员上下文", "Compact context for all members in this room"))
+            ] + [(pid, f"@{pid}", labels.get(pid, "")) for pid in participants]
             def _do_compact(picked: str | None) -> None:
                 if picked:
                     self.submit(room_path(room_now, "compact"), {"ai": "" if picked == "__all__" else picked})
             self.push_screen(
-                ChoicePickerModal("选择要压缩上下文的成员", opts),
+                ChoicePickerModal(tr("选择要压缩上下文的成员", "Select Member to Compact Context"), opts),
                 _do_compact,
             )
             return
@@ -974,12 +1083,12 @@ def send_message(self: "AnYTerminal", event):
             self.composer.set_text("")
             from .terminal_pickers import ChoicePickerModal
             room_now = self.room
-            opts = [(str(fid), f"@{pid}", f"失败消息 #{fid}") for pid, fid in failed]
+            opts = [(str(fid), f"@{pid}", tr(f"失败消息 #{fid}", f"Failed message #{fid}")) for pid, fid in failed]
             def _do_retry(fid: str | None) -> None:
                 if fid:
                     self.submit(room_path(room_now, "turn/retry"), {"id": int(fid)})
             self.push_screen(
-                ChoicePickerModal("选择要重试的失败任务", opts),
+                ChoicePickerModal(tr("选择要重试的失败任务", "Select Failed Turn to Retry"), opts),
                 _do_retry,
             )
             return
@@ -987,47 +1096,61 @@ def send_message(self: "AnYTerminal", event):
         self.composer.set_text("")
         reqs = list(self.state.get("relay_requests") or [])
         if not reqs:
-            self.notify("当前没有等待批准的接力请求。", severity="information")
+            self.notify(tr("当前没有等待批准的接力请求。", "No pending relay requests."), severity="information")
             return
         from .terminal_pickers import ChoicePickerModal
         room_now = self.room
-        opts = [(f"{r['source']}:{r['target']}", f"{r['caller']} → @{r['target']}", f"消息 #{r['source']}") for r in reqs]
+        opts = [(f"{r['source']}:{r['target']}", f"{r['caller']} → @{r['target']}", tr(f"消息 #{r['source']}", f"Message #{r['source']}")) for r in reqs]
         def _do_relay(val: str | None):
             if val and ":" in val and self.room == room_now:
                 src, tgt = val.split(":", 1)
                 self.submit(room_path(room_now, "dispatch/approve"), {"source": int(src), "target": tgt})
-        self.push_screen(ChoicePickerModal("批准一次接力", opts), _do_relay)
+        self.push_screen(ChoicePickerModal(tr("批准一次接力", "Approve Relay Request"), opts), _do_relay)
         return
     if command == "takeover" and not argument.strip():
         self.composer.set_text("")
         reqs = list(self.state.get("takeovers") or [])
         if not reqs:
-            self.notify("当前没有待接手的失败讨论。", severity="information")
+            self.notify(tr("当前没有待接手的失败讨论。", "No failed discussions awaiting takeover."), severity="information")
             return
         from .terminal_pickers import ChoicePickerModal
         room_now = self.room
-        opts = [(f"{r['failure_id']}:{r['target']}", f"由 @{r['target']} 接手 {r['lead']}", f"任务 #{r['source']}") for r in reqs]
+        opts = [
+            (
+                f"{r['failure_id']}:{r['target']}",
+                tr(f"由 @{r['target']} 接手 {r['lead']}", f"@{r['target']} takes over from {r['lead']}"),
+                tr(f"任务 #{r['source']}", f"Turn #{r['source']}"),
+            )
+            for r in reqs
+        ]
         def _do_takeover(val: str | None):
             if val and ":" in val and self.room == room_now:
                 fid, tgt = val.split(":", 1)
                 self.submit(room_path(room_now, "dispatch/takeover"), {"failure_id": int(fid), "target": tgt})
-        self.push_screen(ChoicePickerModal("确认由本机替补接手", opts), _do_takeover)
+        self.push_screen(ChoicePickerModal(tr("确认由本机替补接手", "Confirm Local Backup Takeover"), opts), _do_takeover)
         return
     if command == "adopt" and not argument.strip():
         self.composer.set_text("")
         prev = self.state.get("debate") or {}
         cands = list(prev.get("candidates") or [])
         if not prev.get("can_resume") or not cands:
-            self.notify("当前没有可采用的论道补交发言。", severity="information")
+            self.notify(tr("当前没有可采用的论道补交发言。", "No late debate replies available to adopt."), severity="information")
             return
         from .terminal_pickers import ChoicePickerModal
         room_now = self.room
-        opts = [(str(c["id"]), f"采用 @{c.get('agent', '')} 的补交", f"发言 #{c['id']}") for c in cands]
+        opts = [
+            (
+                str(c["id"]),
+                tr(f"采用 @{c.get('agent', '')} 的补交", f"Adopt late reply from @{c.get('agent', '')}"),
+                tr(f"发言 #{c['id']}", f"Message #{c['id']}"),
+            )
+            for c in cands
+        ]
         def _do_adopt(cid: str | None) -> None:
             if cid:
                 self.submit(room_path(room_now, "debate/resume"), {"resume_id": prev.get("resume_id"), "adopt": [int(cid)]})
         self.push_screen(
-            ChoicePickerModal("采用补交发言并恢复论道", opts),
+            ChoicePickerModal(tr("采用补交发言并恢复论道", "Adopt Late Reply & Resume Debate"), opts),
             _do_adopt,
         )
         return
@@ -1037,11 +1160,18 @@ def send_message(self: "AnYTerminal", event):
         if len(steps) > 1:
             self.composer.set_text("")
             from .terminal_pickers import ChoicePickerModal
-            opts = [(str(s["seq"]), f"第 #{s['seq']} 步 ({s.get('ai') or 'AI'})", f"{len(s.get('files') or [])} 个文件") for s in reversed(steps[-20:])]
+            opts = [
+                (
+                    str(s["seq"]),
+                    tr(f"第 #{s['seq']} 步 ({s.get('ai') or 'AI'})", f"Step #{s['seq']} ({s.get('ai') or 'AI'})"),
+                    tr(f"{len(s.get('files') or [])} 个文件", f"{len(s.get('files') or [])} file(s)"),
+                )
+                for s in reversed(steps[-20:])
+            ]
             def _do_undo_pick(seq: str | None) -> None:
                 if seq:
                     self._confirm_undo(int(seq), draft="")
-            self.push_screen(ChoicePickerModal("选择要撤回的步骤", opts), _do_undo_pick)
+            self.push_screen(ChoicePickerModal(tr("选择要撤回的步骤", "Select Step to Undo"), opts), _do_undo_pick)
             return
     if command == "recall" and not argument.strip():
         seen_mine: set[int] = set()
@@ -1056,7 +1186,10 @@ def send_message(self: "AnYTerminal", event):
             self.composer.set_text("")
             from .terminal_pickers import ChoicePickerModal
             opts = [(str(r["id"]), f"#{r['id']}", plain(r.get("text") or "").replace("\n", " ")[:54]) for r in mine[:20]]
-            self.push_screen(ChoicePickerModal("选择要撤回的发言", opts), lambda mid: self._confirm_recall(int(mid), draft="") if mid else None)
+            self.push_screen(
+                ChoicePickerModal(tr("选择要撤回的发言", "Select Message to Recall"), opts),
+                lambda mid: self._confirm_recall(int(mid), draft="") if mid else None,
+            )
             return
     if command == "model" and len(argument.split()) < 2:
         self.open_model_picker(argument.strip().lstrip("@") or None)
@@ -1093,25 +1226,30 @@ async def _confirm_undo(self: "AnYTerminal", seq: int, *, draft: str):
     if self.room != room:
         return
     if not preview.get("ok"):
-        self.notify(plain(preview.get("error") or "无法撤回此步骤。"), severity="warning", markup=False)
+        self.notify(plain(preview.get("error") or tr("无法撤回此步骤。", "Unable to undo this step.")), severity="warning", markup=False)
         return
     plan = preview.get("plan") or {}
-    lines = [f"将撤回第 #{seq} 步（{plan.get('ai') or 'AI'}）："]
+    lines = [tr(f"将撤回第 #{seq} 步（{plan.get('ai') or 'AI'}）：", f"Will undo step #{seq} ({plan.get('ai') or 'AI'}):")]
     for item in (plan.get("items") or [])[:15]:
         lines.append(f"  · [{item.get('act', '')}] {item.get('path', '')}")
     extra = len(plan.get("items") or []) - 15
     if extra > 0:
-        lines.append(f"  … 另有 {extra} 个文件")
+        lines.append(tr(f"  … 另有 {extra} 个文件", f"  … and {extra} more file(s)"))
     outside = plan.get("outside") or []
     if outside:
-        lines.append(f"注意：以下工作区外文件不会自动撤回：{', '.join(outside[:5])}")
+        lines.append(
+            tr(
+                f"注意：以下工作区外文件不会自动撤回：{', '.join(outside[:5])}",
+                f"Note: files outside workspace will not be undone automatically: {', '.join(outside[:5])}",
+            )
+        )
 
     def on_confirm(confirmed: bool | None):
         if confirmed and self.room == room:
             self.submit(room_path(room, "undo"), {"step": seq}, draft=draft)
 
     self.push_screen(
-        ConfirmModal("确认撤回文件修改", "\n".join(lines), confirm_label="确认撤回", danger=True),
+        ConfirmModal(tr("确认撤回文件修改", "Confirm Undo File Changes"), "\n".join(lines), confirm_label=tr("确认撤回", "Undo"), danger=True),
         on_confirm,
     )
 
@@ -1124,16 +1262,19 @@ def _confirm_recall(self: "AnYTerminal", mid: int, *, draft: str):
     snippet = plain((target or {}).get("text") or "").strip().replace("\n", " ")
     if len(snippet) > 80:
         snippet = snippet[:79] + "…"
-    body = f"确认撤回消息 #{mid}？\n撤回后会停止该消息触发的进行中回复，并将原文回填到输入框。"
+    body = tr(
+        f"确认撤回消息 #{mid}？\n撤回后会停止该消息触发的进行中回复，并将原文回填到输入框。",
+        f"Recall message #{mid}?\nThis stops any active replies triggered by it and restores the text to the input box.",
+    )
     if snippet:
-        body += f"\n\n原文预览：{snippet}"
+        body += tr(f"\n\n原文预览：{snippet}", f"\n\nPreview: {snippet}")
 
     def on_confirm(confirmed: bool | None):
         if confirmed and self.room == room:
             self.submit(room_path(room, "recall"), {"id": mid}, draft=draft, restore_recall_draft=True)
 
     self.push_screen(
-        ConfirmModal("确认撤回消息", body, confirm_label="确认撤回", danger=True),
+        ConfirmModal(tr("确认撤回消息", "Confirm Recall Message"), body, confirm_label=tr("确认撤回", "Recall"), danger=True),
         on_confirm,
     )
 
@@ -1148,7 +1289,11 @@ def _confirm_wrapup(self: "AnYTerminal", *, draft: str):
             self.submit(room_path(room, "wrapup"), {}, draft=draft)
 
     self.push_screen(
-        ConfirmModal("确认整理并落盘", "将把本场会话的结论与待办整理并落盘到工作区。确认继续？", confirm_label="确认落盘"),
+        ConfirmModal(
+            tr("确认整理并落盘", "Confirm Wrap Up & Save"),
+            tr("将把本场会话的结论与待办整理并落盘到工作区。确认继续？", "Summarize this room's conclusions and to-dos and save them to the workspace. Continue?"),
+            confirm_label=tr("确认落盘", "Wrap Up"),
+        ),
         on_confirm,
     )
 
@@ -1168,7 +1313,7 @@ async def _run_diff(self: "AnYTerminal", argument: str):
         target_path = parts[1].strip() if len(parts) > 1 else ""
     else:
         if not steps:
-            self.write("当前会话暂无可查看的文件改动步骤。", MUTED_TEXT)
+            self.write(tr("当前会话暂无可查看的文件改动步骤。", "No file change steps to diff in this room."), MUTED_TEXT)
             return
         seq = int(steps[-1]["seq"])
         target_path = argument.strip()
@@ -1178,14 +1323,14 @@ async def _run_diff(self: "AnYTerminal", argument: str):
         files = [f.get("path") for f in (step.get("files") or []) if f.get("path")]
         chosen = [target_path] if target_path else files[:3]
         if not chosen:
-            self.write(f"第 #{seq} 步没有可展示的文本文件改动。", MUTED_TEXT)
+            self.write(tr(f"第 #{seq} 步没有可展示的文本文件改动。", f"Step #{seq} has no text file changes to display."), MUTED_TEXT)
             return
         out = Text()
-        out.append(f"─ 第 #{seq} 步文件差异（{step.get('ai') or 'AI'}）", style=f"bold {GOLD}")
+        out.append(tr(f"─ 第 #{seq} 步文件差异（{step.get('ai') or 'AI'}）", f"─ Step #{seq} File Diff ({step.get('ai') or 'AI'})"), style=f"bold {GOLD}")
         for fpath in chosen:
             res = await self.request(room_path(room, "step/diff"), {"step": seq, "path": fpath})
             out.append(f"\n── {plain(fpath)} ──\n", style=f"bold {SILVER}")
-            diff_text = str(res.get("diff") or res.get("reason") or "（无文本差异）")
+            diff_text = str(res.get("diff") or res.get("reason") or tr("（无文本差异）", "(No text diff)"))
             for line in diff_text.splitlines()[:120]:
                 if line.startswith("+") and not line.startswith("+++"):
                     out.append(plain(line) + "\n", style=MINT)
@@ -1196,7 +1341,13 @@ async def _run_diff(self: "AnYTerminal", argument: str):
                 else:
                     out.append(plain(line) + "\n", style=MUTED_TEXT)
         if not target_path and len(files) > 3:
-            out.append(f"… 共 {len(files)} 个文件，输入 /diff {seq} <路径> 查看其余文件。", style=f"dim {MUTED_TEXT}")
+            out.append(
+                tr(
+                    f"… 共 {len(files)} 个文件，输入 /diff {seq} <路径> 查看其余文件。",
+                    f"… {len(files)} files total. Run /diff {seq} <path> to view remaining files.",
+                ),
+                style=f"dim {MUTED_TEXT}",
+            )
         self._append_transcript(out, scroll_end=True)
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
@@ -1219,7 +1370,13 @@ def action_hosts(self: "AnYTerminal", link="", focus_link=False):
                         self.select_room(None)
                         self.focus_main()
                         self.action_refresh_directory()
-                        self.notify(f"已在首页显示同账号主机「{plain(hlabel)}」，可直接选择其会话进入。", markup=False)
+                        self.notify(
+                            tr(
+                                f"已在首页显示同账号主机「{plain(hlabel)}」，可直接选择其会话进入。",
+                                f"Same-account host '{plain(hlabel)}' is now shown on Home. Select any of its rooms to open.",
+                            ),
+                            markup=False,
+                        )
                     return
                 alias = str(choice.get("alias") or "")
                 set_default = bool(choice.get("set_default", True))
@@ -1242,15 +1399,24 @@ async def _switch_host(self: "AnYTerminal", alias, *, set_default: bool = True):
     if self.switching_host:
         return
     if self.sending or self.updating_cli or self._pending_attachments or self._pending_reply is not None:
-        self.notify("请先完成发送、更新或取消附件与引用，再切换主机。", severity="warning")
+        self.notify(
+            tr(
+                "请先完成发送、更新或取消附件与引用，再切换主机。",
+                "Finish sending/updating or clear attachments and quotes before switching hosts.",
+            ),
+            severity="warning",
+        )
         return
     self.switching_host = True
     try:
-        self.notify("正在连接 " + plain(alias), markup=False)
+        self.notify(tr("正在连接 ", "Connecting to ") + plain(alias), markup=False)
         target = await asyncio.to_thread(probe_terminal_host, alias, self.local_port)
         if (not self.is_running or self.screen is not self.default_screen or self.sending
                 or self._pending_attachments or self._pending_reply is not None or self.updating_cli):
-            self.notify("当前操作尚未结束，已保留原连接。", severity="warning")
+            self.notify(
+                tr("当前操作尚未结束，已保留原连接。", "Another action is still in progress; kept existing connection."),
+                severity="warning",
+            )
             return
         if set_default:
             use_host(alias)
@@ -1268,9 +1434,9 @@ async def _run_host_command(self: "AnYTerminal", command, argument):
     try:
         parts = argument.split(maxsplit=2) or ["list"]
         if {"list": 1, "get": 2, "set": 3}.get(parts[0]) != len(parts):
-            raise CliError("用法 /settings list | get 字段 | set 字段 值")
+            raise CliError(tr("用法 /settings list | get 字段 | set 字段 值", "Usage: /settings list | get <key> | set <key> <value>"))
         result = await asyncio.to_thread(settings_result, self.client, *parts)
-        self.show_result("主机设置", settings_text(result))
+        self.show_result(tr("主机设置", "Host Settings"), settings_text(result))
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -1289,9 +1455,16 @@ async def _poll_pending_devices(self: "AnYTerminal"):
         if not rid or rid in self._seen_pending_devices:
             continue
         self._seen_pending_devices.add(rid)
-        label = plain(req.get("label") or "新设备")
-        self.notify(f"设备「{label}」正在请求登录，输入 /device pending 即可弹窗审批。",
-                    title="设备用户登录请求", markup=False, timeout=15)
+        label = plain(req.get("label") or tr("新设备", "New device"))
+        self.notify(
+            tr(
+                f"设备「{label}」正在请求登录，输入 /device pending 即可弹窗审批。",
+                f"Device '{label}' is requesting login. Run /device pending to approve.",
+            ),
+            title=tr("设备用户登录请求", "Device Login Request"),
+            markup=False,
+            timeout=15,
+        )
 
 
 @work(group="device-cmd")
@@ -1322,34 +1495,44 @@ async def _run_device_command(self: "AnYTerminal", argument: str):
             return
         if sub in ("revoke", "撤销") and len(parts) >= 2:
             await self.request("/api/devices/revoke", {"id": parts[1]})
-            self.show_result("设备管理", f"已撤销设备 {parts[1]} 的本机访问权限。")
+            self.show_result(tr("设备管理", "Device Management"), tr(f"已撤销设备 {parts[1]} 的本机访问权限。", f"Revoked local access for device {parts[1]}."))
             return
         if sub in ("rename", "改名") and len(parts) >= 3:
             new_label = " ".join(parts[2:]).strip()
             await self.request("/api/devices/config", {"id": parts[1], "label": new_label})
-            self.show_result("设备管理", f"已将设备 {parts[1]} 重命名为「{new_label}」。")
+            self.show_result(tr("设备管理", "Device Management"), tr(f"已将设备 {parts[1]} 重命名为「{new_label}」。", f"Renamed device {parts[1]} to '{new_label}'."))
             return
         if sub in ("config", "ttl", "有效期") and len(parts) >= 3:
             ttl = _parse_ttl_arg(parts[2])
             await self.request("/api/devices/config", {"id": parts[1], "ttl_seconds": ttl})
-            self.show_result("设备管理", f"已更新设备 {parts[1]} 有效期（{parts[2]}）。")
+            self.show_result(tr("设备管理", "Device Management"), tr(f"已更新设备 {parts[1]} 有效期（{parts[2]}）。", f"Updated expiry for device {parts[1]} ({parts[2]})."))
             return
         if sub in ("approve", "批准") and len(parts) >= 2:
             replace = parts[-1] == "--replace"
             params = parts[1:-1] if replace else parts[1:]
             if len(params) not in (1, 2):
-                raise CliError("用法 /device approve [请求ID或配对ID] <6位码> [--replace]")
+                raise CliError(tr("用法 /device approve [请求ID或配对ID] <6位码> [--replace]", "Usage: /device approve [request_id] <6-digit-code> [--replace]"))
             res = await asyncio.to_thread(approve_device, self.client, params[0],
                                           params[1] if len(params) > 1 else "", replace="__auto__" if replace else "")
             dev = res.get("device") or {}
-            verb = "已替换并重连设备" if res.get("replaced") else "已允许新设备登录"
-            self.show_result("设备登录", f"{verb}：「{dev.get('label', '我的设备')}」（{dev.get('id', '')}）")
+            dev_label = dev.get("label") or tr("我的设备", "My Device")
+            verb = tr("已替换并重连设备", "Replaced and reconnected device") if res.get("replaced") else tr("已允许新设备登录", "Approved login for new device")
+            self.show_result(
+                tr("设备登录", "Device Login"),
+                tr(f"{verb}：「{dev_label}」（{dev.get('id', '')}）", f"{verb}: '{dev_label}' ({dev.get('id', '')})"),
+            )
             return
         if sub in ("reject", "拒绝") and len(parts) >= 2:
             await self.request("/api/devices/pending/reject", {"id": parts[1]})
-            self.show_result("设备登录", f"已拒绝设备登录请求：{parts[1]}")
+            self.show_result(tr("设备登录", "Device Login"), tr(f"已拒绝设备登录请求：{parts[1]}", f"Rejected device login request: {parts[1]}"))
             return
-        self.notify("用法 /device | /device list | /device add | /device pending | /device approve [ID] <6位码> [--replace] | /device revoke <ID> | /device workers", severity="warning")
+        self.notify(
+            tr(
+                "用法 /device | /device list | /device add | /device pending | /device approve [ID] <6位码> [--replace] | /device revoke <ID> | /device workers",
+                "Usage: /device | /device list | /device add | /device pending | /device approve [id] <6-digit-code> [--replace] | /device revoke <id> | /device workers",
+            ),
+            severity="warning",
+        )
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -1361,32 +1544,32 @@ async def _run_network_command(self: "AnYTerminal", mode=""):
             await self.request("/api/settings/network", {"mode": mode})
         res = await self.request("/api/settings/network")
         lines = [
-            f"网络模式：{res.get('mode') or 'direct'}",
-            f"首选主入口：{res.get('preferred_public_base') or '（仅本机）'}",
+            tr(f"网络模式：{res.get('mode') or 'direct'}", f"Network mode: {res.get('mode') or 'direct'}"),
+            tr(f"首选主入口：{res.get('preferred_public_base') or '（仅本机）'}", f"Preferred URL: {res.get('preferred_public_base') or '(Local only)'}"),
         ]
         relay = res.get("cloud_relay")
         if isinstance(relay, dict) and (res.get("mode") == "cloud_relay" or relay.get("public_url")):
             relay_state = {
-                "connected": "已连接",
-                "connecting": "连接中",
-                "reconnecting": "重连中",
-                "signed_out": "未登录云账号",
-                "disabled": "未启用",
-            }.get(str(relay.get("state") or ""), str(relay.get("state") or "未启用"))
-            region = f"（{relay['region']}）" if relay.get("region") else ""
-            lines.append(f"云中继：{relay_state}{region}")
+                "connected": tr("已连接", "Connected"),
+                "connecting": tr("连接中", "Connecting"),
+                "reconnecting": tr("重连中", "Reconnecting"),
+                "signed_out": tr("未登录云账号", "Signed out"),
+                "disabled": tr("未启用", "Disabled"),
+            }.get(str(relay.get("state") or ""), str(relay.get("state") or tr("未启用", "Disabled")))
+            region = tr(f"（{relay['region']}）", f" ({relay['region']})") if relay.get("region") else ""
+            lines.append(tr(f"云中继：{relay_state}{region}", f"Cloud relay: {relay_state}{region}"))
             if relay.get("public_url"):
-                lines.append(f"云中继入口：{relay['public_url']}")
+                lines.append(tr(f"云中继入口：{relay['public_url']}", f"Cloud relay URL: {relay['public_url']}"))
         if res.get("lan_url"):
-            lines.append(f"局域网：{res['lan_url']}")
+            lines.append(tr(f"局域网：{res['lan_url']}", f"LAN: {res['lan_url']}"))
         if res.get("tailscale_serve_url"):
-            lines.append(f"Tailscale Serve：{res['tailscale_serve_url']}")
+            lines.append(tr(f"Tailscale Serve：{res['tailscale_serve_url']}", f"Tailscale Serve: {res['tailscale_serve_url']}"))
         elif res.get("tailscale_url"):
-            lines.append(f"Tailscale：{res['tailscale_url']}")
+            lines.append(tr(f"Tailscale：{res['tailscale_url']}", f"Tailscale: {res['tailscale_url']}"))
         hint = res.get("hostname_hint")
         if isinstance(hint, dict) and hint.get("message"):
-            lines.append(f"提示：{hint['message']}")
-        self.show_result("网络与访问", "\n".join(lines))
+            lines.append(tr(f"提示：{hint['message']}", f"Hint: {hint['message']}"))
+        self.show_result(tr("网络与访问", "Network & Access"), "\n".join(lines))
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -1397,7 +1580,7 @@ async def _run_share_agent_command(self: "AnYTerminal", argument: str):
     try:
         if len(parts) >= 2 and parts[0].lower() in ("revoke", "撤销"):
             await self.request("/api/shares/revoke", {"id": parts[1]})
-            self.show_result("Agent 共享", f"已撤销共享授权：{parts[1]}")
+            self.show_result(tr("Agent 共享", "Agent Sharing"), tr(f"已撤销共享授权：{parts[1]}", f"Revoked share authorization: {parts[1]}"))
             return
         if len(parts) >= 2:
             agent_id = parts[0].lstrip("@")
@@ -1405,9 +1588,21 @@ async def _run_share_agent_command(self: "AnYTerminal", argument: str):
             preset = parts[2] if len(parts) >= 3 else "qa_and_approve"
             res = await self.request("/api/shares/create", {"agent_id": agent_id, "target": target, "preset": preset})
             sh = res.get("share") or {}
-            self.show_result("Agent 共享", f"已创建共享卡（ID: {sh.get('id', '')}）\nAgent: @{agent_id} → {target}\n预设: {preset}")
+            self.show_result(
+                tr("Agent 共享", "Agent Sharing"),
+                tr(
+                    f"已创建共享卡（ID: {sh.get('id', '')}）\nAgent: @{agent_id} → {target}\n预设: {preset}",
+                    f"Share created (ID: {sh.get('id', '')})\nAgent: @{agent_id} → {target}\nPreset: {preset}",
+                ),
+            )
             return
-        self.notify("用法 /share-agent <AgentID> <好友用户名> [qa_only|qa_and_approve] 或 /share-agent revoke <共享ID>", severity="warning")
+        self.notify(
+            tr(
+                "用法 /share-agent <AgentID> <好友用户名> [qa_only|qa_and_approve] 或 /share-agent revoke <共享ID>",
+                "Usage: /share-agent <agent_id> <friend_handle> [qa_only|qa_and_approve] or /share-agent revoke <share_id>",
+            ),
+            severity="warning",
+        )
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -1422,36 +1617,67 @@ async def _run_friends_command(self: "AnYTerminal", argument: str):
             friends = res.get("friends") or []
             incoming = res.get("incoming_requests") or []
             outgoing = res.get("outgoing_requests") or []
-            lines = [f"好友（{len(friends)} 位）："]
+            lines = [tr(f"好友（{len(friends)} 位）：", f"Friends ({len(friends)}):")]
             for f in friends:
                 lines.append(f"  · {f.get('display_name') or f.get('handle') or f.get('account_id')}  (@{f.get('handle') or f.get('account_id')})")
             if incoming:
-                lines.append(f"\n待处理好友申请（{len(incoming)} 条 · 用 /friends accept <ID> 同意）：")
+                lines.append(
+                    tr(
+                        f"\n待处理好友申请（{len(incoming)} 条 · 用 /friends accept <ID> 同意）：",
+                        f"\nPending friend requests ({len(incoming)} · use /friends accept <id>):",
+                    )
+                )
                 for req in incoming:
-                    lines.append(f"  · {req.get('id')}  来自 {req.get('display_name') or req.get('handle') or req.get('from_account')}：{req.get('message') or ''}")
+                    sender = req.get("display_name") or req.get("handle") or req.get("from_account")
+                    lines.append(
+                        tr(
+                            f"  · {req.get('id')}  来自 {sender}：{req.get('message') or ''}",
+                            f"  · {req.get('id')}  from {sender}: {req.get('message') or ''}",
+                        )
+                    )
             if outgoing:
-                lines.append(f"\n已发出申请（{len(outgoing)} 条）")
-            lines.append("\n示例：/friends request <用户名或账号ID> | /friends accept <申请ID> | /friends invite <会话ID> <用户名>")
-            self.show_result("云账号好友", "\n".join(lines))
+                lines.append(tr(f"\n已发出申请（{len(outgoing)} 条）", f"\nSent requests ({len(outgoing)})"))
+            lines.append(
+                tr(
+                    "\n示例：/friends request <用户名或账号ID> | /friends accept <申请ID> | /friends invite <会话ID> <用户名>",
+                    "\nExamples: /friends request <handle_or_id> | /friends accept <request_id> | /friends invite <room_id> <handle>",
+                )
+            )
+            self.show_result(tr("云账号好友", "Cloud Friends"), "\n".join(lines))
             return
         if sub in ("request", "add", "申请") and len(parts) >= 2:
             msg = " ".join(parts[2:]).strip()
             res = await self.request("/api/social/friends/request", {"target": parts[1], "message": msg})
-            self.show_result("好友申请", f"已发送好友申请（ID: {res.get('request_id', '')}）。")
+            self.show_result(
+                tr("好友申请", "Friend Request"),
+                tr(f"已发送好友申请（ID: {res.get('request_id', '')}）。", f"Friend request sent (ID: {res.get('request_id', '')})."),
+            )
             return
         if sub in ("accept", "同意") and len(parts) >= 2:
             await self.request("/api/social/friends/accept", {"request_id": parts[1]})
-            self.show_result("好友申请", f"已同意好友申请：{parts[1]}")
+            self.show_result(tr("好友申请", "Friend Request"), tr(f"已同意好友申请：{parts[1]}", f"Accepted friend request: {parts[1]}"))
             return
         if sub in ("reject", "拒绝") and len(parts) >= 2:
             await self.request("/api/social/friends/reject", {"request_id": parts[1]})
-            self.show_result("好友申请", f"已拒绝好友申请：{parts[1]}")
+            self.show_result(tr("好友申请", "Friend Request"), tr(f"已拒绝好友申请：{parts[1]}", f"Rejected friend request: {parts[1]}"))
             return
         if sub in ("invite", "邀请") and len(parts) >= 3:
             res = await self.request("/api/social/invites/create", {"room": parts[1], "target": parts[2]})
-            self.show_result("定向房间邀请", f"已创建账号绑定定向邀请：\n会话：{res.get('room_id')}\n受邀账号：{res.get('to_account')}\n邀请码：{res.get('code')}")
+            self.show_result(
+                tr("定向房间邀请", "Directed Room Invite"),
+                tr(
+                    f"已创建账号绑定定向邀请：\n会话：{res.get('room_id')}\n受邀账号：{res.get('to_account')}\n邀请码：{res.get('code')}",
+                    f"Created account-bound room invite:\nRoom: {res.get('room_id')}\nAccount: {res.get('to_account')}\nCode: {res.get('code')}",
+                ),
+            )
             return
-        self.notify("用法 /friends [list | request <用户名> | accept <ID> | reject <ID> | invite <会话ID> <用户名>]", severity="warning")
+        self.notify(
+            tr(
+                "用法 /friends [list | request <用户名> | accept <ID> | reject <ID> | invite <会话ID> <用户名>]",
+                "Usage: /friends [list | request <handle> | accept <id> | reject <id> | invite <room_id> <handle>]",
+            ),
+            severity="warning",
+        )
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -1462,7 +1688,10 @@ async def _run_workspace_command(self: "AnYTerminal", argument: str):
     try:
         if parts and parts[0].lower() in ("revoke", "断开"):
             res = await self.request("/api/workspace/sessions/revoke", {})
-            self.show_result("跨设备共享", f"已断开所有活跃跨设备会话（共 {res.get('revoked', 0)} 个）。")
+            self.show_result(
+                tr("跨设备共享", "Cross-Device Sharing"),
+                tr(f"已断开所有活跃跨设备会话（共 {res.get('revoked', 0)} 个）。", f"Revoked all active cross-device sessions ({res.get('revoked', 0)} total)."),
+            )
             return
         patch: dict[str, object] = {}
         if parts:
@@ -1474,14 +1703,20 @@ async def _run_workspace_command(self: "AnYTerminal", argument: str):
             elif sub in ("allow-create", "allow_create") and len(parts) >= 2 and parts[1].lower() in ("on", "off"):
                 patch["allow_create"] = parts[1].lower() == "on"
             else:
-                self.notify("用法 /workspace [local_only|view_only|view_post|allow-ai on|off|allow-create on|off|revoke]", severity="warning")
+                self.notify(
+                    tr(
+                        "用法 /workspace [local_only|view_only|view_post|allow-ai on|off|allow-create on|off|revoke]",
+                        "Usage: /workspace [local_only|view_only|view_post|allow-ai on|off|allow-create on|off|revoke]",
+                    ),
+                    severity="warning",
+                )
                 return
         res = await self.request("/api/workspace/policy", patch) if patch else await self.request("/api/workspace/policy")
         pol = res.get("policy") if isinstance(res.get("policy"), dict) else res
         mode_labels = {
-            "local_only": "仅本机（不共享给其他设备）",
-            "view_only": "同账号只读查看历史",
-            "view_post": "同账号查看并发言",
+            "local_only": tr("仅本机（不共享给其他设备）", "Local only (not shared)"),
+            "view_only": tr("同账号只读查看历史", "Same-account read-only"),
+            "view_post": tr("同账号查看并发言", "Same-account view & post"),
         }
         mode = str(pol.get("sharing_mode") or "local_only")
         raw_active = pol.get("active_sessions")
@@ -1489,14 +1724,17 @@ async def _run_workspace_command(self: "AnYTerminal", argument: str):
             int(raw_active) if isinstance(raw_active, (int, float)) and not isinstance(raw_active, bool) else 0
         )
         lines = [
-            f"共享模式：{mode_labels.get(mode, mode)} ({mode})",
-            f"允许跨设备发言唤起 AI：{'是' if pol.get('allow_ai') else '否'}",
-            f"允许跨设备新建会话：{'是' if pol.get('allow_create') else '否'}",
-            f"活跃跨设备会话数：{active_n}",
+            tr(f"共享模式：{mode_labels.get(mode, mode)} ({mode})", f"Sharing mode: {mode_labels.get(mode, mode)} ({mode})"),
+            tr(f"允许跨设备发言唤起 AI：{'是' if pol.get('allow_ai') else '否'}", f"Allow cross-device AI triggers: {'Yes' if pol.get('allow_ai') else 'No'}"),
+            tr(f"允许跨设备新建会话：{'是' if pol.get('allow_create') else '否'}", f"Allow cross-device room creation: {'Yes' if pol.get('allow_create') else 'No'}"),
+            tr(f"活跃跨设备会话数：{active_n}", f"Active cross-device sessions: {active_n}"),
             "",
-            "示例：/workspace view_post  |  /workspace view_only  |  /workspace local_only  |  /workspace revoke",
+            tr(
+                "示例：/workspace view_post  |  /workspace view_only  |  /workspace local_only  |  /workspace revoke",
+                "Examples: /workspace view_post  |  /workspace view_only  |  /workspace local_only  |  /workspace revoke",
+            ),
         ]
-        self.show_result("跨设备共享策略", "\n".join(lines))
+        self.show_result(tr("跨设备共享策略", "Cross-Device Sharing Policy"), "\n".join(lines))
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -1513,7 +1751,7 @@ async def _send_remote_workspace_message(self: "AnYTerminal", text: str):
     req_id = prev[0] if (prev and prev[1] == text) else f"wsmsg_{secrets.token_hex(10)}"
     self._remote_pending_request[key] = (req_id, text)
     self.sending = True
-    self.status("正在发送到远程主机…")
+    self.status(tr("正在发送到远程主机…", "Sending to remote host…"))
     try:
         from urllib.parse import quote as _quote
         spath = f"/api/workspace/remote/{_quote(hid, safe='')}/rooms/{_quote(room, safe='')}/send"
@@ -1526,7 +1764,7 @@ async def _send_remote_workspace_message(self: "AnYTerminal", text: str):
             if isinstance(msg, dict):
                 self.render_messages({"messages": [msg], "next": int(msg.get("id") or self.cursor) + 1, "recalled": [], "live": {}})
     except CliError as error:
-        self.notify(plain(error), title="远程发言未确认", severity="warning", markup=False)
+        self.notify(plain(error), title=tr("远程发言未确认", "Remote Send Unconfirmed"), severity="warning", markup=False)
     finally:
         self.sending = False
 
@@ -1538,7 +1776,7 @@ async def _load_more_remote_messages(self: "AnYTerminal"):
     if not rhost or not room:
         return
     if not self._remote_has_more or self._remote_earliest is None:
-        self.notify("已经到达最早一条消息。", severity="information")
+        self.notify(tr("已经到达最早一条消息。", "Already at the earliest message."), severity="information")
         return
     hid = str(rhost.get("host_id") or "")
     view_gen = self._remote_view_gen
@@ -1551,7 +1789,7 @@ async def _load_more_remote_messages(self: "AnYTerminal"):
         older = list(batch.get("messages") or [])
         if not older:
             self._remote_has_more = False
-            self.notify("没有更早的消息了。")
+            self.notify(tr("没有更早的消息了。", "No older messages."))
             return
         self._remote_earliest = int(older[0].get("id") or self._remote_earliest)
         self._remote_has_more = bool(batch.get("has_more"))
@@ -1564,7 +1802,7 @@ async def _load_more_remote_messages(self: "AnYTerminal"):
         self._transcript_items = [*older_items, *self._transcript_items]
         self._transcript_records = [*older_recs, *self._transcript_records]
         self._rebuild_transcript()
-        self.notify(f"已加载更早的 {len(older_recs)} 条消息。")
+        self.notify(tr(f"已加载更早的 {len(older_recs)} 条消息。", f"Loaded {len(older_recs)} older message(s)."))
     except CliError as error:
         self.notify(plain(error), severity="warning", markup=False)
 
@@ -1577,20 +1815,20 @@ async def _run_trash(self: "AnYTerminal", argument: str):
             tid = parts[1].strip()
             res = await self.request("/api/trash/restore", {"id": tid})
             if not res.get("ok"):
-                self.notify(plain(res.get("error") or "恢复失败"), severity="warning", markup=False)
+                self.notify(plain(res.get("error") or tr("恢复失败", "Restore failed")), severity="warning", markup=False)
                 return
             self.render_rooms(await self.request("/api/rooms"), force=True)
-            self.show_result("回收站", f"已从回收站恢复会话：{tid}")
+            self.show_result(tr("回收站", "Trash"), tr(f"已从回收站恢复会话：{tid}", f"Restored room from trash: {tid}"))
             return
         payload = await self.request("/api/rooms")
         trash = payload.get("trash") or []
         if not trash:
-            self.show_result("回收站", "回收站为空。")
+            self.show_result(tr("回收站", "Trash"), tr("回收站为空。", "Trash is empty."))
             return
-        lines = ["回收站会话（输入 /trash restore <ID> 恢复）："]
+        lines = [tr("回收站会话（输入 /trash restore <ID> 恢复）：", "Deleted rooms (run /trash restore <id> to restore):")]
         for row in trash[:20]:
-            lines.append(f"  · {row.get('id')}  ·  {row.get('title') or '未命名'}")
-        self.show_result("回收站", "\n".join(lines))
+            lines.append(f"  · {row.get('id')}  ·  {row.get('title') or tr('未命名', 'Untitled')}")
+        self.show_result(tr("回收站", "Trash"), "\n".join(lines))
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -1598,11 +1836,11 @@ async def _run_trash(self: "AnYTerminal", argument: str):
 @work(group="claim")
 async def _run_claim(self: "AnYTerminal", argument: str, *, draft: str):
     if not argument:
-        self.notify("用法 /claim <路径> [原因]", severity="warning")
+        self.notify(tr("用法 /claim <路径> [原因]", "Usage: /claim <path> [reason]"), severity="warning")
         return
     parts = argument.split(maxsplit=1)
     raw_path = parts[0].strip().strip('"')
-    reason = parts[1].strip() if len(parts) > 1 else "用户自己在改"
+    reason = parts[1].strip() if len(parts) > 1 else tr("用户自己在改", "Editing locally")
     wd = self.state.get("workdir") or os.getcwd()
     abs_path = raw_path if os.path.isabs(raw_path) else os.path.normpath(os.path.join(wd, raw_path))
     try:
@@ -1612,9 +1850,15 @@ async def _run_claim(self: "AnYTerminal", argument: str, *, draft: str):
         claimed = res.get("claimed") or []
         blocked = res.get("blocked") or []
         if claimed:
-            self.write(f"已占锁：{', '.join(claimed)}", MINT)
+            self.write(tr(f"已占锁：{', '.join(claimed)}", f"Claimed lock(s): {', '.join(claimed)}"), MINT)
         if blocked:
-            self.write("占锁冲突：" + "、".join(f"{b['path']}（被 {b['by']} 占用）" for b in blocked), CORAL)
+            self.write(
+                tr(
+                    "占锁冲突：" + "、".join(f"{b['path']}（被 {b['by']} 占用）" for b in blocked),
+                    "Lock conflict: " + ", ".join(f"{b['path']} (held by {b['by']})" for b in blocked),
+                ),
+                CORAL,
+            )
         if self.room:
             self.render_state(await self.request(room_path(self.room, "state")))
     except CliError as error:
@@ -1625,7 +1869,7 @@ async def _run_claim(self: "AnYTerminal", argument: str, *, draft: str):
 async def _run_unclaim(self: "AnYTerminal", argument: str, *, draft: str):
     claims = self.state.get("claims") or []
     if not claims:
-        self.notify("当前没有活动中的文件锁。", severity="warning")
+        self.notify(tr("当前没有活动中的文件锁。", "No active file locks."), severity="warning")
         return
     target = None
     if not argument:
@@ -1638,7 +1882,7 @@ async def _run_unclaim(self: "AnYTerminal", argument: str, *, draft: str):
                 if key:
                     self._run_unclaim(key, draft="")
             self.push_screen(
-                ChoicePickerModal("选择要放开的文件锁", opts),
+                ChoicePickerModal(tr("选择要放开的文件锁", "Select File Lock to Release"), opts),
                 _do_unclaim,
             )
             return
@@ -1649,13 +1893,13 @@ async def _run_unclaim(self: "AnYTerminal", argument: str, *, draft: str):
         target = next((c for c in claims if needle in str(c.get("shown") or "").casefold()
                        or needle == str(c.get("key") or "").casefold()), None)
     if not target:
-        self.notify(f"未找到匹配的文件锁：{argument}", severity="warning")
+        self.notify(tr(f"未找到匹配的文件锁：{argument}", f"No matching file lock found: {argument}"), severity="warning")
         return
     try:
         await self.request("/api/claims/release", {"key": target["key"]})
         if self.composer.prompt.text == draft:
             self.composer.set_text("")
-        self.write(f"已放开文件锁：{target.get('shown')}", MINT)
+        self.write(tr(f"已放开文件锁：{target.get('shown')}", f"Released file lock: {target.get('shown')}"), MINT)
         if self.room:
             self.render_state(await self.request(room_path(self.room, "state")))
     except CliError as error:
@@ -1669,7 +1913,11 @@ def _confirm_archive(self: "AnYTerminal", room_id: str, title: str, *, draft: st
         if confirmed:
             self._do_room_lifecycle("/api/rooms/archive", {"id": room_id, "on": True}, room_id, draft=draft)
     self.push_screen(
-        ConfirmModal("确认归档会话", f"将归档会话「{title}」，归档后仍可在 Ctrl+R 中查看。", confirm_label="确认归档"),
+        ConfirmModal(
+            tr("确认归档会话", "Confirm Archive Room"),
+            tr(f"将归档会话「{title}」，归档后仍可在 Ctrl+R 中查看。", f"Archive room '{title}'? You can still view it via Ctrl+R."),
+            confirm_label=tr("确认归档", "Archive"),
+        ),
         on_confirm,
     )
 
@@ -1681,7 +1929,12 @@ def _confirm_delete_room(self: "AnYTerminal", room_id: str, title: str, *, draft
         if confirmed:
             self._do_room_lifecycle("/api/rooms/delete", {"id": room_id}, room_id, draft=draft)
     self.push_screen(
-        ConfirmModal("确认删除会话", f"将会话「{title}」移入回收站？（可用 /trash restore 恢复）", confirm_label="移入回收站", danger=True),
+        ConfirmModal(
+            tr("确认删除会话", "Confirm Delete Room"),
+            tr(f"将会话「{title}」移入回收站？（可用 /trash restore 恢复）", f"Move room '{title}' to trash? (Restore with /trash restore)"),
+            confirm_label=tr("移入回收站", "Move to Trash"),
+            danger=True,
+        ),
         on_confirm,
     )
 
@@ -1710,7 +1963,12 @@ def _confirm_kick(self: "AnYTerminal", target: str, *, draft: str):
             perms = {k: v for k, v in (self.state.get("permissions") or {}).items() if k != target}
             self.submit(room_path(room, "members"), {"participants": parts, "permissions": perms}, draft=draft)
     self.push_screen(
-        ConfirmModal("确认移出成员", f"将 @{target} 移出当前会话？历史发言会保留。", confirm_label="确认移出", danger=True),
+        ConfirmModal(
+            tr("确认移出成员", "Confirm Remove Member"),
+            tr(f"将 @{target} 移出当前会话？历史发言会保留。", f"Remove @{target} from this room? Past messages will be kept."),
+            confirm_label=tr("确认移出", "Remove"),
+            danger=True,
+        ),
         on_confirm,
     )
 
@@ -1719,9 +1977,14 @@ def _show_permissions(self: "AnYTerminal", target: str = ""):
     perms = self.state.get("permissions") or {}
     targets = [target] if target and target in perms else list(self.state.get("participants") or [])
     if not targets:
-        self.write("当前会话暂无成员。", MUTED_TEXT)
+        self.write(tr("当前会话暂无成员。", "No members in this room."), MUTED_TEXT)
         return
-    lines = ["当前会话成员权限（修改用法：/perm 成员 work|files|board|trigger on|off）："]
+    lines = [
+        tr(
+            "当前会话成员权限（修改用法：/perm 成员 work|files|board|trigger on|off）：",
+            "Room member permissions (usage: /perm <member> work|files|board|trigger on|off):",
+        )
+    ]
     for pid in targets:
         p = perms.get(pid) or {}
         flags = " ".join(f"{k}:{'✓' if p.get(k) else '✗'}" for k in ("read", "post", "trigger", "board", "files", "work"))
@@ -1733,11 +1996,29 @@ def show_status(self: "AnYTerminal"):
     if self.room:
         self.set_details(True)
         for req in self.state.get("takeovers", []):
-            self.write(f"{req['lead']} 未完成任务 #{req['source']}，让本机替补接手请用 /takeover {req['failure_id']} {req['target']}", MINT)
+            self.write(
+                tr(
+                    f"{req['lead']} 未完成任务 #{req['source']}，让本机替补接手请用 /takeover {req['failure_id']} {req['target']}",
+                    f"{req['lead']} did not finish turn #{req['source']}. Run /takeover {req['failure_id']} {req['target']} for local backup.",
+                ),
+                MINT,
+            )
         for req in self.state.get("relay_requests", []):
-            self.write(f"{req['caller']} 邀请 {req['target']}，允许一次请用 /relay {req['source']} {req['target']}", MINT)
+            self.write(
+                tr(
+                    f"{req['caller']} 邀请 {req['target']}，允许一次请用 /relay {req['source']} {req['target']}",
+                    f"{req['caller']} wants to relay to {req['target']}. Run /relay {req['source']} {req['target']} to allow once.",
+                ),
+                MINT,
+            )
         for c in (self.state.get("debate") or {}).get("candidates", []):
-            self.write(f"采用 {c['agent']} 的补交并恢复论道可用 /adopt {c['id']}", MINT)
+            self.write(
+                tr(
+                    f"采用 {c['agent']} 的补交并恢复论道可用 /adopt {c['id']}",
+                    f"Run /adopt {c['id']} to adopt {c['agent']}'s late reply and resume the debate.",
+                ),
+                MINT,
+            )
 
 
 def _sync_quote_bar(self: "AnYTerminal"):
@@ -1747,10 +2028,21 @@ def _sync_quote_bar(self: "AnYTerminal"):
         if self._pending_reply is not None:
             rec = next((r for r in reversed(self._transcript_records) if r and r.get("id") == self._pending_reply), None)
             snippet = plain((rec or {}).get("text") or "").replace("\n", " ")[:48]
-            bits.append(f"引用 #{self._pending_reply}（{snippet}）  [/reply clear 取消]")
+            bits.append(
+                tr(
+                    f"引用 #{self._pending_reply}（{snippet}）  [/reply clear 取消]",
+                    f"Quoting #{self._pending_reply} ({snippet})  [/reply clear to cancel]",
+                )
+            )
         if self._pending_attachments:
-            names = "、".join(a.get("name") or "附件" for a in self._pending_attachments)
-            bits.append(f"附件({len(self._pending_attachments)})：{names}  [/attach clear 清空]")
+            names_zh = "、".join(a.get("name") or "附件" for a in self._pending_attachments)
+            names_en = ", ".join(a.get("name") or "attachment" for a in self._pending_attachments)
+            bits.append(
+                tr(
+                    f"附件({len(self._pending_attachments)})：{names_zh}  [/attach clear 清空]",
+                    f"Attachments ({len(self._pending_attachments)}): {names_en}  [/attach clear to remove]",
+                )
+            )
         bar.update("  ·  ".join(bits))
         bar.display = bool(bits)
 
@@ -1767,10 +2059,10 @@ def _switch_theme(self: "AnYTerminal", name: str):
     elif key in THEME_ALIASES:
         target = THEME_ALIASES[key]
     else:
-        self.notify("用法 /theme cozy | light | sky | clay | midnight | ansi", severity="warning")
+        self.notify(tr("用法 /theme cozy | light | sky | clay | midnight | ansi", "Usage: /theme cozy | light | sky | clay | midnight | ansi"), severity="warning")
         return
     self.apply_appearance(_dc_replace(self.appearance, preset=target), persist=True)
-    self.notify(f"已切换终端主题：{PRESETS[target].label}", timeout=3)
+    self.notify(tr(f"已切换终端主题：{PRESETS[target].label}", f"Switched terminal theme: {PRESETS[target].label}"), timeout=3)
 
 
 def _configure_appearance(self: "AnYTerminal", argument: str):
@@ -1789,42 +2081,48 @@ def _configure_appearance(self: "AnYTerminal", argument: str):
     val = (parts[1].lower() if len(parts) > 1 else "")
     if sub == "reset":
         self.apply_appearance(default_appearance(), persist=True)
-        self.notify("已恢复默认外观配置。", timeout=3)
+        self.notify(tr("已恢复默认外观配置。", "Appearance reset to defaults."), timeout=3)
         return
     if sub == "transparent":
         mode_map = {"on": "transparent", "true": "transparent", "1": "transparent",
                     "off": "solid", "false": "solid", "0": "solid", "solid": "solid",
                     "full": "full_transparent"}
         if val not in mode_map:
-            self.notify("用法 /appearance transparent on | off | full", severity="warning")
+            self.notify(tr("用法 /appearance transparent on | off | full", "Usage: /appearance transparent on | off | full"), severity="warning")
             return
         self.apply_appearance(_dc_replace(self.appearance, bg_mode=mode_map[val]), persist=True)
-        self.notify(f"已更新背景模式：{mode_map[val]}", timeout=3)
+        self.notify(tr(f"已更新背景模式：{mode_map[val]}", f"Updated background mode: {mode_map[val]}"), timeout=3)
         return
     if sub == "border":
         allowed = {k for k, _ in BORDER_STYLES}
         if val not in allowed:
-            self.notify("用法 /appearance border round | solid | double | heavy | none", severity="warning")
+            self.notify(tr("用法 /appearance border round | solid | double | heavy | none", "Usage: /appearance border round | solid | double | heavy | none"), severity="warning")
             return
         self.apply_appearance(_dc_replace(self.appearance, border_style=val), persist=True)
-        self.notify(f"已更新边框风格：{format_option_label(BORDER_STYLES, val)}", timeout=3)
+        self.notify(tr(f"已更新边框风格：{format_option_label(BORDER_STYLES, val)}", f"Updated border style: {format_option_label(BORDER_STYLES, val)}"), timeout=3)
         return
     if sub == "accent":
         swatch_keys = {k for k, _, _ in ACCENT_SWATCHES}
         if val and not val.startswith("#") and len(val) == 6 and _re.fullmatch(r"[0-9a-f]{6}", val):
             val = "#" + val
         if val not in swatch_keys and not _re.fullmatch(r"#[0-9a-f]{6}", val):
-            self.notify("用法 /appearance accent auto|peach|sakura|mint|sky|lavender|honey|#RRGGBB", severity="warning")
+            self.notify(tr("用法 /appearance accent auto|peach|sakura|mint|sky|lavender|honey|#RRGGBB", "Usage: /appearance accent auto|peach|sakura|mint|sky|lavender|honey|#RRGGBB"), severity="warning")
             return
         self.apply_appearance(_dc_replace(self.appearance, accent=val), persist=True)
-        self.notify(f"已更新主强调色：{format_accent_label(val)}", timeout=3)
+        self.notify(tr(f"已更新主强调色：{format_accent_label(val)}", f"Updated accent color: {format_accent_label(val)}"), timeout=3)
         return
-    self.notify("用法 /appearance [reset | transparent on|off|full | border round|solid|double|heavy|none | accent 颜色]", severity="warning")
+    self.notify(
+        tr(
+            "用法 /appearance [reset | transparent on|off|full | border round|solid|double|heavy|none | accent 颜色]",
+            "Usage: /appearance [reset | transparent on|off|full | border round|solid|double|heavy|none | accent <color>]",
+        ),
+        severity="warning",
+    )
 
 
 def _run_find(self: "AnYTerminal", keyword: str):
     if not keyword:
-        self.notify("用法 /find <关键词>", severity="warning")
+        self.notify(tr("用法 /find <关键词>", "Usage: /find <keyword>"), severity="warning")
         return
     needle = keyword.casefold()
     hits = []
@@ -1838,9 +2136,12 @@ def _run_find(self: "AnYTerminal", keyword: str):
                 snippet = snippet[:71] + "…"
             hits.append(f"  #{rec.get('id')} [{rec.get('speaker')}] {snippet}")
     if not hits:
-        self.write(f"未找到包含「{keyword}」的消息。", MUTED_TEXT)
+        self.write(tr(f"未找到包含「{keyword}」的消息。", f"No messages matching '{keyword}'."), MUTED_TEXT)
         return
-    self.write(f"搜索「{keyword}」共命中 {len(hits)} 条：\n" + "\n".join(hits[-20:]), SILVER)
+    self.write(
+        tr(f"搜索「{keyword}」共命中 {len(hits)} 条：\n", f"Found {len(hits)} match(es) for '{keyword}':\n") + "\n".join(hits[-20:]),
+        SILVER,
+    )
 
 
 def _run_copy(self: "AnYTerminal", argument: str):
@@ -1852,7 +2153,7 @@ def _run_copy(self: "AnYTerminal", argument: str):
         target = next((r for r in reversed(self._transcript_records)
                        if r and not r.get("recalled") and r.get("speaker") not in ("你", "系统") and r.get("text")), None)
     if not target or not target.get("text"):
-        self.notify("没有可复制的消息内容。", severity="warning")
+        self.notify(tr("没有可复制的消息内容。", "No message content available to copy."), severity="warning")
         return
     text = str(target["text"])
     import base64
@@ -1874,7 +2175,10 @@ def _run_copy(self: "AnYTerminal", argument: str):
     except (OSError, subprocess.SubprocessError):
         # Expected: clipboard utility may be unavailable in headless or minimal environments
         pass
-    self.notify(f"已复制消息 #{target.get('id')}（{len(text)} 字）到剪贴板。", timeout=3)
+    self.notify(
+        tr(f"已复制消息 #{target.get('id')}（{len(text)} 字）到剪贴板。", f"Copied message #{target.get('id')} ({len(text)} chars) to clipboard."),
+        timeout=3,
+    )
 
 
 def _set_reply(self: "AnYTerminal", argument: str):
@@ -1887,7 +2191,7 @@ def _set_reply(self: "AnYTerminal", argument: str):
     else:
         last = next((r for r in reversed(self._transcript_records) if r and not r.get("recalled") and r.get("id") is not None), None)
         if not last:
-            self.notify("当前没有可引用的消息。", severity="warning")
+            self.notify(tr("当前没有可引用的消息。", "No messages available to quote."), severity="warning")
             return
         mid = int(last["id"])
     self._pending_reply = mid
@@ -1901,7 +2205,7 @@ async def _run_attach(self: "AnYTerminal", argument: str):
         self._sync_quote_bar()
         return
     if not argument or not self.room:
-        self.notify("用法 /attach <本地文件路径> 或 /attach clear", severity="warning")
+        self.notify(tr("用法 /attach <本地文件路径> 或 /attach clear", "Usage: /attach <local_file_path> or /attach clear"), severity="warning")
         return
     raw_path = argument.strip().strip('"').strip("'")
     wd = self.state.get("workdir") or os.getcwd()
@@ -1910,7 +2214,10 @@ async def _run_attach(self: "AnYTerminal", argument: str):
         uploaded = await asyncio.to_thread(self.client.upload, self.room, full)
         self._pending_attachments.append(uploaded)
         self._sync_quote_bar()
-        self.notify(f"已添加附件：{uploaded.get('name') or os.path.basename(full)}", timeout=3)
+        self.notify(
+            tr(f"已添加附件：{uploaded.get('name') or os.path.basename(full)}", f"Attached file: {uploaded.get('name') or os.path.basename(full)}"),
+            timeout=3,
+        )
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -1923,7 +2230,15 @@ def _confirm_session_reset(self: "AnYTerminal", target: str, *, draft: str):
         if confirmed and self.room == room:
             self.submit(room_path(room, "session/reset"), {"ai": target}, draft=draft)
     self.push_screen(
-        ConfirmModal("确认重置底层会话", f"重置 @{target} 的底层上下文会话？聊天记录保留，下轮将开启全新上下文。", confirm_label="确认重置", danger=True),
+        ConfirmModal(
+            tr("确认重置底层会话", "Confirm Session Reset"),
+            tr(
+                f"重置 @{target} 的底层上下文会话？聊天记录保留，下轮将开启全新上下文。",
+                f"Reset underlying session context for @{target}? Chat history is kept; the next turn starts fresh.",
+            ),
+            confirm_label=tr("确认重置", "Reset"),
+            danger=True,
+        ),
         on_confirm,
     )
 
@@ -1934,7 +2249,7 @@ def show_skills(self: "AnYTerminal", target=""):
     ais = self.state.get("ais") or {}
     targets = [target] if target and target in ais else list(ais.keys())
     if not targets:
-        self.write("当前会话暂无 AI 成员。", MUTED_TEXT)
+        self.write(tr("当前会话暂无 AI 成员。", "No AI members in this room."), MUTED_TEXT)
         return
     lines = []
     for ai in targets:
@@ -1942,8 +2257,13 @@ def show_skills(self: "AnYTerminal", target=""):
         mcp_n = tools.get("mcp", 0)
         plug_n = tools.get("plugins", 0)
         skill_n = tools.get("skills", 0)
-        lines.append(f"@{ai} · MCP {mcp_n} · 插件 {plug_n} · 技能 {skill_n}")
-    self.write("当前会话已启用扩展概览：\n" + "\n".join(lines), SILVER)
+        lines.append(
+            tr(
+                f"@{ai} · MCP {mcp_n} · 插件 {plug_n} · 技能 {skill_n}",
+                f"@{ai} · MCP {mcp_n} · Plugins {plug_n} · Skills {skill_n}",
+            )
+        )
+    self.write(tr("当前会话已启用扩展概览：\n", "Enabled extensions in this room:\n") + "\n".join(lines), SILVER)
     self._load_room_skills()
 
 
@@ -1958,7 +2278,13 @@ async def _load_room_skills(self: "AnYTerminal"):
                   for s in (res.get("skills") or []) if isinstance(s, dict) and s.get("name")]
         if self.room == room and skills:
             self.composer.extra_skills = skills
-            self.write("可用技能（可直接输入 /<技能名> 补全）：" + "、".join("/" + n for n, _ in skills[:15]), MINT)
+            self.write(
+                tr(
+                    "可用技能（可直接输入 /<技能名> 补全）：" + "、".join("/" + n for n, _ in skills[:15]),
+                    "Available skills (type /<skill> to complete): " + ", ".join("/" + n for n, _ in skills[:15]),
+                ),
+                MINT,
+            )
     except CliError:
         # Expected: room tools endpoint is optional when agent tools are unavailable
         pass
@@ -1967,7 +2293,7 @@ async def _load_room_skills(self: "AnYTerminal"):
 def open_debate(self: "AnYTerminal", topic, *, resume=False):
     previous = self.state.get("debate") if resume else None
     if resume and (not previous or previous.get("status") in ("running", "summarizing")):
-        self.notify("当前没有可继续的论道。", severity="warning")
+        self.notify(tr("当前没有可继续的论道。", "No debate available to continue."), severity="warning")
         return
     permissions = self.state.get("permissions", {})
     participants = self.state.get("participants", [])
@@ -1977,7 +2303,7 @@ def open_debate(self: "AnYTerminal", topic, *, resume=False):
                and not self.state.get("ais", {}).get(a["id"], {}).get("handed_off")
                and self.state.get("execution", {}).get(a["id"], {}).get("phase", "ready") == "ready"}
     if not members:
-        self.notify("当前会话没有可参加论道的 Agent。", severity="warning")
+        self.notify(tr("当前会话没有可参加论道的 Agent。", "No eligible agents available for a debate in this room."), severity="warning")
         return
     room = self.room
     draft = self.composer.prompt.text
@@ -1991,7 +2317,17 @@ def open_debate(self: "AnYTerminal", topic, *, resume=False):
                 if confirmed and room == self.room:
                     data["replace_checkpoint"] = pending["resume_id"]
                     self.submit(room_path(room, action), data, draft=draft)
-            self.push_screen(ConfirmModal("放弃旧断点？", "重新讨论可能重复调用已完成成员。保留进度请用 /debate-resume。", danger=True), replace)
+            self.push_screen(
+                ConfirmModal(
+                    tr("放弃旧断点？", "Discard Previous Checkpoint?"),
+                    tr(
+                        "重新讨论可能重复调用已完成成员。保留进度请用 /debate-resume。",
+                        "Starting a new debate may re-invoke already completed members. Use /debate-resume to keep progress.",
+                    ),
+                    danger=True,
+                ),
+                replace,
+            )
             return
         if data is not None:
             self.submit(room_path(room, action), data, draft=draft)
@@ -2002,7 +2338,7 @@ def open_debate(self: "AnYTerminal", topic, *, resume=False):
 def open_debate_resume(self: "AnYTerminal"):
     previous = self.state.get("debate")
     if not previous or not previous.get("can_resume"):
-        self.notify("当前没有可从断点恢复的论道。", severity="warning")
+        self.notify(tr("当前没有可从断点恢复的论道。", "No debate checkpoint available to resume."), severity="warning")
         return
     permissions = self.state.get("permissions", {})
     participants = self.state.get("participants", [])
@@ -2012,7 +2348,7 @@ def open_debate_resume(self: "AnYTerminal"):
                and not self.state.get("ais", {}).get(a["id"], {}).get("handed_off")
                and self.state.get("execution", {}).get(a["id"], {}).get("phase", "ready") == "ready"}
     if not members:
-        self.notify("当前会话没有可参加论道的 Agent。", severity="warning")
+        self.notify(tr("当前会话没有可参加论道的 Agent。", "No eligible agents available for a debate in this room."), severity="warning")
         return
     room = self.room
     draft = self.composer.prompt.text
@@ -2036,18 +2372,32 @@ def open_model_picker(self: "AnYTerminal", member):
         info = (ais.get(pid) or {}).get("model") or {}
         if info.get("model_supported") or info.get("effort_supported"):
             cur_model = (info.get("model") or info.get("effective_model") or info.get("default_model")
-                         or (info.get("observed") or {}).get("model") or "默认")
+                         or (info.get("observed") or {}).get("model") or tr("默认", "default"))
             cur_effort = (info.get("effort") or info.get("effective_effort") or info.get("default_effort")
                           or (info.get("observed") or {}).get("effort") or "")
-            summary = cur_model + ((" · " + CLI_EFFORT_LABELS.get(cur_effort, cur_effort)) if cur_effort else "")
+            summary = cur_model + ((" · " + effort_label(cur_effort)) if cur_effort else "")
             configurable.append((pid, labels.get(pid, pid), summary))
     if not configurable:
-        self.notify("这场会话里没有可配置模型的成员。输入 /model 成员 模型 [强度] 手动指定。", severity="warning")
+        self.notify(
+            tr(
+                "这场会话里没有可配置模型的成员。输入 /model 成员 模型 [强度] 手动指定。",
+                "No members with configurable models in this room. Use /model <member> <model> [effort] manually.",
+            ),
+            severity="warning",
+        )
         return
     model_info = {pid: (ais.get(pid) or {}).get("model") or {} for pid, _, _ in configurable}
     if member:
         if member not in model_info:
-            self.notify("%s 不在可配置的成员里（可选：%s）" % (member, "、".join(pid for pid, _, _ in configurable)), severity="warning")
+            opts_zh = "、".join(pid for pid, _, _ in configurable)
+            opts_en = ", ".join(pid for pid, _, _ in configurable)
+            self.notify(
+                tr(
+                    f"{member} 不在可配置的成员里（可选：{opts_zh}）",
+                    f"{member} is not a configurable member (available: {opts_en})",
+                ),
+                severity="warning",
+            )
             return
         start = member
     elif len(configurable) == 1:
@@ -2074,12 +2424,12 @@ def message_action(self: "AnYTerminal", command, argument, value):
     if command == "relay":
         mid, _, target = argument.partition(" ")
         if not mid.isdecimal() or not target:
-            raise CliError("用法 /relay 消息编号 成员")
+            raise CliError(tr("用法 /relay 消息编号 成员", "Usage: /relay <msg_id> <member>"))
         return "dispatch/approve", {"source": int(mid), "target": target.strip().lstrip("@")}
     if command == "adopt":
         previous = self.state.get("debate") or {}
         if not argument.isdecimal() or not previous.get("can_resume"):
-            raise CliError("请在未完成的论道中使用 /adopt 补交发言编号")
+            raise CliError(tr("请在未完成的论道中使用 /adopt 补交发言编号", "Use /adopt <msg_id> during an unfinished debate."))
         return "debate/resume", {"resume_id": previous.get("resume_id"), "adopt": [int(argument)]}
     if command == "debate-finish":
         return "debate/finish", {}
@@ -2093,43 +2443,43 @@ def message_action(self: "AnYTerminal", command, argument, value):
     if command == "rename":
         title = argument.strip()
         if not title:
-            raise CliError("用法 /rename 新会话名称")
+            raise CliError(tr("用法 /rename 新会话名称", "Usage: /rename <new_title>"))
         return "rename", {"title": title}
     if command == "undo":
         undone = set(self.state.get("steps_undone") or [])
         steps = [s for s in (self.state.get("steps") or []) if s.get("seq") not in undone]
         if argument.strip():
             if not argument.strip().isdecimal():
-                raise CliError("用法 /undo [步骤编号]")
+                raise CliError(tr("用法 /undo [步骤编号]", "Usage: /undo [step_number]"))
             seq = int(argument.strip())
         elif steps:
             seq = int(steps[-1]["seq"])
         else:
-            raise CliError("当前会话暂无可撤回的文件修改步骤。")
+            raise CliError(tr("当前会话暂无可撤回的文件修改步骤。", "No file change steps available to undo in this room."))
         return "undo", {"step": seq}
     if command == "recall":
         if argument.strip():
             if not argument.strip().isdecimal():
-                raise CliError("用法 /recall [消息ID]")
+                raise CliError(tr("用法 /recall [消息ID]", "Usage: /recall [message_id]"))
             mid = int(argument.strip())
         else:
             mine = [rec for rec in reversed(self._transcript_records)
                     if rec and rec.get("speaker") == "你" and not rec.get("recalled") and rec.get("id") is not None]
             if not mine:
-                raise CliError("当前没有可撤回的发言。")
+                raise CliError(tr("当前没有可撤回的发言。", "No messages available to recall."))
             mid = int(mine[0]["id"])
         return "recall", {"id": mid}
     if command in ("handoff", "return"):
         target = argument.strip().lstrip("@")
         if not target:
-            raise CliError(f"用法 /{command} 成员ID")
+            raise CliError(tr(f"用法 /{command} 成员ID", f"Usage: /{command} <member_id>"))
         return "handoff", {"ai": target, "on": command == "handoff"}
     if command == "model":
         parts = argument.split()
         if len(parts) == 2 and parts[1].lower() == "refresh":
             return "models/refresh", {"ai": parts[0].lstrip("@")}
         if len(parts) not in (2, 3):
-            raise CliError("用法 /model 成员 模型 [强度]，或 /model 成员 refresh 刷新索引。")
+            raise CliError(tr("用法 /model 成员 模型 [强度]，或 /model 成员 refresh 刷新索引。", "Usage: /model <member> <model> [effort], or /model <member> refresh."))
         member, model, effort = (parts + [""])[:3]
         member = member.lstrip("@")
         return "models", {"ai": member, "model": "" if model == "default" else model,
@@ -2142,15 +2492,15 @@ def message_action(self: "AnYTerminal", command, argument, value):
         mode_aliases = {"讨论": "discuss", "干活": "work"}
         resolved_mode = mode_aliases.get(raw_mode, raw_mode)
         if resolved_mode not in ("discuss", "work"):
-            raise CliError("用法 /mode [discuss|work]")
+            raise CliError(tr("用法 /mode [discuss|work]", "Usage: /mode [discuss|work]"))
         return "mode", {"mode": resolved_mode}
     if command == "invite":
         target = argument.strip().lstrip("@")
         contact = next((a for a in self.state.get("agents", []) if a["id"] == target and a["enabled"]), None)
         if contact is None:
-            raise CliError("请用 /agents 查看已启用的联系人 ID。")
+            raise CliError(tr("请用 /agents 查看已启用的联系人 ID。", "Run /agents to view enabled contact IDs."))
         if target in self.state.get("participants", []):
-            raise CliError("此联系人已经加入会话。")
+            raise CliError(tr("此联系人已经加入会话。", "This contact is already in the room."))
         permissions = {"read": True, "post": True, "trigger": True, **contact.get("default_permissions", {})}
         return "invite", {"contact": target, "permissions": permissions}
     if command == "retry":
@@ -2167,17 +2517,22 @@ def message_action(self: "AnYTerminal", command, argument, value):
                     msg_id = info["failure"]
                     break
         if msg_id is None:
-            raise CliError("当前没有可重试的失败任务。")
+            raise CliError(tr("当前没有可重试的失败任务。", "No failed turns available to retry."))
         return "turn/retry", {"id": msg_id}
     if command == "perm":
         parts = argument.split()
         if len(parts) != 3:
-            raise CliError("用法 /perm 成员 work|files|board|trigger|ws_write|ws_exec on|off 或 /perm 成员 preset discuss|code_only|full_work")
+            raise CliError(
+                tr(
+                    "用法 /perm 成员 work|files|board|trigger|ws_write|ws_exec on|off 或 /perm 成员 preset discuss|code_only|full_work",
+                    "Usage: /perm <member> work|files|board|trigger|ws_write|ws_exec on|off or /perm <member> preset discuss|code_only|full_work",
+                )
+            )
         target = parts[0].lstrip("@")
         key = parts[1].lower()
         val_str = parts[2].lower()
         if target not in self.state.get("participants", []):
-            raise CliError(f"成员 @{target} 不在当前会话中。")
+            raise CliError(tr(f"成员 @{target} 不在当前会话中。", f"Member @{target} is not in this room."))
         perms = {pid: dict(cfg) for pid, cfg in (self.state.get("permissions") or {}).items()}
         if key == "preset":
             presets_map: dict[str, dict[str, bool]] = {
@@ -2191,13 +2546,23 @@ def message_action(self: "AnYTerminal", command, argument, value):
                 "paused": {"read": False, "post": False},
             }
             if val_str not in presets_map:
-                raise CliError("可选预设：observer、discuss、summon_ai、code_only、full_work、qa_only、qa_and_approve、paused")
+                raise CliError(
+                    tr(
+                        "可选预设：observer、discuss、summon_ai、code_only、full_work、qa_only、qa_and_approve、paused",
+                        "Available presets: observer, discuss, summon_ai, code_only, full_work, qa_only, qa_and_approve, paused",
+                    )
+                )
             perms.setdefault(target, {"read": True, "post": True, "trigger": True}).update(presets_map[val_str])
             return "members", {"participants": list(self.state.get("participants") or []), "permissions": perms}
         if key not in ("read", "post", "trigger", "board", "files", "work", "ws_write", "ws_exec", "summon", "handoff"):
-            raise CliError("可调整权限项：work、ws_write、ws_exec、files、board、trigger、read、post")
+            raise CliError(
+                tr(
+                    "可调整权限项：work、ws_write、ws_exec、files、board、trigger、read、post",
+                    "Adjustable permissions: work, ws_write, ws_exec, files, board, trigger, read, post",
+                )
+            )
         if val_str not in ("on", "off", "true", "false", "1", "0"):
-            raise CliError("开关请填 on 或 off。")
+            raise CliError(tr("开关请填 on 或 off。", "Value must be on or off."))
         enabled = val_str in ("on", "true", "1")
         perms.setdefault(target, {"read": True, "post": True, "trigger": True})[key] = enabled
         return "members", {"participants": list(self.state.get("participants") or []), "permissions": perms}
@@ -2205,23 +2570,23 @@ def message_action(self: "AnYTerminal", command, argument, value):
         return "announcement", {"text": argument}
     if command == "note":
         if not argument:
-            raise CliError("用法 /note 公告内容")
+            raise CliError(tr("用法 /note 公告内容", "Usage: /note <text>"))
         return "board", {"op": "add", "kind": "note", "text": argument}
     if command == "todo":
         if not argument:
-            raise CliError("用法 /todo 待办内容")
+            raise CliError(tr("用法 /todo 待办内容", "Usage: /todo <text>"))
         return "board", {"op": "add", "kind": "todo", "text": argument}
     if command == "done":
         if not argument.isascii() or not argument.isdecimal() or len(argument) > 15:
-            raise CliError("用法 /done 待办编号")
+            raise CliError(tr("用法 /done 待办编号", "Usage: /done <todo_id>"))
         return "board", {"op": "done", "id": int(argument)}
     if command == "undone":
         if not argument.isascii() or not argument.isdecimal() or len(argument) > 15:
-            raise CliError("用法 /undone 待办编号")
+            raise CliError(tr("用法 /undone 待办编号", "Usage: /undone <todo_id>"))
         return "board", {"op": "undone", "id": int(argument)}
     if command == "board-del":
         if not argument.isascii() or not argument.isdecimal() or len(argument) > 15:
-            raise CliError("用法 /board-del 条目编号")
+            raise CliError(tr("用法 /board-del 条目编号", "Usage: /board-del <item_id>"))
         return "board", {"op": "del", "id": int(argument)}
     payload: dict[str, Any] = {"text": value}
     branch = self.state.get("task_branches") or {}
@@ -2233,7 +2598,7 @@ def message_action(self: "AnYTerminal", command, argument, value):
     if command in ("silent", "to"):
         names, _, text = argument.partition(" ") if command == "to" else ("", "", argument)
         if not text.strip() or (command == "to" and not names):
-            raise CliError("请输入消息内容")
+            raise CliError(tr("请输入消息内容", "Please enter a message."))
         payload.update(text=text, targets=[a.lstrip("@") for a in names.split(",")] if names else [])
     if self._pending_reply is not None:
         payload["reply_to"] = self._pending_reply
@@ -2264,12 +2629,22 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
         else:
             result = await self.request(path, data)
         if path.endswith("/dispatch/preview"):
-            self.write(result.get("wait_hint") or ("主答离线，本机替补 " if result.get("backup") else "预计唤醒 ") +
-                       ("、".join(result["targets"]) or "无人，仅记录"), MINT)
+            targets_zh = "、".join(result["targets"]) or "无人，仅记录"
+            targets_en = ", ".join(result["targets"]) or "no one (log only)"
+            prefix_zh = "主答离线，本机替补 " if result.get("backup") else "预计唤醒 "
+            prefix_en = "Lead offline; local backup: " if result.get("backup") else "Will trigger: "
+            self.write(result.get("wait_hint") or tr(prefix_zh + targets_zh, prefix_en + targets_en), MINT)
             if suggestion := result.get("suggestion"):
                 ai = suggestion["target"]
-                self.write(f"本地建议 · {suggestion['topic']} · 可用 /to {ai} 消息 只叫这位成员" if ai else
-                           "暂无明确人选，沿用房间规则。", MINT)
+                self.write(
+                    tr(
+                        f"本地建议 · {suggestion['topic']} · 可用 /to {ai} 消息 只叫这位成员",
+                        f"Local suggestion · {suggestion['topic']} · use /to {ai} <message> to target this member",
+                    )
+                    if ai
+                    else tr("暂无明确人选，沿用房间规则。", "No specific suggestion; using room routing rules."),
+                    MINT,
+                )
             return
         if clear_pending_send:
             self._send_attempts.pop(path, None)
@@ -2291,22 +2666,36 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
                     self.drafts[room] = restored_text
         if path.endswith("/dispatch/semantic"):
             stats = result["stats"]
-            mode = {"off": "关闭", "shadow": "仅对比", "suggest": "发送前建议"}[result["mode"]]
-            topics = " · ".join(f"{k} {label} {result['owners'].get(k, '未指定')}" for k, label in result["topics"].items())
-            self.write(f"话题选人 · {mode} · 仅自由讨论 · 不自动改派\n{topics}\n"
-                       f"本轮设置下已对比 {stats['evaluated']} 条，建议 {stats['suggested']} 条，"
-                       f"与手选一致 {stats['agreed']}/{stats['manual']}，额外模型调用 0 次", MINT)
+            mode = {"off": tr("关闭", "Off"), "shadow": tr("仅对比", "Shadow"), "suggest": tr("发送前建议", "Suggest before send")}[result["mode"]]
+            unassigned = tr("未指定", "unassigned")
+            topics = " · ".join(f"{k} {label} {result['owners'].get(k, unassigned)}" for k, label in result["topics"].items())
+            self.write(
+                tr(
+                    f"话题选人 · {mode} · 仅自由讨论 · 不自动改派\n{topics}\n"
+                    f"本轮设置下已对比 {stats['evaluated']} 条，建议 {stats['suggested']} 条，"
+                    f"与手选一致 {stats['agreed']}/{stats['manual']}，额外模型调用 0 次",
+                    f"Topic routing · {mode} · free discussion only · never auto-reroutes\n{topics}\n"
+                    f"Evaluated {stats['evaluated']}, suggested {stats['suggested']}, "
+                    f"matched manual {stats['agreed']}/{stats['manual']}, 0 extra model calls",
+                ),
+                MINT,
+            )
         elif path.endswith("/dispatch/branch"):
-            rows = ["当前分支 " + (result["active"] or "主线")]
+            rows = [tr("当前分支 " + (result["active"] or "主线"), "Active branch: " + (result["active"] or "main"))]
             rows.extend(f"{b['name']} · {b['id']}" for b in result["items"])
             self.write("\n".join(rows), MINT)
             if room == self.room:
                 self.state["task_branches"] = result
         elif path.endswith("/dispatch/check"):
-            self.write(result.get("message") or "\n".join(
-                f"{x['name']} · {'待复核' if x['status'] == 'recheck' else '曾验证通过'} · {', '.join(x['files'])}"
-                for x in result.get("items", []))
-                or "当前任务尚无基准", MINT)
+            self.write(
+                result.get("message")
+                or "\n".join(
+                    f"{x['name']} · {tr('待复核', 'Needs recheck') if x['status'] == 'recheck' else tr('曾验证通过', 'Verified')} · {', '.join(x['files'])}"
+                    for x in result.get("items", [])
+                )
+                or tr("当前任务尚无基准", "No verification baselines recorded yet."),
+                MINT,
+            )
         elif project_created:
             project = result["project"]
             self.render_rooms(await self.request("/api/rooms"))
@@ -2345,7 +2734,13 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
         elif path == "/api/agents/add":
             contact = data["spec"]["id"]
             label = data["spec"]["label"]
-            self.show_result("联系人", f"已添加联系人「{label}」\n\n进入会话，输入 /invite 后按空格，选择「{label}」并确认。\n也可直接输入 /invite {contact}")
+            self.show_result(
+                tr("联系人", "Contacts"),
+                tr(
+                    f"已添加联系人「{label}」\n\n进入会话，输入 /invite 后按空格，选择「{label}」并确认。\n也可直接输入 /invite {contact}",
+                    f"Added contact '{label}'\n\nOpen a room, type /invite and press Space, then select '{label}'.\nOr run /invite {contact} directly.",
+                ),
+            )
             if self.room:
                 selected = self.room
                 state = await self.request(room_path(selected, "state"))
@@ -2353,9 +2748,9 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
                     self.render_state(state)
         elif path == "/api/invites":
             if room == self.room:
-                self.write(f"邀请链接（有效期 7 天）\n{result['url']}", "cyan")
+                self.write(tr(f"邀请链接（有效期 7 天）\n{result['url']}", f"Invite link (valid for 7 days)\n{result['url']}"), "cyan")
             else:
-                self.notify(result["url"], title=f"会话 {room} 的邀请链接", markup=False, timeout=45)
+                self.notify(result["url"], title=tr(f"会话 {room} 的邀请链接", f"Invite link for room {room}"), markup=False, timeout=45)
         elif path == "/api/discovery/scan":
             self.discovered = {}
             detected = list(result.get("detected") or [])
@@ -2377,7 +2772,13 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
                 _after_scan,
             )
         elif path == "/api/discovery/connect":
-            self.show_result("本机接入", f"{result['id']}  ·  {result.get('msg') or '接入成功'}\n用 /invite {result['id']} 加入会话。")
+            self.show_result(
+                tr("本机接入", "Local Connect"),
+                tr(
+                    f"{result['id']}  ·  {result.get('msg') or '接入成功'}\n用 /invite {result['id']} 加入会话。",
+                    f"{result['id']}  ·  {result.get('msg') or 'Connected'}\nUse /invite {result['id']} to add to a room.",
+                ),
+            )
             if self.room:
                 selected = self.room
                 state = await self.request(room_path(selected, "state"))
@@ -2388,7 +2789,13 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
             if self.room == room:
                 command = state.get("ais", {}).get(handoff, {}).get("cmd")
                 if command:
-                    self.write(f"在另一个终端运行\n{command}\n完成后在这里输入 /return {handoff}", "cyan")
+                    self.write(
+                        tr(
+                            f"在另一个终端运行\n{command}\n完成后在这里输入 /return {handoff}",
+                            f"Run in another terminal:\n{command}\nWhen done, run /return {handoff} here.",
+                        ),
+                        "cyan",
+                    )
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
     finally:
@@ -2400,28 +2807,43 @@ async def run_cli_update(self: "AnYTerminal", *, install: bool):
     if self.updating_cli:
         return
     self.updating_cli = True
-    self.notify("正在检查 AnY CLI 更新…", timeout=1)
+    self.notify(tr("正在检查 AnY CLI 更新…", "Checking for AnY CLI updates…"), timeout=1)
     try:
         result = await asyncio.to_thread(cli_updater.check)
         state = result.get("state")
         if state == "error":
-            msg = f"检查 AnY CLI 更新失败：{result.get('error') or '请检查网络后重试'}"
-            self.show_result("AnY CLI 更新", msg)
+            msg = tr(
+                f"检查 AnY CLI 更新失败：{result.get('error') or '请检查网络后重试'}",
+                f"Failed to check for AnY CLI updates: {result.get('error') or 'please check your network and retry'}",
+            )
+            self.show_result(tr("AnY CLI 更新", "AnY CLI Update"), msg)
             self.notify(plain(msg), severity="error", markup=False)
             return
         if state != "available":
-            msg = f"AnY CLI 当前已是最新版本（v{result.get('current')}，独立于桌面端更新）。"
-            self.show_result("AnY CLI 更新", msg)
+            msg = tr(
+                f"AnY CLI 当前已是最新版本（v{result.get('current')}，独立于桌面端更新）。",
+                f"AnY CLI is already up to date (v{result.get('current')}, updated independently from desktop).",
+            )
+            self.show_result(tr("AnY CLI 更新", "AnY CLI Update"), msg)
             return
 
         notes = f"\n{result['notes']}" if result.get("notes") else ""
         if not install:
             hint = (
-                "\n按 Enter 立即下载并安装新版 CLI（不影响桌面端），或输入 /update install。"
+                tr(
+                    "\n按 Enter 立即下载并安装新版 CLI（不影响桌面端），或输入 /update install。",
+                    "\nPress Enter to download and install the new CLI (desktop is unaffected), or run /update install.",
+                )
                 if result.get("can_install")
-                else "\n当前为源码运行模式，请在源码目录执行 git pull 更新。"
+                else tr(
+                    "\n当前为源码运行模式，请在源码目录执行 git pull 更新。",
+                    "\nRunning from source. Run git pull in the source directory to update.",
+                )
             )
-            summary = f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）{notes}{hint}"
+            summary = tr(
+                f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）{notes}{hint}",
+                f"New AnY CLI version available: v{result['latest']} (current v{result['current']}){notes}{hint}",
+            )
             from .terminal_settings import UpdateModal
             def _after_update_modal(do_install: bool | None) -> None:
                 if do_install:
@@ -2433,24 +2855,28 @@ async def run_cli_update(self: "AnYTerminal", *, install: bool):
             return
 
         if not result.get("can_install") or not result.get("release"):
-            msg = (
+            msg = tr(
                 f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）。\n"
-                "当前不是通过官方终端安装脚本部署的环境，请在源码目录执行 git pull 更新。"
+                "当前不是通过官方终端安装脚本部署的环境，请在源码目录执行 git pull 更新。",
+                f"New AnY CLI version available: v{result['latest']} (current v{result['current']}).\n"
+                "This environment was not installed via the official CLI installer; run git pull in the source directory to update.",
             )
-            self.show_result("AnY CLI 更新", msg)
+            self.show_result(tr("AnY CLI 更新", "AnY CLI Update"), msg)
             return
 
-        self.notify(f"正在下载并安装 AnY CLI v{result['latest']}…")
+        self.notify(tr(f"正在下载并安装 AnY CLI v{result['latest']}…", f"Downloading and installing AnY CLI v{result['latest']}…"))
         installed = await asyncio.to_thread(cli_updater.install_update, result["release"])
-        msg = (
+        msg = tr(
             f"AnY CLI 已更新至 v{installed['installed']}（{installed['commit'][:7]}），桌面端未受影响。\n"
-            "退出后重新运行 any 即可启用新版（可输入 /quit 退出）。"
+            "退出后重新运行 any 即可启用新版（可输入 /quit 退出）。",
+            f"AnY CLI updated to v{installed['installed']} ({installed['commit'][:7]}). Desktop is unaffected.\n"
+            "Restart `any` to use the new version (run /quit to exit).",
         )
-        self.show_result("AnY CLI 更新", msg)
-        self.notify("AnY CLI 更新完成，重新运行 any 即可生效。", timeout=6)
+        self.show_result(tr("AnY CLI 更新", "AnY CLI Update"), msg)
+        self.notify(tr("AnY CLI 更新完成，重新运行 any 即可生效。", "AnY CLI update complete. Restart `any` to apply."), timeout=6)
     except Exception as error:
-        msg = f"AnY CLI 更新失败：{error}"
-        self.show_result("AnY CLI 更新", msg)
+        msg = tr(f"AnY CLI 更新失败：{error}", f"AnY CLI update failed: {error}")
+        self.show_result(tr("AnY CLI 更新", "AnY CLI Update"), msg)
         self.notify(plain(msg), severity="error", markup=False)
     finally:
         self.updating_cli = False

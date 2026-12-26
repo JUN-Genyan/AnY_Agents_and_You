@@ -1,4 +1,5 @@
 // 看图：就在这一页里看，左右切换；能画笔 / 箭头 / 框 / 文字 / 裁剪，改完的图放进输入框
+var tr=(zh,en)=>(typeof window!=='undefined'&&typeof window.anyTr==='function'?window.anyTr(zh,en):(typeof globalThis!=='undefined'&&typeof globalThis.anyTr==='function'?globalThis.anyTr(zh,en):zh));
 const vw=document.getElementById('viewer'),vStage=document.getElementById('vStage'),vImg=document.getElementById('vImg');
 const vCv=document.getElementById('vCv'),vOv=document.getElementById('vOv'),vWrap=document.getElementById('vWrap'),vHint=document.getElementById('vHint');
 const vctx=vCv.getContext('2d'),octx=vOv.getContext('2d');
@@ -18,7 +19,7 @@ async function closeViewer(){
   if(viewerClosing)return;
   if(ed&&ed.dirty){
     viewerClosing=true;
-    const ok=await viewerConfirm('丢掉还没保存的标注修改？',{title:'放弃未保存修改',confirmText:'放弃',cancelText:'继续标注',danger:true});
+    const ok=await viewerConfirm(tr('丢掉还没保存的标注修改？','Discard unsaved annotations?'),{title:tr('放弃未保存修改','Discard Unsaved Changes'),confirmText:tr('放弃','Discard'),cancelText:tr('继续标注','Keep Editing'),danger:true});
     viewerClosing=false;
     if(!ok)return;
   }
@@ -32,7 +33,7 @@ function showImg(){
   document.getElementById('vInfo').textContent=(vList.length>1?(vIdx+1)+' / '+vList.length+'  ':'')+(it.name||'');
   document.getElementById('vPrev').style.visibility=vIdx>0?'':'hidden';
   document.getElementById('vNext').style.visibility=vIdx<vList.length-1?'':'hidden';
-  vHint.textContent=vList.length>1?(touch?'左右滑动切换 · 点图缩放':'← → 切换 · 滚轮/点图缩放 · Esc 关闭'):(touch?'点图缩放':'滚轮/点图缩放 · Esc 关闭');
+  vHint.textContent=vList.length>1?(touch?tr('左右滑动切换 · 点图缩放','Swipe to switch · Tap to zoom'):tr('← → 切换 · 滚轮/点图缩放 · Esc 关闭','← → Switch · Scroll/click to zoom · Esc to close')):(touch?tr('点图缩放','Tap to zoom'):tr('滚轮/点图缩放 · Esc 关闭','Scroll/click to zoom · Esc to close'));
 }
 function step(d){const j=vIdx+d;if(j<0||j>=vList.length||ed)return;vIdx=j;showImg()}
 feed.addEventListener('click',e=>{
@@ -74,8 +75,12 @@ document.addEventListener('keydown',e=>{
   if(e.key==='ArrowLeft')step(-1);else if(e.key==='ArrowRight')step(1);
 });
 // —— 标注 ——
-const TOOL_HINT={pen:'按住拖动画线',arrow:'从起点拖到箭头指的地方',rect:'拖出一个框',text:'点一下要写字的位置',crop:'拖出裁剪区域，确认后再裁剪',erase:'拖动擦除标注或马赛克',mosaic:'框选需要打码的区域'};
+function toolHint(tool){
+  const map={pen:tr('按住拖动画线','Drag to draw'),arrow:tr('从起点拖到箭头指的地方','Drag from start to arrowhead'),rect:tr('拖出一个框','Drag to draw a rectangle'),text:tr('点一下要写字的位置','Click where you want to add text'),crop:tr('拖出裁剪区域，确认后再裁剪','Drag to select crop area, then confirm'),erase:tr('拖动擦除标注或马赛克','Drag to erase annotations or mosaic'),mosaic:tr('框选需要打码的区域','Drag to blur an area')};
+  return map[tool]||'';
+}
 const THICK=[['细',.6],['中',1],['粗',1.8]];
+function thickLabel(val){return val===.6?tr('细','Thin'):val===1.8?tr('粗','Thick'):tr('中','Medium');}
 function imageEditKey(it){return 'any.image-edit.'+RID+'.'+it.url}
 function restoreImageEdit(key,it){
   let cached=savedImageEdits.get(key);
@@ -92,7 +97,7 @@ function saveImageEdit(state){
 function startEdit(){
   const it=vList[vIdx],token=++editorLoad,key=imageEditKey(it),saved=restoreImageEdit(key,it);
   const source=saved?.source||it.url,img=new Image();
-  img.onerror=()=>{if(token===editorLoad)viewerAlert('这张图打不开',{title:'加载失败'})};
+  img.onerror=()=>{if(token===editorLoad)viewerAlert(tr('这张图打不开','Unable to open this image'),{title:tr('加载失败','Load Failed')})};
   img.onload=()=>{
     if(token!==editorLoad||!vw.classList.contains('on'))return;
     ed={img,source,key,name:saved?.name||it.name,ops:saved?.ops?.slice()||[],cursor:saved?.cursor||0,
@@ -108,7 +113,7 @@ async function cancelEdit(){
   if(!ed||ed.busy||viewerClosing)return;
   if(ed.dirty){
     viewerClosing=true;
-    const ok=await viewerConfirm('丢掉还没保存的标注修改？',{title:'放弃未保存修改',confirmText:'放弃',cancelText:'继续标注',danger:true});
+    const ok=await viewerConfirm(tr('丢掉还没保存的标注修改？','Discard unsaved annotations?'),{title:tr('放弃未保存修改','Discard Unsaved Changes'),confirmText:tr('放弃','Discard'),cancelText:tr('继续标注','Keep Editing'),danger:true});
     viewerClosing=false;
     if(!ok)return;
   }
@@ -140,13 +145,13 @@ function syncTools(){
   document.getElementById('vUndo').disabled=ed.busy||!ed.cursor;
   document.getElementById('vRedo').disabled=ed.busy||ed.cursor===ed.ops.length;
   ['vDone','vSave','vCancel'].forEach(id=>document.getElementById(id).disabled=ed.busy);
-  document.getElementById('vThick').textContent=THICK.find(t=>t[1]===ed.thick)[0];
+  document.getElementById('vThick').textContent=thickLabel(ed.thick);
   if(ed.pendingCrop){
-    vHint.innerHTML='已框选裁剪区域（'+ed.pendingCrop.w+'×'+ed.pendingCrop.h+'） <button type="button" id="vCropApply" class="pri" style="margin-left:8px;padding:2px 10px">确认裁剪 (Enter)</button> <button type="button" id="vCropCancel" style="margin-left:4px;padding:2px 10px">取消选区 (Esc)</button>';
+    vHint.innerHTML=tr('已框选裁剪区域（','Crop area selected (')+ed.pendingCrop.w+'×'+ed.pendingCrop.h+tr('）',')')+' <button type="button" id="vCropApply" class="pri" style="margin-left:8px;padding:2px 10px">'+tr('确认裁剪 (Enter)','Apply Crop (Enter)')+'</button> <button type="button" id="vCropCancel" style="margin-left:4px;padding:2px 10px">'+tr('取消选区 (Esc)','Cancel (Esc)')+'</button>';
     document.getElementById('vCropApply').onclick=applyPendingCrop;
     document.getElementById('vCropCancel').onclick=clearPendingCrop;
   }else{
-    vHint.textContent=TOOL_HINT[ed.tool]+(touch?'':' · Ctrl+Z 撤销 · Esc 取消');
+    vHint.textContent=toolHint(ed.tool)+(touch?'':tr(' · Ctrl+Z 撤销 · Esc 取消',' · Ctrl+Z Undo · Esc Cancel'));
   }
   vWrap.style.cursor=ed.tool==='text'?'text':'crosshair';
 }
@@ -237,7 +242,7 @@ vWrap.addEventListener('pointerdown',e=>{
   const a=pt(e),{tool,color}=ed,width=lw()*(tool==='erase'?4:1);
   if(tool==='text'){
     const current=ed;
-    viewerPrompt('输入标注文字（支持换行，Ctrl+Enter 确认）',{title:'添加文字标注',multiline:true,placeholder:'输入要添加到图片上的文字…',confirmText:'添加'}).then(text=>{
+    viewerPrompt(tr('输入标注文字（支持换行，Ctrl+Enter 确认）','Enter annotation text (multiline supported, Ctrl+Enter to confirm)'),{title:tr('添加文字标注','Add Text Annotation'),multiline:true,placeholder:tr('输入要添加到图片上的文字…','Enter text to place on image…'),confirmText:tr('添加','Add')}).then(text=>{
       if(!text||!text.trim()||ed!==current||ed.busy)return;
       commitEdit({tool,color,width,a,text,size:Math.max(16,Math.round(Math.max(vCv.width,vCv.height)/32*ed.thick))});
     });
@@ -279,7 +284,7 @@ function finishDrag(e){
 vWrap.addEventListener('pointerup',finishDrag);
 vWrap.addEventListener('pointercancel',finishDrag);
 function canvasFile(){
-  const n=(ed.name||'图片').replace(/\.[^.]+$/,''),name=(/_标注$/.test(n)?n:n+'_标注')+'.png';
+  const n=(ed.name||tr('图片','image')).replace(/\.[^.]+$/,''),sfx=tr('_标注','_annotated'),name=(n.endsWith(sfx)?n:n+sfx)+'.png';
   return new Promise(resolve=>vCv.toBlob(blob=>resolve(blob&&new File([blob],name,{type:'image/png'})),'image/png'));
 }
 document.getElementById('vSave').onclick=async()=>{
@@ -295,7 +300,7 @@ document.getElementById('vDone').onclick=async()=>{
   const current=ed,it=vList[vIdx],rid=RID;if(!current||current.drag||current.busy)return;
   current.busy=true;syncTools();
   try{
-    const f=await canvasFile();if(!f){await viewerAlert('导出失败',{title:'导出失败'});return}
+    const f=await canvasFile();if(!f){await viewerAlert(tr('导出失败','Export failed'),{title:tr('导出失败','Export Failed')});return}
     if(ed!==current)return;
     const data={source:current.source,name:current.name,ops:current.ops.slice(),cursor:current.cursor};
     if(!await upload(f,rid,it.attachment,data)||ed!==current)return;

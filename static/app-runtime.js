@@ -1,4 +1,5 @@
 import { subscribe } from './app/events.js';
+var tr = (zh, en) => (typeof window !== 'undefined' && typeof window.anyTr === 'function' ? window.anyTr(zh, en) : (typeof globalThis !== 'undefined' && typeof globalThis.anyTr === 'function' ? globalThis.anyTr(zh, en) : zh));
 let polling=null, roomViewGeneration=0, recallCount=0, connFailCount=0, lastStateSyncAt=0;   // 渲染时也保持单次轮询，切换会话后丢弃旧批次
 function syncConnectionBanner(failed){
   const banner=document.getElementById('connBanner');
@@ -20,6 +21,7 @@ if(connRetryBtn)connRetryBtn.onclick=async()=>{
   finally{connRetryBtn.disabled=false;}
 };
 async function poll(){
+  if(typeof window!=='undefined'&&window.anyWorkspaceDir?.isRemoteActive?.())return;
   if(!RID||(polling&&polling.rid===RID&&polling.generation===roomViewGeneration))return;
   const rid=RID, generation=roomViewGeneration, request={rid,generation};polling=request;
   let needStateSync=false, hadError=false, polledMessages=[];
@@ -83,8 +85,8 @@ function checkDesktopAlerts(state,newMessages){
       notifiedApprovalIds.add(ap.id);
       if(unfocused&&uiNotificationEnabled('notifyApprovals')){
         dispatchDesktopAlert({
-          title:'待确认工具操作（'+(ap.remaining?ap.remaining+'s 超时':(ap.timeout||90)+'s 超时')+'）',
-          body:label(id)+'：'+(ap.title||'请求执行操作'),
+          title:tr('待确认工具操作（','Tool approval required (')+(ap.remaining?ap.remaining+tr('s 超时','s left'):(ap.timeout||90)+tr('s 超时','s timeout'))+tr('）',')'),
+          body:label(id)+tr('：',': ')+(ap.title||tr('请求执行操作','Requested to run an action')),
           roomId:RID,
           urgent:true,
         });
@@ -98,15 +100,15 @@ function checkDesktopAlerts(state,newMessages){
       const failed=finished.find(id=>state.ais?.[id]?.failure!=null);
       if(failed&&uiNotificationEnabled('notifyFailures')){
         dispatchDesktopAlert({
-          title:'AnY · '+(state.title||'会话'),
-          body:label(failed)+' 执行失败，点击查看详情',
+          title:'AnY · '+(state.title||tr('会话','Session')),
+          body:label(failed)+tr(' 执行失败，点击查看详情',' failed. Click to view details'),
           roomId:RID,
           urgent:true,
         });
       }else if(!failed&&uiNotificationEnabled('notifyCompleted')&&Array.isArray(newMessages)&&newMessages.some(m=>m&&m.speaker!=='你'&&m.speaker!=='系统')){
         dispatchDesktopAlert({
-          title:'AnY · '+(state.title||'会话'),
-          body:finished.map(label).join('、')+' 已完成回复',
+          title:'AnY · '+(state.title||tr('会话','Session')),
+          body:finished.map(label).join(tr('、',', '))+tr(' 已完成回复',' finished replying'),
           roomId:RID,
           urgent:false,
         });
@@ -116,6 +118,7 @@ function checkDesktopAlerts(state,newMessages){
   prevRunningSet=curRunning;
 }
 async function loadState(newMessages){
+  if(typeof window!=='undefined'&&window.anyWorkspaceDir?.isRemoteActive?.())return;
   if(!RID)return;const generation=roomViewGeneration, seq=++stateRequestSeq;
   try{
     const r=await fetch(api('state'),{cache:'no-store'});
@@ -142,12 +145,12 @@ const roomList=document.getElementById('roomList');
 let ROOMS=[];
 // 一场会议的状态牌：在跑 > 有话对你说（AI @用户 了你还没看）> 有新消息
 function roomBadge(m){
-  if((m.running||[]).some(x=>!x.startsWith('compact:')))return ['run',(m.running.filter(x=>!x.startsWith('compact:')).join('、'))+' 在想'];
+  if((m.running||[]).some(x=>!x.startsWith('compact:')))return ['run',(m.running.filter(x=>!x.startsWith('compact:')).join(tr('、',', ')))+tr(' 在想',' thinking')];
   if(m.id===RID)return null;
   const seen=seenMap()[m.id];
   if(seen==null)return null;   // 这台浏览器没看过的老会议：不标
-  if(m.last_to_user>=seen)return ['you','等你'];
-  if(m.count>seen)return ['','新 '+(m.count-seen)];
+  if(m.last_to_user>=seen)return ['you',tr('等你','Waiting')];
+  if(m.count>seen)return ['',tr('新 ','New ')+(m.count-seen)];
   return null;
 }
 roomList.addEventListener('click',e=>{
@@ -189,7 +192,7 @@ addEventListener('pageshow',event=>{if(event.persisted)restoreDraft()});
 let goneShown=false;
 function roomGone(){
   if(goneShown)return;goneShown=true;
-  showModal('<h3>这场会议不在了</h3><div class="hint">它被删了（移进了回收站），或者会议号不对。</div><div class="btns"><button type="button" id="gList" class="pri">去会话管理</button></div>');
+  showModal('<h3>'+tr('这场会议不在了','This session is gone')+'</h3><div class="hint">'+tr('它被删了（移进了回收站），或者会议号不对。','It was deleted (moved to trash), or the session ID is invalid.')+'</div><div class="btns"><button type="button" id="gList" class="pri">'+tr('去会话管理','Back to Sessions')+'</button></div>');
   document.getElementById('gList').onclick=()=>{goneShown=false;hideModal();RID=null;resetRoomView();pickRoom()};
 }
 let initialRoomLoadFailed=false;
@@ -204,7 +207,7 @@ async function pickRoom(){
   if(!j){
     if(document.getElementById('retryRooms'))return;
     drawState();
-    feed.innerHTML='<div class="workspace-empty" role="status"><h2>暂时无法读取项目和会话</h2><p>请确认电脑上的 AnY 还在运行，然后重试。</p><button type="button" id="retryRooms">重新加载</button></div>';
+    feed.innerHTML='<div class="workspace-empty" role="status"><h2>'+tr('暂时无法读取项目和会话','Unable to load projects and sessions')+'</h2><p>'+tr('请确认电脑上的 AnY 还在运行，然后重试。','Make sure AnY is running on your computer, then retry.')+'</p><button type="button" id="retryRooms">'+tr('重新加载','Reload')+'</button></div>';
     document.getElementById('retryRooms').onclick=()=>location.reload();
     return;
   }

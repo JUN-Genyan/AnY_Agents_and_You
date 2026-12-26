@@ -10,6 +10,7 @@ from threading import Thread
 import time
 
 from . import cli, pal
+from .i18n import tr
 
 
 def _path_exists(path: Path) -> bool:
@@ -95,11 +96,20 @@ def ensure_backend(port):
         return target_port
     if state == "occupied":
         end_port = min(65535, port + PORT_SCAN_LIMIT - 1)
-        raise cli.CliError(f"无法使用端口 {port}-{end_port}。请释放端口后重试或设置 ROUNDTABLE_PORT。")
+        raise cli.CliError(tr(
+            f"无法使用端口 {port}-{end_port}。请释放端口后重试或设置 ROUNDTABLE_PORT。",
+            f"Ports {port}-{end_port} are unavailable. Free a port and retry, or set ROUNDTABLE_PORT.",
+        ))
 
     directory = Path(os.environ.get("ROUNDTABLE_LOG_DIR") or data_directory()).resolve()
     log = directory / "cli-server.log"
-    env = dict(os.environ, ROUNDTABLE_LOG_DIR=str(directory), ROUNDTABLE_OWNER_LIFECYCLE="1", ROUNDTABLE_CLI_MODE="1")
+    env = dict(
+        os.environ,
+        ROUNDTABLE_LOG_DIR=str(directory),
+        ROUNDTABLE_PORT=str(target_port),
+        ROUNDTABLE_OWNER_LIFECYCLE="1",
+        ROUNDTABLE_CLI_MODE="1",
+    )
     options = pal.subprocess_kwargs() if pal.IS_WINDOWS else {"start_new_session": True}
     try:
         directory.mkdir(parents=True, exist_ok=True)
@@ -123,8 +133,14 @@ def ensure_backend(port):
                 child.terminate()
                 child.wait(timeout=5)
     except (OSError, subprocess.SubprocessError) as error:
-        raise cli.CliError(f"无法启动 AnY 后台（{error}）。启动日志：{log}") from error
-    raise cli.CliError(f"无法启动 AnY 后台。启动日志：{log}")
+        raise cli.CliError(tr(
+            f"无法启动 AnY 后台（{error}）。启动日志：{log}",
+            f"Failed to start the AnY backend ({error}). Startup log: {log}",
+        )) from error
+    raise cli.CliError(tr(
+        f"无法启动 AnY 后台。启动日志：{log}",
+        f"Failed to start the AnY backend. Startup log: {log}",
+    ))
 
 
 if __name__ == "__main__":

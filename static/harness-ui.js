@@ -1,4 +1,4 @@
-import { applyLang, applyTheme, getLangPref, getThemePref, notifyAlert, resolveLang, root } from './app/theme-i18n.js';
+import { applyLang, applyTheme, getLangPref, getThemePref, notifyAlert, resolveLang, root, tr } from './app/theme-i18n.js';
 import { applySlashSelection, blockedWorkTargets, buildHeaderRosterPillModel, buildMentionItems, buildModelChipState, buildOnboardingState, buildSlashMenuModel, buildVerificationTrackerState, classifyExtensionBadges, composerMention, extractExplicitMentions, filterSlashCommands, filterSlashSkills, getRoomAiIds, isDesktopManaged, parseComposerSlashCommand, parseMentionQuery, parseSlashQuery, resolveComposerTarget, validateImportPayload } from './app/harness-models.js';
 import { attachRoomFeedback, currentSideTab, drawSideAgentsPane, openInspectorTab, setSideTab, syncHeaderRosterPills, syncNonGitBanner, syncRoomFeedback, syncVerificationBanner } from './app/inspector-tabs.js';
 import { handleComposerSlashCommand, invalidateRoomTools, closeComposerPopover, closeSlashMenu, moveSlashSelection, openSlashSkillsModal, pickSlashItem, prewarmRoomTools, renderComposerModelPopover, slashActiveIndex, slashState, syncComposerBar, updateSlashMenu } from './app/composer-bar.js';
@@ -103,11 +103,11 @@ if (typeof document !== 'undefined') {
         return;
       }
       const first = visible[0];
-      const extra = visible.length > 1 ? ' 等 ' + visible.length + ' 台设备' : '';
+      const extra = visible.length > 1 ? tr(' 等 ' + visible.length + ' 台设备', ' and ' + (visible.length - 1) + ' more') : '';
       banner.hidden = false;
-      banner.innerHTML = '<span>设备「' + esc(first.label) + '」' + esc(extra) + '正在请求设备用户登录</span>'
-        + '<span class="device-pending-actions"><button type="button" class="pri" id="devicePendingOpen">去输入 6 位码批准</button>'
-        + '<button type="button" id="devicePendingDismiss">稍后</button></span>';
+      banner.innerHTML = '<span>' + tr('设备「', 'Device "') + esc(first.label) + tr('」', '"') + esc(extra) + tr('正在请求设备用户登录', ' is requesting device login approval') + '</span>'
+        + '<span class="device-pending-actions"><button type="button" class="pri" id="devicePendingOpen">' + tr('去输入 6 位码批准', 'Enter 6-Digit Code') + '</button>'
+        + '<button type="button" id="devicePendingDismiss">' + tr('稍后', 'Later') + '</button></span>';
       const openBtn = document.getElementById('devicePendingOpen');
       if (openBtn) openBtn.onclick = () => {
         if (typeof startConnectionWizard === 'function') startConnectionWizard('', 'mydevice');
@@ -190,11 +190,11 @@ if (typeof document !== 'undefined') {
       const choices = modelEfforts(mo, sel.value);
       if (choices.length) {
         const picked = choices.includes(effSel.value) ? effSel.value : (choices.includes('medium') ? 'medium' : choices[0]);
-        effSel.innerHTML = choices.map(c => '<option value="' + esc(c) + '"' + (c === picked ? ' selected' : '') + '>' + esc(EFFORT_LABELS[c] || c) + '</option>').join('');
+        effSel.innerHTML = choices.map(c => '<option value="' + esc(c) + '"' + (c === picked ? ' selected' : '') + '>' + esc(typeof effortLabel === 'function' ? effortLabel(c) : (EFFORT_LABELS[c] || c)) + '</option>').join('');
         effSel.value = picked;
         effSel.disabled = false;
       } else {
-        effSel.innerHTML = '<option value="">不支持思考强度</option>';
+        effSel.innerHTML = '<option value="">' + tr('不支持思考强度', 'Effort not supported') + '</option>';
         effSel.value = '';
         effSel.disabled = true;
       }
@@ -204,16 +204,16 @@ if (typeof document !== 'undefined') {
       if (refreshBtn && RID) {
         const aiId = refreshBtn.dataset.popRefresh;
         refreshBtn.disabled = true;
-        refreshBtn.textContent = '刷新中…';
+        refreshBtn.textContent = tr('刷新中…', 'Refreshing…');
         try {
           const [ok, j] = await post('/api/r/' + encodeURIComponent(RID) + '/models/refresh', { ai: aiId });
-          if (!ok) throw Error((j && j.error) || '刷新模型索引失败');
+          if (!ok) throw Error((j && j.error) || tr('刷新模型索引失败', 'Failed to refresh model catalog'));
           await loadState();
           renderComposerModelPopover();
         } catch (err) {
-          await notifyAlert((err && err.message) || '刷新模型索引失败', { title: '刷新失败' });
+          await notifyAlert((err && err.message) || tr('刷新模型索引失败', 'Failed to refresh model catalog'), { title: tr('刷新失败', 'Refresh Failed') });
           refreshBtn.disabled = false;
-          refreshBtn.textContent = '刷新索引';
+          refreshBtn.textContent = tr('刷新索引', 'Refresh Catalog');
         }
         return;
       }
@@ -235,7 +235,7 @@ if (typeof document !== 'undefined') {
           effort: effSel ? effSel.value : '',
         });
         if (!ok) {
-          await notifyAlert((j && j.error) || '保存失败', { title: '保存失败' });
+          await notifyAlert((j && j.error) || tr('保存失败', 'Save failed'), { title: tr('保存失败', 'Save Failed') });
           saveBtn.disabled = false;
           return;
         }

@@ -17,6 +17,7 @@ import urllib.request
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .i18n import tr
 from .version import CLI_VERSION
 
 DEFAULT_BASE = "https://jun-genyan.github.io/AnY_Agents_and_You/"
@@ -43,7 +44,7 @@ def parse_version(value: Any) -> tuple[int, int, int]:
     """Parse strict X.Y.Z semantic version tuples."""
     text = str(value or "").strip()
     if not re.fullmatch(r"(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})", text):
-        raise ValueError("CLI 版本信息格式不正确")
+        raise ValueError(tr("CLI 版本信息格式不正确", "Invalid CLI version format"))
     parts = text.split(".")
     return int(parts[0]), int(parts[1]), int(parts[2])
 
@@ -56,7 +57,7 @@ def _download_bytes(url: str, limit: int) -> bytes:
     with _open(url) as response:
         data = response.read(limit + 1)
     if len(data) > limit:
-        raise ValueError("CLI 更新文件超出预期大小")
+        raise ValueError(tr("CLI 更新文件超出预期大小", "CLI update file exceeds the expected size limit"))
     return data
 
 
@@ -93,10 +94,10 @@ def detect_installation(package_file: str | Path | None = None) -> dict[str, Any
 def parse_manifest(data: Any, *, base: str | None = None) -> dict[str, Any]:
     """Validate cli/current.json payload against the trusted origin."""
     if not isinstance(data, dict):
-        raise ValueError("CLI 更新清单格式无效")
+        raise ValueError(tr("CLI 更新清单格式无效", "Invalid CLI update manifest format"))
     app = data.get("app")
     if app is not None and app != "AnY-CLI":
-        raise ValueError("CLI 更新清单不属于 AnY-CLI")
+        raise ValueError(tr("CLI 更新清单不属于 AnY-CLI", "CLI update manifest does not belong to AnY-CLI"))
     commit = str(data.get("commit") or "").lower()
     sha256 = str(data.get("sha256") or "").lower()
     size = data.get("size")
@@ -106,7 +107,7 @@ def parse_manifest(data: Any, *, base: str | None = None) -> dict[str, Any]:
         or type(size) is not int
         or not 0 < size <= MAX_BUNDLE
     ):
-        raise ValueError("CLI 更新清单校验信息无效")
+        raise ValueError(tr("CLI 更新清单校验信息无效", "Invalid checksum metadata in CLI update manifest"))
 
     raw_version = str(data.get("version") or "").strip()
     if raw_version:
@@ -116,7 +117,7 @@ def parse_manifest(data: Any, *, base: str | None = None) -> dict[str, Any]:
     expected_url = f"{effective_base}cli/any-cli-{commit}.tar.gz"
     raw_url = str(data.get("url") or "").strip()
     if raw_url and raw_url != expected_url:
-        raise ValueError("CLI 更新包下载地址无效")
+        raise ValueError(tr("CLI 更新包下载地址无效", "Invalid CLI update bundle download URL"))
 
     notes = str(data.get("notes") or "").strip()[:1000]
     return {
@@ -182,7 +183,7 @@ def check(package_file: str | Path | None = None) -> dict[str, Any]:
             "root": str(install_info["root"]),
             "launcher": str(install_info["launcher"] or ""),
             "release": None,
-            "error": str(error) or "无法检查 CLI 更新，请检查网络后重试",
+            "error": str(error) or tr("无法检查 CLI 更新，请检查网络后重试", "Unable to check for CLI updates. Check your network and try again."),
         }
 
 
@@ -202,7 +203,10 @@ def _create_generation_dir(root: Path, prefix: str) -> Path:
             return candidate
         except FileExistsError:
             continue
-    raise FileExistsError(f"无法在 {root} 下创建唯一的 CLI 版本目录")
+    raise FileExistsError(tr(
+        f"无法在 {root} 下创建唯一的 CLI 版本目录",
+        f"Unable to create a unique CLI release directory under {root}",
+    ))
 
 
 def _python_in(generation: Path) -> Path:
@@ -248,7 +252,7 @@ def _extract_source(bundle: bytes, destination: Path) -> None:
                 or ":" in entry.name
                 or not (entry.isdir() or entry.isfile())
             ):
-                raise ValueError("CLI 更新包包含不安全的路径")
+                raise ValueError(tr("CLI 更新包包含不安全的路径", "CLI update bundle contains an unsafe path"))
             target = destination.joinpath(*path.parts)
             if entry.isdir():
                 target.mkdir(parents=True, exist_ok=True)
@@ -256,7 +260,7 @@ def _extract_source(bundle: bytes, destination: Path) -> None:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 extracted = archive.extractfile(entry)
                 if extracted is None:
-                    raise ValueError("CLI 更新包文件读取失败")
+                    raise ValueError(tr("CLI 更新包文件读取失败", "Failed to read file from CLI update bundle"))
                 with extracted as src, target.open("xb") as dst:
                     shutil.copyfileobj(src, dst)
 
@@ -281,7 +285,10 @@ def _run_quiet(cmd: list[str], *, cwd: Path | None = None) -> None:
     res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:
         detail = (res.stderr or res.stdout or "").strip().splitlines()
-        raise RuntimeError(detail[-1] if detail else f"命令执行失败（退出码 {res.returncode}）")
+        raise RuntimeError(detail[-1] if detail else tr(
+            f"命令执行失败（退出码 {res.returncode}）",
+            f"Command failed (exit code {res.returncode})",
+        ))
 
 
 def _setup_venv(root: Path, generation: Path, interpreter: Path) -> None:
@@ -304,13 +311,16 @@ def install_update(release: dict[str, Any], package_file: str | Path | None = No
     """Download, verify, install a new CLI generation, and switch the CLI launcher."""
     install_info = detect_installation(package_file)
     if not install_info["can_install"]:
-        raise ValueError("当前不是通过 AnY CLI 安装脚本部署的环境，请在源码目录执行 git pull 更新。")
+        raise ValueError(tr(
+            "当前不是通过 AnY CLI 安装脚本部署的环境，请在源码目录执行 git pull 更新。",
+            "This CLI is not managed by the AnY CLI installer. Run `git pull` in the source directory to update.",
+        ))
 
     root: Path = install_info["root"]
     current_gen: Path | None = install_info["generation"]
     bundle = _download_bytes(release["url"], release["size"])
     if len(bundle) != release["size"] or hashlib.sha256(bundle).hexdigest() != release["sha256"]:
-        raise ValueError("CLI 更新包校验未通过，已放弃安装")
+        raise ValueError(tr("CLI 更新包校验未通过，已放弃安装", "CLI update bundle verification failed; installation aborted"))
 
     generation = _create_generation_dir(root, f"release-{release['commit'][:12]}-")
     interpreter = _python_in(generation)

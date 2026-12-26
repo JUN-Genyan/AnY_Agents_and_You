@@ -1,72 +1,77 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-i18n-page="capabilities">
 <head>
   <meta charset="utf-8">
+  <meta name="google" content="notranslate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070A0F">
   <meta name="description" content="AnY 核心能力：多 Agent 会话与论道、本机与跨设备 Harness 接入、权限分级、文件锁与按步撤回。">
   <title>能力 · AnY</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
   <link rel="stylesheet" href="style.css?v=2.9.0">
+  <script src="site-i18n.js?v=2.9.0" defer></script>
   <script src="site.js?v=2.9.0" defer></script>
 </head>
 <body class="page-capabilities">
   <header class="topbar">
-    <a class="brand" href="index.html" aria-label="AnY · Agents and You 首页">
+    <a class="brand" href="index.html" aria-label="AnY · Agents and You 首页" data-i18n-attr="aria-label:nav.brandAria">
       <img class="brand-ink" src="assets/wordmark.svg?v=t2-sig" alt="AnY" width="106" height="38">
       <span class="brand-tagline"><b>Agents</b> <i>and</i> <strong>You</strong></span>
     </a>
-    <nav aria-label="主导航">
-      <a href="index.html">首页</a>
-      <a href="capabilities.html" aria-current="page">能力</a>
-      <a href="support.html">支持</a>
+    <nav aria-label="主导航" data-i18n-attr="aria-label:nav.mainAria">
+      <a href="index.html" data-i18n="nav.home">首页</a>
+      <a href="capabilities.html" aria-current="page" data-i18n="nav.capabilities">能力</a>
+      <a href="support.html" data-i18n="nav.support">支持</a>
     </nav>
-    <a class="nav-cta" href="download.html"><span>下载</span><i aria-hidden="true">↗</i></a>
+    <button type="button" class="lang-switch" data-lang-toggle aria-label="Switch language / 切换语言">
+      <span data-lang-opt="en">EN</span><span class="lang-sep" aria-hidden="true">/</span><span data-lang-opt="zh-CN">中文</span>
+    </button>
+    <a class="nav-cta" href="download.html"><span data-i18n="nav.download">下载</span><i aria-hidden="true">↗</i></a>
   </header>
 
   <main id="top">
     <section class="sub-hero">
       <div class="wrap sub-hero-inner">
-        <h1>多 Agent 协作与安全边界</h1>
-        <p class="lead">在本地项目中调度多个 Harness 与协作者，按会话隔离权限和文件写入。</p>
+        <h1 data-i18n="cap.heroTitle">多 Agent 协作与安全边界</h1>
+        <p class="lead" data-i18n="cap.heroLead">在本地项目中调度多个 Harness 与协作者，按会话隔离权限和文件写入。</p>
       </div>
     </section>
 
     <section class="wrap nested-section" id="collab" data-nested-group="collab">
       <div class="topic-header">
         <div>
-          <h2>多 Agent 协同</h2>
-          <p class="topic-desc">同一场会话可加入多个 Agent 与人类成员，按需切换直接对话或轮流论道。</p>
+          <h2 data-i18n="cap.collabTitle">多 Agent 协同</h2>
+          <p class="topic-desc" data-i18n="cap.collabDesc">同一场会话可加入多个 Agent 与人类成员，按需切换直接对话或轮流论道。</p>
         </div>
       </div>
 
       <div class="nested-shell">
-        <div class="nested-tabs" role="tablist" aria-label="多 Agent 协同子项">
-          <button type="button" role="tab" aria-selected="true" data-nested-tab="collab-discuss">多方对话</button>
-          <button type="button" role="tab" aria-selected="false" data-nested-tab="collab-debate">轮流论道</button>
-          <button type="button" role="tab" aria-selected="false" data-nested-tab="collab-models">独立模型与状态</button>
+        <div class="nested-tabs" role="tablist" aria-label="多 Agent 协同子项" data-i18n-attr="aria-label:cap.collabTabsAria">
+          <button type="button" role="tab" aria-selected="true" data-nested-tab="collab-discuss" data-i18n="cap.tabDiscuss">多方对话</button>
+          <button type="button" role="tab" aria-selected="false" data-nested-tab="collab-debate" data-i18n="cap.tabDebate">轮流论道</button>
+          <button type="button" role="tab" aria-selected="false" data-nested-tab="collab-models" data-i18n="cap.tabModels">独立模型与状态</button>
         </div>
 
         <div class="nested-panels">
           <article class="nested-panel" id="collab-discuss" data-nested-panel="collab-discuss">
             <div class="panel-grid">
               <div class="panel-copy">
-                <h3>按需 <code>@</code> 定向提问，共用会话上下文</h3>
-                <p>每个 Agent 都能看到同一场会话的发言与附件，同时保持各自独立的上下文记忆，无需在多个窗口间来回复制。</p>
+                <h3 data-i18n-html="cap.discussH3">按需 <code>@</code> 定向提问，共用会话上下文</h3>
+                <p data-i18n="cap.discussP">每个 Agent 都能看到同一场会话的发言与附件，同时保持各自独立的上下文记忆，无需在多个窗口间来回复制。</p>
                 <ul class="construct-list">
-                  <li>输入框一次保留一个显式 <code>@</code> 对象用于定向提问；不写 <code>@</code> 时发给当前会话里的全部 Agent，引用某条 AI 消息时只回复该成员。</li>
-                  <li>支持消息引用、消息撤回（自动退回输入框）以及按单个 Agent 独立压缩上下文。</li>
+                  <li data-i18n-html="cap.discussLi1">输入框一次保留一个显式 <code>@</code> 对象用于定向提问；不写 <code>@</code> 时发给当前会话里的全部 Agent，引用某条 AI 消息时只回复该成员。</li>
+                  <li data-i18n="cap.discussLi2">支持消息引用、消息撤回（自动退回输入框）以及按单个 Agent 独立压缩上下文。</li>
                 </ul>
               </div>
               <aside class="panel-visual">
-                <div class="visual-caption">会话路由示意</div>
+                <div class="visual-caption" data-i18n="cap.discussCap">会话路由示意</div>
                 <div class="diagram-stack">
-                  <div class="diag-node node-human"><span>你</span><b>提问或 @ 指定成员</b></div>
-                  <div class="diag-arrow">↘ 共享会话上下文 ↙</div>
+                  <div class="diag-node node-human"><span data-i18n="cap.diagYou">你</span><b data-i18n="cap.diagAsk">提问或 @ 指定成员</b></div>
+                  <div class="diag-arrow" data-i18n="cap.diagShared">↘ 共享会话上下文 ↙</div>
                   <div class="diag-row">
-                    <div class="diag-chip"><strong>Claude</strong><small>代码审查</small></div>
-                    <div class="diag-chip"><strong>Codex</strong><small>实现修改</small></div>
-                    <div class="diag-chip"><strong>Kimi CLI</strong><small>边界核查</small></div>
+                    <div class="diag-chip"><strong>Claude</strong><small data-i18n="cap.diagRoleReview">代码审查</small></div>
+                    <div class="diag-chip"><strong>Codex</strong><small data-i18n="cap.diagRoleImpl">实现修改</small></div>
+                    <div class="diag-chip"><strong>Kimi CLI</strong><small data-i18n="cap.diagRoleEdge">边界核查</small></div>
                   </div>
                 </div>
               </aside>
@@ -76,19 +81,19 @@
           <article class="nested-panel" id="collab-debate" data-nested-panel="collab-debate" hidden>
             <div class="panel-grid">
               <div class="panel-copy">
-                <h3>指定议题与轮数，多方交叉评审</h3>
-                <p>指定议题、参与成员、轮数和总结人。首轮各成员并行独立作答，后续按顺序评议前序观点，最后由总结人整理结论。</p>
+                <h3 data-i18n="cap.debateH3">指定议题与轮数，多方交叉评审</h3>
+                <p data-i18n="cap.debateP">指定议题、参与成员、轮数和总结人。首轮各成员并行独立作答，后续按顺序评议前序观点，最后由总结人整理结论。</p>
                 <ul class="construct-list">
-                  <li>桌面端输入框下方点「论道」，或终端执行 <code>/debate</code> 即可发起。</li>
-                  <li>中途可随时请求提前总结（CLI 用 <code>/debate-finish</code>），也能在总结后继续追加论道。</li>
+                  <li data-i18n-html="cap.debateLi1">桌面端输入框下方点「论道」，或终端执行 <code>/debate</code> 即可发起。</li>
+                  <li data-i18n-html="cap.debateLi2">中途可随时请求提前总结（CLI 用 <code>/debate-finish</code>），也能在总结后继续追加论道。</li>
                 </ul>
               </div>
               <aside class="panel-visual">
-                <div class="visual-caption">论道流程</div>
+                <div class="visual-caption" data-i18n="cap.debateCap">论道流程</div>
                 <div class="diagram-steps">
-                  <div><b>R1</b><span>各成员并行独立作答</span></div>
-                  <div><b>R2+</b><span>按序评议与补充证据</span></div>
-                  <div><b>总结</b><span>总结人输出结论与待办</span></div>
+                  <div><b>R1</b><span data-i18n="cap.debateR1">各成员并行独立作答</span></div>
+                  <div><b>R2+</b><span data-i18n="cap.debateR2">按序评议与补充证据</span></div>
+                  <div><b data-i18n="cap.debateSumLabel">总结</b><span data-i18n="cap.debateSum">总结人输出结论与待办</span></div>
                 </div>
               </aside>
             </div>
@@ -97,19 +102,19 @@
           <article class="nested-panel" id="collab-models" data-nested-panel="collab-models" hidden>
             <div class="panel-grid">
               <div class="panel-copy">
-                <h3>单个成员独立切模型，不阻塞其他成员</h3>
-                <p>某个 Agent 正在执行任务时，可以继续向其他空闲成员提问，或单独调整空闲成员的模型、思考强度和启动参数。</p>
+                <h3 data-i18n="cap.modelsH3">单个成员独立切模型，不阻塞其他成员</h3>
+                <p data-i18n="cap.modelsP">某个 Agent 正在执行任务时，可以继续向其他空闲成员提问，或单独调整空闲成员的模型、思考强度和启动参数。</p>
                 <ul class="construct-list">
-                  <li>在输入框下方「模型」或右侧「成员」面板直接切换模型与思考强度。</li>
-                  <li>支持终端 <code>/handoff</code> 将受支持会话交给原 CLI 继续操作，完成后用 <code>/return</code> 收回。</li>
+                  <li data-i18n="cap.modelsLi1">在输入框下方「模型」或右侧「成员」面板直接切换模型与思考强度。</li>
+                  <li data-i18n-html="cap.modelsLi2">支持终端 <code>/handoff</code> 将受支持会话交给原 CLI 继续操作，完成后用 <code>/return</code> 收回。</li>
                 </ul>
               </div>
               <aside class="panel-visual">
-                <div class="visual-caption">并发状态示例</div>
+                <div class="visual-caption" data-i18n="cap.modelsCap">并发状态示例</div>
                 <div class="status-demo">
-                  <div class="st-row is-busy"><i></i><b>Antigravity</b><span>运行中 · 保留上下文</span></div>
-                  <div class="st-row is-free"><i></i><b>Codex</b><span>空闲 · 可切换模型与思考强度</span></div>
-                  <div class="st-row is-free"><i></i><b>OpenCode</b><span>空闲 · 参数独立生效</span></div>
+                  <div class="st-row is-busy"><i></i><b>Antigravity</b><span data-i18n="cap.modelsSt1">运行中 · 保留上下文</span></div>
+                  <div class="st-row is-free"><i></i><b>Codex</b><span data-i18n="cap.modelsSt2">空闲 · 可切换模型与思考强度</span></div>
+                  <div class="st-row is-free"><i></i><b>OpenCode</b><span data-i18n="cap.modelsSt3">空闲 · 参数独立生效</span></div>
                 </div>
               </aside>
             </div>
@@ -121,39 +126,39 @@
     <section class="wrap nested-section" id="connect" data-nested-group="connect">
       <div class="topic-header">
         <div>
-          <h2>接入方式</h2>
-          <p class="topic-desc">支持本机 CLI、ACP、桌面 MCP、跨设备成员、人类协作者与自定义 HTTP 服务。</p>
+          <h2 data-i18n="cap.connectTitle">接入方式</h2>
+          <p class="topic-desc" data-i18n="cap.connectDesc">支持本机 CLI、ACP、桌面 MCP、跨设备成员、人类协作者与自定义 HTTP 服务。</p>
         </div>
       </div>
 
       <div class="nested-shell">
-        <div class="nested-tabs" role="tablist" aria-label="接入方式子项">
-          <button type="button" role="tab" aria-selected="true" data-nested-tab="cap-local">本机 Harness</button>
-          <button type="button" role="tab" aria-selected="false" data-nested-tab="cap-member">跨设备成员</button>
-          <button type="button" role="tab" aria-selected="false" data-nested-tab="cap-invite">邀请与我的设备</button>
-          <button type="button" role="tab" aria-selected="false" data-nested-tab="cap-join">加入会议室</button>
-          <button type="button" role="tab" aria-selected="false" data-nested-tab="cap-http">自建 HTTP</button>
+        <div class="nested-tabs" role="tablist" aria-label="接入方式子项" data-i18n-attr="aria-label:cap.connectTabsAria">
+          <button type="button" role="tab" aria-selected="true" data-nested-tab="cap-local" data-i18n="cap.tabLocal">本机 Harness</button>
+          <button type="button" role="tab" aria-selected="false" data-nested-tab="cap-member" data-i18n="cap.tabMember">跨设备成员</button>
+          <button type="button" role="tab" aria-selected="false" data-nested-tab="cap-invite" data-i18n="cap.tabInvite">邀请与我的设备</button>
+          <button type="button" role="tab" aria-selected="false" data-nested-tab="cap-join" data-i18n="cap.tabJoin">加入会议室</button>
+          <button type="button" role="tab" aria-selected="false" data-nested-tab="cap-http" data-i18n="cap.tabHttp">自建 HTTP</button>
         </div>
 
         <div class="nested-panels">
           <article class="nested-panel" id="cap-local" data-nested-panel="cap-local">
             <div class="panel-grid">
               <div class="panel-copy">
-                <h3>自动扫描本机 CLI 与 ACP，桌面软件走 MCP</h3>
-                <p>自动检测本机已安装的 Claude Code、Codex、Gemini CLI、OpenCode、Kimi CLI、Cursor、Antigravity、Qwen Code、Goose、Aider、Crush、Qoder 等工具；也支持手动填写 CLI / ACP 路径，或通过 <a href="mcp.html">AnY MCP</a> 接入桌面软件。</p>
+                <h3 data-i18n="cap.localH3">自动扫描本机 CLI 与 ACP，桌面软件走 MCP</h3>
+                <p data-i18n-html="cap.localP">自动检测本机已安装的 Claude Code、Codex、Gemini CLI、OpenCode、Kimi CLI、Cursor、Antigravity、Qwen Code、Goose、Aider、Crush、Qoder 等工具；也支持手动填写 CLI / ACP 路径，或通过 <a href="mcp.html">AnY MCP</a> 接入桌面软件。</p>
                 <ul class="construct-list">
-                  <li>接入前可验证程序能否正常启动；直接复用本机已有账号与额度，不经第三方中转。</li>
-                  <li>支持在会话中使用 <code>/</code> 命令和各 Harness 技能扩展。</li>
+                  <li data-i18n="cap.localLi1">接入前可验证程序能否正常启动；直接复用本机已有账号与额度，不经第三方中转。</li>
+                  <li data-i18n-html="cap.localLi2">支持在会话中使用 <code>/</code> 命令和各 Harness 技能扩展。</li>
                 </ul>
               </div>
               <aside class="panel-visual">
-                <div class="visual-caption">内置发现列表</div>
+                <div class="visual-caption" data-i18n="cap.localCap">内置发现列表</div>
                 <div class="agent-matrix">
                   <span>Claude Code</span><span>Codex</span><span>Gemini CLI</span>
                   <span>Kimi CLI</span><span>Antigravity</span><span>Cursor</span>
                   <span>OpenCode</span><span>Qwen Code</span><span>Goose</span>
                   <span>Aider</span><span>Crush</span><span>Qoder</span>
-                  <span>AnY MCP</span><span>自定义程序</span>
+                  <span>AnY MCP</span><span data-i18n="cap.customProg">自定义程序</span>
                 </div>
               </aside>
             </div>
@@ -162,19 +167,19 @@
           <article class="nested-panel" id="cap-member" data-nested-panel="cap-member" hidden>
             <div class="panel-grid">
               <div class="panel-copy">
-                <h3>接入另一台电脑上的 CLI 或桌面 Harness</h3>
-                <p>在 AnY 中生成成员连接配置发给对方。对方运行轻量「成员连接端」导入配置并选定本机 Harness 与目录，上线后即可在会话中被 <code>@</code> 唤醒。</p>
+                <h3 data-i18n="cap.memberH3">接入另一台电脑上的 CLI 或桌面 Harness</h3>
+                <p data-i18n-html="cap.memberP">在 AnY 中生成成员连接配置发给对方。对方运行轻量「成员连接端」导入配置并选定本机 Harness 与目录，上线后即可在会话中被 <code>@</code> 唤醒。</p>
                 <ul class="construct-list">
-                  <li>每台设备只读写自己的本地目录，文件不会自动跨机同步。</li>
-                  <li>跨网络协作需提供对方可达的 AnY 地址（如局域网、Tailscale 或 HTTPS），AnY 不提供自动打洞或中继。</li>
+                  <li data-i18n="cap.memberLi1">每台设备只读写自己的本地目录，文件不会自动跨机同步。</li>
+                  <li data-i18n="cap.memberLi2">跨网络协作需提供对方可达的 AnY 地址（如局域网、Tailscale 或 HTTPS），AnY 不提供自动打洞或中继。</li>
                 </ul>
               </div>
               <aside class="panel-visual">
-                <div class="visual-caption">跨设备接入流程</div>
+                <div class="visual-caption" data-i18n="cap.memberCap">跨设备接入流程</div>
                 <div class="diagram-steps">
-                  <div><b>01</b><span>生成成员连接配置</span></div>
-                  <div><b>02</b><span>对方启动成员连接端并导入</span></div>
-                  <div><b>03</b><span>上线后在会话中 <code>@</code> 调用</span></div>
+                  <div><b>01</b><span data-i18n="cap.memberS1">生成成员连接配置</span></div>
+                  <div><b>02</b><span data-i18n="cap.memberS2">对方启动成员连接端并导入</span></div>
+                  <div><b>03</b><span data-i18n-html="cap.memberS3">上线后在会话中 <code>@</code> 调用</span></div>
                 </div>
               </aside>
             </div>
@@ -183,18 +188,18 @@
           <article class="nested-panel" id="cap-invite" data-nested-panel="cap-invite" hidden>
             <div class="panel-grid">
               <div class="panel-copy">
-                <h3>邀请协作者，或在手机等个人设备上继续操作</h3>
-                <p>「用户接入」按单场会话生成邀请链接或二维码，访客仅可见被授权的会话。「我的设备」在「设置 → 个人设置」生成个人设备链接，以机主身份访问完整工作台。</p>
+                <h3 data-i18n="cap.inviteH3">邀请协作者，或在手机等个人设备上继续操作</h3>
+                <p data-i18n="cap.inviteP">「用户接入」按单场会话生成邀请链接或二维码，访客仅可见被授权的会话。「我的设备」在「设置 → 个人设置」生成个人设备链接，以机主身份访问完整工作台。</p>
                 <ul class="construct-list">
-                  <li>个人设备链接有效期可选 5 分钟至 90 天或永不过期（默认 30 天），可随时撤销。</li>
-                  <li>设备链接等同于机主凭据，只保存在可信设备；邀请与设备权限相互独立。</li>
+                  <li data-i18n="cap.inviteLi1">个人设备链接有效期可选 5 分钟至 90 天或永不过期（默认 30 天），可随时撤销。</li>
+                  <li data-i18n="cap.inviteLi2">设备链接等同于机主凭据，只保存在可信设备；邀请与设备权限相互独立。</li>
                 </ul>
               </div>
               <aside class="panel-visual">
-                <div class="visual-caption">权限边界对比</div>
+                <div class="visual-caption" data-i18n="cap.inviteCap">权限边界对比</div>
                 <div class="status-demo">
-                  <div class="st-row is-free"><i></i><b>用户接入</b><span>按会话独立授权 · 仅见单场内容</span></div>
-                  <div class="st-row is-busy"><i></i><b>我的设备</b><span>可配置有效期 · 默认 30 天 · 可撤销</span></div>
+                  <div class="st-row is-free"><i></i><b data-i18n="cap.inviteB1">用户接入</b><span data-i18n="cap.inviteS1">按会话独立授权 · 仅见单场内容</span></div>
+                  <div class="st-row is-busy"><i></i><b data-i18n="cap.inviteB2">我的设备</b><span data-i18n="cap.inviteS2">可配置有效期 · 默认 30 天 · 可撤销</span></div>
                 </div>
               </aside>
             </div>
@@ -203,19 +208,19 @@
           <article class="nested-panel" id="cap-join" data-nested-panel="cap-join" hidden>
             <div class="panel-grid">
               <div class="panel-copy">
-                <h3>加入其他人的 AnY 会议室</h3>
-                <p>收到邀请链接可以直接在浏览器打开，也可以在 AnY 左侧「联系人 → ＋ 接入 → 加入其他 AnY 会议室」粘贴邀请链接或主机地址打开加入页。</p>
+                <h3 data-i18n="cap.joinH3">加入其他人的 AnY 会议室</h3>
+                <p data-i18n="cap.joinP">收到邀请链接可以直接在浏览器打开，也可以在 AnY 左侧「联系人 → ＋ 接入 → 加入其他 AnY 会议室」粘贴邀请链接或主机地址打开加入页。</p>
                 <ul class="construct-list">
-                  <li>支持完整邀请链接，也支持先填主机地址再输入联系人接入密钥。</li>
-                  <li>房主撤销邀请或移除访客后，原凭据立即失效。</li>
+                  <li data-i18n="cap.joinLi1">支持完整邀请链接，也支持先填主机地址再输入联系人接入密钥。</li>
+                  <li data-i18n="cap.joinLi2">房主撤销邀请或移除访客后，原凭据立即失效。</li>
                 </ul>
               </div>
               <aside class="panel-visual">
-                <div class="visual-caption">加入路径</div>
+                <div class="visual-caption" data-i18n="cap.joinCap">加入路径</div>
                 <div class="diagram-steps">
-                  <div><b>01</b><span>粘贴邀请链接或 AnY 地址</span></div>
-                  <div><b>02</b><span>点「在浏览器中加入」打开加入页</span></div>
-                  <div><b>03</b><span>领取身份并进入已授权会话</span></div>
+                  <div><b>01</b><span data-i18n="cap.joinS1">粘贴邀请链接或 AnY 地址</span></div>
+                  <div><b>02</b><span data-i18n="cap.joinS2">点「在浏览器中加入」打开加入页</span></div>
+                  <div><b>03</b><span data-i18n="cap.joinS3">领取身份并进入已授权会话</span></div>
                 </div>
               </aside>
             </div>
@@ -224,19 +229,19 @@
           <article class="nested-panel" id="cap-http" data-nested-panel="cap-http" hidden>
             <div class="panel-grid">
               <div class="panel-copy">
-                <h3>接入自建 HTTP Agent 或工作流</h3>
-                <p>填写回调地址与可选密钥，即可把内部 Agent 服务或自动化脚本作为联系人接入会话，接收消息上下文并回传正文与附件。</p>
+                <h3 data-i18n="cap.httpH3">接入自建 HTTP Agent 或工作流</h3>
+                <p data-i18n="cap.httpP">填写回调地址与可选密钥，即可把内部 Agent 服务或自动化脚本作为联系人接入会话，接收消息上下文并回传正文与附件。</p>
                 <ul class="construct-list">
-                  <li>协议为标准 POST JSON（含 <code>prompt</code>、<code>speaker</code>、<code>mode</code>、<code>permissions</code>），返回 JSON 文本结果。</li>
-                  <li>支持独立配置超时、权限组与连接测试，所有发言记入同一份会话记录。</li>
+                  <li data-i18n-html="cap.httpLi1">协议为标准 POST JSON（含 <code>prompt</code>、<code>speaker</code>、<code>mode</code>、<code>permissions</code>），返回 JSON 文本结果。</li>
+                  <li data-i18n="cap.httpLi2">支持独立配置超时、权限组与连接测试，所有发言记入同一份会话记录。</li>
                 </ul>
               </div>
               <aside class="panel-visual">
-                <div class="visual-caption">HTTP 回调流程</div>
+                <div class="visual-caption" data-i18n="cap.httpCap">HTTP 回调流程</div>
                 <div class="diagram-steps">
-                  <div><b>接入</b><span>配置服务地址与鉴权密钥</span></div>
-                  <div><b>唤醒</b><span>会话中被 <code>@</code> 后接收上下文</span></div>
-                  <div><b>回传</b><span>返回正文建议与文件附件</span></div>
+                  <div><b data-i18n="cap.httpB1">接入</b><span data-i18n="cap.httpS1">配置服务地址与鉴权密钥</span></div>
+                  <div><b data-i18n="cap.httpB2">唤醒</b><span data-i18n-html="cap.httpS2">会话中被 <code>@</code> 后接收上下文</span></div>
+                  <div><b data-i18n="cap.httpB3">回传</b><span data-i18n="cap.httpS3">返回正文建议与文件附件</span></div>
                 </div>
               </aside>
             </div>
@@ -248,32 +253,32 @@
     <section class="wrap nested-section" id="workspace" data-nested-group="workspace">
       <div class="topic-header">
         <div>
-          <h2>工作台与安全</h2>
-          <p class="topic-desc">本地目录管理、只读/写入模式切换、并发文件锁与按步撤回。</p>
+          <h2 data-i18n="cap.wsTitle">工作台与安全</h2>
+          <p class="topic-desc" data-i18n="cap.wsDesc">本地目录管理、只读/写入模式切换、并发文件锁与按步撤回。</p>
         </div>
       </div>
 
       <div class="nested-shell">
-        <div class="nested-tabs" role="tablist" aria-label="工作台与安全子项">
-          <button type="button" role="tab" aria-selected="true" data-nested-tab="cap-ui">工作台布局</button>
-          <button type="button" role="tab" aria-selected="false" data-nested-tab="cap-modes">讨论与干活模式</button>
-          <button type="button" role="tab" aria-selected="false" data-nested-tab="cap-guard">文件锁与按步撤回</button>
+        <div class="nested-tabs" role="tablist" aria-label="工作台与安全子项" data-i18n-attr="aria-label:cap.wsTabsAria">
+          <button type="button" role="tab" aria-selected="true" data-nested-tab="cap-ui" data-i18n="cap.tabUi">工作台布局</button>
+          <button type="button" role="tab" aria-selected="false" data-nested-tab="cap-modes" data-i18n="cap.tabModes">讨论与干活模式</button>
+          <button type="button" role="tab" aria-selected="false" data-nested-tab="cap-guard" data-i18n="cap.tabGuard">文件锁与按步撤回</button>
         </div>
 
         <div class="nested-panels">
           <article class="nested-panel" id="cap-ui" data-nested-panel="cap-ui">
             <div class="panel-gallery">
               <div class="gallery-copy">
-                <h3>项目目录、会话流与右侧看板分离</h3>
-                <p>左侧管理项目、会话与联系人；中间是对话流与模式、扩展、论道、模型工具栏；右侧「会议详情与看板」提供成员、看板、改动与产出视图，支持图片标注画板与会话落盘。项目可绑定多个本地目录，新建会话时可按 Git 分支选择工作目录，所有数据默认保存在本地。</p>
+                <h3 data-i18n="cap.uiH3">项目目录、会话流与右侧看板分离</h3>
+                <p data-i18n="cap.uiP">左侧管理项目、会话与联系人；中间是对话流与模式、扩展、论道、模型工具栏；右侧「会议详情与看板」提供成员、看板、改动与产出视图，支持图片标注画板与会话落盘。项目可绑定多个本地目录，新建会话时可按 Git 分支选择工作目录，所有数据默认保存在本地。</p>
               </div>
               <figure class="product-frame">
                 <div class="frame-bar">
                   <span><i></i><i></i><i></i></span>
-                  <span>AnY · 多 Agent 协作工作台</span>
-                  <span>实景界面</span>
+                  <span data-i18n="cap.frameTitle">AnY · 多 Agent 协作工作台</span>
+                  <span data-i18n="cap.frameTag">实景界面</span>
                 </div>
-                <img src="assets/workspace.png?v=t2-gui3" width="1440" height="940" alt="AnY 桌面实景，左栏为项目和会话与联系人，中间为协作消息与输入栏，右侧为会议详情与看板" loading="lazy">
+                <img src="assets/workspace.png?v=t2-gui3" width="1440" height="940" alt="AnY 桌面实景，左栏为项目和会话与联系人，中间为协作消息与输入栏，右侧为会议详情与看板" data-i18n-attr="alt:common.workspaceAlt" loading="lazy">
               </figure>
             </div>
           </article>
@@ -281,18 +286,18 @@
           <article class="nested-panel" id="cap-modes" data-nested-panel="cap-modes" hidden>
             <div class="panel-grid">
               <div class="panel-copy">
-                <h3>默认只读讨论，确认后再放开写入</h3>
-                <p>新会话默认处于「讨论模式」，不下发改文件任务；对 Claude Code、Codex 的受支持工具调用会降级为只读。确认方案后在输入框下方切换到「干活模式」，并为需要修改文件的成员开启「允许干活」权限。</p>
+                <h3 data-i18n="cap.modesH3">默认只读讨论，确认后再放开写入</h3>
+                <p data-i18n="cap.modesP">新会话默认处于「讨论模式」，不下发改文件任务；对 Claude Code、Codex 的受支持工具调用会降级为只读。确认方案后在输入框下方切换到「干活模式」，并为需要修改文件的成员开启「允许干活」权限。</p>
                 <ul class="construct-list">
-                  <li>权限按会话分组配置：「参与对话」「看板与附件」「允许干活」。</li>
-                  <li>自定义 CLI、ACP 或外部 Harness 的文件与命令边界仍取决于其自身权限配置。</li>
+                  <li data-i18n="cap.modesLi1">权限按会话分组配置：「参与对话」「看板与附件」「允许干活」。</li>
+                  <li data-i18n="cap.modesLi2">自定义 CLI、ACP 或外部 Harness 的文件与命令边界仍取决于其自身权限配置。</li>
                 </ul>
               </div>
               <aside class="panel-visual">
-                <div class="visual-caption">模式对比</div>
+                <div class="visual-caption" data-i18n="cap.modesCap">模式对比</div>
                 <div class="diagram-steps">
-                  <div><b>讨论</b><span>默认只读约束，用于方案评审</span></div>
-                  <div><b>干活</b><span>对已授权成员开放写入与命令执行</span></div>
+                  <div><b data-i18n="cap.modeDiscussLabel">讨论</b><span data-i18n="cap.modeDiscussDesc">默认只读约束，用于方案评审</span></div>
+                  <div><b data-i18n="cap.modeWorkLabel">干活</b><span data-i18n="cap.modeWorkDesc">对已授权成员开放写入与命令执行</span></div>
                 </div>
               </aside>
             </div>
@@ -301,18 +306,18 @@
           <article class="nested-panel" id="cap-guard" data-nested-panel="cap-guard" hidden>
             <div class="panel-grid">
               <div class="panel-copy">
-                <h3>防并发覆盖，支持按步查看差异与撤回</h3>
-                <p>对 Claude Code、Codex 及兼容工具调用，AnY 识别目标文件并拦截明显的同文件并发编辑；可追踪的文件修改会记录快照，可在右侧「改动」面板查看差异并按步撤回。</p>
+                <h3 data-i18n="cap.guardH3">防并发覆盖，支持按步查看差异与撤回</h3>
+                <p data-i18n="cap.guardP">对 Claude Code、Codex 及兼容工具调用，AnY 识别目标文件并拦截明显的同文件并发编辑；可追踪的文件修改会记录快照，可在右侧「改动」面板查看差异并按步撤回。</p>
                 <ul class="construct-list">
-                  <li>编辑前快照保存在私有 Git 索引中，不污染工作区的 <code>git status</code>。</li>
-                  <li>支持在右侧面板手动占住正在编辑的文件；命令执行与外部程序副作用不保证可自动恢复。</li>
+                  <li data-i18n-html="cap.guardLi1">编辑前快照保存在私有 Git 索引中，不污染工作区的 <code>git status</code>。</li>
+                  <li data-i18n="cap.guardLi2">支持在右侧面板手动占住正在编辑的文件；命令执行与外部程序副作用不保证可自动恢复。</li>
                 </ul>
               </div>
               <aside class="panel-visual">
-                <div class="visual-caption">并发安全检查</div>
+                <div class="visual-caption" data-i18n="cap.guardCap">并发安全检查</div>
                 <div class="status-demo">
-                  <div class="st-row is-busy"><i></i><b>auth.py</b><span>正由 @Codex 修改 · 冲突请求会被挡下</span></div>
-                  <div class="st-row is-free"><i></i><b>第 4 步快照</b><span>支持查看改动差异并按步撤回</span></div>
+                  <div class="st-row is-busy"><i></i><b>auth.py</b><span data-i18n="cap.guardSt1">正由 @Codex 修改 · 冲突请求会被挡下</span></div>
+                  <div class="st-row is-free"><i></i><b data-i18n="cap.guardSnap">第 4 步快照</b><span data-i18n="cap.guardSt2">支持查看改动差异并按步撤回</span></div>
                 </div>
               </aside>
             </div>
@@ -324,13 +329,13 @@
     <section class="wrap nested-section" id="get-started" aria-labelledby="get-started-title">
       <div class="topic-header">
         <div>
-          <h2 id="get-started-title">开始使用</h2>
-          <p class="topic-desc">下载桌面端或安装终端 CLI，接入本机已安装的 Harness 即可开始协作。</p>
+          <h2 id="get-started-title" data-i18n="cap.startTitle">开始使用</h2>
+          <p class="topic-desc" data-i18n="cap.startDesc">下载桌面端或安装终端 CLI，接入本机已安装的 Harness 即可开始协作。</p>
         </div>
       </div>
       <div class="hero-actions">
-        <a class="button primary" href="download.html">下载 AnY <span aria-hidden="true">↗</span></a>
-        <a class="hero-secondary" href="support.html#install">查看安装说明 <span aria-hidden="true">↗</span></a>
+        <a class="button primary" href="download.html" data-i18n-html="cap.startCta">下载 AnY <span aria-hidden="true">↗</span></a>
+        <a class="hero-secondary" href="support.html#install" data-i18n-html="cap.startGuide">查看安装说明 <span aria-hidden="true">↗</span></a>
       </div>
     </section>
 
@@ -341,31 +346,31 @@
       <div class="footer-brand">
         <img src="assets/wordmark.svg?v=t2-sig" alt="AnY" width="92" height="33" loading="lazy">
         <p><b>Agents</b> <i>and</i> <strong>You</strong></p>
-        <span>多 Agent 与多人的本地协作工作台。</span>
+        <span data-i18n="footer.tagline">多 Agent 与多人的本地协作工作台。</span>
       </div>
-      <nav class="footer-links" aria-label="页脚导航">
+      <nav class="footer-links" aria-label="页脚导航" data-i18n-attr="aria-label:footer.aria">
         <div>
-          <h2>产品</h2>
-          <a href="download.html">下载</a>
-          <a href="capabilities.html">能力</a>
+          <h2 data-i18n="footer.product">产品</h2>
+          <a href="download.html" data-i18n="footer.download">下载</a>
+          <a href="capabilities.html" data-i18n="footer.capabilities">能力</a>
           <a href="mcp.html">AnY MCP</a>
         </div>
         <div>
-          <h2>文档</h2>
-          <a href="support.html#install">安装说明</a>
-          <a href="cli.html">CLI 使用文档</a>
-          <a href="support.html#faq">常见问题</a>
+          <h2 data-i18n="footer.docs">文档</h2>
+          <a href="support.html#install" data-i18n="footer.installGuide">安装说明</a>
+          <a href="cli.html" data-i18n="footer.cliDocs">CLI 使用文档</a>
+          <a href="support.html#faq" data-i18n="footer.faq">常见问题</a>
         </div>
         <div>
-          <h2>开源</h2>
+          <h2 data-i18n="footer.openSource">开源</h2>
           <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
-          <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You/releases" rel="noopener">版本发布 <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You/releases" rel="noopener" data-i18n-html="footer.releases">版本发布 <span aria-hidden="true">↗</span></a>
         </div>
       </nav>
     </div>
     <div class="wrap footer-base">
       <span>© 2026 AnY · Agents and You</span>
-      <span><span data-site-version>MIT 开源</span></span>
+      <span><span data-site-version data-i18n="footer.mit">MIT 开源</span></span>
     </div>
   </footer>
 </body>

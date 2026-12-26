@@ -20,7 +20,7 @@ function node(id){return nodes[id]||=(function(){const classes=new Set(),attrs={
  contains:el=>el===nodes[id],querySelector:()=>node('bMode'),querySelectorAll:()=>[],
  getBoundingClientRect:()=>({bottom:60,right:380}),addEventListener:(k,f)=>events[id+':'+k]=f
 }})()}
-const ctx=vm.createContext({bar:node('bar'),modal:node('modal'),innerHeight:844,innerWidth:390,
+const ctx=vm.createContext({tr:(zh)=>zh, bar:node('bar'),modal:node('modal'),innerHeight:844,innerWidth:390,
  document:{getElementById:node,activeElement:node('menu'),body:node('body'),addEventListener:(k,f)=>events[k]=f},
  addEventListener:(k,f)=>events['window:'+k]=f,drawMeetingDetails:()=>details++,openAi(){}});
 vm.runInContext(source,ctx);
@@ -43,7 +43,7 @@ const source=fs.readFileSync('static/workspace.js','utf8');
 const part=source.slice(source.indexOf('const DEFAULT_ROOM_FILTERS='),source.indexOf('// The server supplies'));
 const nodes={};function node(id){return nodes[id]||={innerHTML:'',value:'',textContent:'',attrs:{},dataset:{},
  setAttribute(k,v){this.attrs[k]=v},classList:{toggle(k,v){this[k]=v}}}}
-const ctx=vm.createContext({PROJECTS:[{id:'project',name:'Project'}],ROOMS:[
+const ctx=vm.createContext({tr:(zh)=>zh, PROJECTS:[{id:'project',name:'Project'}],ROOMS:[
  {id:'current',project:'project',title:'Current',waiting:true},
  {id:'waiting',project:'project',title:'Waiting',waiting:true},
  {id:'archived',project:'project',title:'Archived',waiting:true,archived:true}],
@@ -73,7 +73,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const source=fs.readFileSync('static/workspace.js','utf8');
 const part=source.slice(source.indexOf('async function openNew('),source.indexOf('function syncMemberPermissionRow('));
 const nodes={};let markup='';
-const ctx=vm.createContext({PROJECTS:[{id:'project',name:'Project'}],S:null,PERM_GROUPS:[],
+const ctx=vm.createContext({tr:(zh)=>zh, PROJECTS:[{id:'project',name:'Project'}],S:null,PERM_GROUPS:[],
  CONTACTS:[{id:'claude',label:'Claude',enabled:true},{id:'codex',label:'Codex',enabled:true}],
  agCat:{default_participants:['claude']},esc:String,
  document:{body:{classList:{remove(){}}},getElementById:id=>nodes[id]||={querySelectorAll:()=>[],focus(){}}},
@@ -104,7 +104,7 @@ const list={...node({}),addEventListener:(name,fn)=>events[name]=fn};
 const link=node({id:'room'}),origin=node({projectDrop:'origin'}),target=node({projectDrop:'target'});
 link.closest=selector=>selector.startsWith('a')?link:origin;
 target.closest=()=>target;
-const ctx=vm.createContext({document:{getElementById:()=>list},collapsedProjects,drawRooms(){},
+const ctx=vm.createContext({tr:(zh)=>zh, document:{getElementById:()=>list},collapsedProjects,drawRooms(){},
  async post(url,body){calls.push([url,JSON.parse(JSON.stringify(body))]);return [true,{}]},
  async pollRooms(){polls++}});
 vm.runInContext(part,ctx);
@@ -149,7 +149,7 @@ const resizer={addEventListener:(k,fn)=>resizerEvents[k]=fn,setPointerCapture(){
 const roomsEl={getBoundingClientRect:()=>({width:276})};
 const roomList={addEventListener:(k,fn)=>listEvents[k]=fn};
 const rootStyle={props:new Map(),setProperty:(k,v)=>rootStyle.props.set(k,v),removeProperty:k=>rootStyle.props.delete(k)};
-const ctx=vm.createContext({
+const ctx=vm.createContext({tr:(zh)=>zh,
   PROJECTS:[{id:'p1',name:'Proj 1'},{id:'p2',name:'Proj 2'}],
   ROOMS:[{id:'r1',project:'p1',title:'Room 1',archived:false,running:[],queued:0}],
   RID:'r1',S:{project:'p1'},collapsedProjects:new Set(['p2']),
@@ -217,7 +217,7 @@ const formObj={
  querySelectorAll:()=>[{value:'codex'},{value:'claude'}],
  onchange:null,onsubmit:null,
 };
-const ctx=vm.createContext({
+const ctx=vm.createContext({tr:(zh)=>zh,
  RID:'room1',
  S:{meeting:'room1',participants:['codex','claude'],permissions:{codex:{read:true,post:true},claude:{read:true,post:true}},ais:{codex:{},claude:{}},debate:null},
  msgById:{
@@ -317,7 +317,7 @@ const formObj={
   querySelectorAll:()=>[{value:'codex'},{value:'antigravity'}],
   onchange:null,onsubmit:null,
 };
-const ctx=vm.createContext({
+const ctx=vm.createContext({tr:(zh)=>zh,
   RID:'room1',
   S:{
     meeting:'room1',
@@ -440,7 +440,7 @@ const formObj={
   onchange:null,onsubmit:null,
 };
 let modalHtml='', posts=[];
-const ctx=vm.createContext({
+const ctx=vm.createContext({tr:(zh)=>zh,
   RID:'room1',
   S:{
     meeting:'room1',archived:false,
@@ -583,7 +583,7 @@ const node = id => nodes[id] ||= {
 node('contactsSection').hidden = true;
 node('navSessionsButton').setAttribute('aria-pressed', 'true');
 node('navContactsButton').setAttribute('aria-pressed', 'false');
-const ctx = vm.createContext({
+const ctx = vm.createContext({tr:(zh)=>zh,
   document: { getElementById: node, addEventListener() {}, body: { classList: { add() {} } } },
   navigator: { platform: 'Win32' },
   isDesktopNav: () => true,
@@ -617,7 +617,7 @@ const newPart=source.slice(source.indexOf('async function openNew('),source.inde
 const nodes={};function node(id){return nodes[id]||={innerHTML:'',value:'',textContent:'',attrs:{},dataset:{},
  setAttribute(k,v){this.attrs[k]=v},classList:{toggle(k,v){this[k]=v}},querySelectorAll:()=>[],focus(){}}}
 let modalHtml='',projectOpened=false;
-const ctx=vm.createContext({
+const ctx=vm.createContext({tr:(zh)=>zh,
   PROJECTS:[],ROOMS:[{id:'s1',project:'',standalone:true,title:'随手聊'}],
   RID:'s1',S:{title:'随手聊',project:'',standalone:true},collapsedProjects:new Set(),
   roomList:node('roomList'),CONTACTS:[],PERM_GROUPS:[],agCat:{default_dir:'/tmp'},

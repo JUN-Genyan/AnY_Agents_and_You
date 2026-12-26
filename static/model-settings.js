@@ -1,14 +1,19 @@
 // Room-specific model controls. Always display concrete resolved model and effort.
+var tr = (zh, en) => (typeof window !== 'undefined' && typeof window.anyTr === 'function' ? window.anyTr(zh, en) : (typeof globalThis !== 'undefined' && typeof globalThis.anyTr === 'function' ? globalThis.anyTr(zh, en) : zh));
 const EFFORT_LABELS = {none:'关闭', minimal:'最低', low:'低', medium:'中', high:'高', xhigh:'很高', max:'最高'};
+function effortLabel(level) {
+  const en = {none:'Off', minimal:'Minimal', low:'Low', medium:'Medium', high:'High', xhigh:'Very High', max:'Max'};
+  return EFFORT_LABELS[level] ? tr(EFFORT_LABELS[level], en[level] || level) : level;
+}
 function modelApplicationLabel(info) {
-  const labels={pending:'已选择，待下一轮应用',applied:'执行端已接受设置',failed:'设置应用失败',read_only:'桌面只读回报'};
-  let text=labels[info.apply_status] || '尚未确认应用';
-  if(info.observed && info.observed.model)text+=' · 实际回报：'+modelOptionLabel(info, info.observed.model)+(info.observed.effort?' / '+info.observed.effort:'');
+  const labels={pending:tr('已选择，待下一轮应用','Selected — applies on next turn'),applied:tr('执行端已接受设置','Accepted by endpoint'),failed:tr('设置应用失败','Failed to apply setting'),read_only:tr('桌面只读回报','Read-only report from desktop')};
+  let text=labels[info.apply_status] || tr('尚未确认应用','Not yet confirmed');
+  if(info.observed && info.observed.model)text+=tr(' · 实际回报：',' · Reported: ')+modelOptionLabel(info, info.observed.model)+(info.observed.effort?' / '+info.observed.effort:'');
   if(info.apply_error)text+=' · '+info.apply_error;
   return text;
 }
 function modelCatalogLabel(info) {
-  return '索引来源：'+(info.source || '接入配置')+(info.checked_at?' · '+new Date(info.checked_at*1000).toLocaleString():'')+(info.stale?' · 已过期，保留上次列表':'')+(info.error?' · '+info.error:'');
+  return tr('索引来源：','Catalog source: ')+(info.source || tr('接入配置','Connection config'))+(info.checked_at?' · '+new Date(info.checked_at*1000).toLocaleString():'')+(info.stale?tr(' · 已过期，保留上次列表',' · Stale, showing cached list'):'')+(info.error?' · '+info.error:'');
 }
 function modelOptionLabel(info, value) {
   const labels = (info && info.model_labels) || {};
@@ -35,17 +40,17 @@ function activeEffortId(info, modelId) {
   return choices.includes('medium') ? 'medium' : choices[0];
 }
 function roomModelSummary(info) {
-  if (!info) return '未获取模型索引';
+  if (!info) return tr('未获取模型索引','Model catalog unavailable');
   if (info.label && info.label !== '未获取模型索引') return info.label;
   const m = activeModelId(info);
-  if (!m) return '未获取模型索引';
+  if (!m) return tr('未获取模型索引','Model catalog unavailable');
   const name = modelOptionLabel(info, m);
   const e = activeEffortId(info, m);
   return e ? (name + ' · ' + e) : name;
 }
 function inheritMsModelText(info) {
   const m = activeModelId(info);
-  return m ? modelOptionLabel(info, m) : '未获取模型索引';
+  return m ? modelOptionLabel(info, m) : tr('未获取模型索引','Model catalog unavailable');
 }
 function modelSettingsMarkup(info, busy) {
   const supported = info.model_supported !== false;
@@ -55,21 +60,21 @@ function modelSettingsMarkup(info, busy) {
   const models = (!custom && active && !rawModels.includes(active)) ? [active, ...rawModels] : rawModels;
   const selectOptions = models.length
     ? models.map(value => '<option value="' + esc(value) + '"' + (!custom && value === active ? ' selected' : '') + '>' + esc(modelOptionLabel(info, value)) + '</option>').join('')
-    : '<option value="" disabled' + (custom ? '' : ' selected') + '>未获取到模型索引（请点上方刷新）</option>';
-  return '<section id="modelSettings"><h3>模型与思考强度</h3><p class="hint" id="mCurrent">当前设置：'
-    + esc(roomModelSummary(info)) + ' · 仅此会话</p>'
+    : '<option value="" disabled' + (custom ? '' : ' selected') + '>' + tr('未获取到模型索引（请点上方刷新）','Model catalog unavailable (click Refresh above)') + '</option>';
+  return '<section id="modelSettings"><h3>' + tr('模型与思考强度','Model & Reasoning Effort') + '</h3><p class="hint" id="mCurrent">' + tr('当前设置：','Current: ')
+    + esc(roomModelSummary(info)) + tr(' · 仅此会话',' · This session only') + '</p>'
     + '<p class="hint">' + esc(info.note || '') + '</p>'
-    + '<p class="hint" id="mApplyStatus">'+esc(modelApplicationLabel(info))+'</p><p class="hint" id="mCatalogStatus">'+esc(modelCatalogLabel(info))+'</p><button type="button" id="mRefreshCatalog"'+(busy?' disabled':'')+'>刷新模型索引</button>'
-    + (supported ? '<label>模型<select id="mModelChoice"' + (busy ? ' disabled' : '') + '>'
+    + '<p class="hint" id="mApplyStatus">'+esc(modelApplicationLabel(info))+'</p><p class="hint" id="mCatalogStatus">'+esc(modelCatalogLabel(info))+'</p><button type="button" id="mRefreshCatalog"'+(busy?' disabled':'')+'>'+tr('刷新模型索引','Refresh Model Catalog')+'</button>'
+    + (supported ? '<label>' + tr('模型','Model') + '<select id="mModelChoice"' + (busy ? ' disabled' : '') + '>'
       + selectOptions
-      + '<option value="__custom__"' + (custom ? ' selected' : '') + '>自定义模型 ID…</option></select></label>'
-      + '<label id="mCustomModel"' + (custom ? '' : ' hidden') + '>模型 ID<input class="mi" id="mModel" placeholder="填写此 Agent 支持的模型 ID" value="' + esc(active)
+      + '<option value="__custom__"' + (custom ? ' selected' : '') + '>' + tr('自定义模型 ID…','Custom model ID…') + '</option></select></label>'
+      + '<label id="mCustomModel"' + (custom ? '' : ' hidden') + '>' + tr('模型 ID','Model ID') + '<input class="mi" id="mModel" placeholder="' + esc(tr('填写此 Agent 支持的模型 ID','Enter a model ID supported by this agent')) + '" value="' + esc(active)
       + '"' + (busy ? ' disabled' : '') + '></label>' : '')
     + (info.effort_supported !== false && (info.effort_supported || (info.efforts || []).length)
-      ? '<label>思考强度<select id="mEffort"' + (busy ? ' disabled' : '') + '></select></label><p class="hint" id="mEffortHint"></p>'
-      : '<p class="hint">当前接入未提供 effort 设置接口。</p>')
-    + (supported || info.effort_supported ? '<div class="btns"><button type="button" class="pri" id="mSave" disabled>保存设置</button><button type="button" id="mReset"' + (busy ? ' disabled' : '') + '>重置为接入配置</button></div>' : '')
-    + '<p class="hint" id="mHint" role="status" aria-live="polite">' + (busy ? '此 AI 正在回复或排队，结束后会自动解锁。' : '保存后从下一条消息生效。') + '</p></section>';
+      ? '<label>' + tr('思考强度','Reasoning Effort') + '<select id="mEffort"' + (busy ? ' disabled' : '') + '></select></label><p class="hint" id="mEffortHint"></p>'
+      : '<p class="hint">' + tr('当前接入未提供 effort 设置接口。','This connection does not expose a reasoning effort setting.') + '</p>')
+    + (supported || info.effort_supported ? '<div class="btns"><button type="button" class="pri" id="mSave" disabled>' + tr('保存设置','Save') + '</button><button type="button" id="mReset"' + (busy ? ' disabled' : '') + '>' + tr('重置为接入配置','Reset to Default') + '</button></div>' : '')
+    + '<p class="hint" id="mHint" role="status" aria-live="polite">' + (busy ? tr('此 AI 正在回复或排队，结束后会自动解锁。','This AI is currently replying or queued; controls unlock when idle.') : tr('保存后从下一条消息生效。','Changes apply starting from the next message.')) + '</p></section>';
 }
 const _autoRefreshedCatalogs = new Set();
 function bindModelSettings(ai, info, busy) {
@@ -112,7 +117,7 @@ function bindModelSettings(ai, info, busy) {
         isBusy = false;
         clearInterval(watch);
         applyLockState();
-        hint('AI 已空闲，现在可以直接修改并保存。');
+        hint(tr('AI 已空闲，现在可以直接修改并保存。','AI is now idle — you can edit and save settings.'));
         const execBtn = document.getElementById('executionSwitch');
         if (execBtn) execBtn.disabled = false;
         const resetSessionBtn = document.getElementById('aReset');
@@ -125,22 +130,22 @@ function bindModelSettings(ai, info, busy) {
     if (!effort) return;
     const choices = modelEfforts(info, model ? model.value.trim() : '');
     if (!choices.length) {
-      effort.innerHTML = '<option value="">不支持思考强度</option>';
+      effort.innerHTML = '<option value="">' + tr('不支持思考强度','Effort not supported') + '</option>';
       effort.value = '';
       effort.disabled = true;
-      document.getElementById('mEffortHint').textContent = '此模型未提供可选择的思考强度。';
-      if (value) hint('原来的思考强度不适用于此模型，已关闭；请保存设置。');
+      document.getElementById('mEffortHint').textContent = tr('此模型未提供可选择的思考强度。','This model does not support selectable reasoning effort.');
+      if (value) hint(tr('原来的思考强度不适用于此模型，已关闭；请保存设置。','Previous effort level is not supported by this model and has been cleared. Click Save to apply.'));
       return;
     }
     const fallback = (info.default_effort && choices.includes(info.default_effort))
       ? info.default_effort
       : (choices.includes('medium') ? 'medium' : choices[0]);
     const picked = choices.includes(value) ? value : fallback;
-    effort.innerHTML = choices.map(item => '<option value="' + esc(item) + '"' + (item === picked ? ' selected' : '') + '>' + esc((EFFORT_LABELS[item] || item) + ' · ' + item) + '</option>').join('');
+    effort.innerHTML = choices.map(item => '<option value="' + esc(item) + '"' + (item === picked ? ' selected' : '') + '>' + esc(effortLabel(item) + (effortLabel(item).toLowerCase() === item.toLowerCase() ? '' : ' · ' + item)) + '</option>').join('');
     effort.value = picked;
     effort.disabled = isBusy || saving;
-    document.getElementById('mEffortHint').textContent = '选项随模型变化；更高的思考强度通常需要更长时间。';
-    if (value && !choices.includes(value)) hint('原来的思考强度不适用于此模型，已切换为 ' + (EFFORT_LABELS[picked] || picked) + '；请保存设置。');
+    document.getElementById('mEffortHint').textContent = tr('选项随模型变化；更高的思考强度通常需要更长时间。','Available options vary by model; higher effort typically takes longer.');
+    if (value && !choices.includes(value)) hint(tr('原来的思考强度不适用于此模型，已切换为 ','Previous effort level is not supported by this model; switched to ') + effortLabel(picked) + tr('；请保存设置。','. Click Save to apply.'));
   };
   renderEfforts(initEffort);
   if (model) model.oninput = () => { resetRequested = false; renderEfforts(effort ? effort.value : ''); update(); };
@@ -163,7 +168,7 @@ function bindModelSettings(ai, info, busy) {
       choice.value = defM;
     }
     renderEfforts(defE);
-    hint('已切回当前接入配置，保存后生效。');
+    hint(tr('已切回当前接入配置，保存后生效。','Reset to connection defaults. Click Save to apply.'));
     update();
   };
   save.onclick = async () => {
@@ -171,26 +176,26 @@ function bindModelSettings(ai, info, busy) {
     const selectedModel = resetRequested ? '' : (model ? model.value.trim() : '');
     const selectedEffort = resetRequested ? '' : (effort ? effort.value : '');
     saving = true; update(); reset.disabled = true; if (choice) choice.disabled = true; if (model) model.disabled = true; if (effort) effort.disabled = true;
-    hint('正在保存…');
+    hint(tr('正在保存…','Saving…'));
     try {
       const [ok, data] = await post(url, {ai, model:selectedModel, effort:selectedEffort});
-      if (!ok) throw Error(data.error || '保存失败，请重试');
+      if (!ok) throw Error(data.error || tr('保存失败，请重试','Save failed. Please retry.'));
       info.model = selectedModel; info.effort = selectedEffort;
       if(data.model)Object.assign(info,data.model);
       resetRequested = false;
       initModel = activeModelId(info);
       initEffort = activeEffortId(info, initModel);
       const application=document.getElementById('mApplyStatus');if(application && current())application.textContent=modelApplicationLabel(info);
-      hint('已保存，下一条消息使用新设置。');
+      hint(tr('已保存，下一条消息使用新设置。','Saved. New settings take effect on the next message.'));
       if (current()) {
         try { await loadState(); }
-        catch (error) { hint('设置已保存，暂时无法刷新会话状态。'); }
+        catch (error) { hint(tr('设置已保存，暂时无法刷新会话状态。','Saved, but could not refresh session state.')); }
         if (current()) {
           const latest = S && S.ais && S.ais[ai] && S.ais[ai].model;
-          if (latest) document.getElementById('mCurrent').textContent = '当前设置：' + roomModelSummary(latest) + ' · 仅此会话';
+          if (latest) document.getElementById('mCurrent').textContent = tr('当前设置：','Current: ') + roomModelSummary(latest) + tr(' · 仅此会话',' · This session only');
         }
       }
-    } catch (error) { hint(error.message || '保存失败，请检查连接后重试。'); }
+    } catch (error) { hint(error.message || tr('保存失败，请检查连接后重试。','Save failed. Check your connection and retry.')); }
     finally {
       saving = false;
       if (current()) { applyLockState(); }
@@ -202,7 +207,7 @@ function bindModelSettings(ai, info, busy) {
     _autoRefreshedCatalogs.add(autoKey);
     const refreshBtn = document.getElementById('mRefreshCatalog');
     const catalogEl = document.getElementById('mCatalogStatus');
-    if (catalogEl) catalogEl.textContent = '正在获取模型索引…';
+    if (catalogEl) catalogEl.textContent = tr('正在获取模型索引…','Fetching model catalog…');
     if (refreshBtn && typeof refreshBtn.onclick === 'function') refreshBtn.onclick();
   }
 }
@@ -216,7 +221,7 @@ function bindModelCatalogRefresh(ai, info, busy) {
     try{
       const [ok,result]=await post('/api/r/'+encodeURIComponent(rid)+'/models/refresh',{ai});
       if(RID!==rid || document.getElementById('modelSettings')!==box)return;
-      if(!ok)throw Error(result.error || '刷新失败');
+      if(!ok)throw Error(result.error || tr('刷新失败','Refresh failed'));
       const next=result.model;Object.assign(info,next);
       const wrap=box.parentNode;
       if(wrap){
@@ -232,7 +237,7 @@ function bindModelCatalogRefresh(ai, info, busy) {
         const active=activeModelId(info);
         const raw=Array.isArray(info.models)?info.models:[];
         const models=(active && !raw.includes(active))?[active,...raw]:raw;
-        choice.innerHTML=(models.length?models.map(value=>'<option value="'+esc(value)+'">'+esc(modelOptionLabel(info, value))+'</option>').join(''):'<option value="" disabled>未获取到模型索引（请点上方刷新）</option>')+'<option value="__custom__">自定义模型 ID…</option>';
+        choice.innerHTML=(models.length?models.map(value=>'<option value="'+esc(value)+'">'+esc(modelOptionLabel(info, value))+'</option>').join(''):'<option value="" disabled>'+tr('未获取到模型索引（请点上方刷新）','Model catalog unavailable (click Refresh above)')+'</option>')+'<option value="__custom__">'+tr('自定义模型 ID…','Custom model ID…')+'</option>';
         choice.value=models.includes(active)?active:(active?'__custom__':'');
         const input=document.getElementById('mModel');if(input){input.value=active;if(input.oninput)input.oninput();}
       }
@@ -244,6 +249,6 @@ function bindModelCatalogRefresh(ai, info, busy) {
 // Compatibility for workspace actions and shared state used by the other modules.
 if (typeof window !== 'undefined' && globalThis === window) {
   Object.assign(window, {
-    EFFORT_LABELS, modelOptionLabel, modelEfforts, modelSettingsMarkup, bindModelSettings
+    EFFORT_LABELS, effortLabel, modelOptionLabel, modelEfforts, modelSettingsMarkup, bindModelSettings
   });
 }

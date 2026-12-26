@@ -15,6 +15,7 @@ from textual.widgets.option_list import Option
 from .terminal_input import plain
 from .cli import CliError, target_label
 from .cli_account import ERRORS, account_display_label, available_providers, cloud, device_instructions
+from .i18n import tr
 
 
 async def account_request(local_client, action, /, **data):
@@ -45,13 +46,23 @@ ACCOUNT_LABELS = {
     "signed_out": "AnY 账号 · 未登录",
 }
 
+_ACCOUNT_LABELS_EN = {
+    "remote": "Remote host · Devices",
+    "loading": "AnY Account · Checking",
+    "unavailable": "AnY Account · Unavailable",
+    "signed_in": "AnY Account · Signed in",
+    "signed_out": "AnY Account · Signed out",
+}
+
 
 def account_label(state: str, caps=None) -> str:
     if state == "signed_in" and isinstance(caps, dict):
         label = str(caps.get("_account_label") or "").strip()
         if label:
-            return f"AnY 账号 · {label}"
-    return ACCOUNT_LABELS.get(state, ACCOUNT_LABELS["unavailable"])
+            return tr(f"AnY 账号 · {label}", f"AnY Account · {label}")
+    zh = ACCOUNT_LABELS.get(state, ACCOUNT_LABELS["unavailable"])
+    en = _ACCOUNT_LABELS_EN.get(state, _ACCOUNT_LABELS_EN["unavailable"])
+    return tr(zh, en)
 
 
 class DeviceVerificationScreen(ModalScreen):
@@ -67,11 +78,11 @@ class DeviceVerificationScreen(ModalScreen):
 
     def compose(self):
         with Vertical():
-            yield Static("验证码已发送到账号邮箱。")
-            yield Input(placeholder="邮箱验证码", password=True, max_length=10, id="revoke-code")
+            yield Static(tr("验证码已发送到账号邮箱。", "Verification code sent to your account email."))
+            yield Input(placeholder=tr("邮箱验证码", "Email verification code"), password=True, max_length=10, id="revoke-code")
             with Horizontal():
-                yield Button("验证并下线", id="revoke-confirm", variant="error")
-                yield Button("取消", id="revoke-cancel")
+                yield Button(tr("验证并下线", "Verify & sign out"), id="revoke-confirm", variant="error")
+                yield Button(tr("取消", "Cancel"), id="revoke-cancel")
 
     def on_mount(self):
         self.query_one("#revoke-code", Input).focus()
@@ -136,33 +147,33 @@ class AccountScreen(ModalScreen):
         pal = getattr(self.app, "palette", None)
         danger_style = f"bold {pal.red}" if pal is not None else "bold red"
         with VerticalScroll(id="account-dialog"):
-            yield Static(ACCOUNT_LABELS["loading"], id="account-heading", markup=False)
+            yield Static(account_label("loading"), id="account-heading", markup=False)
             yield Static(target_label(self.client), id="account-host", markup=False)
             with Horizontal(id="account-tabs"):
-                yield Button("账号", id="account-overview", compact=True)
-                yield Button("本机访问", id="account-devices", compact=True)
-                yield Button("账号登录设备", id="account-cloud", compact=True)
-                yield Button("跨设备共享", id="account-sharing", compact=True)
+                yield Button(tr("账号", "Account"), id="account-overview", compact=True)
+                yield Button(tr("本机访问", "Host access"), id="account-devices", compact=True)
+                yield Button(tr("账号登录设备", "Signed-in devices"), id="account-cloud", compact=True)
+                yield Button(tr("跨设备共享", "Cross-device sharing"), id="account-sharing", compact=True)
             yield OptionList(id="account-provider", compact=True)
             yield OptionList(
-                Option(Text.assemble(("  本机访问设备", "bold"), "    查看与管理可访问这台主机的设备"), id="go:host"),
-                Option(Text.assemble(("  账号登录设备", "bold"), "    查看或下线其他已登录设备"), id="go:cloud"),
-                Option(Text.assemble(("  跨设备共享", "bold"), "      控制同账号跨设备查看与发言"), id="go:sharing"),
-                Option(Text.assemble(("  完整设备中心", "bold"), "    配对添加、审批与执行设备 (/device)"), id="open:device"),
-                Option(Text.assemble(("  退出 AnY 账号", danger_style), "   退出当前后台的云账号登录"), id="action:logout"),
+                Option(Text.assemble((tr("  本机访问设备", "  Host access devices"), "bold"), tr("    查看与管理可访问这台主机的设备", "    View and manage devices authorized for this host")), id="go:host"),
+                Option(Text.assemble((tr("  账号登录设备", "  Signed-in devices"), "bold"), tr("    查看或下线其他已登录设备", "    View or sign out other signed-in devices")), id="go:cloud"),
+                Option(Text.assemble((tr("  跨设备共享", "  Cross-device sharing"), "bold"), tr("      控制同账号跨设备查看与发言", "    Control same-account cross-device view & post")), id="go:sharing"),
+                Option(Text.assemble((tr("  完整设备中心", "  Full Device Center"), "bold"), tr("    配对添加、审批与执行设备 (/device)", "    Pair, approve, and manage worker devices (/device)")), id="open:device"),
+                Option(Text.assemble((tr("  退出 AnY 账号", "  Sign out of AnY"), danger_style), tr("   退出当前后台的云账号登录", "    Sign out of the cloud account on this backend")), id="action:logout"),
                 id="account-overview-actions",
                 compact=True,
             )
-            yield Input(placeholder="邮箱", id="account-email")
-            yield Input(placeholder="邮箱验证码", password=False, id="account-code")
+            yield Input(placeholder=tr("邮箱", "Email"), id="account-email")
+            yield Input(placeholder=tr("邮箱验证码", "Email verification code"), password=False, id="account-code")
             yield Static("", id="account-feedback", markup=False)
             yield Static("", id="account-device-list", markup=False)
             yield OptionList(id="account-revoke-list", compact=True)
             yield OptionList(id="account-sharing-list", compact=True)
             with Horizontal(id="account-actions"):
-                yield Button("登录", id="account-login", variant="primary", compact=True)
-                yield Button("退出账号", id="account-logout", compact=True)
-                yield Button("关闭", id="account-close", compact=True)
+                yield Button(tr("登录", "Sign in"), id="account-login", variant="primary", compact=True)
+                yield Button(tr("退出账号", "Sign out"), id="account-logout", compact=True)
+                yield Button(tr("关闭", "Close"), id="account-close", compact=True)
             yield Static("", id="account-help", markup=False)
 
     def on_mount(self):
@@ -199,7 +210,8 @@ class AccountScreen(ModalScreen):
         self.query_one("#account-revoke-list").display = False
         self.query_one("#account-sharing-list").display = False
         self.query_one("#account-device-list", Static).update(
-            "正在读取跨设备共享策略…" if group == "sharing" else "正在读取设备…" if group != "overview" else ""
+            tr("正在读取跨设备共享策略…", "Loading cross-device sharing policy…") if group == "sharing"
+            else tr("正在读取设备…", "Loading devices…") if group != "overview" else ""
         )
         self.update_controls()
         if group == "overview":
@@ -228,10 +240,10 @@ class AccountScreen(ModalScreen):
             button.set_class(self.group == key, "active")
         self.query_one("#account-device-list").display = not overview
         self.query_one("#account-help", Static).update(
-            "↑↓ 选择登录方式    Enter 确认    Tab 切换控件    Esc 关闭" if overview and self.account_status != "signed_in"
-            else "← → 切分页    ↑↓ 选操作    Enter 执行    Esc 关闭" if overview
-            else "← → 切分页    ↑↓ 选策略项    Enter 切换/保存    Esc 关闭" if self.group == "sharing"
-            else "← → 切分页    ↑↓ 选设备    Enter 管理/下线    Esc 关闭")
+            tr("↑↓ 选择登录方式    Enter 确认    Tab 切换控件    Esc 关闭", "↑↓ Choose sign-in    Enter Confirm    Tab Switch focus    Esc Close") if overview and self.account_status != "signed_in"
+            else tr("← → 切分页    ↑↓ 选操作    Enter 执行    Esc 关闭", "← → Switch tab    ↑↓ Select action    Enter Run    Esc Close") if overview
+            else tr("← → 切分页    ↑↓ 选策略项    Enter 切换/保存    Esc 关闭", "← → Switch tab    ↑↓ Select policy    Enter Toggle/Save    Esc Close") if self.group == "sharing"
+            else tr("← → 切分页    ↑↓ 选设备    Enter 管理/下线    Esc 关闭", "← → Switch tab    ↑↓ Select device    Enter Manage/Revoke    Esc Close"))
         show_login = overview and self.account_status == "signed_out" and bool(available_providers(self.caps))
         show_overview_actions = overview and self.account_status == "signed_in" and not self.logout_requested
         self.query_one("#account-heading", Static).update(account_label(self.account_status, self.caps))
@@ -249,7 +261,11 @@ class AccountScreen(ModalScreen):
         login = self.query_one("#account-login", Button)
         login.display = show_login and email
         login.disabled = self.busy
-        login.label = "验证并登录" if self.pending_email else "发送验证码" if email else "登录"
+        login.label = (
+            tr("验证并登录", "Verify & sign in") if self.pending_email
+            else tr("发送验证码", "Send code") if email
+            else tr("登录", "Sign in")
+        )
         logout = self.query_one("#account-logout", Button)
         logout.display = overview and self.account_status == "signed_in"
         logout.disabled = self.busy
@@ -272,34 +288,44 @@ class AccountScreen(ModalScreen):
                 raise CliError(ERRORS["signed_out"])
             rows = result.get("devices", [])
             pending = len(result.get("pending_requests", []))
-            summary = (f"访问此主机 · {len(rows)} 台设备" if host else
-                       f"已登录 · {len(rows)} 台设备    下线不会撤销主机授权")
+            summary = (tr(f"访问此主机 · {len(rows)} 台设备", f"Host access · {len(rows)} device(s)") if host else
+                       tr(f"已登录 · {len(rows)} 台设备    下线不会撤销主机授权", f"Signed in · {len(rows)} device(s)    Signing out does not revoke host access"))
             if host and pending:
-                summary += f"\n待审批 {pending} 项 · 选中下方「待审批请求」按 Enter 直接处理"
-            panel.update(summary if rows or (host and pending) else summary + "\n\n暂无设备")
+                summary += tr(
+                    f"\n待审批 {pending} 项 · 选中下方「待审批请求」按 Enter 直接处理",
+                    f"\n{pending} pending approval(s) · Select \"Pending requests\" below and press Enter",
+                )
+            panel.update(summary if rows or (host and pending) else summary + tr("\n\n暂无设备", "\n\nNo devices"))
             for row in rows:
                 current = bool(row.get("current"))
-                name = plain(row.get("label" if host else "name") or "未命名设备")
+                name = plain(row.get("label" if host else "name") or tr("未命名设备", "Unnamed device"))
                 device_id = row["id"]
-                state = "当前设备" if current else "已登录"
+                state = tr("当前设备", "This device") if current else tr("已登录", "Signed in")
                 detail = name + "\n" + plain(device_id)
                 if host:
-                    state = "已过期" if row.get("expired") else "在线" if row.get("online") else "离线"
+                    state = (
+                        tr("已过期", "Expired") if row.get("expired")
+                        else tr("在线", "Online") if row.get("online")
+                        else tr("离线", "Offline")
+                    )
                     if current:
-                        state += " · 当前设备"
+                        state += tr(" · 当前设备", " · This device")
                     expiry = row.get("expires_at")
                     try:
-                        until = datetime.fromtimestamp(expiry).strftime("%Y-%m-%d %H:%M") if expiry else "永久"
+                        until = datetime.fromtimestamp(expiry).strftime("%Y-%m-%d %H:%M") if expiry else tr("永久", "Never")
                     except (ValueError, TypeError, OSError, OverflowError):
-                        until = "期限未知"
-                    detail += f"\n有效期 · {until}"
+                        until = tr("期限未知", "Unknown")
+                    detail += tr(f"\n有效期 · {until}", f"\nExpires · {until}")
                     state += " · " + until.split()[0]
                 allowed = not current and (not host or bool(result.get("can_manage")))
                 self.targets.append((group, device_id, detail, allowed))
                 choices.add_option(Option(Text.assemble(("  " + name, "bold"), "    " + state)))
             if host and pending:
-                self.targets.append(("pending", "", f"待审批设备登录请求（{pending} 项）", True))
-                choices.add_option(Option(Text.assemble((f"  待审批设备登录请求（{pending} 项）", "bold yellow"), "    按 Enter 立即审批")))
+                self.targets.append(("pending", "", tr(f"待审批设备登录请求（{pending} 项）", f"Pending device requests ({pending})"), True))
+                choices.add_option(Option(Text.assemble(
+                    (tr(f"  待审批设备登录请求（{pending} 项）", f"  Pending device requests ({pending})"), "bold yellow"),
+                    tr("    按 Enter 立即审批", "    Press Enter to review"),
+                )))
             has_items = bool(self.targets)
             choices.display = has_items
             if has_items:
@@ -342,14 +368,16 @@ class AccountScreen(ModalScreen):
         active_n = len(raw_active) if isinstance(raw_active, (list, tuple, set)) else (
             int(raw_active) if isinstance(raw_active, (int, float)) and not isinstance(raw_active, bool) else 0
         )
-        panel.update(f"跨设备共享策略 · 活跃会话 {active_n} 个")
+        panel.update(tr(f"跨设备共享策略 · 活跃会话 {active_n} 个", f"Cross-device sharing policy · {active_n} active session(s)"))
+        on_label = tr("✓ 开启", "✓ On")
+        off_label = tr("✗ 关闭", "✗ Off")
         opts = [
-            Option(Text.assemble(("● " if mode == "local_only" else "○ ") + "仅本机（不共享）", "bold" if mode == "local_only" else ""), id="mode:local_only"),
-            Option(Text.assemble(("● " if mode == "view_only" else "○ ") + "同账号只读查看历史", "bold" if mode == "view_only" else ""), id="mode:view_only"),
-            Option(Text.assemble(("● " if mode == "view_post" else "○ ") + "同账号查看并发言", "bold" if mode == "view_post" else ""), id="mode:view_post"),
-            Option(Text.assemble(("允许跨设备发言唤起 AI", "bold"), f"    {'✓ 开启' if allow_ai else '✗ 关闭'}"), id="toggle:allow_ai"),
-            Option(Text.assemble(("允许跨设备新建会话", "bold"), f"      {'✓ 开启' if allow_create else '✗ 关闭'}"), id="toggle:allow_create"),
-            Option(Text(f"✕ 立即断开所有跨设备访问（{active_n}）", style="bold red"), id="revoke"),
+            Option(Text.assemble(("● " if mode == "local_only" else "○ ") + tr("仅本机（不共享）", "Local only (no sharing)"), "bold" if mode == "local_only" else ""), id="mode:local_only"),
+            Option(Text.assemble(("● " if mode == "view_only" else "○ ") + tr("同账号只读查看历史", "Same-account read-only history"), "bold" if mode == "view_only" else ""), id="mode:view_only"),
+            Option(Text.assemble(("● " if mode == "view_post" else "○ ") + tr("同账号查看并发言", "Same-account view & post"), "bold" if mode == "view_post" else ""), id="mode:view_post"),
+            Option(Text.assemble((tr("允许跨设备发言唤起 AI", "Allow cross-device posts to wake AI"), "bold"), f"    {on_label if allow_ai else off_label}"), id="toggle:allow_ai"),
+            Option(Text.assemble((tr("允许跨设备新建会话", "Allow cross-device room creation"), "bold"), f"      {on_label if allow_create else off_label}"), id="toggle:allow_create"),
+            Option(Text(tr(f"✕ 立即断开所有跨设备访问（{active_n}）", f"✕ Disconnect all cross-device sessions ({active_n})"), style="bold red"), id="revoke"),
         ]
         slist.set_options(opts)
         slist.display = True
@@ -376,7 +404,7 @@ class AccountScreen(ModalScreen):
         self.busy = True
         try:
             await asyncio.to_thread(self.client.call, "/api/workspace/policy", patch)
-            self.feedback("已更新跨设备共享策略。")
+            self.feedback(tr("已更新跨设备共享策略。", "Cross-device sharing policy updated."))
         except CliError as error:
             self.feedback(str(error))
         finally:
@@ -389,7 +417,10 @@ class AccountScreen(ModalScreen):
         self.busy = True
         try:
             res = await asyncio.to_thread(self.client.call, "/api/workspace/sessions/revoke", {})
-            self.feedback(f"已断开所有活跃跨设备会话（共 {res.get('revoked', 0)} 个）。")
+            self.feedback(tr(
+                f"已断开所有活跃跨设备会话（共 {res.get('revoked', 0)} 个）。",
+                f"Disconnected all active cross-device sessions ({res.get('revoked', 0)}).",
+            ))
         except CliError as error:
             self.feedback(str(error))
         finally:
@@ -410,10 +441,17 @@ class AccountScreen(ModalScreen):
             self.app.push_screen(DeviceCenterModal(self.client, initial_tab="pending"), _after_pending)
             return
         if not allowed:
-            self.app.push_screen(ConfirmModal("设备详情", name + "\n\n此设备仅可查看。", confirm_label="知道了"))
+            self.app.push_screen(ConfirmModal(
+                tr("设备详情", "Device details"),
+                name + tr("\n\n此设备仅可查看。", "\n\nThis device is read-only."),
+                confirm_label=tr("知道了", "OK"),
+            ))
             return
-        title, effect = (("撤销主机访问", "该设备将断开与本主机的连接，云登录仍有效。")
-                         if kind == "host" else ("下线云账号", "该设备需重新登录。主机访问权限另行管理。首次操作将发送邮箱验证码，10 分钟内可免重复验证。"))
+        title, effect = (
+            (tr("撤销主机访问", "Revoke host access"), tr("该设备将断开与本主机的连接，云登录仍有效。", "This device will lose access to this host; its cloud sign-in remains active."))
+            if kind == "host" else
+            (tr("下线云账号", "Sign out cloud device"), tr("该设备需重新登录。主机访问权限另行管理。首次操作将发送邮箱验证码，10 分钟内可免重复验证。", "This device will need to sign in again. Host access is managed separately. An email verification code is required once every 10 minutes."))
+        )
         def confirmed(ok):
             if ok:
                 self.revoke(kind, device_id)
@@ -431,11 +469,11 @@ class AccountScreen(ModalScreen):
         try:
             if kind == "host":
                 await asyncio.to_thread(self.client.call, "/api/devices/revoke", {"id": device_id})
-                self.feedback("主机访问已撤销。")
+                self.feedback(tr("主机访问已撤销。", "Host access revoked."))
             else:
                 sent = await account_request(self.client, "revoke_prepare", id=device_id)
                 if not sent.get("ok"):
-                    raise CliError(ERRORS.get(sent.get("error"), "暂时无法发送验证邮件。"))
+                    raise CliError(ERRORS.get(sent.get("error"), tr("暂时无法发送验证邮件。", "Unable to send verification email right now.")))
                 if self.cancelled:
                     return
                 code = ""
@@ -449,7 +487,10 @@ class AccountScreen(ModalScreen):
                 # Also disconnect any active same-account cross-device workspace sessions on this host.
                 with suppress(CliError):
                     await asyncio.to_thread(self.client.call, "/api/workspace/sessions/revoke", {"device_id": device_id})
-                self.feedback("此设备的云账号已下线，同时已断开其在本机的跨设备会话（本机历史手工配对授权另行在 /device 管理）。")
+                self.feedback(tr(
+                    "此设备的云账号已下线，同时已断开其在本机的跨设备会话（本机历史手工配对授权另行在 /device 管理）。",
+                    "Cloud session signed out and cross-device sessions on this host disconnected (manual pairings are managed in /device).",
+                ))
         except CliError as error:
             self.feedback(str(error))
         finally:
@@ -475,14 +516,20 @@ class AccountScreen(ModalScreen):
             providers = available_providers(self.caps)
             choices = self.query_one("#account-provider", OptionList)
             for key, label in providers.items():
-                title = label if key == "email" else label + "  ·  在其他设备授权"
+                title = label if key == "email" else label + tr("  ·  在其他设备授权", "  ·  Authorize on another device")
                 choices.add_option(Option(title, id=key))
             self.update_controls()
             if self.account_status == "remote":
                 self.select_group("host")
-                self.feedback("远程主机 · 在本机运行 any --host local account status 管理云账号。")
+                self.feedback(tr(
+                    "远程主机 · 在本机运行 any --host local account status 管理云账号。",
+                    "Remote host · Run `any --host local account status` locally to manage your cloud account.",
+                ))
             elif self.logout_requested and self.account_status == "signed_in":
-                self.feedback("退出后，共用这个后台的桌面端和 CLI 都将退出账号。主机授权仍然有效。")
+                self.feedback(tr(
+                    "退出后，共用这个后台的桌面端和 CLI 都将退出账号。主机授权仍然有效。",
+                    "Signing out also signs out Desktop and CLI sharing this backend. Host authorizations remain valid.",
+                ))
                 self.query_one("#account-logout", Button).focus()
             elif self.account_status == "signed_in":
                 actions = self.query_one("#account-overview-actions", OptionList)
@@ -502,7 +549,7 @@ class AccountScreen(ModalScreen):
     def action_close(self):
         if self.busy:
             self.cancelled = True
-            self.feedback("正在结束账号操作…")
+            self.feedback(tr("正在结束账号操作…", "Cancelling account operation…"))
         else:
             self.dismiss()
 
@@ -529,7 +576,7 @@ class AccountScreen(ModalScreen):
         try:
             await account_request(self.client, "logout")
             self.account_status = "signed_out"
-            self.feedback("已退出 AnY 账号。")
+            self.feedback(tr("已退出 AnY 账号。", "Signed out of AnY account."))
         except CliError as error:
             self.feedback(str(error))
         finally:
@@ -545,7 +592,7 @@ class AccountScreen(ModalScreen):
                 result = await self.browser_login(provider, consent)
             if result is not None:
                 if not result.get("signed_in"):
-                    raise CliError("账号登录未完成，请重试。")
+                    raise CliError(tr("账号登录未完成，请重试。", "Sign-in did not complete. Please try again."))
                 self.account_status = "signed_in"
                 with suppress(CliError):
                     self.account_status, self.caps = await account_state(self.client)
@@ -553,7 +600,7 @@ class AccountScreen(ModalScreen):
                 self.provider = ""
                 self.query_one("#account-email", Input).clear()
                 self.query_one("#account-code", Input).clear()
-                self.feedback("已登录 AnY 账号。")
+                self.feedback(tr("已登录 AnY 账号。", "Signed in to AnY account."))
         except CliError as error:
             self.feedback(str(error))
         finally:
@@ -577,17 +624,17 @@ class AccountScreen(ModalScreen):
             code = self.query_one("#account-code", Input)
             value = code.value.strip()
             if not value:
-                raise CliError("请输入邮箱验证码。")
+                raise CliError(tr("请输入邮箱验证码。", "Please enter the email verification code."))
             code.clear()
             return await account_request(
                 self.client, "email_verify", client="cli", consent=consent, email=self.pending_email, code=value,
             )
         email = self.query_one("#account-email", Input).value.strip()
         if not email:
-            raise CliError("请输入邮箱。")
+            raise CliError(tr("请输入邮箱。", "Please enter your email address."))
         await account_request(self.client, "email_send", consent=consent, email=email)
         self.pending_email = email
-        self.feedback("验证码已发送，请检查邮箱。")
+        self.feedback(tr("验证码已发送，请检查邮箱。", "Verification code sent. Please check your email."))
         return None
 
     async def browser_login(self, provider, consent):
@@ -598,9 +645,9 @@ class AccountScreen(ModalScreen):
         )
         attempt = start.get("attempt")
         if not attempt:
-            raise CliError("无法发起浏览器授权。")
+            raise CliError(tr("无法发起浏览器授权。", "Unable to start browser authorization."))
         if not self.cancelled:
-            self.feedback(device_instructions(start) + "  Esc 取消")
+            self.feedback(device_instructions(start) + tr("  Esc 取消", "  Esc Cancel"))
         clock = asyncio.get_running_loop().time
         deadline = clock() + 300
         try:

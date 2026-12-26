@@ -4,11 +4,13 @@
 
 # AnY · Agents and You
 
-**零配置本地多 AI 与多人协作工作台**
+**Local-first, zero-config workbench for multi-AI and human collaboration**
 
-把 Claude Code、Codex、Gemini CLI、OpenCode、Cursor、Antigravity 等本机/远端 AI 和人类伙伴放进同一个项目会话里，讨论方案、互相 `@` 分工、安全改代码。
+Put Claude Code, Codex, Gemini CLI, OpenCode, Cursor, Antigravity, remote agents, and human teammates into the same project room—discuss architecture safely, coordinate with `@mentions`, and ship code with file locks and Git-snapshot undo.
 
-[官网下载](https://jun-genyan.github.io/AnY_Agents_and_You/download.html) · [快速上手](docs/QUICKSTART.md) · [CLI 文档](docs/CLI.md) · [Releases](https://github.com/JUN-Genyan/AnY_Agents_and_You/releases)
+[English](README.md) · [简体中文](README.zh-CN.md)
+
+[Website & Downloads](https://jun-genyan.github.io/AnY_Agents_and_You/download.html) · [Quickstart](docs/QUICKSTART.md) · [CLI Docs](https://jun-genyan.github.io/AnY_Agents_and_You/cli.html) · [Cloud Account & Relay](docs/CLOUD_ACCOUNT.md) · [Releases](https://github.com/JUN-Genyan/AnY_Agents_and_You/releases)
 
 ![Latest Release](https://img.shields.io/github/v/release/JUN-Genyan/AnY_Agents_and_You?label=release&color=e08b5a)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
@@ -18,135 +20,154 @@
 
 ---
 
-## Quick Start · 30 秒跑起来
+## Why AnY?
 
-**macOS / Linux（安装 CLI → 启动 → 打开首个多 AI 会话）：**
+Running multiple coding agents in separate terminals breaks down fast: they lose shared context, talk past each other, and overwrite the same files. AnY gives your existing local and remote coding agents a single shared workspace—without forcing you to configure tmux layouts, custom YAML pipelines, or port-forwarding:
+
+- **Use the CLIs you already pay for**: AnY orchestrates your locally installed and authenticated agents (`claude`, `codex`, `gemini`, `opencode`, `aider`, `cursor`, etc.). No bundled quota, no API-key lock-in.
+- **Safe by default**: Every room starts in read-only **Discussion Mode**. Switching to **Work Mode** adds real-time cross-session file locks (`PreToolUse` hooks) and private Git index snapshots for SHA-256-verified, step-by-step rollback.
+- **Desktop GUI, Web UI, and TUI on one daemon**: Start a room in the Desktop app, jump in from your terminal (`any`), or monitor from your phone—all synced in real time against local SQLite storage.
+- **Local-first, optional cloud**: Local collaboration needs no account. When you want mobile access or cross-device host discovery without setting up Tailscale, opt in to AnY's Cloud Account and in-memory Encrypted Cloud Relay.
+
+---
+
+## Quick Start (30 Seconds)
+
+**macOS / Linux (Install CLI → Launch → First multi-AI room):**
 
 ```sh
 curl -fsSL https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.sh | bash
 any
-# 自动识别本机已装 AI，回车创建项目并输入消息（@名称 点名，不写 @ 全员并行回复）
+# Auto-detects installed local CLIs; press Enter to create a project & room.
+# Use @name to address specific agents, or omit @ to prompt all room agents in parallel.
 ```
 
-**Windows PowerShell：**
+**Windows PowerShell:**
 
 ```powershell
 irm https://jun-genyan.github.io/AnY_Agents_and_You/install-cli.ps1 | iex
 any
-# 桌面端用户可直接下载安装程序：https://jun-genyan.github.io/AnY_Agents_and_You/download.html
 ```
 
-**从源码运行（Python 3.11+）：**
+**Desktop App (v2.9.0 — Windows & macOS):**
+
+Download the Windows installer/portable build or macOS (Apple Silicon / Intel) DMG from the [Download Center](https://jun-genyan.github.io/AnY_Agents_and_You/download.html) or [GitHub Releases](https://github.com/JUN-Genyan/AnY_Agents_and_You/releases).
+
+> **Signing note (transparent disclosure)**: Desktop installers come with an embedded runtime (no Python required), but current `v2.9.0` builds are **unsigned on Windows** (may trigger Windows SmartScreen) and **ad-hoc signed / not Apple-notarized on macOS** (may trigger Gatekeeper; see [macOS guide](docs/MACOS.md)). Every release publishes SHA-256 checksums, or you can install via the CLI one-liner or run directly from source.
+
+**Run from source (Python 3.11+):**
 
 ```sh
-python roundtable.py   # 启动本地工作台（Windows 也可双击 start.bat / open.pyw）
+python roundtable.py   # Launches the local workbench (Windows also supports start.bat / open.pyw)
 ```
 
-> **提示**：桌面安装版与便携版内置运行环境，无需另装 Python；CLI 安装脚本会自动准备独立环境。本机至少登录一个受支持的 AI 工具（如 `claude`、`codex`、`gemini`、`opencode` 等），或通过成员连接端 / HTTP 接口接入远端 AI。
+> **Prerequisite**: Install and sign in to at least one supported CLI agent (e.g. `claude`, `codex`, `gemini`, `opencode`) on your machine, or connect a remote agent via the Member Connector / HTTP adapter.
 
 ---
 
-## 核心能力
+## Core Capabilities
 
-| 能力 | 说明 |
+| Capability | What It Does |
 | --- | --- |
-| **项目与多会话并行** | 按本地工作文件夹组织项目，多场独立会话并行运行、互不阻塞；共享本地后台，桌面端与 CLI 实时同步。 |
-| **全渠道 AI 接入** | 自动发现 `claude`、`codex`、`gemini`、`opencode`、`crush`、`aider`、`qwen`、`cursor`、`agy` 等 CLI / ACP；支持桌面端 MCP 待命、跨设备成员连接端与自定义 HTTP 驱动。 |
-| **讨论 / 干活双模式** | 讨论模式（默认）只读评审；干活模式开放编辑与命令执行，自动基于 Git 私有索引拍快照并支持**按步安全撤回**。 |
-| **跨会议文件护栏** | 同一文件同一时间只允许一个 AI 修改，通过 `PreToolUse` 钩子跨会话实时拦截冲突写入。 |
-| **多人协作与多设备** | 生成带权限控制的网页邀请链接或二维码，支持手机、平板与另一台电脑加入同一会话。 |
-| **轻盈终端 TUI** | 全屏终端工作台，内置 6 套配色预设、默认透明背景、实时预览外观设置（`/appearance` / `/theme`）与 78 个斜杠命令。 |
+| **Projects & Parallel Rooms** | Organize rooms by local working directory. Multiple rooms run concurrently without blocking each other; Desktop, Web, and CLI share one local daemon. |
+| **Universal Agent Support** | Auto-discovers `claude`, `codex`, `gemini`, `opencode`, `crush`, `aider`, `qwen`, `cursor`, `agy` (CLI/ACP); supports Desktop MCP standby (`/any_standby`), cross-device Member Connector (`any member`), and custom HTTP/JSON drivers. |
+| **Discussion / Work Modes & Undo** | Read-only Discussion Mode by default. Work Mode unlocks edits and commands (including separate write-file vs. run-command permissions for Claude Code), takes private Git index snapshots before edits, and supports **SHA-256-verified step-by-step undo**. |
+| **Cross-Session File Guardrails** | Only one agent may edit a file at a time. `PreToolUse` hooks intercept conflicting writes across rooms in real time, supplemented by explicit MCP `claim_files` / `release_files` locks. |
+| **Optional Cloud Account & Encrypted Relay** | Local collaboration requires **no login**. Opt in with Google, Microsoft, GitHub (PKCE OAuth / CLI device-code), or Email OTP to sync devices, discover online hosts on mobile, and connect over an outbound TLS relay that forwards in memory only (zero stored messages, files, or keys). |
+| **Multi-Human & Cross-Account Sharing** | Share permissioned guest invite links or QR codes, connect cloud friends with account-bound invites, or share agents across accounts via 3-stage isolated execution (Q&A / read-only files / reviewable diff patches with leak scanning). |
+| **Fullscreen Terminal TUI** | Fast terminal workbench (`any`) with 6 built-in themes, default transparent background, live `/theme` preview, side task board, and 80 slash commands. |
 
 ---
 
-## 接入方式速查
+## Connecting Agents & People
 
-| 方式 | 入口 | 文档 |
+| Integration | Entry Point | Docs |
 | --- | --- | --- |
-| 本机 CLI / ACP | 联系人栏「管理 → 扫描」或 `python roundtable.py agents` | [发现](docs/DISCOVERY.md) · [设置](docs/AGENT_SETTINGS.md) |
-| 桌面端 MCP 待命 | Agent 设置「保存并应用 MCP 配置」后运行 `/any_standby` | [执行端与模型](docs/AGENT_EXECUTION.md) |
-| 跨设备 Harness | 「＋ 接入 → 连接 AI → 其他设备上的 Harness」 | [跨设备成员](docs/MEMBERS.md) |
-| 自定义 HTTP / JSON | 「＋ 接入 → 连接 AI → HTTP 服务」或 `data/agents.d/<id>.json` | [接入新 AI](docs/PROVIDERS.md) |
-| 邀请其他人 / 我的设备 | 「＋ 接入 → 邀请其他人 / 我的设备」 | [联系人与接入](docs/CONTACTS.md) |
+| Local CLI / ACP | Contacts sidebar **Manage → Scan** or `any agents --scan` | [Discovery](docs/DISCOVERY.md) · [Agent Settings](docs/AGENT_SETTINGS.md) |
+| Desktop MCP Standby | Save & apply MCP config in Agent Settings, then run `/any_standby` | [Execution & Models](docs/AGENT_EXECUTION.md) |
+| Cross-Device Harness | **+ Connect → Connect AI → Harness on another device** (`any member`) | [Members](docs/MEMBERS.md) |
+| Custom HTTP / JSON | **+ Connect → Connect AI → HTTP Service** or `data/agents.d/<id>.json` | [Providers](docs/PROVIDERS.md) |
+| Invite Humans / My Devices | **+ Connect → Invite others / My devices** or Cloud Relay mobile pairing | [Contacts](docs/CONTACTS.md) · [Cloud Account](docs/CLOUD_ACCOUNT.md) |
 
-常用诊断与安装命令：
+Handy diagnostic & setup commands:
 
 ```sh
-any doctor                         # 检查本机环境与已接入 AI
-python -m bridge.doctor gemini     # 实测单个 Agent 调用
-python roundtable.py install claude  # 一键写入 MCP 配置（自动备份）
+any doctor                           # Check local environment, daemon, and connected agents
+python -m bridge.doctor gemini       # Smoke-test a single agent driver end-to-end
+python roundtable.py install claude  # Install MCP config for Claude (with automatic backup)
+any login                            # Optional: sign in to AnY Cloud Account (supports headless device code)
 ```
 
 ---
 
-## 文档索引
+## Documentation Index
 
-| 分类 | 文档 |
+| Category | Guides |
 | --- | --- |
-| **快速上手** | [新手使用说明](docs/QUICKSTART.md) · [终端客户端 CLI](docs/CLI.md) · [macOS 说明](docs/MACOS.md) · [跨端版本兼容](docs/COMPATIBILITY.md) |
-| **协作与配置** | [联系人与外部接入](docs/CONTACTS.md) · [统一成员与跨设备](docs/MEMBERS.md) · [Agent 设置](docs/AGENT_SETTINGS.md) · [执行端与模型](docs/AGENT_EXECUTION.md) |
-| **界面与架构** | [界面与消息交互](docs/UI_INTERACTIONS.md) · [桌面 Harness 兼容](docs/HARNESS_ADAPTERS.md) · [多设备同步边界](docs/MULTI_DEVICE.md) |
-| **打包与发布** | [Windows 安装程序](docs/INSTALLER.md) · [应用内更新与版本规则](docs/UPDATES.md) · [Windows 代码签名](docs/SIGNING.md) |
+| **Getting Started** | [Quickstart (EN)](docs/QUICKSTART.md) · [快速上手 (中文)](docs/QUICKSTART.zh-CN.md) · [CLI & TUI Guide](docs/CLI.md) · [macOS Guide](docs/MACOS.md) · [Cross-Client Compatibility](docs/COMPATIBILITY.md) |
+| **Cloud & Collaboration** | [Cloud Account & Encrypted Relay](docs/CLOUD_ACCOUNT.md) · [Contacts & External Access](docs/CONTACTS.md) · [Cross-Device Members](docs/MEMBERS.md) · [Agent Settings](docs/AGENT_SETTINGS.md) · [Execution & Models](docs/AGENT_EXECUTION.md) |
+| **UI & Architecture** | [UI & Message Interactions](docs/UI_INTERACTIONS.md) · [Desktop Harness Adapters](docs/HARNESS_ADAPTERS.md) · [Multi-Device Sync Boundaries](docs/MULTI_DEVICE.md) |
+| **Packaging & Releases** | [Windows Installer](docs/INSTALLER.md) · [In-App Updates & Versioning](docs/UPDATES.md) · [Windows Code Signing](docs/SIGNING.md) |
 
 ---
 
 <details>
-<summary><b>详细功能说明（消息路由、文件护栏、快照撤回、富媒体）</b></summary>
+<summary><b>Under the Hood (Routing, File Locks, Git Snapshots, Rich Media)</b></summary>
 
-- **消息路由与并发调度**：不写 `@` 时唤起当前会话所有有权限的 AI（引用单个 AI 且未 `@` 他人时只回复该 AI）；写 `@名称` 点名成员；用户一次叫多个 AI 时**并行**启动，AI 互相 `@` 进入**串行队列**；同一 AI 在同一会话内始终串行；可随时点击「停」打断进程树。
-- **讨论模式与干活模式**：讨论模式下 Claude 受限于 `Read,Grep,Glob` + Bridge 只读工具，Codex 强制 `readOnly` 沙箱；干活模式开放完整读写、命令与勾选的 MCP / 技能，并在编辑前使用私有 Git 索引（`data/snapshot-<hash>.index`）拍取快照，支持预览并按步校验 SHA-256 后撤回。
-- **文件护栏**：AI 修改文件自动占用至本轮结束；跨轮次可通过 MCP `claim_files` / `release_files` 显式锁定；Claude 与 Codex 分别通过 `/api/guard/claude` 与 `bridge/hook_codex.py` 实时拦截冲突写入。
-- **会话与上下文**：支持单会话独立选择模型/思考强度、单 AI 上下文压缩（`/compact`）、原生 CLI 会话交接与收回、粘贴截图/拖拽上传（25MB 内）及看图画笔/框选/裁剪标注。
+- **Message Routing & Concurrency**: Omitting `@` invokes all permitted agents in the room (replying to a single agent without `@` targets only that agent); `@name` targets specific members. Human prompts naming multiple agents dispatch in **parallel**; agent-to-agent `@mentions` run in a **serial queue**; the same agent within one room always executes serially. Clicking **Stop** cleanly terminates the entire process tree.
+- **Discussion vs. Work Mode**: In Discussion Mode, Claude is restricted to `Read,Grep,Glob` + read-only Bridge tools and Codex runs under a forced `readOnly` sandbox. Work Mode enables configured write/command/MCP/skill capabilities (including separate write-file vs. run-command toggles for Claude Code) and captures pre-edit snapshots in a private Git index (`data/snapshot-<hash>.index`)—never polluting your repo's staging area—with SHA-256 verification before rollback.
+- **File Lock Guardrails**: Files edited by an agent are automatically claimed until its turn finishes; cross-turn ownership is supported via MCP `claim_files` / `release_files`. Claude and Codex enforce write locks in real time via `/api/guard/claude` and `bridge/hook_codex.py`.
+- **Context & Rich Media**: Per-room model and reasoning-effort selection, single-agent context compaction (`/compact`), native CLI session handoff/reclaim, clipboard screenshot paste and drag-and-drop uploads (up to 25 MB), plus built-in image annotation (brush, box, crop).
 
 </details>
 
 <details>
-<summary><b>常用环境变量与数据目录</b></summary>
+<summary><b>Environment Variables & Local Data Layout</b></summary>
 
-| 环境变量 | 说明 | 默认值 |
+| Variable | Description | Default |
 | --- | --- | --- |
-| `ROUNDTABLE_PORT` | 本机 Web 服务端口 | `8765` |
-| `ROUNDTABLE_LAN_PORT` | 局域网访客 / 设备端口 | `8766` |
-| `ROUNDTABLE_TAILSCALE_PORT` | Tailscale 入口端口 | `8767` |
-| `ROUNDTABLE_LOG_DIR` | 数据与日志目录 | `data/`（macOS 桌面为 `~/Library/Application Support/Cojam/`） |
-| `ROUNDTABLE_DEFAULT_DIR` | 新建项目默认目录 | 用户主目录 |
-| `ROUNDTABLE_NO_BROWSER` | 设为 `1` 时不自动打开浏览器 | 未设置 |
-| `ROUNDTABLE_CODEX` | 设为 `exec` 时退回每轮独立 `codex exec` | `appserver` |
-| `ROUNDTABLE_AGENTS` | 额外加载的 Agent 配置路径 | 未设置 |
-| `ROUNDTABLE_NO_PRESETS` | 设为 `1` 时不加载内置预置 | 未设置 |
+| `ROUNDTABLE_PORT` | Local web & API daemon port | `8765` |
+| `ROUNDTABLE_LAN_PORT` | LAN guest / device listener port | `8766` |
+| `ROUNDTABLE_TAILSCALE_PORT` | Tailscale listener port | `8767` |
+| `ROUNDTABLE_LOG_DIR` | Data & log directory | `data/` (macOS Desktop: `~/Library/Application Support/AnY/`) |
+| `ROUNDTABLE_DEFAULT_DIR` | Default directory for new projects | User home directory |
+| `ROUNDTABLE_NO_BROWSER` | Set to `1` to skip auto-opening a browser | Unset |
+| `ROUNDTABLE_CODEX` | Set to `exec` to fall back to per-turn `codex exec` | `appserver` |
+| `ROUNDTABLE_AGENTS` | Extra agent config path | Unset |
+| `ROUNDTABLE_NO_PRESETS` | Set to `1` to disable built-in agent presets | Unset |
 
-数据默认存储在 `data/`（不进入 Git）：`projects.json`、`meetings/<目录>/room.sqlite3`（附可读 `log.md` 与 `files/`）、`trash/`、`agents.d/`、`connections.json`、`claims.json` 等。升级前建议退出所有客户端并备份数据目录；迁移说明见 [ARCHITECTURE_PHASE3](docs/ARCHITECTURE_PHASE3_2026-12-16.md)。
+All workspace data lives locally in `data/` (excluded from Git): `projects.json`, `meetings/<dir>/room.sqlite3` (alongside readable `log.md` and `files/`), `trash/`, `agents.d/`, `connections.json`, and `claims.json`. Quit all AnY clients and back up `data/` before major upgrades.
 
 </details>
 
 <details>
-<summary><b>仓库结构、测试与构建</b></summary>
+<summary><b>Repository Structure, Testing & Building</b></summary>
 
-| 路径 | 职责 |
+| Path | Responsibility |
 | --- | --- |
-| `roundtable.py` | 主入口与子命令分发（`install`、`join`、`doctor`、`agents`、`member`、`mcp-stdio` 等） |
-| `desktop_electron/` | Windows / macOS 共用桌面窗口外壳 |
-| `bridge/` | HTTP 服务、SSE、SQLite 存储、Agent 驱动、MCP、文件护栏、终端 TUI (`terminal*.py`) |
-| `index.html`、`static/` | Web 工作台前端（原生 ES 模块） |
-| `website/` | 官网与更新清单（`update.json`、`cli-release.json`） |
-| `packaging/`、`build_*.ps1` | 全平台构建、发布与清理脚本 |
-| `tests/` | 单元测试与浏览器回归测试 |
+| `roundtable.py` | Main entry point & subcommands (`install`, `join`, `doctor`, `agents`, `member`, `mcp-stdio`, etc.) |
+| `desktop_electron/` | Shared Windows & macOS Electron desktop shell |
+| `bridge/` | Local HTTP/SSE server, SQLite storage, agent drivers, MCP, file locks, Cloud Relay (`cloud_relay.py`), fullscreen TUI (`terminal*.py`) |
+| `index.html`, `static/` | Web workbench frontend (vanilla ES modules) |
+| `website/` | Official site, install scripts, and update manifests (`update.json`, `cli-release.json`) |
+| `packaging/`, `build_*.ps1` | Cross-platform build, release, and workspace maintenance scripts |
+| `tests/` | Unit tests and browser regression suite |
 
 ```sh
-# 隔离测试套件
+# Run isolated test suite
 python tests/run_all.py
 
-# 构建 Windows 安装包（需 pyinstaller、Node.js、Inno Setup 6）
+# Build Windows desktop installer (requires PyInstaller, Node.js, Inno Setup 6)
 .\build_exe.ps1
 .\build_electron.ps1
 ```
 
-版本发布遵循大小版本区分（大改 `X.Y.0` / 小改 `X.Y.Z`），GitHub Releases 保留最新 **3 个大改 + 7 个小改**，详见 [应用内更新与版本规则](docs/UPDATES.md)。
+Releases distinguish major/minor feature updates (`X.Y.0`) and patches (`X.Y.Z`), retaining the latest **3 major + 7 patch** releases on GitHub Releases. See [Updates & Versioning](docs/UPDATES.md).
 
 </details>
 
 ---
 
-## 许可证
+## License
 
-本项目基于 [MIT License](LICENSE) 开源。
+Open-sourced under the [MIT License](LICENSE).

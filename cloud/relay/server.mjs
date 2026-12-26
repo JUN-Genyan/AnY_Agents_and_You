@@ -24,12 +24,14 @@ const STRIP_RESP_HEADERS = new Set([
 const HTTP_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const CTRL_CHAR_RE = /[\r\n\x00]/;
 
-const OFFLINE_HTML = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-  + '<title>AnY 主机离线</title>'
+const OFFLINE_HTML = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+  + '<title>AnY Host Offline</title>'
   + '<style>body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e6edf3;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px}'
-  + 'main{max-width:420px;background:#161b22;border:1px solid #30363d;border-radius:14px;padding:28px;text-align:center}'
-  + 'h1{margin:0 0 10px;font-size:20px}p{margin:0;color:#8b949e;line-height:1.6;font-size:14px}</style>'
-  + '<main><h1>该 AnY 主机当前不在线</h1><p>请确认电脑已开机并打开 AnY，且已保持云账号登录。恢复在线后刷新本页面即可连接。</p></main></html>';
+  + 'main{max-width:440px;background:#161b22;border:1px solid #30363d;border-radius:14px;padding:28px;text-align:center}'
+  + 'h1{margin:0 0 10px;font-size:20px}p{margin:0 0 12px;color:#8b949e;line-height:1.6;font-size:14px}.zh{font-size:13px;opacity:.85;margin-bottom:0}</style>'
+  + '<main><h1>This AnY host is currently offline</h1>'
+  + '<p>Make sure the computer is awake, AnY is running, and Cloud Account is signed in. Refresh this page once the host is back online.</p>'
+  + '<p class="zh">该 AnY 主机当前不在线。请确认电脑已开机、AnY 正在运行且云账号保持登录，恢复在线后刷新本页即可连接。</p></main></html>';
 
 function normalizeHost(raw) {
   return String(raw || '').trim().toLowerCase().replace(/:\d+$/, '');

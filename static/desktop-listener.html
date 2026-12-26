@@ -12,12 +12,27 @@ button{font:inherit;border-radius:8px;background:transparent;color:inherit;paddi
 #state::before{content:"";display:inline-block;background:GrayText;width:9px;height:9px;border-radius:50%;margin-right:8px}
 #state.live::before{background:#259665}
 </style>
-<h1>AnY 自动接听</h1>
-<strong id="state" role="status">正在连接…</strong>
-<p>保持侧栏加载。收到受邀会话的任务时，会在当前项目新开对话并请求模型回复，可能消耗模型额度。仅接收讨论任务。</p>
-<button type="button" id="stop" hidden>停止接听</button>
+<h1 data-i18n-en="AnY Auto-Listen">AnY 自动接听</h1>
+<strong id="state" role="status" data-i18n-en="Connecting…">正在连接…</strong>
+<p data-i18n-en="Keep this sidebar panel open. Incoming tasks from invited sessions start a new conversation in the current project and may use model quota. Discuss tasks only.">保持侧栏加载。收到受邀会话的任务时，会在当前项目新开对话并请求模型回复，可能消耗模型额度。仅接收讨论任务。</p>
+<button type="button" id="stop" hidden data-i18n-en="Stop Listening">停止接听</button>
 <script>
 'use strict';
+const isEn = (() => {
+  try {
+    const p = localStorage.getItem('any_lang') || localStorage.getItem('cojam_lang') || 'auto';
+    if (p === 'en') return true;
+    if (p === 'zh-CN') return false;
+  } catch (e) {}
+  if (typeof navigator === 'undefined' || !navigator.language) return false;
+  return !String(navigator.language).toLowerCase().startsWith('zh');
+})();
+const tr = (zh, en) => (isEn ? en : zh);
+if (isEn && typeof document !== 'undefined') {
+  if (document.documentElement) document.documentElement.lang = 'en';
+  document.title = 'AnY Auto-Listen';
+  document.querySelectorAll?.('[data-i18n-en]')?.forEach(n => { n.textContent = n.dataset.i18nEn; });
+}
 const state = document.getElementById('state'), stop = document.getElementById('stop');
 const pending = new Map(), worker = 'panel-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join('');
 let seq = 0, running = false, lastTask = '';
@@ -28,11 +43,11 @@ function request(method, params) {
     const id = ++seq;
     const timer = setTimeout(() => {
       pending.delete(id);
-      reject(Error('桌面应用响应超时，请重新打开侧栏。'));
+      reject(Error(tr('桌面应用响应超时，请重新打开侧栏。', 'Desktop app timed out. Reopen this sidebar panel.')));
     }, 30000);
     pending.set(id, msg => {
       clearTimeout(timer);
-      if (msg.error || msg.result?.isError) reject(Error(msg.error?.message || msg.result?.content?.[0]?.text || '桌面应用未接受请求。'));
+      if (msg.error || msg.result?.isError) reject(Error(msg.error?.message || msg.result?.content?.[0]?.text || tr('桌面应用未接受请求。', 'Desktop app rejected the request.')));
       else resolve(msg.result);
     });
     send({id, method, params});
@@ -48,8 +63,8 @@ function finish(text) {
   stop.hidden = true;
 }
 stop.onclick = () => {
-  finish('已停止接听。重新打开侧栏可再次连接。');
-  listen(true).catch(() => finish('已停止轮询，连接将在心跳超时后释放。'));
+  finish(tr('已停止接听。重新打开侧栏可再次连接。', 'Stopped listening. Reopen the sidebar panel to reconnect.'));
+  listen(true).catch(() => finish(tr('已停止轮询，连接将在心跳超时后释放。', 'Polling stopped; the connection will expire after heartbeat timeout.')));
 };
 window.addEventListener('message', event => {
   const msg = event.data;
@@ -68,7 +83,7 @@ async function start() {
   send({method:'ui/notifications/initialized'});
   const caps = info.hostCapabilities || {};
   if (!caps.serverTools || !caps.message || !/antigravity/i.test(info.hostInfo?.name || '')) {
-    finish('请在支持消息发送的 Antigravity App 会话侧栏打开，或使用 AnY 的 CLI 直连。');
+    finish(tr('请在支持消息发送的 Antigravity App 会话侧栏打开，或使用 AnY 的 CLI 直连。', 'Open this panel in an Antigravity App sidebar that supports messaging, or use AnY CLI direct mode.'));
     return;
   }
   running = true;
@@ -78,24 +93,24 @@ async function start() {
     if (!running) break;
     const data = JSON.parse(result.content[0].text);
     if (data.status === 'stopped' || data.status === 'expired') {
-      finish(data.status === 'expired' ? '已达到最长接听时长。' : 'AnY 已停止接听。');
+      finish(data.status === 'expired' ? tr('已达到最长接听时长。', 'Maximum listening duration reached.') : tr('AnY 已停止接听。', 'AnY stopped listening.'));
       break;
     }
-    if (data.status !== 'idle' && data.status !== 'task') throw Error('接听状态异常。');
+    if (data.status !== 'idle' && data.status !== 'task') throw Error(tr('接听状态异常。', 'Unexpected listener status.'));
     state.className = 'live';
-    state.textContent = data.task ? '已接单，等待桌面回复' : '正在接听';
+    state.textContent = data.task ? tr('已接单，等待桌面回复', 'Task received — awaiting reply') : tr('正在接听', 'Listening');
     if (!data.task) { await sleep(250); continue; }
     if (data.task === lastTask) { await sleep(3000); continue; }
     lastTask = data.task;
     await request('ui/message', {role:'user', _meta:{'com.google.antigravity/message':{target:'new'}},
-      content:[{type:'text', text:'请调用 ai-bridge 的 desktop_task，参数 task 为 ' + data.task +
-        '。若已失效请停止。只讨论，不执行命令或改文件。按返回的 task.prompt 作答，用返回的 worker、task.id 和 task.lease 调用 reply_task 提交一次（ok=true，text 为回复），然后结束本次对话。'}]});
+      content:[{type:'text', text:tr('请调用 ai-bridge 的 desktop_task，参数 task 为 ', 'Call ai-bridge desktop_task with task=') + data.task +
+        tr('。若已失效请停止。只讨论，不执行命令或改文件。按返回的 task.prompt 作答，用返回的 worker、task.id 和 task.lease 调用 reply_task 提交一次（ok=true，text 为回复），然后结束本次对话。', '. Stop if expired. Discuss only — do not run commands or edit files. Answer the returned task.prompt, submit once via reply_task using the returned worker, task.id, and task.lease (ok=true, text=<reply>), then finish.')}]});
   }
 }
 if (window !== parent) start().catch(error => {
   if (!running && seq > 1) return;
   if (running) listen(true).catch(() => {});
-  finish('接听中断。' + error.message);
+  finish(tr('接听中断。', 'Listening interrupted. ') + error.message);
 });
 </script>
 </html>

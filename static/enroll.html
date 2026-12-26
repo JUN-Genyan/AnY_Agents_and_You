@@ -20,20 +20,35 @@ button:disabled{opacity:.5;cursor:not-allowed}#error{color:var(--err);min-height
 </style>
 <main>
   <img src="/static/logo-collaboration.svg" width="42" height="42" alt="AnY">
-  <h1>设备用户登录</h1>
-  <p>把这台设备连接到你的 AnY 主机。确认个人设备时，需在主机端输入验证码。</p>
+  <h1 data-i18n-en="Device Login">设备用户登录</h1>
+  <p data-i18n-en="Connect this device to your AnY host. When confirming a personal device, enter the verification code on your host computer.">把这台设备连接到你的 AnY 主机。确认个人设备时，需在主机端输入验证码。</p>
   <p id="address" class="hint"></p>
-  <div id="name-field"><label for="name">设备名称</label>
+  <div id="name-field"><label for="name" data-i18n-en="Device Name">设备名称</label>
   <input id="name" maxlength="40" autocomplete="off"></div>
-  <div id="recovery-field" hidden><label for="recovery-key">主机恢复密钥</label>
+  <div id="recovery-field" hidden><label for="recovery-key" data-i18n-en="Host Recovery Key">主机恢复密钥</label>
   <input id="recovery-key" type="password" autocomplete="off" spellcheck="false"></div>
-  <button id="join">连接主机</button>
-  <button id="enter" hidden>直接进入 AnY</button>
+  <button id="join" data-i18n-en="Connect to Host">连接主机</button>
+  <button id="enter" hidden data-i18n-en="Open AnY">直接进入 AnY</button>
   <p id="pair-check" role="status" hidden></p>
   <p id="error" role="alert"></p>
-  <a id="recovery-link" href="/">返回登录页（6 位验证码重连）</a>
+  <a id="recovery-link" href="/" data-i18n-en="Back to Sign In (6-digit code reconnect)">返回登录页（6 位验证码重连）</a>
 </main>
 <script>
+const isEn = (() => {
+  try {
+    const p = localStorage.getItem('any_lang') || localStorage.getItem('cojam_lang') || 'auto';
+    if (p === 'en') return true;
+    if (p === 'zh-CN') return false;
+  } catch (e) {}
+  if (typeof navigator === 'undefined' || !navigator.language) return false;
+  return !String(navigator.language).toLowerCase().startsWith('zh');
+})();
+const tr = (zh, en) => (isEn ? en : zh);
+if (isEn && typeof document !== 'undefined') {
+  if (document.documentElement) document.documentElement.lang = 'en';
+  document.title = 'Device Login · AnY';
+  document.querySelectorAll?.('[data-i18n-en]')?.forEach(n => { n.textContent = n.dataset.i18nEn; });
+}
 const params = new URLSearchParams(location.hash.slice(1));
 const code = params.get('code') || '';
 const deviceLink = params.get('device') || '';
@@ -122,8 +137,8 @@ async function navigateAuthenticated(token, nextPath) {
 function defaultName() {
   const ua = navigator.userAgent;
   const dev = /iPhone/i.test(ua) ? 'iPhone' : /iPad/i.test(ua) ? 'iPad' : /Android/i.test(ua) ? 'Android'
-    : /Macintosh|Mac OS X/i.test(ua) ? 'Mac' : /Windows/i.test(ua) ? 'Windows' : '新设备';
-  if (/MicroMessenger/i.test(ua)) return dev + ' · 微信';
+    : /Macintosh|Mac OS X/i.test(ua) ? 'Mac' : /Windows/i.test(ua) ? 'Windows' : tr('新设备', 'New Device');
+  if (/MicroMessenger/i.test(ua)) return dev + tr(' · 微信', ' · WeChat');
   if (/Edg\//i.test(ua)) return dev + ' · Edge';
   if (/CriOS|Chrome\//i.test(ua)) return dev + ' · Chrome';
   if (/Safari\//i.test(ua) && /iPhone|iPad|Macintosh/i.test(ua)) return dev + ' · Safari';
@@ -141,21 +156,21 @@ async function clientId() {
 }
 el('name').value = defaultName();
 const isInAppWebView = /MicroMessenger|DingTalk|QQ\//i.test(navigator.userAgent || '');
-el('address').textContent = '目标主机：' + location.origin + '。'
-  + (isInAppWebView ? '提示：建议点右上角「在浏览器中打开」并添加到主屏幕，关闭后也能直接免登进入。' : '以后固定用这个地址打开即可直接进入。');
+el('address').textContent = tr('目标主机：', 'Target host: ') + location.origin + tr('。', '. ')
+  + (isInAppWebView ? tr('提示：建议点右上角「在浏览器中打开」并添加到主屏幕，关闭后也能直接免登进入。', 'Tip: Open in your system browser and add to Home Screen for instant access next time.') : tr('以后固定用这个地址打开即可直接进入。', 'Bookmark this URL to open directly next time.'));
 el('name-field').hidden = Boolean(deviceLink || quickMode);
 if (recovering) {
-  document.querySelector('h1').textContent = '恢复主机访问';
+  document.querySelector('h1').textContent = tr('恢复主机访问', 'Recover Host Access');
   el('recovery-field').hidden = false;
   el('recovery-link').hidden = true;
-  el('join').textContent = '恢复并撤销旧设备';
-  el('address').textContent = '恢复会撤销这台主机的所有旧配对设备并暂停远程派活。';
+  el('join').textContent = tr('恢复并撤销旧设备', 'Recover & Revoke Old Devices');
+  el('address').textContent = tr('恢复会撤销这台主机的所有旧配对设备并暂停远程派活。', 'Recovery revokes all previously paired devices on this host and pauses remote dispatch.');
 } else if (quickMode && code) {
-  document.querySelector('h1').textContent = '扫码连接 AnY 主机';
-  el('join').textContent = '立即连接主机';
+  document.querySelector('h1').textContent = tr('扫码连接 AnY 主机', 'Connect to AnY Host');
+  el('join').textContent = tr('立即连接主机', 'Connect Now');
 } else if (!code && !deviceLink) {
   el('join').disabled = true;
-  el('error').textContent = '未检测到配对链接；如需直接连接主机，请返回登录页点击「请求连接此主机」。';
+  el('error').textContent = tr('未检测到配对链接；如需直接连接主机，请返回登录页点击「请求连接此主机」。', 'No pairing link detected. Return to the sign-in page and click "Request Host Connection" instead.');
 }
 history.replaceState(null, '', location.pathname + location.search);
 
@@ -175,7 +190,7 @@ async function alreadyEnrolled() {
       headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token: own})});
     if (response.ok) return own;
     if (response.status === 503) {
-      el('error').textContent = '主机正在同步云端安全状态，请稍候片刻再重试。';
+      el('error').textContent = tr('主机正在同步云端安全状态，请稍候片刻再重试。', 'Host is syncing cloud security state. Please retry in a moment.');
       return '';
     }
     if (response.status === 401) {
@@ -199,9 +214,9 @@ async function performJoin() {
       body: JSON.stringify(payload)
     });
     if (!response.ok) {
-      if (deviceLink && response.status === 401) throw Error('主机连接链接已失效，请在主机上生成新链接。');
+      if (deviceLink && response.status === 401) throw Error(tr('主机连接链接已失效，请在主机上生成新链接。', 'This device link has expired. Generate a new link on your host.'));
       const data = await response.json().catch(() => ({}));
-      throw Error(data.error || '连接失败，请稍后重试。');
+      throw Error(data.error || tr('连接失败，请稍后重试。', 'Connection failed. Please retry.'));
     }
     const result = deviceLink ? {token: deviceLink} : await response.json();
     const token = result.token;
@@ -209,7 +224,7 @@ async function performJoin() {
       const notice = el('pair-check');
       notice.hidden = false;
       const formatted = String(result.check || '').length === 6 ? result.check.slice(0, 3) + ' ' + result.check.slice(3) : result.check;
-      notice.textContent = '请在主机上输入此验证码　' + formatted;
+      notice.textContent = tr('请在主机上输入此验证码　', 'Enter this code on your host: ') + formatted;
       while (Date.now() < result.expires * 1000) {
         await new Promise(resolve => setTimeout(resolve, 2000));
         let status;
@@ -218,9 +233,9 @@ async function performJoin() {
             headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token})});
         } catch (error) { continue; }
         if (status.ok) break;
-        if (status.status === 401) throw Error('配对请求已失效，请让主机重新生成。');
+        if (status.status === 401) throw Error(tr('配对请求已失效，请让主机重新生成。', 'Pairing request is no longer valid. Generate a new one on your host.'));
       }
-      if (Date.now() >= result.expires * 1000) throw Error('配对请求已过期，请让主机重新生成。');
+      if (Date.now() >= result.expires * 1000) throw Error(tr('配对请求已过期，请让主机重新生成。', 'Pairing request expired. Generate a new one on your host.'));
     }
     if (!result.local) { await saveOwnerToken(token); }
     await navigateAuthenticated(token, '/');
@@ -237,7 +252,7 @@ el('join').onclick = performJoin;
   if (existingToken) {
     if (code && !quickMode) {
       el('error').textContent = '';
-      el('address').textContent = '当前浏览器已经接入过，不需要新的接入码。';
+      el('address').textContent = tr('当前浏览器已经接入过，不需要新的接入码。', 'This browser is already paired — no new code needed.');
       el('name-field').hidden = true;
       el('join').hidden = true;
       const enter = el('enter');
@@ -245,13 +260,13 @@ el('join').onclick = performJoin;
       enter.onclick = () => navigateAuthenticated(existingToken, '/');
     } else {
       el('error').textContent = '';
-      el('address').textContent = '当前浏览器已经接入过，正在进入…';
+      el('address').textContent = tr('当前浏览器已经接入过，正在进入…', 'This browser is already paired. Opening AnY…');
       await navigateAuthenticated(existingToken, '/');
     }
     return;
   }
   if (quickMode && code) {
-    el('address').textContent = '正在连接到你的 AnY 主机…';
+    el('address').textContent = tr('正在连接到你的 AnY 主机…', 'Connecting to your AnY host…');
     await performJoin();
   }
 })();

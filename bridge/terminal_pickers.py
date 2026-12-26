@@ -14,6 +14,7 @@ from textual.widgets import Button, Input, Label, OptionList, SelectionList, Sta
 from textual.widgets.option_list import Option
 
 from .cli import CliError, room_path
+from .i18n import tr
 from .terminal_input import plain
 from .terminal_settings import TextPromptModal
 from .terminal_widgets import CLI_VIAS
@@ -38,14 +39,14 @@ class ChoicePickerModal(ModalScreen[str | None]):
         options: list[tuple[str, str, str]],
         *,
         subtitle: str = "",
-        empty_text: str = "没有可选项。",
+        empty_text: str | None = None,
         initial_id: str = "",
     ):
         super().__init__()
         self.title_text = title
         self.subtitle_text = subtitle
         self.items = options
-        self.empty_text = empty_text
+        self.empty_text = empty_text if empty_text is not None else tr("没有可选项。", "No options available.")
         self.initial_id = initial_id
 
     def compose(self):
@@ -67,7 +68,7 @@ class ChoicePickerModal(ModalScreen[str | None]):
             if not opts:
                 opts.append(Option(plain(self.empty_text), disabled=True))
             yield OptionList(*opts, id="cp-list", compact=True)
-            yield Static("↑↓ 选择    Enter 确认    Esc 取消", id="cp-hint")
+            yield Static(tr("↑↓ 选择    Enter 确认    Esc 取消", "↑↓ Select    Enter Confirm    Esc Cancel"), id="cp-hint")
 
     def on_mount(self):
         ol = self.query_one("#cp-list", OptionList)
@@ -118,7 +119,10 @@ class MultiSelectPickerModal(ModalScreen[list[str] | None]):
             if self.subtitle_text:
                 yield Static(plain(self.subtitle_text), id="ms-sub", markup=False)
             yield SelectionList[str](*[(plain(label), key, checked) for key, label, checked in self.items], id="ms-list")
-            yield Static("↑↓ 移动    空格 勾选/取消    Enter 确认    Esc 取消", id="ms-hint")
+            yield Static(
+                tr("↑↓ 移动    空格 勾选/取消    Enter 确认    Esc 取消", "↑↓ Move    Space Toggle    Enter Confirm    Esc Cancel"),
+                id="ms-hint",
+            )
 
     def on_mount(self):
         self.query_one("#ms-list", SelectionList).focus()
@@ -126,7 +130,7 @@ class MultiSelectPickerModal(ModalScreen[list[str] | None]):
     def action_apply(self):
         selected = list(self.query_one("#ms-list", SelectionList).selected)
         if not selected and not self.allow_empty:
-            self.notify("请至少勾选一项。", severity="warning")
+            self.notify(tr("请至少勾选一项。", "Please select at least one item."), severity="warning")
             return
         self.dismiss(selected)
 
@@ -155,11 +159,14 @@ class TrashModal(ModalScreen[bool]):
 
     def compose(self):
         with Vertical(id="tr-box"):
-            yield Label("回收站", classes="heading")
-            yield Static("选择已删除的会话并按 Enter 立即恢复。", markup=False)
+            yield Label(tr("回收站", "Trash"), classes="heading")
+            yield Static(
+                tr("选择已删除的会话并按 Enter 立即恢复。", "Select a deleted room and press Enter to restore it immediately."),
+                markup=False,
+            )
             yield OptionList(id="tr-list", compact=True)
             yield Static("", id="tr-status", markup=False)
-            yield Static("↑↓ 选择    Enter 恢复会话    Esc 返回", id="tr-hint")
+            yield Static(tr("↑↓ 选择    Enter 恢复会话    Esc 返回", "↑↓ Select    Enter Restore    Esc Back"), id="tr-hint")
 
     def on_mount(self):
         self.query_one("#tr-list", OptionList).focus()
@@ -178,10 +185,13 @@ class TrashModal(ModalScreen[bool]):
             return
         ol = self.query_one("#tr-list", OptionList)
         opts = [
-            Option(Text.assemble((plain(row.get("title") or "未命名"), "bold"), f"  ({row.get('id', '')})"), id=str(row.get("id") or ""))
+            Option(
+                Text.assemble((plain(row.get("title") or tr("未命名", "Untitled")), "bold"), f"  ({row.get('id', '')})"),
+                id=str(row.get("id") or ""),
+            )
             for row in self.rows if row.get("id")
         ]
-        ol.set_options(opts or [Option("回收站为空。", disabled=True)])
+        ol.set_options(opts or [Option(tr("回收站为空。", "Trash is empty."), disabled=True)])
         if opts:
             ol.highlighted = 0
         ol.focus()
@@ -195,10 +205,10 @@ class TrashModal(ModalScreen[bool]):
         try:
             res = await asyncio.to_thread(self.client.call, "/api/trash/restore", {"id": tid})
             if not res.get("ok"):
-                self.query_one("#tr-status", Static).update(plain(res.get("error") or "恢复失败"))
+                self.query_one("#tr-status", Static).update(plain(res.get("error") or tr("恢复失败", "Restore failed")))
                 return
             self.changed = True
-            self.query_one("#tr-status", Static).update(f"已恢复会话：{tid}")
+            self.query_one("#tr-status", Static).update(tr(f"已恢复会话：{tid}", f"Restored room: {tid}"))
             self.reload()
         except CliError as error:
             self.query_one("#tr-status", Static).update(plain(error))
@@ -239,7 +249,10 @@ class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
                 items.append({"id": str(item["id"]), "label": str(item.get("label") or item["id"]), "modes": modes})
                 lines.append(f"{item['id']}  ·  {item.get('label') or item['id']}  ·  {' / '.join(modes)}")
         self.detected = items
-        self._text = "\n".join(lines) if lines else "没有发现可直连的本机 CLI 或 ACP 程序。"
+        self._text = "\n".join(lines) if lines else tr(
+            "没有发现可直连的本机 CLI 或 ACP 程序。",
+            "No directly connectable local CLI or ACP tools found.",
+        )
 
     @property
     def text(self) -> str:
@@ -247,11 +260,17 @@ class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
 
     def compose(self):
         with Vertical(id="scn-box"):
-            yield Label("本机接入 · CLI / ACP Harness", classes="heading")
-            yield Static("按 ↑↓ 选择检测到的本机程序，按 Enter 立即接入并检查。", markup=False)
+            yield Label(tr("本机接入 · CLI / ACP Harness", "Local Connect · CLI / ACP Harness"), classes="heading")
+            yield Static(
+                tr(
+                    "按 ↑↓ 选择检测到的本机程序，按 Enter 立即接入并检查。",
+                    "Use ↑↓ to select a detected local tool and press Enter to connect and check.",
+                ),
+                markup=False,
+            )
             yield OptionList(id="scn-list", compact=True)
             yield Static("", id="scn-status", markup=False)
-            yield Static("↑↓ 选择    Enter 接入    r 重新扫描    Esc 返回", id="scn-hint")
+            yield Static(tr("↑↓ 选择    Enter 接入    r 重新扫描    Esc 返回", "↑↓ Select    Enter Connect    r Rescan    Esc Back"), id="scn-hint")
 
     def on_mount(self):
         self._render_list()
@@ -265,7 +284,7 @@ class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
             )
             for row in self.detected
         ]
-        ol.set_options(opts or [Option("没有发现可直连的本机 CLI 或 ACP 程序。", disabled=True)])
+        ol.set_options(opts or [Option(tr("没有发现可直连的本机 CLI 或 ACP 程序。", "No directly connectable local CLI or ACP tools found."), disabled=True)])
         if opts:
             ol.highlighted = 0
         ol.focus()
@@ -286,8 +305,11 @@ class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
                 self.query_one("#scn-list", OptionList).focus()
         self.app.push_screen(
             ChoicePickerModal(
-                f"选择接入方式 · {row['label']}",
-                [("cli", "原生命令行 (cli)", "直接驱动命令行客户端"), ("acp", "ACP 协议 (acp)", "通过 Agent Client Protocol 接入")],
+                tr(f"选择接入方式 · {row['label']}", f"Choose Connection Mode · {row['label']}"),
+                [
+                    ("cli", tr("原生命令行 (cli)", "Native CLI (cli)"), tr("直接驱动命令行客户端", "Run the native command-line client directly")),
+                    ("acp", tr("ACP 协议 (acp)", "ACP Protocol (acp)"), tr("通过 Agent Client Protocol 接入", "Connect via Agent Client Protocol")),
+                ],
             ),
             _picked_via,
         )
@@ -296,13 +318,18 @@ class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
     async def action_rescan(self):
         if not self.rescan_cb:
             return
-        self.query_one("#scn-status", Static).update("正在重新扫描本机 Harness…")
+        self.query_one("#scn-status", Static).update(tr("正在重新扫描本机 Harness…", "Rescanning local harnesses…"))
         try:
             res = await self.rescan_cb()
             self._set_detected(list((res or {}).get("detected") or []))
             if self.is_mounted:
                 self._render_list()
-                self.query_one("#scn-status", Static).update(f"扫描完成，发现 {len(self.detected)} 个可接入程序。")
+                self.query_one("#scn-status", Static).update(
+                    tr(
+                        f"扫描完成，发现 {len(self.detected)} 个可接入程序。",
+                        f"Scan complete. Found {len(self.detected)} connectable tool(s).",
+                    )
+                )
         except CliError as error:
             if self.is_mounted:
                 self.query_one("#scn-status", Static).update(plain(error))
@@ -332,25 +359,35 @@ class AgentsModal(ModalScreen[dict[str, str] | None]):
     @property
     def text(self) -> str:
         return "\n".join(
-            f"{a.get('id')}  ·  {a.get('label')}  ·  {'启用' if a.get('enabled') else '未启用'}"
+            f"{a.get('id')}  ·  {a.get('label')}  ·  {tr('启用', 'Enabled') if a.get('enabled') else tr('未启用', 'Disabled')}"
             for a in self.agents
-        ) or "没有已配置的联系人。"
+        ) or tr("没有已配置的联系人。", "No configured contacts.")
 
     def compose(self):
         with Vertical(id="ag-box"):
-            yield Label("联系人列表", classes="heading")
-            yield Static("按 ↑↓ 选择联系人，按 Enter 邀请进会话或管理外部接入。", markup=False)
+            yield Label(tr("联系人列表", "Contacts"), classes="heading")
+            yield Static(
+                tr(
+                    "按 ↑↓ 选择联系人，按 Enter 邀请进会话或管理外部接入。",
+                    "Use ↑↓ to select a contact and press Enter to invite or manage external connection.",
+                ),
+                markup=False,
+            )
             opts: list[Option] = []
             for a in self.agents:
                 aid = str(a.get("id") or "")
                 label = plain(a.get("label") or aid)
-                st = "已在当前会话" if aid in self.participants else ("启用" if a.get("enabled") else "未启用")
-                kind = "人类" if a.get("kind") == "user" else "Agent"
+                st = (
+                    tr("已在当前会话", "In this room")
+                    if aid in self.participants
+                    else (tr("启用", "Enabled") if a.get("enabled") else tr("未启用", "Disabled"))
+                )
+                kind = tr("人类", "Human") if a.get("kind") == "user" else "Agent"
                 opts.append(Option(Text.assemble((label, "bold"), f"  ({aid})  ·  {kind}  ·  {st}"), id=f"agent:{aid}"))
-            opts.append(Option(Text("+ 添加新联系人 (/contact-add)", style="bold cyan"), id="act:add"))
-            opts.append(Option(Text("⚙ 打开外部 Agent 接入向导 (/contacts)", style="bold cyan"), id="act:wizard"))
+            opts.append(Option(Text(tr("+ 添加新联系人 (/contact-add)", "+ Add new contact (/contact-add)"), style="bold cyan"), id="act:add"))
+            opts.append(Option(Text(tr("⚙ 打开外部 Agent 接入向导 (/contacts)", "⚙ Open external Agent setup wizard (/contacts)"), style="bold cyan"), id="act:wizard"))
             yield OptionList(*opts, id="ag-list", compact=True)
-            yield Static("↑↓ 选择    Enter 操作    Esc 返回", id="ag-hint")
+            yield Static(tr("↑↓ 选择    Enter 操作    Esc 返回", "↑↓ Select    Enter Actions    Esc Back"), id="ag-hint")
 
     def on_mount(self):
         ol = self.query_one("#ag-list", OptionList)
@@ -374,8 +411,16 @@ class AgentsModal(ModalScreen[dict[str, str] | None]):
             return
         actions: list[tuple[str, str, str]] = []
         if self.in_room and row.get("enabled") and aid not in self.participants:
-            actions.append(("invite", "邀请加入当前会话", f"将 {row.get('label') or aid} 拉入当前房间"))
-        actions.append(("wizard", "管理外部接入 / 探针测试", "打开外部 Agent 5 阶段接入向导"))
+            actions.append((
+                "invite",
+                tr("邀请加入当前会话", "Invite to current room"),
+                tr(f"将 {row.get('label') or aid} 拉入当前房间", f"Add {row.get('label') or aid} to this room"),
+            ))
+        actions.append((
+            "wizard",
+            tr("管理外部接入 / 探针测试", "Manage external connection / probe"),
+            tr("打开外部 Agent 5 阶段接入向导", "Open the 5-step external Agent setup wizard"),
+        ))
         if len(actions) == 1:
             self.dismiss({"action": actions[0][0], "id": aid})
             return
@@ -385,7 +430,10 @@ class AgentsModal(ModalScreen[dict[str, str] | None]):
             else:
                 self.query_one("#ag-list", OptionList).focus()
         self.app.push_screen(
-            ChoicePickerModal(f"操作联系人 · {row.get('label') or aid}", actions),
+            ChoicePickerModal(
+                tr(f"操作联系人 · {row.get('label') or aid}", f"Contact Actions · {row.get('label') or aid}"),
+                actions,
+            ),
             _picked_agent_act,
         )
 
@@ -419,12 +467,19 @@ class BoardTodoModal(ModalScreen):
         self.mode = mode  # "done" | "undone" | "del"
 
     def compose(self):
-        title = {"done": "看板待办 · 标记完成", "undone": "看板待办 · 取消完成", "del": "看板条目 · 删除"}[self.mode]
+        title = {
+            "done": tr("看板待办 · 标记完成", "Board To-Do · Mark Done"),
+            "undone": tr("看板待办 · 取消完成", "Board To-Do · Mark Undone"),
+            "del": tr("看板条目 · 删除", "Board Items · Delete"),
+        }[self.mode]
         with Vertical(id="bt-box"):
             yield Label(title, classes="heading")
             yield OptionList(id="bt-list", compact=True)
             yield Static("", id="bt-status", markup=False)
-            yield Static("↑↓ 选择    Enter/空格 执行    d 删除    a 新增待办    Esc 返回", id="bt-hint")
+            yield Static(
+                tr("↑↓ 选择    Enter/空格 执行    d 删除    a 新增待办    Esc 返回", "↑↓ Select    Enter/Space Apply    d Delete    a Add To-Do    Esc Back"),
+                id="bt-hint",
+            )
 
     def on_mount(self):
         self._render_list()
@@ -449,9 +504,9 @@ class BoardTodoModal(ModalScreen):
             if r.get("kind") == "todo":
                 mark = "[x] " if r.get("done") else "[ ] "
             else:
-                mark = "公告 "
+                mark = tr("公告 ", "Note ")
             opts.append(Option(Text.assemble((mark, "bold"), f"#{rid}  {plain(r.get('text') or '')}"), id=str(rid)))
-        ol.set_options(opts or [Option("当前没有可操作的看板条目（按 a 可新增待办）。", disabled=True)])
+        ol.set_options(opts or [Option(tr("当前没有可操作的看板条目（按 a 可新增待办）。", "No board items available (press a to add a to-do)."), disabled=True)])
         if opts:
             idx = next((i for i, o in enumerate(opts) if o.id == str(preserve_id)), 0)
             ol.highlighted = idx
@@ -476,7 +531,9 @@ class BoardTodoModal(ModalScreen):
         if not row:
             return
         if row.get("kind") != "todo":
-            self.query_one("#bt-status", Static).update("公告条目不能标记完成，按 d 可删除。")
+            self.query_one("#bt-status", Static).update(
+                tr("公告条目不能标记完成，按 d 可删除。", "Notes cannot be marked done; press d to delete.")
+            )
             return
         op = "undone" if row.get("done") else "done"
         self._apply_board_op(op, int(row["id"]))
@@ -493,7 +550,7 @@ class BoardTodoModal(ModalScreen):
                 self._add_todo_item(text)
             else:
                 self.query_one("#bt-list", OptionList).focus()
-        self.app.push_screen(TextPromptModal("新增看板待办", placeholder="输入待办内容"), submitted)
+        self.app.push_screen(TextPromptModal(tr("新增看板待办", "Add Board To-Do"), placeholder=tr("输入待办内容", "Enter to-do item")), submitted)
 
     @work(group="bt-op")
     async def _apply_board_op(self, op: str, rid: int):
@@ -502,7 +559,7 @@ class BoardTodoModal(ModalScreen):
             state = await asyncio.to_thread(self.client.call, room_path(self.room_id, "state"))
             self.board = [dict(r) for r in (state.get("board") or [])]
             if self.is_mounted:
-                self.query_one("#bt-status", Static).update(f"已更新条目 #{rid}。")
+                self.query_one("#bt-status", Static).update(tr(f"已更新条目 #{rid}。", f"Updated item #{rid}."))
                 self._render_list(preserve_id=rid)
         except CliError as error:
             if self.is_mounted:
@@ -515,7 +572,7 @@ class BoardTodoModal(ModalScreen):
             state = await asyncio.to_thread(self.client.call, room_path(self.room_id, "state"))
             self.board = [dict(r) for r in (state.get("board") or [])]
             if self.is_mounted:
-                self.query_one("#bt-status", Static).update("已添加待办。")
+                self.query_one("#bt-status", Static).update(tr("已添加待办。", "To-do added."))
                 self._render_list()
         except CliError as error:
             if self.is_mounted:
@@ -539,6 +596,25 @@ _HUMAN_PERM_DEFS: list[tuple[str, str, str]] = [
     ("post", "公开发言 (post)", "在会话中发消息"),
     ("trigger", "点名调用开放 AI", "允许 @ 获准开放的 Agent"),
 ]
+
+
+def _perm_defs() -> list[tuple[str, str, str]]:
+    return [
+        ("read", tr("阅读消息 (read)", "Read messages (read)"), tr("查看本会话消息与上下文", "View messages and context in this room")),
+        ("post", tr("公开发言 (post)", "Post replies (post)"), tr("在会话中发送回复", "Send replies in this room")),
+        ("trigger", tr("转派/唤起其他 AI", "Relay / trigger AIs"), tr("回复中 @ 其他成员时继续触发接力", "Trigger other members when mentioning @them")),
+        ("board", tr("修改看板 (board)", "Edit board (board)"), tr("新增或更新看板待办与公告", "Add or update board to-dos and notes")),
+        ("files", tr("分享本机附件 (files)", "Share files (files)"), tr("把工作区文件作为附件发到会话", "Attach workspace files to messages")),
+        ("work", tr("允许干活 (work)", "Allow work (work)"), tr("干活模式下改文件/跑命令（按 p 可切预设）", "Edit files/run commands in work mode (press p for presets)")),
+    ]
+
+
+def _human_perm_defs() -> list[tuple[str, str, str]]:
+    return [
+        ("read", tr("阅读消息 (read)", "Read messages (read)"), tr("查看获准范围的会话消息", "View permitted room messages")),
+        ("post", tr("公开发言 (post)", "Post messages (post)"), tr("在会话中发消息", "Send messages in this room")),
+        ("trigger", tr("点名调用开放 AI", "Mention allowed AIs"), tr("允许 @ 获准开放的 Agent", "Allow @mentioning permitted agents")),
+    ]
 
 
 class PermissionsModal(ModalScreen):
@@ -598,24 +674,30 @@ class PermissionsModal(ModalScreen):
     def _preset_label(self, pid: str, cfg: dict[str, Any]) -> str:
         if self._is_human(pid):
             if not cfg.get("post", True):
-                return "仅旁观"
-            return "可提问指定 AI" if cfg.get("trigger") else "参与讨论"
+                return tr("仅旁观", "Observer")
+            return tr("可提问指定 AI", "Can mention AIs") if cfg.get("trigger") else tr("参与讨论", "Discuss")
         if not cfg.get("work"):
-            return "仅讨论"
+            return tr("仅讨论", "Discuss only")
         if cfg.get("ws_write") is True and cfg.get("ws_exec") is False:
-            return "只改代码（禁命令）"
-        return "完整干活"
+            return tr("只改代码（禁命令）", "Code only (no shell)")
+        return tr("完整干活", "Full work")
 
     def compose(self):
         with Vertical(id="pm-box"):
-            yield Label("会话成员与权限（预设 + 细项）", classes="heading")
+            yield Label(tr("会话成员与权限（预设 + 细项）", "Room Members & Permissions (Presets + Fine-Grained)"), classes="heading")
             with Horizontal(id="pm-tabs"):
                 for i, pid in enumerate(self.participants):
                     yield Button(f"@{pid}", id=f"pm-tab-{i}", compact=True)
             yield Static("", id="pm-preset", markup=False)
             yield OptionList(id="pm-list", compact=True)
             yield Static("", id="pm-status", markup=False)
-            yield Static("← → 切成员   p 切角色预设   ↑↓ 选细项   Space/Enter 即时开关   Esc 返回", id="pm-hint")
+            yield Static(
+                tr(
+                    "← → 切成员   p 切角色预设   ↑↓ 选细项   Space/Enter 即时开关   Esc 返回",
+                    "← → Switch Member   p Cycle Preset   ↑↓ Select   Space/Enter Toggle   Esc Back",
+                ),
+                id="pm-hint",
+            )
 
     def on_mount(self):
         self._render_member()
@@ -628,15 +710,21 @@ class PermissionsModal(ModalScreen):
         preset_el = self.query_one("#pm-preset", Static)
         if not self.member:
             preset_el.update("")
-            ol.set_options([Option("当前会话暂无成员。", disabled=True)])
+            ol.set_options([Option(tr("当前会话暂无成员。", "No members in this room."), disabled=True)])
             ol.focus()
             return
         cfg = self.permissions.get(self.member) or {}
         is_human = self._is_human(self.member)
         note = str((self.driver_caps.get(self.member) or {}).get("note") or "")
-        kind_tag = "外部成员" if is_human else "Agent"
-        preset_el.update(f"当前预设：[{self._preset_label(self.member, cfg)}] · {kind_tag}" + (f" · {note}" if note else ""))
-        defs = _HUMAN_PERM_DEFS if is_human else _PERM_DEFS
+        kind_tag = tr("外部成员", "External member") if is_human else "Agent"
+        preset_el.update(
+            tr(
+                f"当前预设：[{self._preset_label(self.member, cfg)}] · {kind_tag}",
+                f"Preset: [{self._preset_label(self.member, cfg)}] · {kind_tag}",
+            )
+            + (f" · {note}" if note else "")
+        )
+        defs = _human_perm_defs() if is_human else _perm_defs()
         opts = []
         for key, label, desc in defs:
             on_flag = bool(cfg.get(key))
@@ -647,7 +735,11 @@ class PermissionsModal(ModalScreen):
         if not is_human and self._can_split_work(self.member):
             split_on = bool(cfg.get("work")) and cfg.get("ws_write") is True and cfg.get("ws_exec") is False
             opts.append(Option(
-                Text.assemble(("✓ " if split_on else "✗ ", "bold yellow" if split_on else "dim"), ("只改代码禁Shell       ", "bold"), "  ·  Claude 专用：可编辑文件但禁用 Bash 命令"),
+                Text.assemble(
+                    ("✓ " if split_on else "✗ ", "bold yellow" if split_on else "dim"),
+                    (tr("只改代码禁Shell       ", "Code only (no shell)  "), "bold"),
+                    tr("  ·  Claude 专用：可编辑文件但禁用 Bash 命令", "  ·  Claude only: edit files without running Bash commands"),
+                ),
                 id="code_only_toggle",
             ))
         ol.set_options(opts)
@@ -722,7 +814,12 @@ class PermissionsModal(ModalScreen):
                 {"participants": list(self.participants), "permissions": self.permissions},
             )
             if self.is_mounted:
-                self.query_one("#pm-status", Static).update(f"已切换 @{member} 预设 → {self._preset_label(member, cfg)}")
+                self.query_one("#pm-status", Static).update(
+                    tr(
+                        f"已切换 @{member} 预设 → {self._preset_label(member, cfg)}",
+                        f"Switched @{member} preset → {self._preset_label(member, cfg)}",
+                    )
+                )
                 self._render_member()
         except CliError as error:
             self.permissions[member] = prev
@@ -747,14 +844,20 @@ class PermissionsModal(ModalScreen):
                 cfg.pop("ws_exec", None)
             else:
                 cfg.update(work=True, ws_write=True, ws_exec=False)
-            status_text = f"已更新 @{member} · 只改代码（禁命令）→ {'开启' if not split_on else '关闭'}"
+            status_text = tr(
+                f"已更新 @{member} · 只改代码（禁命令）→ {'开启' if not split_on else '关闭'}",
+                f"Updated @{member} · Code only (no shell) → {'ON' if not split_on else 'OFF'}",
+            )
         else:
             new_val = not bool(cfg.get(key))
             cfg[key] = new_val
             if key == "work":
                 cfg.pop("ws_write", None)
                 cfg.pop("ws_exec", None)
-            status_text = f"已更新 @{member} · {key} → {'开启' if new_val else '关闭'}"
+            status_text = tr(
+                f"已更新 @{member} · {key} → {'开启' if new_val else '关闭'}",
+                f"Updated @{member} · {key} → {'ON' if new_val else 'OFF'}",
+            )
         try:
             await asyncio.to_thread(
                 self.client.call,
@@ -807,16 +910,27 @@ class ShareApprovalsModal(ModalScreen):
         self.issued: list[dict[str, Any]] = []
         self.received: list[dict[str, Any]] = []
 
+    @staticmethod
+    def _tab_label(tid: str) -> str:
+        return {
+            "approvals": tr("待审批/审核", "Approvals / Review"),
+            "issued": tr("我共享出的", "Shared by Me"),
+            "received": tr("我收到的", "Shared with Me"),
+        }.get(tid, tid)
+
     def compose(self):
         with Vertical(id="sa-box"):
-            yield Label("跨账号 Agent 共享与审批中心", classes="heading")
+            yield Label(tr("跨账号 Agent 共享与审批中心", "Cross-Account Agent Sharing & Approvals"), classes="heading")
             with Horizontal(id="sa-tabs"):
                 for tid in self.TABS:
-                    yield Button(self.TAB_LABELS[tid], id=f"sa-tab-{tid}", compact=True)
-            yield Static("正在加载共享与审批记录…", id="sa-summary", markup=False)
+                    yield Button(self._tab_label(tid), id=f"sa-tab-{tid}", compact=True)
+            yield Static(tr("正在加载共享与审批记录…", "Loading sharing & approval records…"), id="sa-summary", markup=False)
             yield OptionList(id="sa-list", compact=True)
             yield Static("", id="sa-status", markup=False)
-            yield Static("← → 切分页    ↑↓ 选条目    Enter 审批/外发/撤权    Esc 返回", id="sa-hint")
+            yield Static(
+                tr("← → 切分页    ↑↓ 选条目    Enter 审批/外发/撤权    Esc 返回", "← → Switch Tab    ↑↓ Select    Enter Approve/Send/Revoke    Esc Back"),
+                id="sa-hint",
+            )
 
     def on_mount(self):
         self._sync_tabs()
@@ -858,25 +972,42 @@ class ShareApprovalsModal(ModalScreen):
         ol = self.query_one("#sa-list", OptionList)
         opts: list[Option] = []
         if self.tab == "approvals":
-            self.query_one("#sa-summary", Static).update(f"待处理审批/待审核结果：{len(self.approvals)} 条")
+            self.query_one("#sa-summary", Static).update(
+                tr(f"待处理审批/待审核结果：{len(self.approvals)} 条", f"Pending approvals / reviews: {len(self.approvals)}")
+            )
             for t in self.approvals:
-                tag = "[待审核外发]" if t.get("state") == "pending_review" else "[待审批]"
+                tag = tr("[待审核外发]", "[Pending Review]") if t.get("state") == "pending_review" else tr("[待审批]", "[Pending Approval]")
                 who = plain(t.get("caller_label") or t.get("caller_account") or "")
                 prompt = plain(t.get("prompt") or "").replace("\n", " ")[:40]
                 opts.append(Option(Text.assemble((tag + " ", "bold yellow"), (who, "bold"), f" · @{t.get('agent_id')} · {prompt}"), id=f"task:{t.get('id')}"))
-            ol.set_options(opts or [Option("当前没有待处理的跨账号审批或待审核补丁。", disabled=True)])
+            ol.set_options(opts or [Option(tr("当前没有待处理的跨账号审批或待审核补丁。", "No pending cross-account approvals or output reviews."), disabled=True)])
         elif self.tab == "issued":
-            self.query_one("#sa-summary", Static).update(f"我共享出去的 Agent：{len(self.issued)} 项")
+            self.query_one("#sa-summary", Static).update(
+                tr(f"我共享出去的 Agent：{len(self.issued)} 项", f"Agents shared by me: {len(self.issued)}")
+            )
             for s in self.issued:
-                st = "已撤销" if s.get("revoked") else ("已过期" if s.get("expired") else f"有效 · 今日 {s.get('today_used', 0)}/{s.get('daily_limit', 20)}")
+                st = (
+                    tr("已撤销", "Revoked")
+                    if s.get("revoked")
+                    else (
+                        tr("已过期", "Expired")
+                        if s.get("expired")
+                        else tr(
+                            f"有效 · 今日 {s.get('today_used', 0)}/{s.get('daily_limit', 20)}",
+                            f"Active · Today {s.get('today_used', 0)}/{s.get('daily_limit', 20)}",
+                        )
+                    )
+                )
                 opts.append(Option(Text.assemble((f"@{s.get('agent_id')} → {plain(s.get('grantee_label') or s.get('grantee_account'))}", "bold"), f"  ·  {st}"), id=f"share:{s.get('id')}"))
-            ol.set_options(opts or [Option("尚未共享任何本机 Agent（可用 /share-agent 发起）。", disabled=True)])
+            ol.set_options(opts or [Option(tr("尚未共享任何本机 Agent（可用 /share-agent 发起）。", "No local agents shared yet (use /share-agent to share)."), disabled=True)])
         else:
-            self.query_one("#sa-summary", Static).update(f"我收到的共享 Agent：{len(self.received)} 项")
+            self.query_one("#sa-summary", Static).update(
+                tr(f"我收到的共享 Agent：{len(self.received)} 项", f"Shared agents received: {len(self.received)}")
+            )
             for s in self.received:
-                st = "已撤销" if s.get("revoked") else ("已过期" if s.get("expired") else "有效")
+                st = tr("已撤销", "Revoked") if s.get("revoked") else (tr("已过期", "Expired") if s.get("expired") else tr("有效", "Active"))
                 opts.append(Option(Text.assemble((plain(s.get("display_label") or s.get("agent_label") or ""), "bold"), f"  (@{s.get('contact_id', '')})  ·  {st}"), id=f"share:{s.get('id')}"))
-            ol.set_options(opts or [Option("尚未接收好友的共享 Agent。", disabled=True)])
+            ol.set_options(opts or [Option(tr("尚未接收好友的共享 Agent。", "No shared agents received from friends yet."), disabled=True)])
         if opts:
             ol.highlighted = 0
         ol.focus()
@@ -888,9 +1019,16 @@ class ShareApprovalsModal(ModalScreen):
             sid = oid[6:]
             def on_act(act: str | None):
                 if act == "revoke":
-                    self._op("/api/shares/revoke", {"id": sid}, f"已撤销共享 {sid}")
+                    self._op("/api/shares/revoke", {"id": sid}, tr(f"已撤销共享 {sid}", f"Revoked share {sid}"))
             self.app.push_screen(
-                ChoicePickerModal(f"管理共享 · {sid}", [("revoke", "立即撤销共享权限", "立刻停用并中止该共享下的执行任务")]),
+                ChoicePickerModal(
+                    tr(f"管理共享 · {sid}", f"Manage Share · {sid}"),
+                    [(
+                        "revoke",
+                        tr("立即撤销共享权限", "Revoke share access now"),
+                        tr("立刻停用并中止该共享下的执行任务", "Immediately disable and abort tasks under this share"),
+                    )],
+                ),
                 on_act,
             )
             return
@@ -901,35 +1039,69 @@ class ShareApprovalsModal(ModalScreen):
                 return
             if task.get("state") == "pending_review":
                 leaks = (task.get("result") or {}).get("leak_warnings") or []
-                sub = f"⚠ 敏感提示：{len(leaks)} 处" if leaks else "✓ 敏感扫描通过"
+                sub = (
+                    tr(f"⚠ 敏感提示：{len(leaks)} 处", f"⚠ Sensitive warnings: {len(leaks)}")
+                    if leaks
+                    else tr("✓ 敏感扫描通过", "✓ Sensitivity scan passed")
+                )
                 def on_rev(act: str | None):
                     if act == "deliver":
-                        self._op("/api/shares/deliver", {"id": tid, "deliver": True, "include_text": True}, "已放行并发送结果")
+                        self._op(
+                            "/api/shares/deliver",
+                            {"id": tid, "deliver": True, "include_text": True},
+                            tr("已放行并发送结果", "Approved and delivered result"),
+                        )
                     elif act == "discard":
-                        self._op("/api/shares/deliver", {"id": tid, "deliver": False}, "已丢弃结果")
+                        self._op("/api/shares/deliver", {"id": tid, "deliver": False}, tr("已丢弃结果", "Result discarded"))
                 self.app.push_screen(
-                    ChoicePickerModal(f"审核外发 · {tid}", [("deliver", "确认发给对方", sub), ("discard", "丢弃此结果", "不发给对方")], subtitle=sub),
+                    ChoicePickerModal(
+                        tr(f"审核外发 · {tid}", f"Review Outbound Result · {tid}"),
+                        [
+                            ("deliver", tr("确认发给对方", "Confirm & send to caller"), sub),
+                            ("discard", tr("丢弃此结果", "Discard result"), tr("不发给对方", "Do not send to caller")),
+                        ],
+                        subtitle=sub,
+                    ),
                     on_rev,
                 )
             else:
                 def on_app(act: str | None):
                     if act == "approve_plain":
-                        self._op("/api/shares/approve", {"id": tid, "allow": True, "approved_paths": []}, "已批准并在沙箱运行")
+                        self._op(
+                            "/api/shares/approve",
+                            {"id": tid, "allow": True, "approved_paths": []},
+                            tr("已批准并在沙箱运行", "Approved; running in sandbox"),
+                        )
                     elif act == "approve_paths":
                         def got_paths(raw: str | None):
                             if raw is not None:
                                 paths = [p.strip() for p in raw.split(",") if p.strip()]
-                                self._op("/api/shares/approve", {"id": tid, "allow": True, "approved_paths": paths}, "已批准所选资料并在沙箱运行")
-                        self.app.push_screen(TextPromptModal("输入允许读取的文件/目录路径（逗号分隔）"), got_paths)
+                                self._op(
+                                    "/api/shares/approve",
+                                    {"id": tid, "allow": True, "approved_paths": paths},
+                                    tr("已批准所选资料并在沙箱运行", "Approved selected paths; running in sandbox"),
+                                )
+                        self.app.push_screen(
+                            TextPromptModal(tr("输入允许读取的文件/目录路径（逗号分隔）", "Enter allowed file/directory paths (comma-separated)")),
+                            got_paths,
+                        )
                     elif act == "deny":
-                        self._op("/api/shares/approve", {"id": tid, "allow": False}, "已拒绝此次申请")
+                        self._op("/api/shares/approve", {"id": tid, "allow": False}, tr("已拒绝此次申请", "Request denied"))
                 self.app.push_screen(
                     ChoicePickerModal(
-                        f"审批申请 · {tid}",
+                        tr(f"审批申请 · {tid}", f"Approve Request · {tid}"),
                         [
-                            ("approve_paths", "指定资料路径并批准执行", "自动过滤 .env / 密钥 / .git"),
-                            ("approve_plain", "不附带额外资料直接批准", "仅使用对方随附内容在沙箱执行"),
-                            ("deny", "拒绝此次申请", ""),
+                            (
+                                "approve_paths",
+                                tr("指定资料路径并批准执行", "Select allowed paths & approve"),
+                                tr("自动过滤 .env / 密钥 / .git", "Automatically filters .env / secrets / .git"),
+                            ),
+                            (
+                                "approve_plain",
+                                tr("不附带额外资料直接批准", "Approve without extra files"),
+                                tr("仅使用对方随附内容在沙箱执行", "Run in sandbox using only caller-provided content"),
+                            ),
+                            ("deny", tr("拒绝此次申请", "Deny request"), ""),
                         ],
                     ),
                     on_app,
@@ -985,20 +1157,28 @@ class FriendsModal(ModalScreen):
         self.incoming: list[dict[str, Any]] = []
         self.outgoing: list[dict[str, Any]] = []
 
+    @staticmethod
+    def _tab_label(tid: str) -> str:
+        return {
+            "friends": tr("好友列表", "Friends"),
+            "requests": tr("待处理申请", "Pending Requests"),
+            "add": tr("添加好友", "Add Friend"),
+        }.get(tid, tid)
+
     def compose(self):
         with Vertical(id="fr-box"):
-            yield Label("云账号好友与定向邀请", classes="heading")
+            yield Label(tr("云账号好友与定向邀请", "Cloud Account Friends & Directed Invites"), classes="heading")
             with Horizontal(id="fr-tabs"):
                 for tid in self.TABS:
-                    yield Button(self.TAB_LABELS[tid], id=f"fr-tab-{tid}", compact=True)
-            yield Static("正在加载好友数据…", id="fr-summary", markup=False)
+                    yield Button(self._tab_label(tid), id=f"fr-tab-{tid}", compact=True)
+            yield Static(tr("正在加载好友数据…", "Loading friends…"), id="fr-summary", markup=False)
             yield OptionList(id="fr-list", compact=True)
             with Vertical(id="fr-add-pane"):
-                yield Input(placeholder="对方的用户名 (@handle) 或账号 ID", id="fr-target")
-                yield Input(placeholder="附言（可选）", id="fr-msg")
-                yield Button("发送好友申请", id="fr-send-req", variant="primary", compact=True)
+                yield Input(placeholder=tr("对方的用户名 (@handle) 或账号 ID", "Username (@handle) or account ID"), id="fr-target")
+                yield Input(placeholder=tr("附言（可选）", "Message (optional)"), id="fr-msg")
+                yield Button(tr("发送好友申请", "Send Friend Request"), id="fr-send-req", variant="primary", compact=True)
             yield Static("", id="fr-status", markup=False)
-            yield Static("← → 切分页    ↑↓ 选条目    Enter 操作    Esc 返回", id="fr-hint")
+            yield Static(tr("← → 切分页    ↑↓ 选条目    Enter 操作    Esc 返回", "← → Switch Tab    ↑↓ Select    Enter Actions    Esc Back"), id="fr-hint")
 
     def on_mount(self):
         self._sync_tabs()
@@ -1011,7 +1191,9 @@ class FriendsModal(ModalScreen):
         self.query_one("#fr-list").display = not is_add
         self.query_one("#fr-add-pane").display = is_add
         if is_add:
-            self.query_one("#fr-summary", Static).update("输入对方用户名或账号 ID 发送好友申请。")
+            self.query_one("#fr-summary", Static).update(
+                tr("输入对方用户名或账号 ID 发送好友申请。", "Enter a username or account ID to send a friend request.")
+            )
             self.query_one("#fr-target", Input).focus()
         else:
             self._render_list()
@@ -1052,23 +1234,31 @@ class FriendsModal(ModalScreen):
         opts: list[Option] = []
         if self.tab == "friends":
             self.query_one("#fr-summary", Static).update(
-                f"好友 {len(self.friends)} 位 · 待处理申请 {len(self.incoming)} 条 · 已发出 {len(self.outgoing)} 条"
+                tr(
+                    f"好友 {len(self.friends)} 位 · 待处理申请 {len(self.incoming)} 条 · 已发出 {len(self.outgoing)} 条",
+                    f"Friends: {len(self.friends)} · Incoming: {len(self.incoming)} · Sent: {len(self.outgoing)}",
+                )
             )
             for f in self.friends:
                 name = plain(f.get("display_name") or f.get("handle") or f.get("account_id") or "")
                 handle = plain(f.get("handle") or f.get("account_id") or "")
                 opts.append(Option(Text.assemble((name, "bold"), f"  (@{handle})"), id=f"friend:{handle}"))
-            ol.set_options(opts or [Option("暂无好友，按 → 切到「添加好友」发送申请。", disabled=True)])
+            ol.set_options(
+                opts or [Option(tr("暂无好友，按 → 切到「添加好友」发送申请。", "No friends yet. Press → for Add Friend to send a request."), disabled=True)]
+            )
         else:
             self.query_one("#fr-summary", Static).update(
-                f"待处理好友申请 {len(self.incoming)} 条 · 选中后按 Enter 同意或拒绝"
+                tr(
+                    f"待处理好友申请 {len(self.incoming)} 条 · 选中后按 Enter 同意或拒绝",
+                    f"Pending friend requests: {len(self.incoming)} · Press Enter to accept or reject",
+                )
             )
             for req in self.incoming:
                 rid = str(req.get("id") or "")
                 who = plain(req.get("display_name") or req.get("handle") or req.get("from_account") or "")
                 msg = plain(req.get("message") or "")
-                opts.append(Option(Text.assemble((who, "bold"), f"  ·  {msg or '请求添加好友'}"), id=f"req:{rid}"))
-            ol.set_options(opts or [Option("当前没有待处理的好友申请。", disabled=True)])
+                opts.append(Option(Text.assemble((who, "bold"), f"  ·  {msg or tr('请求添加好友', 'Friend request')}"), id=f"req:{rid}"))
+            ol.set_options(opts or [Option(tr("当前没有待处理的好友申请。", "No pending friend requests."), disabled=True)])
         if opts:
             ol.highlighted = 0
         ol.focus()
@@ -1080,9 +1270,13 @@ class FriendsModal(ModalScreen):
             target = oid[7:]
             actions: list[tuple[str, str, str]] = []
             if self.room_id:
-                actions.append(("invite", "定向邀请加入当前会话", f"创建账号绑定邀请（会话 {self.room_id}）"))
-            actions.append(("remove", "移除好友", "解除双方好友关系"))
-            actions.append(("block", "拉黑该用户", "拉黑后无法收到对方申请与邀请"))
+                actions.append((
+                    "invite",
+                    tr("定向邀请加入当前会话", "Send directed invite to current room"),
+                    tr(f"创建账号绑定邀请（会话 {self.room_id}）", f"Create account-bound invite (room {self.room_id})"),
+                ))
+            actions.append(("remove", tr("移除好友", "Remove friend"), tr("解除双方好友关系", "Remove from friends list")))
+            actions.append(("block", tr("拉黑该用户", "Block user"), tr("拉黑后无法收到对方申请与邀请", "Block future requests and invites from this user")))
 
             def on_act(act: str | None):
                 if act:
@@ -1090,7 +1284,7 @@ class FriendsModal(ModalScreen):
                 else:
                     self.query_one("#fr-list", OptionList).focus()
 
-            self.app.push_screen(ChoicePickerModal(f"好友操作 · @{target}", actions), on_act)
+            self.app.push_screen(ChoicePickerModal(tr(f"好友操作 · @{target}", f"Friend Actions · @{target}"), actions), on_act)
         elif oid.startswith("req:"):
             rid = oid[4:]
             def _on_req_act(act: str | None) -> None:
@@ -1100,8 +1294,11 @@ class FriendsModal(ModalScreen):
                     self.query_one("#fr-list", OptionList).focus()
             self.app.push_screen(
                 ChoicePickerModal(
-                    "处理好友申请",
-                    [("accept", "同意申请", "成为好友并允许定向邀请"), ("reject", "拒绝申请", "拒绝此条申请")],
+                    tr("处理好友申请", "Handle Friend Request"),
+                    [
+                        ("accept", tr("同意申请", "Accept"), tr("成为好友并允许定向邀请", "Add as friend and allow directed invites")),
+                        ("reject", tr("拒绝申请", "Reject"), tr("拒绝此条申请", "Decline this request")),
+                    ],
                 ),
                 _on_req_act,
             )
@@ -1114,13 +1311,15 @@ class FriendsModal(ModalScreen):
         target = self.query_one("#fr-target", Input).value.strip().lstrip("@")
         msg = self.query_one("#fr-msg", Input).value.strip()
         if not target:
-            self.query_one("#fr-status", Static).update("请先输入对方用户名或账号 ID。")
+            self.query_one("#fr-status", Static).update(tr("请先输入对方用户名或账号 ID。", "Please enter a username or account ID."))
             return
         try:
             res = await asyncio.to_thread(self.client.call, "/api/social/friends/request", {"target": target, "message": msg})
             self.query_one("#fr-target", Input).clear()
             self.query_one("#fr-msg", Input).clear()
-            self.query_one("#fr-status", Static).update(f"已发送好友申请（ID: {res.get('request_id', '')}）。")
+            self.query_one("#fr-status", Static).update(
+                tr(f"已发送好友申请（ID: {res.get('request_id', '')}）。", f"Friend request sent (ID: {res.get('request_id', '')}).")
+            )
             self.reload()
         except CliError as error:
             self.query_one("#fr-status", Static).update(plain(error))
@@ -1129,7 +1328,9 @@ class FriendsModal(ModalScreen):
     async def _req_action(self, act: str, rid: str):
         try:
             await asyncio.to_thread(self.client.call, f"/api/social/friends/{act}", {"request_id": rid})
-            self.query_one("#fr-status", Static).update("已同意好友申请。" if act == "accept" else "已拒绝好友申请。")
+            self.query_one("#fr-status", Static).update(
+                tr("已同意好友申请。", "Friend request accepted.") if act == "accept" else tr("已拒绝好友申请。", "Friend request rejected.")
+            )
             self.reload()
         except CliError as error:
             self.query_one("#fr-status", Static).update(plain(error))
@@ -1140,15 +1341,18 @@ class FriendsModal(ModalScreen):
             if act == "invite":
                 res = await asyncio.to_thread(self.client.call, "/api/social/invites/create", {"room": self.room_id, "target": target})
                 self.query_one("#fr-status", Static).update(
-                    f"已创建定向邀请 · 邀请码：{res.get('code', '')} · 受邀账号：{res.get('to_account', target)}"
+                    tr(
+                        f"已创建定向邀请 · 邀请码：{res.get('code', '')} · 受邀账号：{res.get('to_account', target)}",
+                        f"Directed invite created · Code: {res.get('code', '')} · Account: {res.get('to_account', target)}",
+                    )
                 )
             elif act == "remove":
                 await asyncio.to_thread(self.client.call, "/api/social/friends/remove", {"target": target})
-                self.query_one("#fr-status", Static).update(f"已移除好友 @{target}。")
+                self.query_one("#fr-status", Static).update(tr(f"已移除好友 @{target}。", f"Removed friend @{target}."))
                 self.reload()
             elif act == "block":
                 await asyncio.to_thread(self.client.call, "/api/social/blocks/add", {"target": target})
-                self.query_one("#fr-status", Static).update(f"已拉黑 @{target}。")
+                self.query_one("#fr-status", Static).update(tr(f"已拉黑 @{target}。", f"Blocked @{target}."))
                 self.reload()
         except CliError as error:
             self.query_one("#fr-status", Static).update(plain(error))
@@ -1179,18 +1383,28 @@ class RoutingModal(ModalScreen[dict[str, Any] | None]):
         cur_mode = str(self.current.get("mode") or "free")
         lead = str(self.current.get("lead") or "")
         backups = list(self.current.get("backups") or [])
-        summary = f"当前模式：{cur_mode}" + (f" · 主答 @{lead}" if lead else "") + (f" · 替补 {', '.join(backups)}" if backups else "")
+        summary = (
+            tr(f"当前模式：{cur_mode}", f"Current mode: {cur_mode}")
+            + (tr(f" · 主答 @{lead}", f" · Lead @{lead}") if lead else "")
+            + (tr(f" · 替补 {', '.join(backups)}", f" · Backups {', '.join(backups)}") if backups else "")
+        )
         with Vertical(id="rt-box"):
-            yield Label("回复模式与本机替补 (/routing)", classes="heading")
+            yield Label(tr("回复模式与本机替补 (/routing)", "Reply Routing & Local Backups (/routing)"), classes="heading")
             yield Static(plain(summary), markup=False)
             yield OptionList(
-                Option(Text.assemble(("● " if cur_mode == "free" else "○ ") + "自由讨论 (free)", "bold"), id="free"),
-                Option(Text.assemble(("● " if cur_mode == "named" else "○ ") + "点名才答 (named)", "bold"), id="named"),
-                Option(Text.assemble(("● " if cur_mode == "lead" else "○ ") + "主答领衔 + 替补 (lead)", "bold"), id="lead"),
+                Option(Text.assemble(("● " if cur_mode == "free" else "○ ") + tr("自由讨论 (free)", "Free discussion (free)"), "bold"), id="free"),
+                Option(Text.assemble(("● " if cur_mode == "named" else "○ ") + tr("点名才答 (named)", "Mention-only (named)"), "bold"), id="named"),
+                Option(Text.assemble(("● " if cur_mode == "lead" else "○ ") + tr("主答领衔 + 替补 (lead)", "Lead + backups (lead)"), "bold"), id="lead"),
                 id="rt-list",
                 compact=True,
             )
-            yield Static("↑↓ 选择模式    Enter 确认（选 lead 将继续选主答与替补）    Esc 取消", id="rt-hint")
+            yield Static(
+                tr(
+                    "↑↓ 选择模式    Enter 确认（选 lead 将继续选主答与替补）    Esc 取消",
+                    "↑↓ Select mode    Enter Confirm (lead prompts for lead & backups)    Esc Cancel",
+                ),
+                id="rt-hint",
+            )
 
     def on_mount(self):
         ol = self.query_one("#rt-list", OptionList)
@@ -1205,7 +1419,7 @@ class RoutingModal(ModalScreen[dict[str, Any] | None]):
             return
         if mode == "lead":
             if not self.participants:
-                self.notify("当前会话暂无可选主答成员。", severity="warning")
+                self.notify(tr("当前会话暂无可选主答成员。", "No members available to set as lead."), severity="warning")
                 return
             member_opts = [(pid, f"@{pid}", self.labels.get(pid, "")) for pid in self.participants]
 
@@ -1225,16 +1439,16 @@ class RoutingModal(ModalScreen[dict[str, Any] | None]):
                         self.query_one("#rt-list", OptionList).focus()
                 self.app.push_screen(
                     MultiSelectPickerModal(
-                        f"选择本机讨论替补（主答：@{lead}）",
+                        tr(f"选择本机讨论替补（主答：@{lead}）", f"Select Local Discussion Backups (Lead: @{lead})"),
                         [(p, f"@{p}  {self.labels.get(p, '')}".strip(), p in cur_backups) for p in others],
-                        subtitle="可选 0 位或多位替补，按空格勾选、Enter 保存。",
+                        subtitle=tr("可选 0 位或多位替补，按空格勾选、Enter 保存。", "Choose 0 or more backups. Space to toggle, Enter to save."),
                         allow_empty=True,
                     ),
                     _on_bks,
                 )
 
             self.app.push_screen(
-                ChoicePickerModal("选择主答成员", member_opts, initial_id=str(self.current.get("lead") or "")),
+                ChoicePickerModal(tr("选择主答成员", "Select Lead Member"), member_opts, initial_id=str(self.current.get("lead") or "")),
                 on_lead,
             )
 
@@ -1269,11 +1483,11 @@ class SemanticModal(ModalScreen):
 
     def compose(self):
         with Vertical(id="sm-box"):
-            yield Label("本地话题选人建议 (/semantic)", classes="heading")
-            yield Static("正在读取话题选人配置…", id="sm-summary", markup=False)
+            yield Label(tr("本地话题选人建议 (/semantic)", "Local Topic Routing Suggestions (/semantic)"), classes="heading")
+            yield Static(tr("正在读取话题选人配置…", "Loading topic routing settings…"), id="sm-summary", markup=False)
             yield OptionList(id="sm-list", compact=True)
             yield Static("", id="sm-status", markup=False)
-            yield Static("↑↓ 选择模式或话题    Enter 切换/指派成员    Esc 返回", id="sm-hint")
+            yield Static(tr("↑↓ 选择模式或话题    Enter 切换/指派成员    Esc 返回", "↑↓ Select mode or topic    Enter Toggle / Assign    Esc Back"), id="sm-hint")
 
     def on_mount(self):
         self.query_one("#sm-list", OptionList).focus()
@@ -1295,19 +1509,24 @@ class SemanticModal(ModalScreen):
             self._render_view(preserve_id=preserve_id)
 
     def _render_view(self, preserve_id: str = ""):
-        mode_zh = {"off": "关闭", "shadow": "仅对比", "suggest": "发送前建议"}.get(self.mode, self.mode)
+        mode_label = {"off": tr("关闭", "Off"), "shadow": tr("仅对比", "Shadow"), "suggest": tr("发送前建议", "Suggest before send")}.get(self.mode, self.mode)
         self.query_one("#sm-summary", Static).update(
-            f"当前模式：{mode_zh}（仅自由讨论 · 不自动改派）\n"
-            f"本轮已对比 {self.stats.get('evaluated', 0)} 条，建议 {self.stats.get('suggested', 0)} 条，与手选一致 {self.stats.get('agreed', 0)}/{self.stats.get('manual', 0)}"
+            tr(
+                f"当前模式：{mode_label}（仅自由讨论 · 不自动改派）\n"
+                f"本轮已对比 {self.stats.get('evaluated', 0)} 条，建议 {self.stats.get('suggested', 0)} 条，与手选一致 {self.stats.get('agreed', 0)}/{self.stats.get('manual', 0)}",
+                f"Mode: {mode_label} (free discussion only · never auto-reroutes)\n"
+                f"Evaluated: {self.stats.get('evaluated', 0)}, Suggested: {self.stats.get('suggested', 0)}, Matched manual: {self.stats.get('agreed', 0)}/{self.stats.get('manual', 0)}",
+            )
         )
         opts: list[Option] = [
-            Option(Text.assemble(("● " if self.mode == "off" else "○ ") + "模式：关闭并清空分工 (off)", "bold"), id="mode:off"),
-            Option(Text.assemble(("● " if self.mode == "shadow" else "○ ") + "模式：仅对比已发消息 (shadow)", "bold"), id="mode:shadow"),
-            Option(Text.assemble(("● " if self.mode == "suggest" else "○ ") + "模式：发送前给出建议 (suggest)", "bold"), id="mode:suggest"),
+            Option(Text.assemble(("● " if self.mode == "off" else "○ ") + tr("模式：关闭并清空分工 (off)", "Mode: Off & clear owners (off)"), "bold"), id="mode:off"),
+            Option(Text.assemble(("● " if self.mode == "shadow" else "○ ") + tr("模式：仅对比已发消息 (shadow)", "Mode: Shadow compare only (shadow)"), "bold"), id="mode:shadow"),
+            Option(Text.assemble(("● " if self.mode == "suggest" else "○ ") + tr("模式：发送前给出建议 (suggest)", "Mode: Suggest before send (suggest)"), "bold"), id="mode:suggest"),
         ]
         for tk, tlabel in self.topics.items():
-            owner = self.owners.get(tk) or "未指定"
-            opts.append(Option(Text.assemble((f"话题 {tk} ({tlabel})", "bold"), f"  →  @{owner}" if owner != "未指定" else "  →  未指定"), id=f"topic:{tk}"))
+            owner = self.owners.get(tk) or ""
+            owner_txt = f"  →  @{owner}" if owner else tr("  →  未指定", "  →  Unassigned")
+            opts.append(Option(Text.assemble((tr(f"话题 {tk} ({tlabel})", f"Topic {tk} ({tlabel})"), "bold"), owner_txt), id=f"topic:{tk}"))
         ol = self.query_one("#sm-list", OptionList)
         ol.set_options(opts)
         idx = next((i for i, o in enumerate(opts) if o.id == preserve_id), 0)
@@ -1322,12 +1541,14 @@ class SemanticModal(ModalScreen):
         elif oid in ("mode:shadow", "mode:suggest"):
             target_mode = oid.split(":", 1)[1]
             if not self.owners:
-                self.query_one("#sm-status", Static).update("请先为至少一个话题指定负责成员，再开启此模式。")
+                self.query_one("#sm-status", Static).update(
+                    tr("请先为至少一个话题指定负责成员，再开启此模式。", "Assign at least one topic owner before enabling this mode.")
+                )
                 return
             self._save({"mode": target_mode, "owners": dict(self.owners)}, oid)
         elif oid.startswith("topic:"):
             tk = oid[6:]
-            choices = [("", "不指定（清除）", "移除此话题负责人")] + [
+            choices = [("", tr("不指定（清除）", "Unassigned (clear)"), tr("移除此话题负责人", "Remove owner for this topic"))] + [
                 (pid, f"@{pid}", self.labels.get(pid, "")) for pid in self.participants
             ]
 
@@ -1346,7 +1567,11 @@ class SemanticModal(ModalScreen):
                 self._save(payload, oid)
 
             self.app.push_screen(
-                ChoicePickerModal(f"指派话题「{self.topics.get(tk, tk)}」负责人", choices, initial_id=self.owners.get(tk, "")),
+                ChoicePickerModal(
+                    tr(f"指派话题「{self.topics.get(tk, tk)}」负责人", f"Assign Owner for Topic '{self.topics.get(tk, tk)}'"),
+                    choices,
+                    initial_id=self.owners.get(tk, ""),
+                ),
                 picked_owner,
             )
 
@@ -1359,7 +1584,7 @@ class SemanticModal(ModalScreen):
             self.owners = dict(res.get("owners") or {})
             self.stats = dict(res.get("stats") or self.stats)
             if self.is_mounted:
-                self.query_one("#sm-status", Static).update("已保存话题选人设置。")
+                self.query_one("#sm-status", Static).update(tr("已保存话题选人设置。", "Topic routing settings saved."))
                 self._render_view(preserve_id=preserve_id)
         except CliError as error:
             if self.is_mounted:
@@ -1390,11 +1615,11 @@ class BranchModal(ModalScreen):
 
     def compose(self):
         with Vertical(id="br-box"):
-            yield Label("任务分支管理 (/branch)", classes="heading")
+            yield Label(tr("任务分支管理 (/branch)", "Task Branch Manager (/branch)"), classes="heading")
             yield Static("", id="br-summary", markup=False)
             yield OptionList(id="br-list", compact=True)
             yield Static("", id="br-status", markup=False)
-            yield Static("↑↓ 选择分支或操作    Enter 切换/执行    Esc 返回", id="br-hint")
+            yield Static(tr("↑↓ 选择分支或操作    Enter 切换/执行    Esc 返回", "↑↓ Select branch or action    Enter Switch / Run    Esc Back"), id="br-hint")
 
     def on_mount(self):
         self.query_one("#br-list", OptionList).focus()
@@ -1420,17 +1645,19 @@ class BranchModal(ModalScreen):
     def _render_view(self):
         active = str(self.branch_state.get("active") or "")
         items = list(self.branch_state.get("items") or [])
-        self.query_one("#br-summary", Static).update(f"当前所在分支：{active or '主线 (main)'}")
+        self.query_one("#br-summary", Static).update(
+            tr(f"当前所在分支：{active or '主线 (main)'}", f"Active branch: {active or 'main'}")
+        )
         opts: list[Option] = [
-            Option(Text.assemble(("● " if not active else "○ ") + "主线 (main)", "bold" if not active else ""), id="switch:"),
+            Option(Text.assemble(("● " if not active else "○ ") + tr("主线 (main)", "Main (main)"), "bold" if not active else ""), id="switch:"),
         ]
         for b in items:
             bid = str(b.get("id") or "")
             name = plain(b.get("name") or bid)
             opts.append(Option(Text.assemble(("● " if bid == active else "○ ") + name, "bold" if bid == active else "", f"  ({bid})"), id=f"switch:{bid}"))
-        opts.append(Option(Text("+ 新建任务分支", style="bold cyan"), id="act:create"))
+        opts.append(Option(Text(tr("+ 新建任务分支", "+ New task branch"), style="bold cyan"), id="act:create"))
         if active:
-            opts.append(Option(Text("⤴ 合并当前分支到主线", style="bold green"), id="act:merge"))
+            opts.append(Option(Text(tr("⤴ 合并当前分支到主线", "⤴ Merge current branch to main"), style="bold green"), id="act:merge"))
         ol = self.query_one("#br-list", OptionList)
         ol.set_options(opts)
         ol.highlighted = 0
@@ -1449,7 +1676,10 @@ class BranchModal(ModalScreen):
                 else:
                     self.query_one("#br-list", OptionList).focus()
             self.app.push_screen(
-                TextPromptModal("新建任务分支", placeholder="输入分支名称，例如：修复登录兼容"),
+                TextPromptModal(
+                    tr("新建任务分支", "New Task Branch"),
+                    placeholder=tr("输入分支名称，例如：修复登录兼容", "Enter branch name, e.g. fix-login-compat"),
+                ),
                 _on_create,
             )
         elif oid == "act:merge":
@@ -1459,7 +1689,10 @@ class BranchModal(ModalScreen):
                 else:
                     self.query_one("#br-list", OptionList).focus()
             self.app.push_screen(
-                TextPromptModal("合并当前分支到主线", placeholder="输入公开结论摘要"),
+                TextPromptModal(
+                    tr("合并当前分支到主线", "Merge Current Branch to Main"),
+                    placeholder=tr("输入公开结论摘要", "Enter summary conclusion to publish"),
+                ),
                 _on_merge,
             )
 
@@ -1475,7 +1708,12 @@ class BranchModal(ModalScreen):
             if isinstance(res, dict):
                 self.branch_state = res
             if self.is_mounted:
-                self.query_one("#br-status", Static).update(f"已更新分支 · 当前：{self.branch_state.get('active') or '主线'}")
+                self.query_one("#br-status", Static).update(
+                    tr(
+                        f"已更新分支 · 当前：{self.branch_state.get('active') or '主线'}",
+                        f"Branch updated · Active: {self.branch_state.get('active') or 'main'}",
+                    )
+                )
                 self._render_view()
         except CliError as error:
             if self.is_mounted:
@@ -1507,11 +1745,17 @@ class CheckModal(ModalScreen):
 
     def compose(self):
         with Vertical(id="ck-box"):
-            yield Label("增量复核与验证基准 (/check)", classes="heading")
-            yield Static("按 ↑↓ 选择已有基准按 Enter 比对当前条件，或选择底部登记新基准。", markup=False)
+            yield Label(tr("增量复核与验证基准 (/check)", "Verification Baselines (/check)"), classes="heading")
+            yield Static(
+                tr(
+                    "按 ↑↓ 选择已有基准按 Enter 比对当前条件，或选择底部登记新基准。",
+                    "Use ↑↓ to compare an existing baseline on Enter, or select the bottom item to record a new one.",
+                ),
+                markup=False,
+            )
             yield OptionList(id="ck-list", compact=True)
             yield Static("", id="ck-status", markup=False)
-            yield Static("↑↓ 选择    Enter 比对 / 登记    Esc 返回", id="ck-hint")
+            yield Static(tr("↑↓ 选择    Enter 比对 / 登记    Esc 返回", "↑↓ Select    Enter Compare / Record    Esc Back"), id="ck-hint")
 
     def on_mount(self):
         self.query_one("#ck-list", OptionList).focus()
@@ -1533,10 +1777,10 @@ class CheckModal(ModalScreen):
         opts: list[Option] = []
         for x in self.items:
             name = plain(x.get("name") or "")
-            st = "待复核" if x.get("status") == "recheck" else "曾验证通过"
+            st = tr("待复核", "Needs recheck") if x.get("status") == "recheck" else tr("曾验证通过", "Verified")
             files = ", ".join(x.get("files") or [])
             opts.append(Option(Text.assemble((name, "bold"), f"  ·  {st}  ·  {plain(files)}"), id=f"cmp:{name}"))
-        opts.append(Option(Text("+ 登记已通过验证基准", style="bold cyan"), id="act:record"))
+        opts.append(Option(Text(tr("+ 登记已通过验证基准", "+ Record verified baseline"), style="bold cyan"), id="act:record"))
         ol = self.query_one("#ck-list", OptionList)
         ol.set_options(opts)
         ol.highlighted = 0
@@ -1553,7 +1797,11 @@ class CheckModal(ModalScreen):
                 else:
                     self.query_one("#ck-list", OptionList).focus()
             self.app.push_screen(
-                TextPromptModal(f"比对基准「{name}」", subtitle="填写当前运行命令或环境说明", placeholder="例如：pytest tests/test_cli.py"),
+                TextPromptModal(
+                    tr(f"比对基准「{name}」", f"Compare Baseline '{name}'"),
+                    subtitle=tr("填写当前运行命令或环境说明", "Enter current test command or environment"),
+                    placeholder=tr("例如：pytest tests/test_cli.py", "e.g. pytest tests/test_cli.py"),
+                ),
                 _on_cmp,
             )
         elif oid == "act:record":
@@ -1571,9 +1819,28 @@ class CheckModal(ModalScreen):
                             return
                         files = [f.strip() for f in files_raw.split(",") if f.strip()]
                         self._do_record(name, env, files)
-                    self.app.push_screen(TextPromptModal("登记基准 (3/3)：关联文件", subtitle="多个文件用英文逗号分隔", placeholder="bridge/cli.py, tests/test_cli.py"), step_files)
-                self.app.push_screen(TextPromptModal("登记基准 (2/3)：命令与环境", placeholder="例如：Windows Py3.12 unittest"), step_env)
-            self.app.push_screen(TextPromptModal("登记基准 (1/3)：基准名称", placeholder="例如：CLI 回归测试"), step_name)
+                    self.app.push_screen(
+                        TextPromptModal(
+                            tr("登记基准 (3/3)：关联文件", "Record Baseline (3/3): Related Files"),
+                            subtitle=tr("多个文件用英文逗号分隔", "Comma-separated file paths"),
+                            placeholder="bridge/cli.py, tests/test_cli.py",
+                        ),
+                        step_files,
+                    )
+                self.app.push_screen(
+                    TextPromptModal(
+                        tr("登记基准 (2/3)：命令与环境", "Record Baseline (2/3): Command & Environment"),
+                        placeholder=tr("例如：Windows Py3.12 unittest", "e.g. Windows Py3.12 unittest"),
+                    ),
+                    step_env,
+                )
+            self.app.push_screen(
+                TextPromptModal(
+                    tr("登记基准 (1/3)：基准名称", "Record Baseline (1/3): Name"),
+                    placeholder=tr("例如：CLI 回归测试", "e.g. CLI regression suite"),
+                ),
+                step_name,
+            )
 
     @work(group="ck-op")
     async def _do_compare(self, name: str, env: str):
@@ -1584,7 +1851,7 @@ class CheckModal(ModalScreen):
                 {"op": "compare", "name": name, "environment": env, "branch_id": self.branch_id, "confirmed": False, "files": []},
             )
             if self.is_mounted:
-                self.query_one("#ck-status", Static).update(plain(res.get("message") or "比对完成。"))
+                self.query_one("#ck-status", Static).update(plain(res.get("message") or tr("比对完成。", "Comparison complete.")))
                 self.reload()
         except CliError as error:
             if self.is_mounted:
@@ -1599,7 +1866,9 @@ class CheckModal(ModalScreen):
                 {"op": "record", "name": name, "environment": env, "branch_id": self.branch_id, "confirmed": True, "files": files},
             )
             if self.is_mounted:
-                self.query_one("#ck-status", Static).update(plain(res.get("message") or f"已登记基准「{name}」。"))
+                self.query_one("#ck-status", Static).update(
+                    plain(res.get("message") or tr(f"已登记基准「{name}」。", f"Recorded baseline '{name}'."))
+                )
                 self.reload()
         except CliError as error:
             if self.is_mounted:

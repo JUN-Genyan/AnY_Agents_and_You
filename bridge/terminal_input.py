@@ -14,6 +14,8 @@ from textual.message import Message
 from textual.widgets import OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
+from .i18n import tr
+
 
 def plain(value):
     return "".join(c for c in str(value) if c in "\n\t" or (ord(c) >= 32 and not 127 <= ord(c) <= 159))
@@ -50,92 +52,102 @@ def composer_mention(text, members, picked=None):
 
 @dataclass(frozen=True)
 class Command:
-    description: str
-    arguments: str = ""
+    zh_description: str
+    en_description: str = ""
+    zh_arguments: str = ""
+    en_arguments: str = ""
     optional: bool = False
+
+    @property
+    def description(self) -> str:
+        return tr(self.zh_description, self.en_description or self.zh_description)
+
+    @property
+    def arguments(self) -> str:
+        return tr(self.zh_arguments, self.en_arguments or self.zh_arguments)
 
 
 COMMANDS = {
-    "new": Command("新建会话"),
-    "resume": Command("搜索并切换会话"),
-    "model": Command("选择成员的模型和思考强度", "[成员 [模型 [强度]]]", optional=True),
-    "debate": Command("开启论道，设置议题和参辩成员", "[议题]", optional=True),
-    "to": Command("只叫选定成员（无参弹窗选择）", "[成员1,成员2 消息]", optional=True),
-    "silent": Command("仅记录，不唤醒", "消息"),
-    "preview": Command("预览接收者，不发送", "消息"),
-    "semantic": Command("本地话题选人建议与对比", "[status|off|shadow|suggest]", optional=True),
-    "routing": Command("设置回复模式和本机讨论替补", "[free|named|lead 主答]", optional=True),
-    "takeover": Command("确认由本机替补接手失败的讨论", "[失败消息编号 成员]", optional=True),
-    "branch": Command("查看、创建、切换或合并任务分支", "[list|create|switch|merge]", optional=True),
-    "check": Command("查看基准、登记已通过项或比对当前条件", "[list|record|compare]", optional=True),
-    "relay": Command("批准一次接力", "[消息编号 成员]", optional=True),
-    "adopt": Command("采用已公开的补交发言并恢复论道", "[消息编号]", optional=True),
-    "debate-resume": Command("从断点恢复未完成的论道"),
-    "debate-continue": Command("补充意见，继续上一场论道", "[补充意见]", optional=True),
-    "debate-finish": Command("结束轮流发言并请主持人总结"),
-    "mode": Command("切换讨论或干活模式（省略参数则切换）", "[discuss|work]", optional=True),
-    "board": Command("开关会话看板", "[settings]", optional=True),
-    "status": Command("查看目录、成员和执行状态"),
-    "stop": Command("停止当前回复", "[成员]", optional=True),
-    "approve": Command("批准等待确认的工具操作", "[成员]", optional=True),
-    "reject": Command("拒绝等待确认的工具操作", "[成员]", optional=True),
-    "wrapup": Command("整理本场结论并落盘"),
-    "undo": Command("撤回最近一步干活文件修改", "[步骤号]", optional=True),
-    "diff": Command("查看步骤改动差异", "[步骤号 [路径]]", optional=True),
-    "retry": Command("重试失败的回复", "[成员]", optional=True),
-    "recall": Command("撤回最近一条自己发出的消息", "[消息ID]", optional=True),
-    "rename": Command("修改当前会话名称", "[新名称]", optional=True),
-    "archive": Command("归档当前会话"),
-    "delete": Command("删除当前会话（移入回收站）"),
-    "trash": Command("查看或恢复回收站会话", "[restore ID]", optional=True),
-    "skills": Command("查看当前会话成员启用的技能与工具", "[成员]", optional=True),
-    "compact": Command("压缩成员上下文", "[成员]", optional=True),
-    "agents": Command("查看已配置的联系人"),
-    "contact-add": Command("添加其他设备上的 Agent 或其他用户", "[agent|user 名称]", optional=True),
-    "contacts": Command("打开外部 Agent 分阶段接入向导与联系人状态（区分账号联系人/访客）"),
-    "friends": Command("查看或管理云账号好友、好友申请与定向房间邀请", "[list|request|accept|reject|invite]", optional=True),
-    "scan": Command("查找本机 CLI / ACP Harness"),
-    "connect": Command("接入并检查本机 Harness", "[成员 cli|acp]", optional=True),
-    "invite": Command("将联系人加入当前会话", "[成员]", optional=True),
-    "share": Command("生成当前会话的访客邀请链接", "[对方能访问的 AnY 地址]", optional=True),
-    "share-agent": Command("将本机 Agent 按预设共享给好友或管理共享授权", "[Agent 好友 [qa_only|qa_and_approve]]", optional=True),
-    "approvals": Command("查看并审批跨账号资料申请、补丁外发与共享授权"),
-    "kick": Command("将成员移出当前会话", "[成员]", optional=True),
-    "perm": Command("查看或修改成员权限与预设", "[成员 权限|preset 值]", optional=True),
-    "claim": Command("占锁文件（防 AI 并发改写）", "路径 [原因]"),
-    "unclaim": Command("放开文件锁", "[路径关键词或编号]", optional=True),
-    "handoff": Command("交给 Harness 的原生终端", "[成员]", optional=True),
-    "return": Command("从原生终端收回会话", "[成员]", optional=True),
-    "project": Command("新建项目"),
-    "announce": Command("更新或清空会议目标", "[目标]", optional=True),
-    "note": Command("添加看板公告", "内容"),
-    "todo": Command("添加看板待办", "内容"),
-    "done": Command("完成看板待办", "[编号]", optional=True),
-    "undone": Command("取消看板待办完成状态", "[编号]", optional=True),
-    "board-del": Command("删除看板条目", "[编号]", optional=True),
-    "attach": Command("上传本地文件作为下次发言的附件", "文件路径|clear"),
-    "reply": Command("引用指定消息回复", "[消息ID|clear]", optional=True),
-    "copy": Command("复制最近 AI 回复或指定消息到剪贴板", "[消息ID]", optional=True),
-    "find": Command("在当前会话中搜索消息", "关键词"),
-    "session-reset": Command("重置成员底层上下文会话", "[成员]", optional=True),
-    "endpoint": Command("切换成员执行端（cli / desktop）", "[成员 cli|desktop]", optional=True),
-    "theme": Command("配置外观与主题预设", "[cozy|light|sky|clay|midnight|ansi]", optional=True),
-    "appearance": Command("打开详细外观配置（圆角/透明底/配色/图标/密度）", "[reset|border|transparent|accent]", optional=True),
-    "account": Command("账号、主机授权与云登录设备"),
-    "settings": Command("查看或修改本机应用设置", "[list|get 字段|set 字段 值]", optional=True),
-    "hosts": Command("选择并切换主机，成功后设为默认（F6）", "[别名|local]", optional=True),
-    "rooms": Command("刷新并返回跨设备项目与会话目录"),
-    "refresh": Command("强制刷新同账号跨设备主机在线状态与会话列表（首页 F5）"),
-    "workspace": Command("查看或设置本机跨设备共享策略", "[local_only|view_only|view_post|allow-ai|revoke]", optional=True),
-    "more": Command("加载当前远程会话的更早历史消息"),
-    "device": Command("查看或审批设备用户登录请求", "[pending|approve [ID] 6位码|reject ID]", optional=True),
-    "network": Command("查看或切换网络接入模式", "[local_only|direct|cloud_relay]", optional=True),
-    "join": Command("连接主机或加入受邀会议（F6）", "[主机地址或邀请链接]", optional=True),
-    "login": Command("登录 AnY 账号"),
-    "logout": Command("退出 AnY 账号"),
-    "update": Command("检查或更新 AnY CLI 终端版", "[check|install]", optional=True),
-    "help": Command("查看键盘操作和命令"),
-    "quit": Command("退出终端客户端"),
+    "new": Command("新建会话", "New session"),
+    "resume": Command("搜索并切换会话", "Search and switch session"),
+    "model": Command("选择成员的模型和思考强度", "Choose member model and reasoning effort", "[成员 [模型 [强度]]]", "[member [model [effort]]]", optional=True),
+    "debate": Command("开启论道，设置议题和参辩成员", "Start debate with topic and participants", "[议题]", "[topic]", optional=True),
+    "to": Command("只叫选定成员（无参弹窗选择）", "Address selected members only (opens picker if omitted)", "[成员1,成员2 消息]", "[member1,member2 message]", optional=True),
+    "silent": Command("仅记录，不唤醒", "Record note without waking AI", "消息", "message"),
+    "preview": Command("预览接收者，不发送", "Preview recipients without sending", "消息", "message"),
+    "semantic": Command("本地话题选人建议与对比", "Local topic routing suggestions and comparison", "[status|off|shadow|suggest]", "[status|off|shadow|suggest]", optional=True),
+    "routing": Command("设置回复模式和本机讨论替补", "Configure reply routing mode and local backup", "[free|named|lead 主答]", "[free|named|lead primary]", optional=True),
+    "takeover": Command("确认由本机替补接手失败的讨论", "Confirm local backup takeover for failed turn", "[失败消息编号 成员]", "[failed-msg-id member]", optional=True),
+    "branch": Command("查看、创建、切换或合并任务分支", "List, create, switch, or merge task branches", "[list|create|switch|merge]", "[list|create|switch|merge]", optional=True),
+    "check": Command("查看基准、登记已通过项或比对当前条件", "View checks, record passed items, or compare baseline", "[list|record|compare]", "[list|record|compare]", optional=True),
+    "relay": Command("批准一次接力", "Approve a relay handoff", "[消息编号 成员]", "[msg-id member]", optional=True),
+    "adopt": Command("采用已公开的补交发言并恢复论道", "Adopt a published late reply and resume debate", "[消息编号]", "[msg-id]", optional=True),
+    "debate-resume": Command("从断点恢复未完成的论道", "Resume an interrupted debate from checkpoint"),
+    "debate-continue": Command("补充意见，继续上一场论道", "Add feedback and continue the last debate", "[补充意见]", "[feedback]", optional=True),
+    "debate-finish": Command("结束轮流发言并请主持人总结", "Finish turns and ask moderator to summarize"),
+    "mode": Command("切换讨论或干活模式（省略参数则切换）", "Switch discuss or work mode (toggles if omitted)", "[discuss|work]", "[discuss|work]", optional=True),
+    "board": Command("开关会话看板", "Toggle session board", "[settings]", "[settings]", optional=True),
+    "status": Command("查看目录、成员和执行状态", "View workspace, members, and execution status"),
+    "stop": Command("停止当前回复", "Stop current reply", "[成员]", "[member]", optional=True),
+    "approve": Command("批准等待确认的工具操作", "Approve pending tool confirmation", "[成员]", "[member]", optional=True),
+    "reject": Command("拒绝等待确认的工具操作", "Reject pending tool confirmation", "[成员]", "[member]", optional=True),
+    "wrapup": Command("整理本场结论并落盘", "Wrap up session conclusions and save to disk"),
+    "undo": Command("撤回最近一步干活文件修改", "Undo recent work-mode file changes", "[步骤号]", "[step]", optional=True),
+    "diff": Command("查看步骤改动差异", "Inspect file diff for a work step", "[步骤号 [路径]]", "[step [path]]", optional=True),
+    "retry": Command("重试失败的回复", "Retry a failed reply", "[成员]", "[member]", optional=True),
+    "recall": Command("撤回最近一条自己发出的消息", "Recall your recent message", "[消息ID]", "[msg-id]", optional=True),
+    "rename": Command("修改当前会话名称", "Rename current session", "[新名称]", "[new-name]", optional=True),
+    "archive": Command("归档当前会话", "Archive current session"),
+    "delete": Command("删除当前会话（移入回收站）", "Delete current session (move to trash)"),
+    "trash": Command("查看或恢复回收站会话", "View or restore trashed sessions", "[restore ID]", "[restore ID]", optional=True),
+    "skills": Command("查看当前会话成员启用的技能与工具", "View enabled skills and tools for session members", "[成员]", "[member]", optional=True),
+    "compact": Command("压缩成员上下文", "Compact member context", "[成员]", "[member]", optional=True),
+    "agents": Command("查看已配置的联系人", "View configured contacts and agents"),
+    "contact-add": Command("添加其他设备上的 Agent 或其他用户", "Add an Agent on another device or another user", "[agent|user 名称]", "[agent|user name]", optional=True),
+    "contacts": Command("打开外部 Agent 分阶段接入向导与联系人状态（区分账号联系人/访客）", "Open external Agent onboarding wizard and contact status"),
+    "friends": Command("查看或管理云账号好友、好友申请与定向房间邀请", "View or manage cloud friends, requests, and room invites", "[list|request|accept|reject|invite]", "[list|request|accept|reject|invite]", optional=True),
+    "scan": Command("查找本机 CLI / ACP Harness", "Scan local CLI / ACP harnesses"),
+    "connect": Command("接入并检查本机 Harness", "Connect and verify a local harness", "[成员 cli|acp]", "[member cli|acp]", optional=True),
+    "invite": Command("将联系人加入当前会话", "Invite a contact to current session", "[成员]", "[member]", optional=True),
+    "share": Command("生成当前会话的访客邀请链接", "Generate a guest invite link for this session", "[对方能访问的 AnY 地址]", "[reachable AnY URL]", optional=True),
+    "share-agent": Command("将本机 Agent 按预设共享给好友或管理共享授权", "Share a local Agent with friends or manage grants", "[Agent 好友 [qa_only|qa_and_approve]]", "[agent friend [qa_only|qa_and_approve]]", optional=True),
+    "approvals": Command("查看并审批跨账号资料申请、补丁外发与共享授权", "Review cross-account requests, patches, and share grants"),
+    "kick": Command("将成员移出当前会话", "Remove a member from current session", "[成员]", "[member]", optional=True),
+    "perm": Command("查看或修改成员权限与预设", "View or update member permissions and presets", "[成员 权限|preset 值]", "[member perm|preset value]", optional=True),
+    "claim": Command("占锁文件（防 AI 并发改写）", "Lock a file against concurrent AI edits", "路径 [原因]", "path [reason]"),
+    "unclaim": Command("放开文件锁", "Release a file lock", "[路径关键词或编号]", "[path-keyword or index]", optional=True),
+    "handoff": Command("交给 Harness 的原生终端", "Hand off session to native harness terminal", "[成员]", "[member]", optional=True),
+    "return": Command("从原生终端收回会话", "Return session from native terminal", "[成员]", "[member]", optional=True),
+    "project": Command("新建项目", "New project"),
+    "announce": Command("更新或清空会议目标", "Update or clear session goal", "[目标]", "[goal]", optional=True),
+    "note": Command("添加看板公告", "Add a board note", "内容", "text"),
+    "todo": Command("添加看板待办", "Add a board todo", "内容", "text"),
+    "done": Command("完成看板待办", "Mark a board todo as done", "[编号]", "[id]", optional=True),
+    "undone": Command("取消看板待办完成状态", "Mark a board todo as pending", "[编号]", "[id]", optional=True),
+    "board-del": Command("删除看板条目", "Delete a board item", "[编号]", "[id]", optional=True),
+    "attach": Command("上传本地文件作为下次发言的附件", "Attach a local file to your next message", "文件路径|clear", "file-path|clear"),
+    "reply": Command("引用指定消息回复", "Quote a message to reply to", "[消息ID|clear]", "[msg-id|clear]", optional=True),
+    "copy": Command("复制最近 AI 回复或指定消息到剪贴板", "Copy latest AI reply or a specific message", "[消息ID]", "[msg-id]", optional=True),
+    "find": Command("在当前会话中搜索消息", "Search messages in current session", "关键词", "keyword"),
+    "session-reset": Command("重置成员底层上下文会话", "Reset member underlying context session", "[成员]", "[member]", optional=True),
+    "endpoint": Command("切换成员执行端（cli / desktop）", "Switch member execution endpoint (cli / desktop)", "[成员 cli|desktop]", "[member cli|desktop]", optional=True),
+    "theme": Command("配置外观与主题预设", "Configure appearance and theme presets", "[cozy|light|sky|clay|midnight|ansi]", "[cozy|light|sky|clay|midnight|ansi]", optional=True),
+    "appearance": Command("打开详细外观配置（圆角/透明底/配色/图标/密度）", "Open detailed appearance settings (border/bg/accent/icons/density)", "[reset|border|transparent|accent]", "[reset|border|transparent|accent]", optional=True),
+    "account": Command("账号、主机授权与云登录设备", "Account, host authorization, and cloud devices"),
+    "settings": Command("查看或修改本机应用设置", "View or edit local app settings", "[list|get 字段|set 字段 值]", "[list|get key|set key value]", optional=True),
+    "hosts": Command("选择并切换主机，成功后设为默认（F6）", "Select and switch host, saving default on success (F6)", "[别名|local]", "[alias|local]", optional=True),
+    "rooms": Command("刷新并返回跨设备项目与会话目录", "Refresh and return to cross-device rooms directory"),
+    "refresh": Command("强制刷新同账号跨设备主机在线状态与会话列表（首页 F5）", "Force refresh cross-device host status and rooms (Home F5)"),
+    "workspace": Command("查看或设置本机跨设备共享策略", "View or set local cross-device sharing policy", "[local_only|view_only|view_post|allow-ai|revoke]", "[local_only|view_only|view_post|allow-ai|revoke]", optional=True),
+    "more": Command("加载当前远程会话的更早历史消息", "Load older history for current remote session"),
+    "device": Command("查看或审批设备用户登录请求", "View or approve device sign-in requests", "[pending|approve [ID] 6位码|reject ID]", "[pending|approve [ID] 6-digit-code|reject ID]", optional=True),
+    "network": Command("查看或切换网络接入模式", "View or switch network access mode", "[local_only|direct|cloud_relay]", "[local_only|direct|cloud_relay]", optional=True),
+    "join": Command("连接主机或加入受邀会议（F6）", "Connect to a host or join an invited session (F6)", "[主机地址或邀请链接]", "[host-url or invite-link]", optional=True),
+    "login": Command("登录 AnY 账号", "Sign in to AnY account"),
+    "logout": Command("退出 AnY 账号", "Sign out of AnY account"),
+    "update": Command("检查或更新 AnY CLI 终端版", "Check or update AnY CLI", "[check|install]", "[check|install]", optional=True),
+    "help": Command("查看键盘操作和命令", "View keyboard shortcuts and commands"),
+    "quit": Command("退出终端客户端", "Quit terminal client"),
 }
 
 COMMAND_ALIASES = {
@@ -264,7 +276,7 @@ def command_matches(query, *, home=False):
         keys = tuple(key for key in dict.fromkeys((*FREQUENT, *COMMANDS)) if key not in HOME_TOOLS)
     aliases = {target for alias, target in COMMAND_ALIASES.items() if name and alias.startswith(name)}
     return sorted((key for key in keys if key.startswith(name) or key in aliases
-                   or (not name.isascii() and name in COMMANDS[key].description)),
+                   or (not name.isascii() and (name in COMMANDS[key].zh_description or name in COMMANDS[key].description))),
                   key=lambda key: (key != canonical, not key.startswith(name), not home and key in HOME_TOOLS))
 
 
@@ -346,8 +358,13 @@ class Composer(Vertical):
 
     def compose(self):
         yield OptionList(id="completion", compact=True)
-        yield Prompt(id="message", placeholder="输入消息，或用 @ 指定成员", highlight_cursor_line=False)
-        yield Static("/ 命令    @ 成员    Tab 看板    Shift+Enter 换行    F1 帮助", id="prompt-hint", markup=False)
+        yield Prompt(id="message", placeholder=tr("输入消息，或用 @ 指定成员", "Type a message, or @ to mention a member"), highlight_cursor_line=False)
+        yield Static(tr("/ 命令    @ 成员    Tab 看板    Shift+Enter 换行    F1 帮助", "/ Commands    @ Mention    Tab Board    Shift+Enter Newline    F1 Help"), id="prompt-hint", markup=False)
+
+    def refresh_locale(self):
+        self.prompt.placeholder = tr("输入消息，或用 @ 指定成员", "Type a message, or @ to mention a member")
+        self.menu_state = None
+        self.refresh_completion()
 
     def on_mount(self):
         self.menu.display = False
@@ -416,8 +433,8 @@ class Composer(Vertical):
         self.size_completion_menu()
         self.menu.display = bool(suggestions)
         self.query_one("#prompt-hint", Static).update(
-            "↑↓ 选择  ·  Tab 补全  ·  Enter 确认  ·  Esc 收起" if suggestions
-            else "/ 命令    @ 成员    Tab 看板    Shift+Enter 换行    F1 帮助"
+            tr("↑↓ 选择  ·  Tab 补全  ·  Enter 确认  ·  Esc 收起", "↑↓ Select  ·  Tab Complete  ·  Enter Confirm  ·  Esc Dismiss") if suggestions
+            else tr("/ 命令    @ 成员    Tab 看板    Shift+Enter 换行    F1 帮助", "/ Commands    @ Mention    Tab Board    Shift+Enter Newline    F1 Help")
         )
 
     def size_completion_menu(self):
@@ -439,7 +456,7 @@ class Composer(Vertical):
                 if self.extra_skills:
                     for sname, sdesc in self.extra_skills:
                         if not name or sname.lower().startswith(name):
-                            items.append(Completion(f"/{sname}", sdesc or "Agent 技能", f"/{sname} ", False))
+                            items.append(Completion(f"/{sname}", sdesc or tr("Agent 技能", "Agent skill"), f"/{sname} ", False))
                 return items
             canonical = resolve_command_name(name)
             if canonical in COMMANDS:

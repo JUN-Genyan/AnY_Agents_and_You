@@ -21,7 +21,7 @@ let html='';const elements={};
 const node=id=>elements[id]||=({id,value:'My AI',dataset:{},checked:false,disabled:false,hidden:false,open:false,
   classList:{add(){},remove(){}},addEventListener(){},
   querySelector:sel=>node(sel.slice(1)),querySelectorAll:()=>[]});
-const ctx=vm.createContext({agentSettingsSequence:0,AG_DRV:{cli:'CLI'},PERM_LABELS:{read:'Read',post:'Post',trigger:'Trigger',board:'Board',files:'Files',work:'Work'},
+const ctx=vm.createContext({tr:(zh)=>zh, agentSettingsSequence:0,AG_DRV:{cli:'CLI'},PERM_LABELS:{read:'Read',post:'Post',trigger:'Trigger',board:'Board',files:'Files',work:'Work'},
   window:{addEventListener(){}},ROOMS:[],
   document:{body:{classList:{remove(){}}},getElementById:id=>html.includes('id="'+id+'"')?node(id):null},
   stopConnectionWizard(){},showModal:value=>html=value,connectionGet:async()=>[true,{id:'demo',driver:'cli',enabled:true,
@@ -51,7 +51,7 @@ const source=fs.readFileSync('static/app-meeting.js','utf8');
 const code=source.slice(source.indexOf('async function openList('),source.indexOf('function openAi('));
 const buttons={},node=id=>buttons[id]||={style:{},dataset:{},textContent:'Current'};let html='',reset=0,picked=0,hidden=0,href='';
 const row={dataset:{id:'current'},querySelector:selector=>node(selector),closest:()=>null};
-const ctx=vm.createContext({RID:'current',roomViewGeneration:0,URLSearchParams,location:{search:'?r=current&owner_tab=keep',pathname:'/'},
+const ctx=vm.createContext({tr:(zh)=>zh, RID:'current',roomViewGeneration:0,URLSearchParams,location:{search:'?r=current&owner_tab=keep',pathname:'/'},
  history:{replaceState:(a,b,url)=>href=url},fetch:async url=>({json:async()=>url==='/api/rooms'?{rooms:[{id:'current',title:'Current',created:'2026-11-15',running:[],queued:0}]}:{trash:[]}}),
  roomBadge:()=>null,esc:String,showModal:value=>html=value,hideModal:()=>hidden++,document:{getElementById:id=>node(id)},
  mbox:{querySelectorAll:selector=>selector==='.item'||selector==='.item[data-id]'?[row]:[]},post:async()=>[true,{}],confirm:()=>true,alert:message=>{throw Error(message)},
@@ -162,7 +162,7 @@ const projects=[{id:'p1',name:'Proj 1',workdir:'D:/proj1',workdirs:['D:/proj1']}
 const rooms=[{id:'r1',project:'p1',title:'Room 1',created:'2026-11-25 10:00',archived:false,running:[],queued:0,participants:['demo']}];
 const agentConfig={id:'demo',driver:'cli',enabled:true,revision:1,values:{label:'Demo',bin:['demo'],args:{base:[]},desktop:{},default:['m1',''],models:['m1'],efforts:['low','high'],model_efforts:{},default_permissions:{}},connection:{label:'已验证',has_key:false},capabilities:{models:['m1']},hosts:[]};
 
-const ctx=vm.createContext({
+const ctx=vm.createContext({tr:(zh)=>zh,
   URL, FormData:function(){return {get:()=>''}}, AbortController, setTimeout, clearTimeout, setInterval, clearInterval, navigator:{language:'zh-CN'}, location:{origin:'http://127.0.0.1:8765',search:'?r=r1',pathname:'/'},
   localStorage:{getItem:()=>null,setItem(){}},
   esc:v=>String(v??''),

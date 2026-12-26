@@ -24,6 +24,10 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
     return lang === 'en';
   }
 
+  function defaultLang() {
+    return typeof root.anyIsEn === 'function' && root.anyIsEn() ? 'en' : 'zh-CN';
+  }
+
   function pick(lang, zh, en) {
     return isEn(lang) ? (en || zh) : zh;
   }
@@ -664,7 +668,7 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
     stopTour();
 
     const opts = options || {};
-    const lang = opts.lang || 'zh-CN';
+    const lang = opts.lang || defaultLang();
     const isQuick = tourId === 'quick';
     const mod = isQuick ? null : GUIDE_MODULES.find(m => m.id === tourId);
     const rawSteps = isQuick ? QUICK_TOUR_STEPS : (mod ? mod.tourSteps : []);
@@ -879,8 +883,9 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
       const hasRoom = Boolean(root.S && root.S.meeting);
       const btn = typeof document !== 'undefined' ? document.getElementById('debateBtn') : null;
       if (!hasRoom || !btn || btn.disabled) {
-        const msg = pick(opts.lang || 'zh-CN', '请先打开或新建一场包含 AI 成员的会话，再发起多 AI 论道。', 'Open or create a session with AI members first to start a Multi-AI Debate.');
-        if (typeof root.uiAlert === 'function') root.uiAlert(msg, { title: pick(opts.lang || 'zh-CN', '暂无法发起论道', 'No Active Session') });
+        const lang = opts.lang || defaultLang();
+        const msg = pick(lang, '请先打开或新建一场包含 AI 成员的会话，再发起多 AI 论道。', 'Open or create a session with AI members first to start a Multi-AI Debate.');
+        if (typeof root.uiAlert === 'function') root.uiAlert(msg, { title: pick(lang, '暂无法发起论道', 'No Active Session') });
         return;
       }
       pushBack();
@@ -920,7 +925,7 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
   function renderInSettings(container, options) {
     if (!container) return { destroy() {} };
     const opts = options || {};
-    const lang = opts.lang || 'zh-CN';
+    const lang = opts.lang || defaultLang();
     const reducedMotion = Boolean(
       typeof window !== 'undefined'
       && typeof window.matchMedia === 'function'

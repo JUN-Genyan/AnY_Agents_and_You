@@ -4,7 +4,7 @@ import os
 from typing import TYPE_CHECKING, Any
 
 from . import access, agents, app_settings, common, execution, model_catalog, registry, task_branches
-from .common import current_mode_line, get_logger, mode_key, now_str, preamble
+from .common import current_mode_line, get_logger, now_str, preamble
 
 logger = get_logger(__name__)
 
