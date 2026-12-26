@@ -179,7 +179,7 @@ async function startInstalledApp(name, cloudUrl) {
         form.elements.address.value = 'mac-smoke@example.test';
         form.querySelector('[data-send-code]').click();
       })()`);
-      await waitFor('the email code confirmation', () => evaluate('document.body.textContent.includes("验证码已发送")'));
+      await waitFor('the email code confirmation', () => evaluate('/验证码已发送|Verification code sent/.test(document.body.textContent || "")'));
       await evaluate(`(() => {
         const form = document.querySelector('[data-email-form]');
         form.elements.code.value = '123456';
@@ -188,10 +188,10 @@ async function startInstalledApp(name, cloudUrl) {
       await waitFor('the signed-in panel', () => evaluate('Boolean(document.querySelector("[data-logout]"))'));
       const runCli = async () => (await promisify(execFile)('python',
         ['-m', 'bridge.cli', '--port', String(port), 'account'], { cwd: root, timeout: 8000 })).stdout;
-      assert.match(await runCli(), /已登录/);
+      assert.match(await runCli(), /已登录|Signed in/);
       await evaluate('document.querySelector("[data-logout]").click()');
       await waitFor('the signed-out panel', () => evaluate('Boolean(document.querySelector("[data-email-toggle]"))'));
-      assert.match(await runCli(), /未登录/);
+      assert.match(await runCli(), /未登录|Not signed in/);
       console.log('Email login and logout updated the CLI account status');
     }
     // This IPC closes the native window and releases the backend's owner lease.

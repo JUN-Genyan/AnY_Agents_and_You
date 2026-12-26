@@ -67,7 +67,7 @@ async function run() {
     // The modal renders some terminal state (current/available/error all fine offline or online).
     await until(async () => {
       const text = await evaluate('document.getElementById("updateContent")?document.getElementById("updateContent").textContent:""');
-      return text && !text.includes('正在检查更新');
+      return text && !text.includes('正在检查更新') && !text.includes('Checking for updates');
     }, 30000);
     const modalText = await evaluate('document.getElementById("updateContent").textContent');
     log('modal rendered: ' + modalText.slice(0, 80));

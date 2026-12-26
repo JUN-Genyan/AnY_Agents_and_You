@@ -63,7 +63,7 @@ async function run() {
     log('Project, room, SSE, reply, attachment, recall, board, invite, device and settings passed');
     const base = 'http://127.0.0.1:' + fallbackPort;
     await evaluate('document.getElementById("hostSwitcher").click()');
-    await until(() => evaluate('document.getElementById("hostFacts")?.textContent.includes("主机所有者")'));
+    await until(() => evaluate('/主机所有者|Host owner/.test(document.getElementById("hostFacts")?.textContent || "")'));
     await evaluate(`document.getElementById('hostAddress').value = '${base}';
       document.getElementById('hostNickname').value = "Studio";
       document.getElementById('hostConnect').requestSubmit()`);
@@ -172,10 +172,10 @@ async function run() {
       row.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true,cancelable:true,button:2,clientX:200,clientY:200}));
     `);
     const action = '#cmenu [role=menuitem].danger';
-    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(action)}).textContent`), '撤回消息');
+    assert.match(await evaluate(`document.querySelector(${JSON.stringify(action)}).textContent`), /^(撤回消息|Recall Message)$/);
     await evaluate(`document.querySelector(${JSON.stringify(action)}).click()`);
     await until(() => evaluate('document.getElementById("anyDialog")?.hidden === false'));
-    assert.equal(await evaluate('document.activeElement.textContent'), '取消');
+    assert.match(await evaluate('document.activeElement.textContent'), /^(取消|Cancel)$/);
     await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));`);
     assert.equal(await evaluate('document.getElementById("anyDialog").hidden'), true);
     assert.equal(await evaluate(`document.getElementById('feed').textContent.includes(${JSON.stringify(message)})`), true);
