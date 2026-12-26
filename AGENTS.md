@@ -1,74 +1,17 @@
 # AnY 工作区记忆
 
-小改动完成必要验证后，直接提交并推送本次改动。用户说「推」或本次改动需要更新客户端安装包时，按下方流程完成正式发布。
+小改动完成必要验证后直接提交并推送 `main`；只提交本次工作相关文件，保留用户无关未提交修改，不上传本机会议数据、凭据或临时产物。
 
-## 用户约定：所有客户端与系统同步迭代
+## 核心工作约定
 
-2026-12-05 用户明确要求，所有厂商的 Agent 在本项目进行版本迭代、功能开发或修复时，都要同步检查并更新桌面端、CLI 和便携版，以及项目支持的所有操作系统和架构。当前须覆盖 Windows、macOS（Apple 芯片与 Intel）和 Linux 的现有发行渠道，并核对成员连接端等受影响产物。各平台按其现有产品形态提供能力，共用一致的后端和权限语义，操作入口适配对应界面。
+- **多端同步迭代（2026-12-05）**：任何迭代/修复须同步核对桌面端、CLI、便携版及成员连接端，覆盖 Windows、macOS（Apple 芯片与 Intel）和 Linux 的实现、真实入口、测试、构建与发布状态；有阻塞须如实写入交接记录与汇报，不虚报已完成。详见 [docs/RELEASE_WORKFLOW.md](docs/RELEASE_WORKFLOW.md)。
+- **「推」= 完整发布（2026-11-15）**：用户说“推”表示一次性完成源码提交推送 → 递增版本（`--bump patch/minor/major`）→ 构建各端安装包/便携版并验收 → 发 GitHub Release 并设 `Latest` → 同步官网（https://jun-genyan.github.io/AnY_Agents_and_You/ ）与 `website/update.json` → 按「3 大改 + 7 小改」跑 `python packaging/prune_releases.py` 清理旧版 → 提交推送交接收尾。完整步骤见 [docs/RELEASE_WORKFLOW.md](docs/RELEASE_WORKFLOW.md)。
+- **工作区整洁（所有 Harness 必读）**：遵守 [docs/WORKSPACE_LAYOUT.md](docs/WORKSPACE_LAYOUT.md)。主仓库禁止遗留 `.testtmp*`、`*.log`、`probe*.py`、`nul`；本地非 Git 资料放 `_local/`；及时清理旧构建包与已合并 `.worktrees/`；`D:\AnY\` 仅用于安装运行与 `data/`/`cli/`，不混放开发文件。复杂任务或发布前运行 `python packaging/tidy_workspace.py`（安全清理加 `--apply`）。
+- **测试约定**：Python 单测须按文件单独运行（如 `cd tests && python -m unittest test_members`），避免同进程混跑因 `LOG_DIR` 改写串扰导致假失败。`test_members` 中 `test_connector_subprocess_executes_in_its_own_folder_and_keeps_session` 在本机 Windows 干净 HEAD 上属既有失败，非回归（Windows CI 通过）。
 
-每次变更都要逐一核对客户端、系统和架构的实现、真实入口、测试、构建和发布状态，已有同等能力的渠道也要验证。需要更新的安装包、便携包、CLI、下载入口和更新清单应在同一轮发布并核对，不能只更新一个系统或只因共用源码就认定其他平台已完成。遇到实际阻塞时，将缺少的实现、验证或发布、原因与影响明确写入交接记录和用户汇报，不将未完成的渠道说成已同步完成。
+## 产品原则速查
 
-## 用户约定：推 = 完整发布
+- **核心定位**：Harness 时代的**零配置图形化协同工作台与安全驾驶舱**（服务下沉开发者与普通团队），所有交互与文案优先降低配置门槛。
+- **已取消特性**：API Key 直连功能已取消并删除（`bridge/direct_model.py` 等），仅对老用户遗留 direct 数据做优雅降级、不删用户数据。
+- 商业化切分（Open Core）、推广融资与优先项详见 [docs/PRODUCT_STRATEGY.md](docs/PRODUCT_STRATEGY.md)。
 
-用户在 2026-11-15 明确约定：在本工作区说“推”，表示一次性完成从源码到正式下载的全部流程，不仅是 `git push`。
-
-执行范围：
-
-1. 完成必要验证，提交本次工作相关的源码、测试和项目文档，并推送到 GitHub `JUN-Genyan/AnY_Agents_and_You` 的 `main`。
-2. 递增适当的发布版本（区分小改 `--bump patch` 为 `X.Y.Z` 与大改 `--bump minor`/`major` 为 `X.Y.0` / `X.0.0`），统一后端、前端版本校验、缓存和安装脚本中的版本号；不覆盖已有正式版本附件。
-3. 重新构建 Windows 核心程序、桌面壳、安装包、便携版与成员连接端，验证包内资源、启动退出及安装相关行为，生成 SHA-256 和构建报告。
-4. 发布对应 GitHub Release，核对上传附件的大小与哈希，并确保当前主 Release 正确标为 `Latest`（而非子渠道旧包）。
-5. 同步官网首页下载链接和 `website/update.json`，推送并等待 GitHub Pages 部署成功。
-6. 核对线上版本、更新清单与实际下载文件；按「**保留 3 个大改（`X.Y.0`）+ 7 个小改（`X.Y.Z`）**」策略运行 `python packaging/prune_releases.py` 预览并清理过期 Release / Tag / Artifact（Actions 构建产物默认 `retention-days: 7`）；将最终发布与验证结果落盘到交接文档，并提交推送这份收尾记录后再报告完成。收尾落盘也属于“推”，不能留下仅在本地的本轮交接摘要。
-
-默认官网为 https://jun-genyan.github.io/AnY_Agents_and_You/ 。无需再询问是否继续打包、发布 Release 或更新官网，这些都包含在“推”的授权内。遇到实际阻塞时说明具体未完成环节，不能把仅推送源码称为已完成“推”。
-
-只提交本次工作相关文件；保留用户无关的未提交修改，不上传本机会议数据、凭据、临时测试目录或研究过程产物。
-
-## 工作区目录与归类规则（所有 Harness 必读）
-
-所有厂商的 Agent（Antigravity、Claude Code、Codex、Gemini CLI、OpenCode 等）在本仓库工作时，必须遵守 [docs/WORKSPACE_LAYOUT.md](docs/WORKSPACE_LAYOUT.md)：
-
-- **主仓库保持干净**：禁止在仓库根目录或 `bridge/`、`static/`、`tests/` 下遗留 `.testtmp*`、`*.log`、`probe*.py`、`nul`、已移除功能的未跟踪副本。
-- **本地非 Git 资料统一放 `_local/`**：研究笔记 → `_local/notes/`，品牌探索 → `_local/brand/`，实验原型 → `_local/prototypes/`，本机运维排查 → `_local/ops/`，草稿/协作记录 → `_local/drafts/`，轻量验证截图 → `_local/reports/`，一次性脚本 → `_local/scratch/`（优先使用系统临时目录）。
-- **不囤积旧构建与大包**：验证完成后清理 `build/`、`dist/`、下载的旧安装包副本；已合并进 `main` 的 `.worktrees/` 及时移除（保留未合并工作树）。
-- **安装目录不混放开发文件**：`D:\AnY\` 仅用于已安装客户端运行与 `data/`/`cli/`，不要在其中创建缓存或源码文件。
-- **收尾自检**：完成较复杂任务或发布前运行 `python packaging/tidy_workspace.py`（只读预览；安全清理加 `--apply`）。脚本绝不删除 `data/`、`_local/`、`.git/` 或正式源码。
-
-## 测试与验证约定
-
-- Python 测试要按文件单独运行（如 `cd tests && python -m unittest test_members`）。多个测试模块在同一进程混跑会因为各模块启动时改写的 `LOG_DIR` 互相串扰，产生文件不存在之类的假失败。
-- `test_members` 中 `test_connector_subprocess_executes_in_its_own_folder_and_keeps_session` 在本机 Windows 环境干净 HEAD 上也会失败，属既有问题，不是回归；正式 Windows CI 通过。
-
-## 产品定位与商业化方向（2026-11-22 明确）
-
-### 1. 核心定位：做 Harness 的下沉市场
-
-- **目标人群与痛点**：竞品（如 CCCC 等）主要服务会折腾终端、环境变量、Hooks 与内网穿透的极客圈层；随着 Coding Agent / Harness（Claude Code、Codex、Gemini CLI、OpenCode 等）普及，大量普通开发者、非全栈从业者与中小团队没有配置能力也不想折腾命令行。
-- **AnY 的位置**：做 **Harness 时代的零配置图形化协同工作台与安全驾驶舱**。产品体验以「下载安装包 → 2 分钟内无痛跑通第一个多 AI 协作」为第一优先级，所有功能设计与交互文案优先降低配置门槛。
-
-### 2. 开源与商业化切分（Open Core）
-
-- **开源部分（建信任 + 借力适配）**：底层调度与多协议引擎、各厂商 Harness 驱动与发现预置、本地文件锁与 Git 快照安全护栏。当前仓库 [LICENSE](LICENSE) 为 MIT；后续商业扩展与企业功能应放在独立私有仓库/插件中与开源核心隔离，保留品牌/商标与官方签名更新通道，接收外部 PR 时补齐 CLA。
-- **商业化部分（围绕“替用户省掉配置与运维”）**：
-  1. **零配置签名桌面端与环境保姆（Pro 客户端）**：代码签名正规安装包、一键环境体检与自动修复、免命令行引导装好底层 Harness、官方自动更新。
-  2. **云端穿透与一站式模型额度（SaaS / 订阅）**：免折腾 Tailscale 的加密云中继（手机远程/二维码邀请直连）+ 聚合模型算力包（开箱即用，无需用户自己到处注册账号配 Key）。
-  3. **行业/岗位预设房间模板与团队企业版**：开箱即用的角色与规则模板；团队级统一账号池/预算管控、SSO/RBAC、全量操作审计与内网私有化部署。
-
-### 3. 推广平台与早期融资路径
-
-- **优先借助的推广与分发平台**：
-  - **模型厂商与算力平台生态**（通义/魔搭、智谱、DeepSeek、Kimi、火山引擎、硅基流动等）：AnY 是帮助模型厂把 Coding Agent CLI 下沉到非极客用户手里的最后一公里前端壳，可谈算力券补贴、联合推广与生态推荐位。
-  - **大众效率与自媒体阵地**（B站、小红书、即刻、少数派等）+ 开发者平台（GitHub、Product Hunt、`Show HN`）：用 60–90 秒一镜到底的场景演示视频打穿非技术/泛开发者人群，而非只做纯极客向文本宣传。
-- **早期融资策略**：
-  - 优先冲能同时提供**早期资金 + 集中路演曝光舞台**的加速器与生态基金（如 **奇绩创坛** 2027 春季营，常规申请截止时间为 `2026-12-12 20:00`；以及 YC、智谱 Z 基金等），同步对接关注应用平民化/DevTools 的早期 VC（真格、线性、险峰等）。
-  - 对外验证指标不只看 GitHub Star，重点跟踪**小白用户下载到首轮对话跑通转化率、客户端活跃留存、邀请链接拉新率**。
-
-## 产品决策记录（2026-12-01）
-
-- **API Key 直连功能已取消**：用户判定不符合产品定位，官网宣传与产品代码一并删除（`bridge/direct_model.py`、连接向导 direct 类型等）。破冰改走引导式配置方向，不再考虑极简 API Key 入口。注意老用户数据里可能存留 direct 类型联系人，只做优雅降级、不删用户数据。
-
-- **当前落地前置优先项**：
-  1. 跑通 Windows 一键安装包构建与真机验证；
-  2. 补齐“本机尚未安装任何 CLI 时的第一分钟破冰体验”（引导式配置），防止下沉用户打开即流失；
-  3. 录制 60–90 秒一镜到底实战视频（多 AI 协作讨论 → 文件锁防冲突干活 → 按步撤回 → 手机远程控制）。
