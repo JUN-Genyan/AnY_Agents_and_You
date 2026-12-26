@@ -1909,3 +1909,7 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
   - `AnY-MCP-2.10.2.zip`: `29715` bytes, `sha256: 3c728e1766e79c7d2528f402741b3ecb2e1bbc8feae773fb5489a00ef821cca4`
   - `any-cli-916859c1f183308d0cadbb38e571c3da433a7bd2.tar.gz`: `1437538` bytes, `sha256: 856a54e7c4ccfb579a10f43f735b468caa9cef263052cd0b0bcaec6df4fb99b6`
 - **线上验证**：已核对 `update.json`、`cli-release.json`、`cli/current.json`、`downloads/manifest.json`、CLI 归档完整 SHA-256 与各下载链接字节数，与 GitHub Release 一致。
+- **后续补记（2026-12-26 22:29，Microsoft Store MSIX 提审）**：
+  - 复用 Windows 构建 run `51942796486`（源码 `916859c1f183308d0cadbb38e571c3da433a7bd2`）触发 `publish-store.yml` (`commit_submission=true`)：run `51960728966` — **SUBMITTED**（`Submission commit success!`，状态 `PreProcessing`）。
+  - `AnY-2.10.2-win-x64.msix`: `183181544` bytes, `sha256: e99bcc2f2135489144a3c8a28bdd96d9fec1e3e21d3f4a578d3e9d483ecb1de4`。
+  - 注：`windows-release-signing` GitHub 环境目前 variables/secrets 为空，Azure Artifact Signing 凭据待配置后可启用官方直发签名。
