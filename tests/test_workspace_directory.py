@@ -135,6 +135,7 @@ class _RealBackend:
                 self.proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+                self.proc.wait(timeout=5)
         if hasattr(self, "_log_fh") and not self._log_fh.closed:
             self._log_fh.close()
         shutil.rmtree(self.data_dir, ignore_errors=True)

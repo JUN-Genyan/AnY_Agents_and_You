@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -220,6 +221,9 @@ def start_host(port: int = 8765) -> dict[str, Any]:
             _remove_daemon_meta()
             return {"ok": False, "error": f"主机后台启动失败（退出码 {proc.returncode}），请检查 {log_file}"}
         time.sleep(0.25)
+    # A long-lived launcher must reap its child after stop or an early exit.
+    # A daemon waiter does not tie the lifetime of the service to the CLI.
+    threading.Thread(target=proc.wait, name="any-host-wait", daemon=True).start()
     ready = server_ready(port)
     return {
         "ok": ready,

@@ -91,6 +91,10 @@ process.stdin.on('end', async () => {{ await srv.close(); process.exit(0); }});
         except subprocess.TimeoutExpired:
             self.proc.kill()
             self.proc.wait(timeout=2)
+        finally:
+            for stream in (self.proc.stdout, self.proc.stderr):
+                if stream:
+                    stream.close()
 
 
 class _HttpConnectProxy:

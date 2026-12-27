@@ -121,6 +121,30 @@ with repo.transaction() as db:
             other.initialize()
             self.assertIn("committed", (self.folder / "log.md").read_text(encoding="utf-8"))
 
+    def test_workspace_retry_uses_receipt_even_if_another_message_arrives(self):
+        from bridge import workspace_access
+
+        r = room.rooms.create("workspace", participants=[])
+        session = {"scope": "view_post", "source_installation": "laptop"}
+        data = {"text": "first", "request_id": "send-once"}
+        original_send = r.send_once
+
+        def interleaved(*args, **kwargs):
+            result = original_send(*args, **kwargs)
+            r.add_message("你", "another message")
+            return result
+
+        with patch.object(workspace_access, "_get_visible_room", return_value=r):
+            status, first = workspace_access.send_message(session, r.id, data)
+            self.assertEqual(status, 200)
+            self.assertFalse(first["deduplicated"])
+            with patch.object(r, "send_once", side_effect=interleaved):
+                status, second = workspace_access.send_message(session, r.id, data)
+            self.assertEqual(status, 200)
+            self.assertTrue(second["deduplicated"])
+            self.assertEqual(first["message"]["id"], second["message"]["id"])
+            self.assertEqual([m["text"] for m in r.messages], ["first", "another message"])
+
     def test_send_rejects_partial_attachment_sets_before_recording_a_receipt(self):
         r = room.rooms.create("files", participants=[])
         data = {"text": "check", "request_id": "files"}

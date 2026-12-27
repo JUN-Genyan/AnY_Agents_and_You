@@ -885,8 +885,6 @@ def send_message(session: dict[str, Any], room_id: str, data: dict[str, Any]) ->
         "label": session.get("source_label") or "我的设备",
     }
     actor_key = "ws:" + session["source_installation"]
-    with r.lock:
-        before_count = len(r.messages)
     status, resp = r.send_once(
         send_payload,
         device=actor_key,
@@ -905,7 +903,7 @@ def send_message(session: dict[str, Any], room_id: str, data: dict[str, Any]) ->
         "ok": True,
         "id": mid,
         "next": seq,
-        "deduplicated": seq == before_count,
+        "deduplicated": resp.get("deduplicated") is True,
         "host_id": host_id(),
         "room_id": r.id,
         "source_device": source_device,

@@ -274,6 +274,8 @@ def send_once(self: "Room", data, device, *, allow_ai_dispatch: bool | None = No
             previous, mid = self.send_receipts[receipt[0]]
             if previous != receipt[1]:
                 return 409, {"error": "该发送编号已用于另一条消息"}
+            if source_device is not None:
+                return 200, {"ok": True, "id": mid, "deduplicated": True}
             return 200, {"ok": True, "id": mid}
         if (data.get("branch_id", "") != self.meta.get("branch_id", "") or
                 ("branch_rev" in data and data["branch_rev"] != self.meta.get("branch_rev", 0))):
