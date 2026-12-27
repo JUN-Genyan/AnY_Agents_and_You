@@ -242,6 +242,93 @@ class Workbench(unittest.TestCase):
         p.evaluate("() => anyWorkspaceDir.refresh()")
         self.assertFalse(p.locator('[data-remote-create="other"]').count())
 
+    def test_core_restart(self):
+        """Restart a real core, pin a live tab to its data, never replay a send."""
+        import json
+        import re
+        from urllib.request import Request
+        p = self.page
+        rid = self.post("/api/rooms/new", title="恢复检查", mode="discuss", participants=[])["id"]
+        path = "/api/r/" + quote(rid, safe="")
+        self.post(path + "/send", text="已有记录\n" + "\n".join(f"历史消息第 {i} 行" for i in range(40)))
+        p.evaluate("id => switchRoom(id)", rid)
+        self.local(rid)
+        p.fill("#ta", "不可自动发送")
+        p.evaluate("""() => {
+          window.samePage='yes';
+          window.beforeKey=document.querySelector('meta[name=rt-token]').content;
+          window.sentAfterRestart=0;
+          const f=window.fetch;
+          window.fetch=(url,options)=>{
+            if(String(url).endsWith('/send'))sentAfterRestart++;
+            return f(url,options);
+          };
+          document.querySelector('#feed').scrollTop=75;
+        }""")
+        pos = p.evaluate("feed.scrollTop")
+        self.assertGreater(pos, 0)
+        p.route("**/api/workspace/directory*", lambda r: r.fulfill(status=503, json={"error": "cloud busy"}))
+        p.route("**/api/settings/network", lambda r: r.fulfill(status=504, json={"error": "test"}))
+        p.evaluate("() => anyWorkspaceDir.refresh()")
+        p.evaluate("() => openAppSettings('network')")
+        p.wait_for_selector("#appSettingsModal")
+        p.evaluate("() => Promise.all([poll(), pollRooms()])")
+        self.assertFalse(p.is_visible("#connBanner"))
+        self.assertTrue(p.is_enabled("#send"))
+        p.click("#settingsCloseBtn")
+        self.stop_core()
+        p.wait_for_selector("#connBanner", timeout=20000)
+        self.assertTrue(p.is_disabled("#send"))
+        self.assertIn("已有记录", p.inner_text("#feed"))
+        self.assertEqual(p.input_value("#ta"), "不可自动发送")
+        self.shot("core-interrupted")
+        p.click("#connDiag")
+        self.assertRegex(p.inner_text("#anyDialog"), r"C50[14]")
+        self.assertNotIn(self.base, p.inner_text("#anyDialog"))
+        p.keyboard.press("Escape")
+        p.focus("#ta")
+        p.keyboard.press("Enter")
+        self.assertEqual(p.evaluate("sentAfterRestart"), 0)
+        # An independent owner action arrives before the old tab can rejoin.
+        self.start_core()
+        with urlopen(self.base, timeout=2) as response:
+            key = re.search(r'name="rt-token" content="([^"]+)"', response.read().decode()).group(1)
+        request = Request(self.base + path + "/send", data=json.dumps({"text": "补读离线期间消息"}).encode(),
+                          headers={"Content-Type": "application/json", "X-RT-Token": key})
+        with urlopen(request, timeout=5) as response:
+            self.assertEqual(response.status, 200)
+        if p.is_visible("#connRetry"):
+            p.click("#connRetry")
+        else:
+            p.evaluate("()=>window.dispatchEvent(new Event('online'))")
+        p.wait_for_selector("#connBanner", state="hidden", timeout=20000)
+        self.local(rid)
+        p.wait_for_function("()=>feed.innerText.includes('补读离线期间消息')")
+        p.evaluate("() => Promise.all([poll(),pollRooms(),loadState()])")
+        self.assertTrue(p.evaluate("samePage==='yes' && beforeKey!==document.querySelector('meta[name=rt-token]').content"))
+        self.assertEqual(p.evaluate("sentAfterRestart"), 0)
+        self.assertEqual(p.inner_text("#feed").count("补读离线期间消息"), 1)
+        self.assertEqual(p.input_value("#ta"), "不可自动发送")
+        self.assertAlmostEqual(p.evaluate("feed.scrollTop"), pos, delta=4)
+        p.click("#send")
+        p.wait_for_function("()=>feed.innerText.includes('不可自动发送')")
+        self.assertEqual(p.evaluate("sentAfterRestart"), 1)
+        self.assertEqual(p.inner_text("#feed").count("不可自动发送"), 1)
+        self.shot("core-recovered")
+        # The same origin serving a different data directory is not a valid renewal.
+        p.fill("#ta", "只属于原工作台")
+        self.stop_core()
+        other = self.home / "other"
+        other.mkdir()
+        (other / "network_settings.json").write_text('{"mode":"local_only","mode_explicit":true}')
+        self.env["ROUNDTABLE_LOG_DIR"] = str(other)
+        self.start_core()
+        p.evaluate("() => coreLink.verify(true)")
+        p.wait_for_function("()=>coreLink.reason==='changed'", timeout=18000)
+        self.assertTrue(p.is_disabled("#send"))
+        self.assertEqual(p.input_value("#ta"), "只属于原工作台")
+        self.assertEqual(p.evaluate("sentAfterRestart"), 1)
+
     def test_navigation(self):
         p = self.page
         a = self.post("/api/rooms/new", title="本机讨论", participants=[])["id"]

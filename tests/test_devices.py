@@ -59,6 +59,21 @@ def injected_token(html):
 
 
 class DeviceCredentials(unittest.TestCase):
+    def test_health_is_authenticated_local_and_independent_of_discovery(self):
+        endpoint = "/api/server/health"
+        self.assertEqual(call(endpoint)[0], 403)
+        self.assertEqual(call(endpoint, token=web.RT_TOKEN, headers={"X-Forwarded-For": "192.0.2.1"})[0], 403)
+        with registry._locker():
+            status, payload, _ = call(endpoint, token=web.RT_TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(set(body_json(payload)), {"app", "api_revision", "version"})
+        self.assertIn("rt-owner-context", page())
+        enrolled = devices.enroll(devices.create_code("测试工作台")["token"], "测试工作台")
+        self.assertEqual(call(endpoint, token=enrolled["token"])[0], 200)
+        self.assertNotIn("rt-owner-context", page({"Cookie": "any_device=" + enrolled["token"]}))
+        devices.revoke(enrolled["device"]["id"])
+        self.assertEqual(call(endpoint, token=enrolled["token"])[0], 403)
+
     def test_owner_lease_during_agent_discovery(self):
         request = urllib.request.Request(BASE + "/api/ui/session",
                                          data=b'{"tab":"desktop-lease-1234","action":"open"}',

@@ -144,8 +144,9 @@ function withTimeout(promise, ms) {
   ]).finally(() => clearTimeout(timer));
 }
 
-function connect(message = '正在连接本机核心…') {
-  if (connection || closing || updating) return;
+function connect(message = '正在连接本机核心…', preserve = false) {
+  if (connection || closing || updating) return connection;
+  clearInterval(heartbeatTimer);
   const controller = new AbortController();
   connectAbort = controller;
   connection = (async () => {
@@ -158,22 +159,46 @@ function connect(message = '正在连接本机核心…') {
       if (closing || controller.signal.aborted) return;
       heartbeatMisses = 0;
       setStatus('ready', '本机核心已连接');
-      await loadWorkspace();
-      clearInterval(heartbeatTimer);
+      // A normal restart renews the main-process credential. Keep the renderer,
+      // its draft and any open settings alive unless the UI bundle changed.
+      if (!preserve || lastLoadedAssetsDir !== activeAssets()) await loadWorkspace();
       heartbeatTimer = setInterval(tick, 5000);
     } catch (error) {
       if (closing || controller.signal.aborted || error?.name === 'AbortError') return;
       setStatus('error', coreProblem(error));
       await logStartupError(error);
+      if (preserve && !closing && !updating) {
+        heartbeatTimer = setTimeout(() => connect(message, true), 10000);
+      }
     }
   })().finally(() => {
     if (connectAbort === controller) connectAbort = null;
     connection = null;
   });
+  return connection;
+}
+
+async function recoverCore() {
+  if (closing || updating || !core) return;
+  if (connection) return connection;
+  if (heartbeat) await heartbeat;
+  if (closing || updating || connection) return connection;
+  if (status.phase === 'ready') {
+    // A saturated renderer connection pool is not proof of a dead core.
+    try {
+      await core.confirmLease(tab);
+      heartbeatMisses = 0;
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError' || closing || updating) return;
+    }
+  }
+  rememberWorkspace();
+  return connect('与本机核心的连接中断，正在重新连接…', true);
 }
 
 function tick() {
-  if (heartbeat || closing || updating) return;
+  if (heartbeat || connection || closing || updating) return;
   heartbeat = core.lease(tab, 'open').then(() => {
     heartbeatMisses = 0;
   }).catch(async error => {
@@ -192,12 +217,8 @@ function tick() {
         (probe.code || probe.message) + ', misses: ' + heartbeatMisses));
     }
     if (closing || updating) return;
-    clearInterval(heartbeatTimer);
     rememberWorkspace();
-    const message = '与本机核心的连接中断，正在重新连接…';
-    setStatus('starting', message);
-    await window.loadURL(startup);
-    connect(message);
+    await connect('与本机核心的连接中断，正在重新连接…', true);
   }).catch(error => setStatus('error', coreProblem(error)))
     .finally(() => { heartbeat = null; });
 }
@@ -738,6 +759,7 @@ function registerIpc() {
     fullScreen: window.isFullScreen(),
   }), '/');
   handle('retry', () => { if (status.phase === 'error') connect(); }, '/renderer/startup.html');
+  handle('recover-core', recoverCore, '/');
   handle('logs', async () => {
     if (!core) return false;
     const result = await shell.openPath(core.log);

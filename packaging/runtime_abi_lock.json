@@ -2,9 +2,9 @@
   "files": {
     "bridge_boot.py": "cd25d6cf24cd6dc3df61bb9af9d44327fb6d1e45feb608afbd7e644d6573d73b",
     "desktop_electron/core.cjs": "61598648aa4adb06bc92f314bd7b9dc5dcbe3b93437f0a8db9d61a3e229b4f0c",
-    "desktop_electron/main.cjs": "91bbbdaa97e394876a4786607c97f92310cf66c5f55b6c0a54c062ff692812dd",
+    "desktop_electron/main.cjs": "d8e8455d4e33c9cba0166141044f470f31ed3633daed3df6392ab678ad489842",
     "desktop_electron/package-desktop.cjs": "a6686b86707fd87431c6e2a587547a6080fa7d1e22217aa154c99b1a7d36c45c",
-    "desktop_electron/preload.cjs": "466832125787da9feb5eddaf7a3f3167866274cf737454f1b2af21abf639ec1a",
+    "desktop_electron/preload.cjs": "9ca86dc1372609715c66a1e48e8c08988e9b8cbb48f6ef3e164135a9127d2bd8",
     "desktop_electron/protocol.cjs": "ee989ce4eb2727aed0f721deefce6567cae1e492fdb2b4d924287e8843407632",
     "desktop_electron/renderer/startup.css": "5d8b4ca2901f2296ff6fcef23612652258ee7f8e4121aae421c04ad386ec29d9",
     "desktop_electron/renderer/startup.html": "4ccc08f2ea825615107ff8526d288025808d4241f8e8526ee46d2ff698dfad76",

@@ -157,12 +157,23 @@ async function run() {
     } finally {
       net.fetch = originalFetch;
     }
-    assert.equal(await evaluate(`fetch('/api/server/exit', {method:'POST', body:'{}'}).then(r=>r.status)`), 200);
-    await until(() => window.webContents.getURL().endsWith('/startup.html'));
-    await loaded();
-    assert.equal(await evaluate(`fetch(${JSON.stringify(route + '/messages?since=0')}).then(r=>r.text()).then(body=>body.includes(${JSON.stringify(message)}))`), true);
     await evaluate(`switchRoom(${JSON.stringify(room)})`);
+    await until(() => evaluate(`roomNavigation.localReady(RID) && document.getElementById('feed').textContent.includes(${JSON.stringify(message)})`));
+    await evaluate(`ta.value='Desktop kept draft'; ta.dispatchEvent(new Event('input')); window.survivedRestart = true;`);
+    const workspaceUrl = window.webContents.getURL();
+    assert.equal(await evaluate(`fetch('/api/server/exit', {method:'POST', body:'{}'}).then(r=>r.status)`), 200);
+    await until(() => evaluate("!document.getElementById('connBanner').hidden && document.getElementById('send').disabled"));
+    assert.equal(await evaluate('window.survivedRestart'), true);
+    await evaluate("document.getElementById('connRetry').click()");
+    await loaded();
+    await until(() => evaluate("roomNavigation.localReady(RID) && document.getElementById('connBanner').hidden"));
+    assert.equal(window.webContents.getURL(), workspaceUrl);
+    assert.equal(await evaluate('window.survivedRestart'), true);
+    assert.equal(await evaluate('ta.value'), 'Desktop kept draft');
+    assert.equal(await evaluate(`fetch(${JSON.stringify(route + '/messages?since=0')}).then(r=>r.text()).then(body=>body.includes(${JSON.stringify(message)}))`), true);
     await until(() => evaluate(`document.getElementById('feed').textContent.includes(${JSON.stringify(message)})`));
+    assert.equal(await evaluate("document.querySelectorAll('#feed .msg.me').length"), 1);
+    log('In-place core renewal, no reload or duplicate message, previous history and draft retained');
     await evaluate(`
       navigator.clipboard.writeText = async text => { window.copiedForTest = text; };
       document.getElementById('feed').insertAdjacentHTML('beforeend', '<pre><code>Electron clipboard test</code></pre>');

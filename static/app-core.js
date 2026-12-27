@@ -1,4 +1,60 @@
-(function(){const m=document.querySelector('meta[name=rt-token]'),t=m?m.content:'';if(!t)return;if(t.startsWith('dev_')){try{localStorage.setItem('any_owner_device_token',t)}catch(e){}try{if(typeof indexedDB!=='undefined'){const req=indexedDB.open('any_auth_store',1);req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('kv'))db.createObjectStore('kv')};req.onsuccess=()=>{try{const db=req.result,tx=db.transaction('kv','readwrite');tx.objectStore('kv').put(t,'any_owner_device_token')}catch(e){}}}}catch(e){}}const f=window.fetch;window.fetch=function(u,o){o=o||{};if(new URL(u.url||u,location.href||location.origin).origin!==location.origin)return f.call(this,u,o);const h=new Headers(o.headers||{});h.set('X-RT-Token',t);o.headers=h;return f.call(this,u,o)}})();
+(function(){
+  const meta=document.querySelector('meta[name=rt-token]');
+  let token=meta?.content||'';
+  const device=token.startsWith('dev_');
+  if(device){
+    try{localStorage.setItem('any_owner_device_token',token)}catch{}
+    try{
+      if(typeof indexedDB!=='undefined'){
+        const req=indexedDB.open('any_auth_store',1);
+        req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('kv'))db.createObjectStore('kv')};
+        req.onsuccess=()=>{try{req.result.transaction('kv','readwrite').objectStore('kv').put(token,'any_owner_device_token')}catch{}};
+      }
+    }catch{}
+  }
+  const raw=window.fetch;
+  if(token)window.fetch=function(input,init={}){
+    if(new URL(input.url||input,location.href||location.origin).origin!==location.origin)return raw.call(this,input,init);
+    const headers=new Headers(init?.headers||input.headers||{});
+    headers.set('X-RT-Token',token);
+    return raw.call(this,input,{...init,headers,redirect:'error'});
+  };
+  // Only a loopback owner page can repeat its original bootstrap. Never turn
+  // a revoked device into the host, follow redirects or replay a pending POST.
+  const owner=document.querySelector('meta[name=rt-owner-context]')?.content;
+  const revision=document.querySelector('meta[name=rt-api-rev]')?.content;
+  const loopback=token&&!device&&owner&&['localhost','127.0.0.1'].includes(location.hostname);
+  async function probe(){
+    const options={redirect:'error',cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(4000)};
+    const health=key=>raw.call(window,'/api/server/health',{...options,headers:key?{'X-RT-Token':key}:{}});
+    const valid=async response=>{
+      if(!response.ok)return false;
+      const info=await response.json();
+      return info.app==='AnY'&&(!token||String(info.api_revision)===revision);
+    };
+    try{
+      const response=await health(token);
+      if(response.ok)return await valid(response)?'ready':'changed';
+      if(response.status!==403&&response.status!==401)return 'down';
+      if(!loopback)return 'auth';
+      const page=await raw.call(window,'/',options);
+      if(!page.ok)return 'auth';
+      const doc=new DOMParser().parseFromString(await page.text(),'text/html');
+      const next=doc.querySelector('meta[name=rt-token]')?.content||'';
+      if(!/^[A-Za-z0-9_-]{32}$/.test(next)||next.startsWith('dev_')||
+         doc.querySelector('meta[name=rt-owner-context]')?.content!==owner||
+         doc.querySelector('meta[name=rt-api-rev]')?.content!==revision)return 'changed';
+      if(!await valid(await health(next)))return 'auth';
+      meta.content=token=next;
+      window.dispatchEvent(new Event('any:core-reauthorized'));
+      return 'renewed';
+    }catch(error){
+      return error?.name==='TimeoutError'?'busy':'down';
+    }
+  }
+  let active=null;
+  window.probeAnYCore=()=>active||(active=probe().finally(()=>{active=null}));
+})();
 // Each owner tab registers separately. A short grace period permits reload and tab handoff.
 function ownerTabId(search){
   try{
@@ -34,6 +90,7 @@ function ownerInstance(){
   const report=action=>fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tab,action,instance}),keepalive:true}).catch(()=>{});
   if(!nativeOwnedHeartbeat){
     report('open');
+    addEventListener('any:core-reauthorized',()=>{if(!exiting)report('open')});
     timer=setInterval(()=>{if(!exiting)report('ping')},30000);
     addEventListener('pageshow',event=>{if(event.persisted&&!exiting)report('open')});
     addEventListener('pagehide',()=>{if(!exiting)report('close')});

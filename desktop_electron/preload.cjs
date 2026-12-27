@@ -37,6 +37,7 @@ if (process.isMainFrame) {
     setPrefs: patch => ipcRenderer.invoke('desktop:set-prefs', patch),
     getCoreInfo: () => ipcRenderer.invoke('desktop:core-info'),
     retry: () => ipcRenderer.invoke('desktop:retry'),
+    recoverCore: () => ipcRenderer.invoke('desktop:recover-core'),
     openLogs: () => ipcRenderer.invoke('desktop:logs'),
     openDataDir: () => ipcRenderer.invoke('desktop:open-data-dir'),
     openHost: address => ipcRenderer.invoke('desktop:open-host', address),

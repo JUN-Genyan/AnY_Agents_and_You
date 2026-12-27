@@ -1,6 +1,6 @@
 import { subscribe } from './app/events.js';
 var tr = (zh, en) => (typeof window !== 'undefined' && typeof window.anyTr === 'function' ? window.anyTr(zh, en) : (typeof globalThis !== 'undefined' && typeof globalThis.anyTr === 'function' ? globalThis.anyTr(zh, en) : zh));
-let polling=null, roomViewGeneration=0, recallCount=0, connFailCount=0, lastStateSyncAt=0;   // 渲染时也保持单次轮询，切换会话后丢弃旧批次
+let polling=null, roomViewGeneration=0, recallCount=0, lastStateSyncAt=0;   // 渲染时也保持单次轮询，切换会话后丢弃旧批次
 // The only transition into a local or a remote room. RID is deliberately
 // empty during remote access so a local command can never address that host.
 const roomNavigation = {
@@ -50,13 +50,13 @@ const roomNavigation = {
     const disabled=!this.localReady(RID);
     for(const id of ['clip','file','sideToggleBtn'])document.getElementById(id).disabled=disabled;
     if(!view.host){
-      ta.disabled=disabled;
+      ta.disabled=!view.ready;
       document.getElementById('send').disabled=disabled;
     }
   },
   localReady(id){
     const view=this.current;
-    return !!id&&RID===id&&view?.id===id&&!view.host&&view.ready&&view.generation===roomViewGeneration&&S?.meeting===id;
+    return !coreLink.blocked&&!!id&&RID===id&&view?.id===id&&!view.host&&view.ready&&view.generation===roomViewGeneration&&S?.meeting===id;
   },
   finish(view){
     if(!view||this.current!==view||view.ready||view.generation!==roomViewGeneration)return;
@@ -96,25 +96,97 @@ const roomNavigation = {
   }
 };
 addEventListener('pagehide',()=>roomNavigation.remember());
-function syncConnectionBanner(failed){
-  const banner=document.getElementById('connBanner');
-  if(!banner)return;
-  if(failed){
-    connFailCount++;
-    if(connFailCount>=2)banner.hidden=false;
-  }else{
-    const wasDown=connFailCount>=2;
-    connFailCount=0;
-    banner.hidden=true;
-    if(wasDown&&RID)loadState();
+// Only a separate authenticated probe can mark the core unavailable. A lost
+// stream falls back to polling. Errors on cloud, host or member calls stay local.
+const coreLink={
+  check:null,timer:0,misses:0,blocked:false,reason:'',lastCheck:0,
+  message(reason){
+    if(reason==='auth')return tr('访问凭证已失效，请重新连接设备。','Access expired. Connect this device again.');
+    if(reason==='changed')return tr('主机工作区或版本已变更。请确认后重新打开。','The workspace or version changed. Confirm the host before reopening.');
+    if(reason==='busy')return tr('主机响应较慢，正在重新核对连接。','The host is slow to respond. Checking the connection.');
+    if(reason==='room')return tr('会话尚未更新，正在重试。','Session updates are delayed. Retrying.');
+    return tr('暂时无法连接 AnY 核心，正在重试。','AnY core unavailable. Reconnecting.');
+  },
+  display(reason){
+    this.reason=reason;
+    const banner=document.getElementById('connBanner');
+    banner.hidden=!reason;
+    if(reason)document.getElementById('connBannerText').textContent=this.message(reason);
+  },
+  pause(reason){
+    this.blocked=true;
+    roomNavigation.controls();
+    if(++this.misses>=2||['auth','changed'].includes(reason))this.display(reason);
+    const delay=Math.min(12000,1200 * 2 ** Math.min(this.misses-1,4));
+    clearTimeout(this.timer);
+    this.timer=setTimeout(()=>{this.timer=0;this.verify()},delay);
+  },
+  verify(force=false,manual=false){
+    if(this.check)return this.check;
+    if(!force&&(this.timer||document.hidden||(!this.blocked&&Date.now()-this.lastCheck<700)))return;
+    clearTimeout(this.timer);
+    this.timer=0;
+    this.lastCheck=Date.now();
+    this.check=this.reconcile(force,manual).catch(()=>this.pause('busy')).finally(()=>{this.check=null});
+    return this.check;
+  },
+  async reconcile(force,manual){
+    let status=await window.probeAnYCore();
+    if(manual&&['down','auth'].includes(status)&&window.anyDesktop?.recoverCore){
+      await window.anyDesktop.recoverCore();
+      status=await window.probeAnYCore();
+    }
+    if(status!=='ready'&&status!=='renewed')return this.pause(status);
+    if(!force&&!this.blocked&&status==='ready')return;
+    // Do not tear down the room. Retain the read cursor, draft, attachments,
+    // scroll, and open panels. Nothing in this path dispatches a message.
+    const view=roomNavigation.current;
+    if(view&&!view.host){
+      view.controller.abort();
+      view.controller=new AbortController();
+      view.generation=++roomViewGeneration;
+      discardPendingStates();
+      const stateSeq=stateAppliedSeq;
+      await loadState();
+      if(view===roomNavigation.current){
+        if(stateAppliedSeq<=stateSeq)return this.pause('room');
+        const synced=await poll();
+        if(view===roomNavigation.current&&!synced)return this.pause('room');
+      }
+    }
+    this.blocked=false;
+    this.misses=0;
+    this.display('');
+    roomNavigation.controls();
+    watchEvents();
+    if(view?.host)void window.anyWorkspaceDir?.retryRemote?.();
+    if(initialRoomLoadFailed&&!RID)void pickRoom();
+    else void pollRooms();
   }
+};
+function syncConnectionBanner(failed){
+  if(failed||coreLink.blocked)void coreLink.verify();
 }
 const connRetryBtn=document.getElementById('connRetry');
 if(connRetryBtn)connRetryBtn.onclick=async()=>{
   connRetryBtn.disabled=true;
-  try{if(RID){await loadState();await poll();}await pollRooms();}
-  finally{connRetryBtn.disabled=false;}
+  try{await coreLink.verify(true,true)}
+  finally{connRetryBtn.disabled=false}
 };
+const connDiag=document.getElementById('connDiag');
+if(connDiag)connDiag.onclick=()=>{
+  const code={auth:'C502',changed:'C503',busy:'C504',room:'C505'}[coreLink.reason]||'C501';
+  const realtime=stream?.active?tr('已连接','Connected'):tr('正在通过轮询补读','Polling for updates');
+  uiAlert(coreLink.message(coreLink.reason)+' ('+code+')\n'+tr('实时通道 · ','Live channel · ')+realtime+'\n'
+    +tr('已保留草稿，未自动重发请求。','Drafts are preserved. Pending requests are not resent.'),
+    {title:tr('连接诊断','Connection diagnostics')});
+};
+addEventListener('online',()=>coreLink.verify(true));
+addEventListener('pageshow',event=>{if(event.persisted)void coreLink.verify(true)});
+window.anyDesktop?.onStatus?.(status=>{
+  if(status.phase==='ready'&&coreLink.blocked)void coreLink.verify(true);
+  else if(status.phase==='error')void coreLink.verify();
+});
 async function poll(){
   if(typeof window!=='undefined'&&window.anyWorkspaceDir?.isRemoteActive?.())return;
   if(!RID||(polling&&polling.rid===RID&&polling.generation===roomViewGeneration))return;
@@ -131,17 +203,26 @@ async function poll(){
     if(typeof syncConnectionBanner==='function')syncConnectionBanner(false);
     if(j.meeting!==curMeeting){curMeeting=j.meeting;feed.innerHTML='';if(since!==0||j.messages.length<j.next){since=0;if(polling===request)polling=null;return poll()}}
     const atBottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<60;
-    polledMessages=j.messages||[];
-    for(let i=0;i<j.messages.length;i++){
+    // An overlapping reconnect batch may repeat part of the previous window.
+    // IDs are zero-based offsets. Keep the cursor monotonic in this room.
+    const received=new Set();
+    polledMessages=(j.messages||[]).filter(message=>{
+      if(!Number.isSafeInteger(message.id))return true;
+      if(message.id<since||received.has(message.id))return false;
+      received.add(message.id);
+      return true;
+    });
+    for(let i=0;i<polledMessages.length;i++){
       if(rid!==RID||generation!==roomViewGeneration)return;
-      add(j.messages[i]);
-      if((i+1)%20===0&&i+1<j.messages.length)await new Promise(resolve=>setTimeout(resolve,0));
+      const message=polledMessages[i];
+      if(typeof msgById==='undefined'||!msgById[message.id])add(message);
+      if((i+1)%20===0&&i+1<polledMessages.length)await new Promise(resolve=>setTimeout(resolve,0));
     }
     const prevRecall=recallCount;
     if((j.recalled?.length||0)!==recallCount){recallCount=j.recalled?.length||0;applyMessageRecalls(j.recalled)}
-    syncUndo();since=j.next;
-    if(j.messages.length&&atBottom)feed.scrollTop=feed.scrollHeight;
-    else if(j.messages.length&&typeof syncScrollBottomPill==='function')syncScrollBottomPill(j.messages.length);
+    syncUndo();since=Math.max(since,j.next);
+    if(polledMessages.length&&atBottom)feed.scrollTop=feed.scrollHeight;
+    else if(polledMessages.length&&typeof syncScrollBottomPill==='function')syncScrollBottomPill(polledMessages.length);
     const prevRun=JSON.stringify(lastRun);
     lastRun={running:j.running||[],queued:j.queued||0};
     if(j.live&&S)S.live=j.live;
@@ -160,7 +241,7 @@ async function poll(){
   finally{if(polling===request)polling=null}
   if(rid!==RID||generation!==roomViewGeneration||hadError)return;
   if(needStateSync)await loadState(polledMessages);
-  if(rid===RID&&generation===roomViewGeneration)drawStatus();
+  if(rid===RID&&generation===roomViewGeneration){drawStatus();return true}
 }
 let pendingComposerFocus=null;
 let stateRequestSeq=0, stateAppliedSeq=0;   // 并发的 /state 晚到的旧响应不能盖掉新状态
@@ -327,7 +408,7 @@ async function pickRoom(){
     if(document.getElementById('retryRooms'))return;
     drawState();
     feed.innerHTML='<div class="workspace-empty" role="status"><h2>'+tr('暂时无法读取项目和会话','Unable to load projects and sessions')+'</h2><p>'+tr('请确认电脑上的 AnY 还在运行，然后重试。','Make sure AnY is running on your computer, then retry.')+'</p><button type="button" id="retryRooms">'+tr('重新加载','Reload')+'</button></div>';
-    document.getElementById('retryRooms').onclick=()=>location.reload();
+    document.getElementById('retryRooms').onclick=()=>globalThis.coreLink?coreLink.verify(true,true):location.reload();
     return;
   }
   const rooms=j.rooms||[];
@@ -388,7 +469,7 @@ function watchEvents(){
   stream=subscribe({room, notify(topic){
     if(first){first=false;invalidate('messages');invalidate(':state')}
     invalidate(topic);
-  },fallback(){first=true;invalidate('rooms');invalidate('messages')}});
+  },fallback(){first=true;invalidate('rooms');invalidate('messages');void coreLink.verify()}});
 }
 if(document.addEventListener)document.addEventListener('visibilitychange',()=>{if(typeof watchEvents==='function')watchEvents();if(!document.hidden){if(RID){if(since)markSeen(RID,since);poll()}pollRooms()}});
 setInterval(()=>{if(!document.hidden&&RID&&!stream?.active)poll()},1500);
@@ -396,7 +477,7 @@ setInterval(()=>{if(!document.hidden&&(!stream?.active||initialRoomLoadFailed)){
 // Compatibility for workspace actions and shared state used by the other modules.
 if (typeof window !== 'undefined' && globalThis === window) {
   Object.assign(window, {
-    roomNavigation, poll, discardPendingStates, loadState, roomList, roomBadge, resetRoomView, switchRoom, pickRoom
+    roomNavigation, coreLink, poll, discardPendingStates, loadState, roomList, roomBadge, resetRoomView, switchRoom, pickRoom
   });
   Object.defineProperties(window, {
     roomViewGeneration: { configurable: true, get: () => roomViewGeneration, set: value => { roomViewGeneration = value; } },
@@ -409,7 +490,7 @@ setInterval(()=>{if(!document.hidden)pollContacts().catch(()=>{})},10000);
 // Reconcile transient in-memory status even when there was no message.
 setInterval(()=>{if(!document.hidden&&stream?.active){if(RID)poll();pollRooms()}},15000);
 addEventListener('pagehide',()=>stream?.close());
-addEventListener('pageshow',event=>{if(event.persisted)watchEvents()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&coreLink.blocked)void coreLink.verify(true)});
 watchEvents();
 if(RID)switchRoom(RID,true);
 else if(typeof history!=='undefined'&&history.state?.remote){

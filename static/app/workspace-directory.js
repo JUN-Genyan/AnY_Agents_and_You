@@ -720,6 +720,7 @@
 
   window.anyWorkspaceDir = {
     refresh: (force = true) => fetchDirectory(force),
+    retryRemote: () => pollRemoteRoom(),
     openRemoteRoom,
     closeRemoteRoom, leaveRemoteRoom, restoreRemoteRoom,
     isRemoteActive: () => Boolean(activeRemote),

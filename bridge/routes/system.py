@@ -1,4 +1,5 @@
 """HTTP system handlers."""
+import hashlib
 import mimetypes
 import os
 import re
@@ -28,6 +29,12 @@ def _owner_page(self: "Handler", token, extra=None):
         html = html.replace(b'<script type="module" src=',
                             b'<script type="application/x-any-workspace" data-src=')
         html = html.replace(b"</head>", b'<script src="/static/workspace-bootstrap.js" defer></script>\n</head>', 1)
+    if token == web.RT_TOKEN:
+        # The same port may be reused by a different data directory. Bind a
+        # live tab to the original workspace without handing it a local path.
+        context = hashlib.sha256(os.fsencode(os.path.normcase(os.path.realpath(common.LOG_DIR)))).hexdigest()
+        marker = f'<meta name="rt-owner-context" content="{context}">'.encode("ascii")
+        html = html.replace(b"</head>", marker + b"</head>", 1)
     html = html.replace(b"__RT_TOKEN__", token.encode("ascii"))
     html = html.replace(b"__RT_VERSION__", VERSION.encode("ascii"))
     html = html.replace(b"__RT_API_REV__", str(API_REVISION).encode("ascii"))
@@ -319,6 +326,12 @@ def get_update_check(self: "Handler", path, q):
         })
     from .. import updater
     return self._json(200, updater.check() if path == "/api/update/check" else updater.status())
+
+
+def get_server_health(self: "Handler", path, q):
+    # Authentication is checked in do_GET. Do not enumerate hosts, touch the
+    # room registry, wait for an agent or consult a cloud provider here.
+    return self._json(200, {"app": "AnY", "api_revision": API_REVISION, "version": VERSION})
 
 
 def get_server_runtime(self: "Handler", path, q):

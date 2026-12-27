@@ -23,10 +23,10 @@
 | 4.2 | 创建进度反馈 | 已部分解决 | C1 禁重复提交，3 秒显示等待主机、10 秒显示用时及核对入口、30 秒主动查收据。停止等待不会声称取消主机创建 |
 | 4.3 | 幂等与恢复 | 尚未解决 | C1 主机按操作人与请求编号核对配置，SQL 同事务保存。断线、并发、重启和回收站恢复通过。仅保留未确认的会话表单，不存审批密钥 |
 | 4.4 | 验收 | 尚未解决 | C1 创建、失联、重试、恢复、停止等待、真实 30 秒延迟、表单草稿和搜索、双主机权限与模拟远程应答丢失通过。多成员真实调度在 17 继续验收 |
-| 5.1 | 排查真实触发原因 | 已部分解决 | B1 核心重启后请求 403，点重试仍 403，实际通道是 SSE 和轮询 |
-| 5.2 | 分离连接状态 | 已部分解决 | 本机与云服务已有独立处理，须确认设置加载和离线提示行为 |
-| 5.3 | 重连体验 | 已部分解决 | B1 核心重启后请求 403，点重试仍 403，实际通道是 SSE 和轮询 |
-| 5.4 | 恢复内容 | 已部分解决 | B1 核心重启后请求 403，点重试仍 403，实际通道是 SSE 和轮询 |
+| 5.1 | 排查真实触发原因 | 已部分解决 | K1 网页固定启动令牌，旧令牌在同端口重启后反复 403。桌面心跳多次失败会重新加载启动页。云端请求慢和单个接口失败没有复现核心退出 |
+| 5.2 | 分离连接状态 | 已部分解决 | K1 独立鉴权健康检查不查设备、账号、项目和成员。消息通道回落轮询，云接口 503、504 和桌面三次心跳失败均保留设置与本机操作 |
+| 5.3 | 重连体验 | 已部分解决 | K1 双入口保留页面，轻提示含重试、脱敏诊断和故障号。单次身份核对仅限原本机工作区，桌面沿用租约及版本和数据目录校验 |
+| 5.4 | 恢复内容 | 已部分解决 | K1 真实停启核心两次，旧令牌续认、消息补读去重、草稿、阅读位置与原页面通过。同端口不同工作区拒绝恢复。Linux Electron 真窗口和 Chromium 均通过，未模拟物理休眠 |
 | 6.1 | 重构任务状态表达 | 已部分解决 | room_view 有 running、live、审批、执行记录，需核实活动、文件与执行状态的表达 |
 | 6.2 | 运行中反馈 | 已部分解决 | room_view 有 running、live、审批、执行记录，需核实活动、文件与执行状态的表达 |
 | 6.3 | 文件已生成但任务仍在运行 | 已部分解决 | room_view 有 running、live、审批、执行记录，需核实活动、文件与执行状态的表达 |
@@ -90,3 +90,4 @@
 - R3 · 1f3c414 已保存中继整改。修正 tests/cloud_account_integration.mjs 的本地 Edge 测试页 CSP、语言脚本和通过真实同步选定的界面语言。cloud-e2e3.txt 已跑完隔离 PostgreSQL、Deno、两台核心、Chromium 和无桌面 CLI，包含授权、配对、邮箱、设备下线、历史访问与访客隔离。未访问生产账号。下一步处理 3.1 至 3.4。
 - S1 · 上一断点 ddbe432。修改 static/app-runtime、app-chat、app-meeting、app/workspace-directory、workspace、harness-ui、布局，index.html、website/pair-device、bridge 的 room_runner、routes 和 workspace_*。tests/workbench_browser.py 执行 Workbench.test_navigation 通过，证据 ui-nav-4.txt、switch-pending.png。修复单页断线补偿、读取游标、远端 409 错误误判和账号作用域。测试 test_workspace_directory 2、test_workspace_access 4、test_devices 46、test_frontend_runtime 46、test_group_dispatch 28、test_relay_privacy 5、test_meeting_navigation 10、test_harness_ui 11、test_ui_ux_batch1 13、test_ui_ux_batch2 9、test_simplified_frontend 3、test_connections 16 分文件通过。cloud-e2e4.txt 再次通过。访客链接由后端生成，前端验证成品，原本机链接断言补入服务端实测。下一步为 4.1 至 4.4。
 - C1 · 上一断点 1dddd24。bridge 的 room_store、room_history、projects、routes、workspace_*、cli 和 terminal_*，static 的 workspace、connections、app-core、app/host-connections 和 app/workspace-directory，及 tests/test_multiroom、test_workspace_directory、workbench_browser。Chromium ui-create-1.txt、creation-wait.png 和 ui-remotecreate-1.txt 通过，test_multiroom 23、test_workspace_directory 3、test_cli 24、test_connections 16、test_social_and_external_agent 2、test_frontend_runtime 46、test_ui_ux_batch1 13 均分文件通过。ruff 和 mypy 通过。下一步处理 5.1 至 5.4，实测核心重启和令牌更新。
+- K1 · 上一断点 a9d3dea。修改 bridge/routes/system 与路由表、index、static/app-core、app-runtime、app/workspace-directory、workspace、desktop_electron/main、preload、tests/smoke 与 ABI 锁，补 test_devices、workbench_browser。ui-restart-1、ui-restart-2、core-interrupted.png、core-recovered.png 通过，设备 47、前端运行时 46、生命周期 12、服务运行时 10、桌面壳 3 和 Node bundle-hot-restart 通过。Electron 45.5.0 无界面后端创建窗口前失败，使用已核验的 Debian Xvfb 和项目 Electron 真实冒烟通过，见 electron-smoke-3.txt。未操作用户桌面。下一步为 6.1 至 6.5。
