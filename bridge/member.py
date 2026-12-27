@@ -278,7 +278,25 @@ class LocalExecutor:
         self.server = tool_server
         self.owns_server = tool_server is None
         if self.owns_server:
-            self.server = web.ExclusiveServer(("127.0.0.1", 0), web.Handler)
+            # Standalone connectors ship no owner UI. Serve only local tool callbacks.
+            class ToolHandler(web.Handler):
+                def do_GET(self):
+                    self.send_error(404)
+
+                do_HEAD = do_GET
+
+                def do_POST(self):
+                    path = self.path.partition("?")[0]
+                    if path not in ("/mcp", "/api/post") and not path.startswith("/api/guard/"):
+                        self.send_error(404)
+                        return
+                    super().do_POST()
+
+            try:
+                self.server = web.BoundedServer(("127.0.0.1", 0), ToolHandler)
+            except OSError:
+                self.exclusive.close()
+                raise
             agents.PORT = self.server.server_address[1]
             threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
