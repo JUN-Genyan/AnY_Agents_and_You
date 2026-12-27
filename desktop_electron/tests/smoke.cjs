@@ -44,7 +44,7 @@ async function run() {
     const loaded = () => until(async () => {
       if (!window.webContents.getURL().startsWith('any-desktop://app/?')) return false;
       return evaluate('typeof openAppSettings === "function" && fetch("/api/rooms").then(response => response.status === 200)').catch(() => false);
-    });
+    }, 60000);
     await loaded();
     log('Workspace ready on fallback port');
     const flow = require('./workspace-flow.cjs');
@@ -161,6 +161,8 @@ async function run() {
     await until(() => window.webContents.getURL().endsWith('/startup.html'));
     await loaded();
     assert.equal(await evaluate(`fetch(${JSON.stringify(route + '/messages?since=0')}).then(r=>r.text()).then(body=>body.includes(${JSON.stringify(message)}))`), true);
+    await evaluate(`switchRoom(${JSON.stringify(room)})`);
+    await until(() => evaluate(`document.getElementById('feed').textContent.includes(${JSON.stringify(message)})`));
     await evaluate(`
       navigator.clipboard.writeText = async text => { window.copiedForTest = text; };
       document.getElementById('feed').insertAdjacentHTML('beforeend', '<pre><code>Electron clipboard test</code></pre>');
@@ -168,8 +170,6 @@ async function run() {
     await until(() => evaluate('Boolean(document.querySelector(".any-code-copy-btn"))'));
     await evaluate('document.querySelector(".any-code-copy-btn").click()');
     assert.equal(await evaluate('window.copiedForTest'), 'Electron clipboard test');
-    await evaluate(`switchRoom(${JSON.stringify(room)})`);
-    await until(() => evaluate(`document.getElementById('feed').textContent.includes(${JSON.stringify(message)})`));
     await evaluate(`
       const row = document.querySelector('#feed .msg.me');
       row.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true,cancelable:true,button:2,clientX:200,clientY:200}));

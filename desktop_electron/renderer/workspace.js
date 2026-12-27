@@ -314,9 +314,9 @@
     if (!feed) return;
     attachCodeCopyButtons(feed);
     const pendingNodes = new Set();
-    let rafId = 0;
+    let flushTimer = 0;
     const flush = () => {
-      rafId = 0;
+      flushTimer = 0;
       const batch = [...pendingNodes];
       pendingNodes.clear();
       for (const node of batch) {
@@ -331,13 +331,14 @@
           pendingNodes.add(node);
         }
       }
-      if (pendingNodes.size && !rafId) {
-        rafId = requestAnimationFrame(flush);
+      if (pendingNodes.size && !flushTimer) {
+        // Use a short timer instead of rAF so updates still flush when occluded or headless.
+        flushTimer = setTimeout(flush, 16);
       }
     });
     observer.observe(feed, { childList: true, subtree: true });
     window.addEventListener('beforeunload', () => {
-      if (rafId) cancelAnimationFrame(rafId);
+      if (flushTimer) clearTimeout(flushTimer);
       observer.disconnect();
     }, { once: true });
   }

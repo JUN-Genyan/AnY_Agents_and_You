@@ -10,7 +10,7 @@
     "desktop_electron/renderer/startup.html": "4ccc08f2ea825615107ff8526d288025808d4241f8e8526ee46d2ff698dfad76",
     "desktop_electron/renderer/startup.js": "9b71a2f97d3275c7770002d195ce3ad9b8f0b5ef9727b27677b74d2067fabe75",
     "desktop_electron/renderer/workspace.css": "f4c1677b4fc8e1e6dfed62138d495a0966cfdb27679305d87228aa821bb7311b",
-    "desktop_electron/renderer/workspace.js": "9815171d140f7f2ccd03fdda5ce3caba472e65af85b8f963512ca9fbc9f59ee8",
+    "desktop_electron/renderer/workspace.js": "fddb1fded2cda4b169d77db460ff34904dc86de0b4d6e24f7dd988909895a01b",
     "desktop_electron/startup-fallback.html": "ca6b898ba3a8b2023e692ed183bf90b4529f86bc2fe26632139acc828398d8c9",
     "roundtable.py": "250fdbcacee4e51494f46ce5faabb1825f0743458a86481d0da2505e84d87ada"
   },
