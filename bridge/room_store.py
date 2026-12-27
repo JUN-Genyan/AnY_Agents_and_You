@@ -27,7 +27,7 @@ from .common import (
 from .guard import guard
 from .room_history import log_stats, scan, unique_name
 from .sse_hub import changed
-from .room_sqlite import SQLiteRepository, meta_path
+from .room_sqlite import SQLiteRepository, meta_path, read_metadata
 
 logger = get_logger(__name__)
 
@@ -201,7 +201,7 @@ class Rooms:
                 with room.lock:
                     devs = list(room.meta.get("dispatch_devices", []))
             else:
-                meta = read_json(meta_path(os.path.join(common.MEET_DIR, rid)))
+                meta = read_metadata(os.path.join(common.MEET_DIR, rid))
                 raw = meta.get("dispatch_devices", []) if isinstance(meta, dict) else []
                 devs = [str(d) for d in raw if isinstance(d, str)]
             for dev in devs:
@@ -302,13 +302,13 @@ class Rooms:
             r = self.loaded.get(rid)
             if r is None:
                 path = os.path.join(common.MEET_DIR, rid, "meeting.json")
-                meta = read_json(meta_path(os.path.dirname(path)))
+                meta = read_metadata(os.path.dirname(path))
                 if not isinstance(meta, dict):
                     return False, "无法读取会话设置"
                 updated = {**meta, "project": project_id}
                 if project_id:
                     updated.pop("standalone", None)
-                _persist(path, updated)
+                repository(os.path.dirname(path)).save(updated)
             else:
                 with r.lock:
                     updated = {**r.meta, "project": project_id}
@@ -335,12 +335,12 @@ def room_title_of(rid):
     r = _rooms().loaded.get(rid)
     if r is not None:
         return r.title()
-    m = read_json(meta_path(os.path.join(common.MEET_DIR, rid))) or {}
+    m = read_metadata(os.path.join(common.MEET_DIR, rid)) or {}
     return m.get("title") or rid
 
 
 def steps_in_repo(top):
-    """同一个仓库里所有会议记下的步（读进内存的用内存里的，别的读 meeting.json）。返回 [(会议号, 步)]。"""
+    """同一个仓库里所有会议记下的步（已加载的用内存，其他读最新存储）。返回 [(会议号, 步)]。"""
     from . import room as api
     out, seen = [], set()
     # 已发布的 steps 映射和记录不再原地修改。调用者可能持有自己的 Room.lock，
@@ -352,7 +352,7 @@ def steps_in_repo(top):
     for x in scan(common.MEET_DIR):
         if x["id"] in seen or not api.in_dir(x["workdir"], top):
             continue
-        m = read_json(meta_path(os.path.join(common.MEET_DIR, x["id"]))) or {}
+        m = read_metadata(os.path.join(common.MEET_DIR, x["id"])) or {}
         out += [(x["id"], s) for s in (m.get("steps") or {}).values() if isinstance(s, dict)]
     return out
 
@@ -389,20 +389,23 @@ def set_archived(rid, on):
                 r.save_meta()
         else:
             p = os.path.join(common.MEET_DIR, rid, "meeting.json")
-            m = read_json(meta_path(os.path.dirname(p))) or {}
+            m = read_metadata(os.path.dirname(p))
+            if not isinstance(m, dict):
+                return False, "无法读取会话设置"
             m["status"] = st
-            _persist(p, m)
+            repository(os.path.dirname(p)).save(m)
             changed()
     return True, ""
 
 
 def _tag_ref_name(d, orig):
     """目录改名前，把存档点引用用的名字记在 meeting.json 里，彻底删除时才找得到。"""
-    p = os.path.join(d, "meeting.json")
-    m = read_json(meta_path(os.path.dirname(p))) or {}
+    m = read_metadata(d)
+    if not isinstance(m, dict):
+        raise ValueError("无法读取会话设置")
     if not m.get("ref_name"):
         m["ref_name"] = ref_safe(orig)
-        _persist(p, m)
+        repository(d).save(m)
 
 
 def _move_meeting(src_base, dst_base, name):
@@ -414,12 +417,24 @@ def _move_meeting(src_base, dst_base, name):
     if not api.in_dir(src, src_base) or norm(os.path.dirname(src)) != norm(src_base):
         raise ValueError("路径不安全")
     os.makedirs(dst_base, exist_ok=True)
-    new = unique_name(dst_base, name)
+    # Older Linux builds allowed backslashes in titles but rejected the
+    # resulting room id on lookup. An explicit restore can repair that id.
+    candidate = name if ROOM_RE.fullmatch(name) else safe_title(name)
+    new = unique_name(dst_base, candidate)
     dst = os.path.join(dst_base, new)
     if not api.in_dir(dst, dst_base):
         raise ValueError("路径不安全")
     _tag_ref_name(src, name)
     shutil.move(src, dst)
+    if norm(dst_base) == norm(common.MEET_DIR):
+        try:
+            # Rebase message links before the room can be listed or exported.
+            if repository(dst).metadata() is None:
+                raise ValueError("无法读取会话设置")
+        except Exception:
+            if not os.path.lexists(src):
+                shutil.move(dst, src)
+            raise
     changed(name, revoke="room")
     return new
 
@@ -445,7 +460,7 @@ def remove_contact(pid):
             for row in scan(base):
                 path = os.path.join(base, row["id"], "meeting.json")
                 loaded = _rooms().loaded.get(row["id"]) if base == common.MEET_DIR else None
-                old = copy.deepcopy(loaded.meta if loaded is not None else read_json(meta_path(os.path.dirname(path))) or {})
+                old = copy.deepcopy(loaded.meta if loaded is not None else read_metadata(os.path.dirname(path)) or {})
                 if pid not in old.get("participants", []):
                     continue
                 new = copy.deepcopy(old)
@@ -520,7 +535,7 @@ def _unused_sessions(meta, exclude_dir=None):
             room_dir = os.path.join(base, x["id"])
             if excluded and norm(room_dir) == excluded:
                 continue
-            mm = read_json(meta_path(room_dir)) or {}
+            mm = read_metadata(room_dir) or {}
             for a, ss in meeting_sessions(mm).items():
                 used.update((a, v) for v in ss)
     shared = [(a, v) for a, ss in sids.items() for v in ss if (a, v) in used]
@@ -586,12 +601,17 @@ def cleanup_expired_trash(cleanup=None):
     for row in scan(common.TRASH_DIR):
         name = row.get("id") or ""
         d = os.path.join(common.TRASH_DIR, name)
-        m = read_json(meta_path(d)) or {}
+        m = read_metadata(d, projection=read_json(meta_path(d)))
+        if not isinstance(m, dict):
+            continue
         try:
             trashed_at = float(m.get("trashed_at") or 0)
         except (TypeError, ValueError):
             trashed_at = 0
         if not trashed_at:
+            m = read_metadata(d)
+            if not isinstance(m, dict):
+                continue
             m["trashed_at"] = time.time()
             try:
                 repository(d).save(m)

@@ -11,7 +11,17 @@ from .common import norm, is_archived, read_json
 
 
 _scan_lock = threading.Lock()
-_scan_cache: dict[tuple[str, str], tuple[tuple[int, int], dict[str, Any] | None]] = {}   # (norm(base), name) -> ((大小, 修改时间纳秒), 条目字典或 None)
+_scan_cache: dict[tuple[str, str], tuple[tuple[int, ...], dict[str, Any] | None]] = {}
+
+
+def _signature(path: str) -> tuple[int, int]:
+    try:
+        info = os.stat(path, follow_symlinks=False)
+    except OSError:
+        return (0, 0)
+    # Opening a read-only WAL database can create an empty -wal. A zero
+    # length file carries no committed state and must not churn the cache.
+    return (info.st_size, info.st_mtime_ns) if stat.S_ISREG(info.st_mode) and info.st_size else (0, 0)
 
 
 def scan(base):
@@ -25,21 +35,23 @@ def scan(base):
         if os.path.islink(folder) or not common.in_dir(folder, base):
             continue
         p = room_sqlite.meta_path(folder)
-        try:
-            st_res = os.stat(p)
-        except OSError:
-            continue
-        if not stat.S_ISREG(st_res.st_mode):
+        db = os.path.join(folder, room_sqlite.DB_NAME)
+        # A committed change can exist only in WAL while projection is pending.
+        sig = _signature(p) + _signature(db) + _signature(db + "-wal")
+        if not any(sig) or (not sig[0] and os.path.lexists(p) and (os.path.islink(p) or not os.path.isfile(p))):
             continue
         seen.add(name)
-        sig = (st_res.st_size, st_res.st_mtime_ns)
         ckey = (base_key, name)
         with _scan_lock:
             hit = _scan_cache.get(ckey)
         if hit is not None and hit[0] == sig:
             entry = hit[1]
         else:
-            m = read_json(p)
+            try:
+                m = room_sqlite.read_metadata(folder, projection=read_json(p))
+            except (OSError, ValueError, sqlite3.Error) as error:
+                common.get_logger(__name__).warning("Cannot read room metadata %s: %s", folder, error)
+                continue
             if not isinstance(m, dict):
                 entry = None
             else:

@@ -108,15 +108,17 @@ def _check_unique(room: Any, pid: str, sid: str) -> None:
         return
     from . import room as R, native_session
     kind = native_session.provider(pid)
-    from .room_sqlite import meta_path
+    from .room_sqlite import read_metadata
     # Include unloaded rooms without loading their message histories or taking other room locks.
     metas: dict[str, dict[str, Any]] = {r.id: r.meta for r in R.rooms.all()}
     if os.path.isdir(R.MEET_DIR):
         for name in os.listdir(R.MEET_DIR):
-            if name not in metas:
+            directory = os.path.join(R.MEET_DIR, name)
+            if name not in metas and not os.path.islink(directory):
                 try:
-                    with open(meta_path(os.path.join(R.MEET_DIR, name)), encoding="utf-8") as stream:
-                        metas[name] = json.load(stream)
+                    saved = read_metadata(directory)
+                    if isinstance(saved, dict):
+                        metas[name] = saved
                 except (OSError, ValueError):
                     continue
     for rid, meta in metas.items():

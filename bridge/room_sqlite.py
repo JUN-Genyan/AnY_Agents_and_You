@@ -10,6 +10,7 @@ import sys
 import time
 from contextlib import closing, contextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 from . import common
 
@@ -74,6 +75,28 @@ def meta_path(directory):
     return current if os.path.isfile(current) else os.path.join(directory, "meeting.json")
 
 
+def read_metadata(directory, *, projection=None):
+    """Read an unloaded room without importing legacy logs or exporting.
+
+    A caller displaying the JSON index can use that projection when current.
+    Read/modify/write callers omit it and always get the committed SQL value.
+    """
+    path = Path(directory) / DB_NAME
+    if path.exists():
+        if any(Path(str(path) + suffix).is_symlink() for suffix in ("", "-wal", "-shm", "-journal")):
+            raise OSError("Refusing symlinked room database")
+        with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == SCHEMA:
+                row = db.execute("SELECT meta,revision=exported FROM room").fetchone()
+                if not row:
+                    raise ValueError("Missing room metadata")
+                return projection if row[1] and isinstance(projection, dict) else json.loads(row[0])
+            if version:
+                raise ValueError(f"Unsupported room schema {version}")
+    return projection if projection is not None else common.read_json(meta_path(directory))
+
+
 class SQLiteRepository:
     def __init__(self, directory: str):
         self.root = Path(directory).resolve()
@@ -136,9 +159,47 @@ class SQLiteRepository:
                 elif version != SCHEMA:
                     raise ValueError(f"Unsupported room schema {version}")
                 self.rid, pending = db.execute("SELECT room_id,revision!=exported FROM room").fetchone()
+                if self._rebase_attachments(db):
+                    db.execute("UPDATE room SET revision=revision+1")
+                    pending = True
             if pending:
-                self._export(db)
+                self._try_export(db)
         self.ready = True
+        return True
+
+    def _rebase_attachments(self, db):
+        """Repair a moved room once, retaining its stable SQL id and receipts."""
+        if self.root.parent != Path(common.MEET_DIR).resolve():
+            return False
+        old = db.execute("SELECT payload FROM state WHERE room_id=? AND kind='attachment_dir'", (self.rid,)).fetchone()
+        previous = json.loads(old[0]) if old else self.rid
+        if previous == self.root.name:
+            return False
+        if not isinstance(previous, str) or os.path.basename(previous) != previous or previous in ("", ".", ".."):
+            raise ValueError("Invalid previous attachment directory")
+        from . import room
+
+        old_dir = Path(common.MEET_DIR) / previous / "files"
+        new_dir = self.root / "files"
+        # Only rewrite direct children of the former room. Never look up
+        # file contents in the old directory, which may belong to another room.
+        rows = db.execute("SELECT id,payload FROM messages WHERE room_id=? AND instr(payload, '\"attachments\"')",
+                          (self.rid,)).fetchall()
+        for mid, payload in rows:
+            message = json.loads(payload)
+            changed = False
+            for att in message.get("attachments") or []:
+                if not isinstance(att, dict) or not isinstance(att.get("path"), str):
+                    continue
+                path = Path(room.abs_path(att))
+                if path.parent != old_dir or path.name in ("", ".", ".."):
+                    continue
+                att["path"] = room._safe_relpath(str(new_dir / path.name), common.ATT_BASE)
+                att["url"] = "/files/" + quote(f"{self.root.name}/files/{path.name}")
+                changed = True
+            if changed:
+                db.execute("UPDATE messages SET payload=? WHERE room_id=? AND id=?", (encode(message), self.rid, mid))
+        db.execute("INSERT OR REPLACE INTO state VALUES (?,?,?)", (self.rid, "attachment_dir", encode(self.root.name)))
         return True
 
     def _import(self, db):
@@ -254,13 +315,16 @@ class SQLiteRepository:
                 db.execute("BEGIN IMMEDIATE")
                 yield db
                 db.execute("UPDATE room SET revision=revision+1")
-            try:
-                self._export(db)
-            except OSError:
-                # The SQL commit already succeeded. Keep memory in sync, retry on reopen.
-                logger.exception("Room projection pending for %s", self.path)
-                if strict_export:
-                    raise
+            self._try_export(db, strict_export=strict_export)
+
+    def _try_export(self, db, *, strict_export=False):
+        try:
+            self._export(db)
+        except (OSError, sqlite3.Error):
+            # The SQL commit already succeeded. Keep memory in sync, retry on reopen.
+            logger.exception("Room projection pending for %s", self.path)
+            if strict_export:
+                raise
 
     def _export(self, db):
         # Serialize projection writers across processes. A crash leaves revision > exported.

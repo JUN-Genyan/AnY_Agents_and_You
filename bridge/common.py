@@ -458,7 +458,7 @@ def read_json(path: str, default: Any = None) -> Any:
 
 
 def safe_title(t: str | None) -> str:
-    t = re.sub(r'[\/:*?"<>|\x00-\x1f]', "", t or "")
+    t = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "", t or "")
     t = re.sub(r"\s+", "_", t.strip()).strip("._")
     return t[:40] or "会议"
 

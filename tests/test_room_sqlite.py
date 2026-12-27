@@ -12,6 +12,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -119,6 +120,83 @@ with repo.transaction() as db:
             other = storage.SQLiteRepository(str(self.folder))
             other.initialize()
             self.assertIn("committed", (self.folder / "log.md").read_text(encoding="utf-8"))
+
+    def test_busy_export_does_not_undo_a_committed_send(self):
+        r = room.rooms.create("busy", participants=[])
+        data = {"text": "first", "request_id": "send-one"}
+        with self.assertLogs("bridge.room_sqlite"), \
+                patch.object(r.store, "_export", side_effect=sqlite3.OperationalError("database is locked")):
+            self.assertEqual(r.send_once(data, "")[0], 200)
+        self.assertEqual(r.send_once(data, "")[0], 200)
+        r.add_message("你", "second")
+        self.assertEqual([m["text"] for m in r.messages], ["first", "second"])
+        self.assertEqual([m["id"] for m in r.store.messages()], [0, 1])
+        self.assertIn("first", (Path(r.dir) / "log.md").read_text(encoding="utf-8"))
+        # Genuine pre-commit errors must still reach the caller.
+        with patch.object(r.store, "_message", side_effect=sqlite3.OperationalError("write failed")), \
+                self.assertRaises(sqlite3.OperationalError):
+            r.add_message("你", "not committed")
+        self.assertEqual(len(r.messages), 2)
+
+    def test_pending_title_survives_unloaded_archive_and_project_move(self):
+        r = room.rooms.create("original", participants=[])
+        room.rooms.listing()  # prime the JSON index cache
+        with patch.object(r.store, "_export", side_effect=OSError("disk full")), self.assertLogs("bridge.room_sqlite"):
+            r.rename("saved")
+        room.rooms.unload(r.id)
+        self.assertEqual(next(x["title"] for x in room.rooms.listing() if x["id"] == r.id), "saved")
+        self.assertEqual(room.set_archived(r.id, True), (True, ""))
+        again = room.rooms.get(r.id)
+        self.assertEqual((again.title(), again.meta["status"]), ("saved", "archived"))
+        with patch.object(again.store, "_export", side_effect=OSError("disk full")), self.assertLogs("bridge.room_sqlite"):
+            again.rename("latest")
+        room.rooms.unload(again.id)
+        self.assertTrue(room.rooms.move_project(r.id, "new-project")[0])
+        meta = room.rooms.get(r.id).meta
+        self.assertEqual((meta["title"], meta["project"]), ("latest", "new-project"))
+
+    def test_restore_rebases_files_repeatedly_and_preserves_receipts(self):
+        r = room.rooms.create("中文 同名 #", participants=[])
+        attached = Path(r.save_upload("文 件.txt", io.BytesIO(b"first").read, 5))
+        r.add_message("你", "original", attachments=[room.make_attachment(str(attached))], receipt=("req", "digest"))
+        for _ in range(2):
+            self.assertEqual(room.trash_meeting(r.id, cleanup=[]), (True, ""))
+            # Occupy the old directory with a file of the exact same name.
+            replacement = Path(r.dir) / "files"
+            replacement.mkdir(parents=True)
+            (replacement / attached.name).write_bytes(b"second")
+            ok, error, new_id = room.restore_meeting(r.id)
+            self.assertTrue(ok, error)
+            self.assertNotEqual(new_id, r.id)
+            folder = Path(common.MEET_DIR) / new_id
+            snapshot = storage.legacy_snapshot(str(folder))
+            item = json.loads(snapshot["log.jsonl"])["attachments"][0]
+            self.assertEqual(unquote(item["url"]), f"/files/{new_id}/files/{attached.name}")
+            self.assertEqual(Path(room.abs_path(item)).read_bytes(), b"first")
+            self.assertIn(item["path"], (folder / "log.md").read_text(encoding="utf-8"))
+            r = room.rooms.get(new_id)
+            self.assertEqual(r.store.receipts()["req"], ("digest", 0))
+            self.assertEqual(r.messages[0]["attachments"][0], item)
+
+    def test_backslash_in_title_only_affects_display_text(self):
+        title = r"项目\初稿"
+        r = room.rooms.create(title, participants=[])
+        self.assertRegex(r.id, common.ROOM_RE)
+        self.assertNotIn("\\", r.id)
+        room.rooms.unload(r.id)
+        self.assertEqual(room.rooms.get(r.id).title(), title)
+
+    @unittest.skipIf(os.name == "nt", "Backslash is a directory separator on Windows")
+    def test_explicit_restore_recovers_an_old_invalid_linux_directory(self):
+        name = r"旧\目录"
+        directory = Path(common.MEET_DIR) / name
+        directory.mkdir()
+        storage.SQLiteRepository(str(directory)).save({"title": name, "participants": []})
+        self.assertTrue(room.trash_meeting(name, cleanup=[])[0])
+        ok, error, new_id = room.restore_meeting("旧目录")
+        self.assertTrue(ok, error)
+        self.assertEqual(room.rooms.get(new_id).title(), name)
+
 
     def test_concurrent_requests_recalls_and_unique_steps(self):
         r = room.rooms.create("parallel", participants=[])
