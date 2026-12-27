@@ -1,28 +1,34 @@
 {
   "app": "AnY",
-  "version": "2.10.3",
-  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.10.3.exe",
-  "sha256": "ed5e24a1b6aeed8bd04ed434943c94712777283505cfa581b01266db510c0089",
-  "size": 158741405,
-  "notes": "修复权限角色变更与撤销同步、更新取消隔离、存储元数据保留、成员连接端回调与压缩包校验、消息防半发与回执清晰化、桌面端编辑/焦点与多语言控制、引导向导、进程回收与发布脚本保护（RUNTIME_ABI 升级至 8）。",
-  "windows_release": "v2.10.3-unsigned-windows",
-  "companion_version": "2.10.3",
-  "macos_version": "2.10.3",
-  "macos_release": "v2.10.3-macos-electron",
-  "runtime_abi": 8,
+  "version": "2.10.4",
+  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.10.4.exe",
+  "sha256": "a87bb93b645f44ae286d221122c89606027cfcc11b385ab77b272fea6036bc42",
+  "size": 159331202,
+  "notes": "新增安装包与 DMG 的 Blockmap 差分更新（关闭固实压缩，后续版本切换可仅下载变更分块）；精简桌面端、网页与 CLI 文案，新增内联动态帮助气泡（RUNTIME_ABI 升级至 9）。",
+  "windows_release": "v2.10.4-unsigned-windows",
+  "companion_version": "2.10.4",
+  "macos_version": "2.10.4",
+  "macos_release": "v2.10.4-macos-electron",
+  "runtime_abi": 9,
   "portable": {
-    "version": "2.10.3",
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.10.3.exe",
-    "sha256": "a395e38d14296761085928f37b7d79363d72119e9099568b02be292f12a0b7ab",
-    "size": 16834790
+    "version": "2.10.4",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.10.4.exe",
+    "sha256": "7884da5f20e1f38002acbc9f89c28829e141ccb3d41828eed7e66810812c3853",
+    "size": 16827620
   },
   "bundle": {
-    "version": "2.10.3",
+    "version": "2.10.4",
     "api_revision": 3,
-    "runtime_abi": 8,
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.10.3.zip",
-    "sha256": "b139d4d9c1e77a55fb0e7046718501a805b92dd8a5da3dbdbf0932571db2b2ea",
-    "size": 2197664,
-    "notes": "适用于 ABI 8。终端可通过 any update 更新到 CLI 2.10.3。"
+    "runtime_abi": 9,
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.10.4.zip",
+    "sha256": "4b3eb0abd3324902c72284c9b2b3c75fcc9e324048b3544443ce70938223c19b",
+    "size": 2174059,
+    "notes": "适用于 ABI 9。终端可通过 any update 更新到 CLI 2.10.4。"
+  },
+  "blockmap": {
+    "version": "2.10.4",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.10.4.exe.blockmap",
+    "sha256": "183e461df78ea863612f4e82acfb04770fdb31c13f1ae4512af394db34081f9d",
+    "size": 149194
   }
 }
