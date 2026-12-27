@@ -12,7 +12,7 @@ from secrets import token_hex
 from threading import Lock
 from urllib.parse import quote, urlsplit
 
-from . import i18n
+from . import i18n, network_settings
 from .i18n import get_lang, get_lang_pref, save_lang_pref, tr
 from .version import CLI_VERSION, VERSION
 
@@ -79,7 +79,9 @@ def share_options(call, base="", *, days=None, read_only=False, trigger=False):
     else:
         info = call("/api/server/info")
         preferred = info.get("preferred_public_base")
-        if preferred:
+        if info.get("network_mode") == "cloud_relay":
+            base = ""  # The core issues an opaque gateway link, never a raw relay URL.
+        elif preferred:
             base = _share_base(preferred)
         else:
             addresses = [info.get(key) for key in ("tailscale_serve_url", "tailscale_url", "lan_url")]
@@ -735,7 +737,7 @@ def target_label(client):
 
 def host_status(client):
     data = client.call("/api/devices")
-    network = data.get("network") or {}
+    network = network_settings.public_network_status(data.get("network") or {})
     rooms = client.call("/api/rooms").get("rooms") or []
     agents = client.call("/api/agents?summary=1").get("agents") or []
     return {"target": target_label(client), "host_id": (data.get("host") or {}).get("device_id"),
@@ -849,13 +851,15 @@ def _run_device(client, args):
         return res
     if args.device_action in ("add", "pair", "qr"):
         base = getattr(args, "base", "") or ""
+        managed = False
         if base:
             base = _share_base(base)
         else:
             info = client.call("/api/server/info")
             preferred = info.get("preferred_public_base") or info.get("tailscale_serve_url") or info.get("tailscale_url") or info.get("lan_url") or ""
-            base = _share_base(preferred) if preferred else ""
-        if not base:
+            managed = info.get("network_mode") == "cloud_relay"
+            base = _share_base(preferred) if preferred and not managed else ""
+        if not base and not managed:
             raise CliError(tr(
                 "未检测到远程地址。请运行 any network status 检查网络，或提供可访问的主机地址。",
                 "No remote URL detected. Run `any network status` to inspect networking, or pass a reachable host URL.",
@@ -984,6 +988,7 @@ def _run_network(client, args):
         res = client.call("/api/settings/network", {"mode": "custom_domain", "custom_base_url": args.url}).get("network") or {}
     else:
         res = client.call("/api/settings/network")
+    res = network_settings.public_network_status(res)
     if as_json:
         return res
     mode_labels = {
@@ -997,23 +1002,12 @@ def _run_network(client, args):
         f"当前网络模式：{mode_labels.get(mode, mode)} ({mode})",
         f"Network mode: {mode_labels.get(mode, mode)} ({mode})",
     ))
-    primary_url = res.get("preferred_public_base") or tr("（无远程入口）", "(none)")
-    print(tr(f"统一对外主入口：{primary_url}", f"Primary public URL: {primary_url}"))
-    relay = res.get("cloud_relay")
-    if isinstance(relay, dict) and (mode == "cloud_relay" or relay.get("public_url")):
-        relay_labels = {
-            "connected": tr("已连接", "Connected"),
-            "connecting": tr("连接中", "Connecting"),
-            "reconnecting": tr("重连中", "Reconnecting"),
-            "signed_out": tr("未登录云账号", "Cloud account signed out"),
-            "disabled": tr("未启用", "Disabled"),
-            "error": tr("连接异常", "Connection error"),
-        }
-        r_state = relay_labels.get(str(relay.get("state") or ""), str(relay.get("state") or tr("未启用", "Disabled")))
-        region = tr(f" · 节点 {relay['region']}", f" · region {relay['region']}") if relay.get("region") else ""
-        print(tr(f"云中继状态：{r_state}{region}", f"Cloud relay status: {r_state}{region}"))
-        if relay.get("public_url"):
-            print(tr(f"云中继地址：{relay['public_url']}", f"Cloud relay URL: {relay['public_url']}"))
+    if mode == "cloud_relay":
+        label = network_settings.relay_label(res.get("cloud_relay") or {})
+        print(tr(f"官方云中继：{label}", f"AnY Cloud Relay: {label}"))
+    else:
+        primary_url = res.get("preferred_public_base") or tr("（无远程入口）", "(none)")
+        print(tr(f"统一对外主入口：{primary_url}", f"Primary public URL: {primary_url}"))
     if res.get("custom_base_url"):
         print(tr(f"自定义域名：{res['custom_base_url']}", f"Custom domain: {res['custom_base_url']}"))
     if res.get("tailscale_serve_url"):
@@ -1337,16 +1331,15 @@ def _main_impl(argv, saved_lang):
                 f"跨设备共享：{res.get('sharing_mode')}（AI 唤起：{ai_flag}，远程建房：{create_flag}，活跃会话：{active_ws}）",
                 f"Cross-device sharing: {res.get('sharing_mode')} (AI trigger: {ai_flag}, room create: {create_flag}, active sessions: {active_ws})",
             ))
-            pub_base = res.get("preferred_public_base") or tr("（无）", "(none)")
-            print(tr(
-                f"网络模式：{res.get('network_mode')} · 对外入口：{pub_base}",
-                f"Network mode: {res.get('network_mode')} · Public URL: {pub_base}",
-            ))
-            if relay.get("state"):
+            if res.get("network_mode") == "cloud_relay":
+                label = network_settings.relay_label(relay)
+                print(tr(f"官方云中继：{label}", f"AnY Cloud Relay: {label}"))
+            else:
+                pub_base = res.get("preferred_public_base") or tr("（无）", "(none)")
                 print(tr(
-                    f"云中继：{relay.get('state')} {relay.get('public_url') or ''}",
-                    f"Cloud relay: {relay.get('state')} {relay.get('public_url') or ''}",
-                ).rstrip())
+                    f"网络模式：{res.get('network_mode')} · 对外入口：{pub_base}",
+                    f"Network mode: {res.get('network_mode')} · Public URL: {pub_base}",
+                ))
             if res.get("linger_hint"):
                 print(tr(f"提示：{res['linger_hint']}", f"Tip: {res['linger_hint']}"))
             return 0
@@ -1380,7 +1373,8 @@ def _main_impl(argv, saved_lang):
                 result = cloud(LocalClient(ensure_backend(args.port)), "hosts")
                 if result.get("error"):
                     raise CliError(tr("请先在本机运行 any login。", "Run `any login` on this machine first."))
-                rows = [row for row in result.get("hosts", []) if not row.get("current")]
+                rows = [{"label": row.get("label") or tr("远程主机", "Remote host"), "online": bool(row.get("online"))}
+                        for row in result.get("hosts", []) if not row.get("current")]
                 if args.json:
                     print(json.dumps({"hosts": rows}, ensure_ascii=False))
                     return 0
@@ -1389,7 +1383,7 @@ def _main_impl(argv, saved_lang):
                     return 0
                 for row in rows:
                     status = tr("在线", "Online") if row["online"] else tr("离线", "Offline")
-                    print(f"{row['label']} · {status}  {row['public_url']}")
+                    print(f"{row['label']} · {status}")
                 return 0
             if act == "use":
                 res = cli_remote.use_host(args.alias)

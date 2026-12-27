@@ -456,18 +456,16 @@
   color: var(--mut);
   background: var(--soft);
 }
-.cloud-relay-url-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-}
-.cloud-relay-url-row code {
-  word-break: break-all;
+.cloud-relay-pill::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 .cloud-relay-status-actions {
+  flex-wrap: wrap;
   margin-top: 8px;
   display: flex;
   gap: 8px;

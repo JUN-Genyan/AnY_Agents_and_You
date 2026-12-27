@@ -68,6 +68,10 @@ def _set_state(**kwargs: Any) -> None:
     global _LAST_STABLE_URL, _LAST_STABLE_SLUG
     with _LOCK:
         _STATE.update(kwargs)
+        if kwargs.get("state") == "connected":
+            _STATE["last_connected_at"] = kwargs.get("connected_at", 0)
+        elif "state" in kwargs:
+            _STATE["gateway_url"] = ""
         if kwargs.get("public_url"):
             _LAST_STABLE_URL = str(kwargs["public_url"])
         if kwargs.get("slug"):
@@ -81,6 +85,8 @@ def _clear_stable_url() -> None:
         _LAST_STABLE_SLUG = ""
         _STATE["public_url"] = ""
         _STATE["slug"] = ""
+        _STATE["gateway_url"] = ""
+        _STATE["last_connected_at"] = 0
 
 
 def status() -> dict[str, Any]:
@@ -95,6 +101,27 @@ def public_url() -> str:
         if network_settings.load().get("mode") != "cloud_relay":
             return ""
         return str(_STATE.get("public_url") or _LAST_STABLE_URL or "")
+
+
+def share_base() -> str:
+    """Only a product gateway issued with a lease may appear in a managed link."""
+    if not _should_run():
+        return ""
+    with _LOCK:
+        return str(_STATE.get("gateway_url") or "") if _STATE.get("state") == "connected" else ""
+
+
+def _gateway_base(lease: dict) -> str:
+    try:
+        gateway = network_settings.clean_base_url(lease.get("gateway_url"))
+        url = urlsplit(gateway)
+        if (url.scheme == "https" and url.port is None
+                and re.fullmatch(r"[a-f0-9]{32}\.(?:[a-z\d-]+\.)+[a-z]{2,63}", url.hostname or "")
+                and url.hostname != urlsplit(str(lease.get("public_url") or "")).hostname):
+            return gateway
+    except (network_settings.NetworkSettingsError, ValueError):
+        return ""
+    return ""
 
 
 def _should_run() -> bool:
@@ -116,6 +143,8 @@ def refresh() -> None:
 def reconnect() -> dict[str, Any]:
     with _LOCK:
         active = _ACTIVE_CLIENT
+    if _should_run():
+        _set_state(enabled=True, state="reconnecting", connected_at=0)
     _FORCE_RECONNECT.set()
     if active is not None:
         active.close()
@@ -745,7 +774,7 @@ def _prewarm_public_url(url: str) -> None:
         with urllib.request.urlopen(req, timeout=15):
             pass
     except Exception as exc:
-        logger.debug("Cloud relay TLS prewarm skipped: %s", exc)
+        logger.debug("Cloud relay TLS prewarm skipped: %s", type(exc).__name__)
 
 
 def _maintain_tunnel(
@@ -766,7 +795,11 @@ def _maintain_tunnel(
             r_code, r_data = cloud_account.relay_request("relay_lease", {}, timeout=10.0)
             if r_code == 200 and isinstance(r_data, dict) and r_data.get("lease_token"):
                 tunnel.send(FRAME_LEASE_RENEW, 0, str(r_data["lease_token"]).encode("utf-8"))
-                next_renew = time.monotonic() + max(0.5, float(r_data.get("renew_after") or renew_after))
+                try:
+                    interval = float(r_data.get("renew_after") or renew_after)
+                except (TypeError, ValueError):
+                    interval = renew_after
+                next_renew = time.monotonic() + max(0.5, min(interval, 3600))
                 next_hb = time.monotonic() + hb_interval
             elif r_code == 401:
                 tunnel.close()
@@ -797,7 +830,7 @@ def _supervisor(local_port: int, stop_event: threading.Event) -> None:
             _WAKE.wait(timeout=1.0)
             continue
 
-        _set_state(enabled=True, state="connecting", last_error="")
+        _set_state(enabled=True, state="reconnecting" if backoff_idx else "connecting", last_error="")
         code, lease = cloud_account.relay_request("relay_lease", {}, timeout=12.0)
         if code != 200 or not isinstance(lease, dict) or not lease.get("lease_token") or not lease.get("tunnel_url"):
             err = str(lease.get("error") or f"http_{code}") if isinstance(lease, dict) else f"http_{code}"
@@ -806,26 +839,31 @@ def _supervisor(local_port: int, stop_event: threading.Event) -> None:
                 _set_state(enabled=False, state="signed_out", last_error="", connected_at=0)
                 _WAKE.wait(timeout=1.0)
                 continue
-            _set_state(enabled=True, state="reconnecting", last_error=err, connected_at=0)
+            state = "unavailable" if code in (429, 502, 503, 504) and err != "cloud_unavailable" else "error"
+            logger.info("Cloud relay %s", network_settings.RELAY_STATES[state][2])
+            _set_state(enabled=True, state=state, last_error="", connected_at=0)
             delay = _BACKOFFS[min(backoff_idx, len(_BACKOFFS) - 1)] * random.uniform(0.85, 1.15)
             backoff_idx = min(backoff_idx + 1, len(_BACKOFFS) - 1)
             _WAKE.wait(timeout=delay)
             continue
 
-        tunnel_url = str(lease["tunnel_url"])
-        tunnel_host = str(lease.get("tunnel_host") or urlsplit(tunnel_url).hostname or "")
-        pub_url = str(lease.get("public_url") or "")
-        slug = str(lease.get("slug") or "")
-        region = str(lease.get("region") or "")
-        lease_token = str(lease["lease_token"])
-        renew_after = max(0.5, float(lease.get("renew_after") or 150))
-        hb_interval = max(1.0, float(lease.get("heartbeat_interval") or 60))
-
         tunnel: _RelayTunnel | None = None
         session_stop = threading.Event()
         exiting = False
         try:
+            tunnel_url = str(lease["tunnel_url"])
+            tunnel_host = str(lease.get("tunnel_host") or urlsplit(tunnel_url).hostname or "")
+            pub_url = str(lease.get("public_url") or "")
+            slug = str(lease.get("slug") or "")
+            region = str(lease.get("region") or "")
+            lease_token = str(lease["lease_token"])
+            renew_after = max(0.5, float(lease.get("renew_after") or 150))
+            hb_interval = max(1.0, float(lease.get("heartbeat_interval") or 60))
+
             ws = _WsClient.connect(tunnel_url, bearer_token=lease_token, host_header=tunnel_host, timeout=15.0)
+            if stop_event.is_set() or not _should_run() or _FORCE_RECONNECT.is_set():
+                ws.close()
+                continue
             tunnel = _RelayTunnel(ws, local_port)
             with _LOCK:
                 _ACTIVE_CLIENT = tunnel
@@ -834,6 +872,7 @@ def _supervisor(local_port: int, stop_event: threading.Event) -> None:
                 enabled=True,
                 state="connected",
                 public_url=pub_url,
+                gateway_url=_gateway_base(lease),
                 slug=slug,
                 region=region,
                 last_error="",
@@ -843,7 +882,7 @@ def _supervisor(local_port: int, stop_event: threading.Event) -> None:
                 from . import workspace_access
                 workspace_access.trigger_sync_async()
             except Exception as exc:
-                logger.debug("Workspace host sync after relay connect skipped: %s", exc)
+                logger.debug("Workspace host sync after relay connect skipped: %s", type(exc).__name__)
             threading.Thread(target=_prewarm_public_url, args=(pub_url,), daemon=True, name="any-relay-prewarm").start()
             maint_thread = threading.Thread(
                 target=_maintain_tunnel,
@@ -854,8 +893,8 @@ def _supervisor(local_port: int, stop_event: threading.Event) -> None:
             maint_thread.start()
             tunnel.serve_forever()
         except Exception as exc:
-            logger.debug("Cloud relay tunnel error: %s", exc)
-            _set_state(enabled=True, state="reconnecting", last_error=str(exc)[:120], connected_at=0)
+            logger.debug("Cloud relay R101: %s", type(exc).__name__)
+            _set_state(enabled=True, state="reconnecting", last_error="", connected_at=0)
         finally:
             session_stop.set()
             with _LOCK:
@@ -871,13 +910,13 @@ def _supervisor(local_port: int, stop_event: threading.Event) -> None:
                         from . import workspace_access
                         workspace_access.trigger_sync_async()
                 except Exception as exc:
-                    logger.debug("Cloud relay offline notify skipped: %s", exc)
+                    logger.debug("Cloud relay offline notify skipped: %s", type(exc).__name__)
 
         if exiting:
             continue
 
         if not _FORCE_RECONNECT.is_set() and not stop_event.is_set() and _should_run():
-            _set_state(enabled=True, state="reconnecting", connected_at=0)
+            _set_state(enabled=True, state="error" if backoff_idx >= 2 else "reconnecting", connected_at=0)
             delay = _BACKOFFS[min(backoff_idx, len(_BACKOFFS) - 1)] * random.uniform(0.85, 1.15)
             backoff_idx = min(backoff_idx + 1, len(_BACKOFFS) - 1)
             _WAKE.wait(timeout=delay)

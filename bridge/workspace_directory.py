@@ -111,7 +111,7 @@ def _http_json(
         raw = err.read()
         status = err.code
     except (URLError, OSError, TimeoutError) as err:
-        raise WorkspaceAccessError(502, "RELAY_UNREACHABLE", str(err)) from err
+        raise WorkspaceAccessError(502, "RELAY_UNREACHABLE") from err
     try:
         data = json.loads(raw.decode("utf-8")) if raw else {}
     except (ValueError, UnicodeError):
@@ -127,7 +127,7 @@ def _best_effort_logout(entry: dict[str, Any]) -> None:
     try:
         _http_json(base, "/api/workspace/session/logout", method="POST", payload={}, token=token, timeout=2.0)
     except Exception as exc:  # Expected: remote host may already be offline when clearing local cache
-        logger.debug("Best-effort workspace session logout skipped: %s", exc)
+        logger.debug("Best-effort workspace session logout skipped: %s", type(exc).__name__)
 
 
 def clear_sessions(host_id: str | None = None) -> None:
@@ -156,8 +156,9 @@ def _error_from_remote(status: int, data: dict[str, Any], default_code: str = "R
             code = "ROOM_GONE"
         else:
             code = default_code
-    message = str(data.get("error") or ERROR_MESSAGES.get(code) or "远程主机请求失败")
-    return WorkspaceAccessError(status if 400 <= status < 600 else 502, code, message)
+    if code not in ERROR_MESSAGES:
+        code = default_code
+    return WorkspaceAccessError(status if 400 <= status < 600 else 502, code)
 
 
 def _local_host_entry() -> dict[str, Any]:
@@ -209,7 +210,7 @@ def _local_host_entry() -> dict[str, Any]:
 
 def _normalize_scope(raw_scope: Any, data: dict[str, Any] | None = None) -> dict[str, Any]:
     if isinstance(raw_scope, dict):
-        out = dict(raw_scope)
+        out = {k: raw_scope[k] for k in ("sharing_mode", "can_post", "allow_create", "allow_ai") if k in raw_scope}
     else:
         mode = str(raw_scope or (data or {}).get("sharing_mode") or "view_only")
         out = {"sharing_mode": mode}
@@ -241,7 +242,7 @@ def _issue_and_redeem(scope: str, host_id: str, host_meta: dict[str, Any]) -> di
             "sharing_disabled": "SHARING_DISABLED",
             "trust_required": "TRUST_REQUIRED",
         }.get(code, code)
-        raise WorkspaceAccessError(403, mapped, str(cloud_res.get("message") or ERROR_MESSAGES.get(mapped) or "无法获取远程访问票据"))
+        raise WorkspaceAccessError(403, mapped if mapped in ERROR_MESSAGES else "ACCESS_REVOKED")
     ticket = str(cloud_res.get("ticket") or "")
     if not ticket:
         raise WorkspaceAccessError(403, "ACCESS_REVOKED", "云端未返回有效访问票据")
@@ -335,14 +336,14 @@ def _fetch_one_remote_host(scope: str, raw: dict[str, Any], *, device_trusted: b
     host_entry: dict[str, Any] = {
         "host_id": host_id,
         "is_local": False,
+        "host_ref": cloud_account.host_ref(str(raw.get("installation") or "")),
         "label": label,
         "online": online,
         "trusted": trusted,
         "sharing_mode": sharing_mode,
         "allow_ai": bool(raw.get("allow_ai")),
         "allow_create": bool(raw.get("allow_create")),
-        "route_url": base,
-        "relay_url": base,
+        "service_source": "user" if raw.get("service_source") == "user" else "managed",
         "last_seen": raw.get("last_seen") or "",
         "client_version": raw.get("app_version") or raw.get("client_version") or "",
         "scope": {},
@@ -378,7 +379,7 @@ def _fetch_one_remote_host(scope: str, raw: dict[str, Any], *, device_trusted: b
         return host_entry
     try:
         session_entry, catalog = _call_remote_with_retry(
-            scope, host_id, host_entry, "/api/workspace/rooms?limit=100", timeout=HOST_CATALOG_TIMEOUT
+            scope, host_id, raw, "/api/workspace/rooms?limit=100", timeout=HOST_CATALOG_TIMEOUT
         )
         host_entry["status"] = "online"
         host_entry["scope"] = _normalize_scope(catalog.get("scope") or session_entry.get("scope"), catalog)
@@ -399,7 +400,12 @@ def _fetch_one_remote_host(scope: str, raw: dict[str, Any], *, device_trusted: b
             rid = str(r.get("id") or r.get("room_id") or "")
             pid = str(r.get("project") if "project" in r else (r.get("project_id") or ""))
             if rid:
-                norm_rooms.append({**r, "id": rid, "room_id": rid, "project": pid, "project_id": pid})
+                row = {k: r[k] for k in ("title", "project_name", "standalone", "mode", "archived", "running",
+                                             "queued", "count", "last_seq", "updated_at") if k in r}
+                caps = r.get("capabilities")
+                if isinstance(caps, dict):
+                    row["capabilities"] = {k: bool(caps[k]) for k in ("post", "ai", "create") if k in caps}
+                norm_rooms.append({**row, "id": rid, "room_id": rid, "project": pid, "project_id": pid})
         host_entry["projects"] = norm_projects
         host_entry["rooms"] = norm_rooms
         return host_entry
@@ -437,7 +443,7 @@ def fetch_directory(*, force_refresh: bool = False) -> dict[str, Any]:
                 signed_in = False
                 scope = "local"
             else:
-                cloud_error = str(cloud_res.get("message") or ERROR_MESSAGES["RELAY_UNREACHABLE"])
+                cloud_error = ERROR_MESSAGES["RELAY_UNREACHABLE"]
         else:
             device_trusted = bool(cloud_res.get("trusted"))
             raw_hosts = [
@@ -465,7 +471,7 @@ def fetch_directory(*, force_refresh: bool = False) -> dict[str, Any]:
                         try:
                             ordered[idx] = fut.result()
                         except Exception as exc:
-                            logger.warning("Remote host catalog fetch failed: %s", exc)
+                            logger.warning("Remote host catalog fetch failed: %s", type(exc).__name__)
                             raw = raw_hosts[idx]
                             ordered[idx] = {
                                 "host_id": str(raw.get("host_id") or raw.get("id") or ""),
@@ -610,7 +616,7 @@ def trust_action(kind: str, data: dict[str, Any]) -> dict[str, Any]:
         code = str(res.get("error_code") or res.get("error") or "TRUST_REQUIRED")
         if code == "signed_out":
             code = "ACCOUNT_SIGNED_OUT"
-        raise WorkspaceAccessError(400, code, str(res.get("message") or ERROR_MESSAGES.get(code) or "设备信任验证失败"))
+        raise WorkspaceAccessError(400, code if code in ERROR_MESSAGES else "TRUST_REQUIRED")
     host_id = str((data or {}).get("host_id") or "").strip()
     if kind in ("verify", "approve") and host_id:
         with _LOCK:

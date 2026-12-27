@@ -129,7 +129,7 @@ def _notify_workspace_revoked(identity: str = "") -> None:
         from .sse_hub import changed
         changed(revoke="workspace", identity=identity)
     except Exception as exc:
-        logger.debug("Workspace SSE revoke notification failed: %s", exc)
+        logger.debug("Workspace SSE revoke notification failed: %s", type(exc).__name__)
 
 
 def host_id() -> str:
@@ -346,7 +346,7 @@ def _resolve_route_url() -> str:
     if mode == "local_only":
         return ""
     from . import cloud_relay
-    relay_url = cloud_relay.public_url().rstrip("/")
+    relay_url = (cloud_relay.share_base() or cloud_relay.public_url()).rstrip("/")
     if relay_url:
         return relay_url
     if mode in ("custom_domain", "custom") and cfg.get("custom_base_url"):
@@ -357,7 +357,7 @@ def _resolve_route_url() -> str:
             if direct_url.startswith("https://"):
                 return direct_url
         except Exception as exc:
-            logger.debug("Direct HTTPS route resolver failed: %s", exc)
+            logger.debug("Direct HTTPS route resolver failed: %s", type(exc).__name__)
     return ""
 
 
@@ -370,7 +370,7 @@ def trigger_sync_async(*, rebind: bool = False, timeout: float = 5.0) -> None:
         try:
             sync_host_registration(rebind=rebind, timeout=timeout)
         except Exception as exc:
-            logger.debug("Async workspace host sync skipped: %s", exc)
+            logger.debug("Async workspace host sync skipped: %s", type(exc).__name__)
 
     common.context_thread(target=_run, daemon=True, name="workspace-host-sync-now").start()
 
@@ -953,5 +953,5 @@ def start_heartbeat_monitor(stop_event: threading.Event) -> None:
             if cloud_account.is_signed_in():
                 sync_host_registration(timeout=5.0)
         except Exception as exc:
-            logger.debug("Workspace host heartbeat error: %s", exc)
+            logger.debug("Workspace host heartbeat error: %s", type(exc).__name__)
         stop_event.wait(180.0)

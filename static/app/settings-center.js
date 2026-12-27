@@ -628,6 +628,7 @@ async function bindSettingsTab(tab) {
           const addresses = net.mode === 'local_only' ? [] : Array.from(new Set([
             net.preferred_public_base, net.tailscale_serve_url, net.tailscale_url, net.lan_url,
           ].filter(Boolean)));
+          if (net.mode === 'cloud_relay') addresses.unshift('');
           const unavailable = net.mode === 'local_only'
             ? tr('当前主机仅允许本机访问。', 'This host is set to local-only access.')
             : tr('未检测到可用入口，请检查网络。', 'No reachable address detected. Check your network settings.');
@@ -639,7 +640,7 @@ async function bindSettingsTab(tab) {
               + '<div id="personalQuickQrBox" class="remote-qr-box" hidden></div>'
               + '<div id="personalQuickQrStatus" class="remote-qr-status" role="status">' + esc(tr('接入码一次有效，' + ttlMins + ' 分钟后过期', 'One-time code, expires in ' + ttlMins + ' min')) + '</div></div>'
               + '<div class="remote-qr-side"><label class="remote-qr-addr">' + esc(tr('主机地址', 'Host URL')) + '<select id="personalQuickQrBase">'
-              + addresses.map(url => '<option>' + esc(url) + '</option>').join('') + '</select></label>'
+              + addresses.map(url => '<option value="' + esc(url) + '">' + esc(url || tr('官方云中继', 'AnY Cloud Relay')) + '</option>').join('') + '</select></label>'
               + '<label class="remote-qr-addr">' + esc(tr('设备授权期限', 'Authorization Duration')) + '<select id="personalQuickQrDuration">' + deviceDurationOptions(net) + '</select></label>'
               + '<div class="remote-qr-actions"><button type="button" class="pri" id="personalQuickQrRefresh">' + esc(tr('生成一次性二维码', 'Generate One-Time QR')) + '</button>'
               + '<button type="button" id="personalQuickQrCopy" hidden>' + esc(tr('复制直连链接', 'Copy Direct Link')) + '</button><button type="button" id="personalQuickQrCancel" hidden>' + esc(tr('作废此码', 'Invalidate Code')) + '</button></div></div></div>'
@@ -735,7 +736,7 @@ async function bindSettingsTab(tab) {
         const curScope = curMode === 'local_only' ? 'local_only' : (isPrivate ? 'private' : curMode);
         const curPrivateKind = curMode === 'custom_domain' ? 'custom_domain' : 'direct';
         const customUrl = net.custom_base_url || '';
-        const preferred = net.preferred_public_base || '';
+        const preferred = curMode === 'cloud_relay' ? '' : (net.preferred_public_base || '');
         const detected = [
           net.tailscale_serve_url ? tr('Tailscale Serve HTTPS：', 'Tailscale Serve HTTPS: ') + '<code>' + esc(net.tailscale_serve_url) + '</code>' : '',
           net.tailscale_url ? tr('Tailscale 直连：', 'Tailscale Direct: ') + '<code>' + esc(net.tailscale_url) + '</code>' : '',
@@ -756,8 +757,8 @@ async function bindSettingsTab(tab) {
           },
           {
             id: 'cloud_relay',
-            label: isEn() ? 'AnY Encrypted Cloud Relay' : (modeById.cloud_relay?.label || 'AnY 加密云中继'),
-            desc: tr('免配置公网 HTTPS 加密直连', 'Zero-config encrypted HTTPS relay'),
+            label: tr('官方云中继', 'AnY Cloud Relay'),
+            desc: tr('允许已授权的设备通过互联网访问此工作台。', 'Allow authorized devices to access this workspace over the internet.'),
             available: modeById.cloud_relay ? modeById.cloud_relay.available : true,
           },
         ];
@@ -788,30 +789,22 @@ async function bindSettingsTab(tab) {
           + '<label>' + esc(tr('对外访问根地址', 'External Root URL')) + '<input id="networkCustomUrl" type="url" placeholder="https://any.example.com" value="' + esc(customUrl) + '"' + (local ? '' : ' disabled') + '></label>'
           + '</div></div>';
         const relayInfo = net.cloud_relay || {};
-        const relayStateMap = {
-          connected: { text: tr('已连接', 'Connected'), cls: 'is-ok' },
-          connecting: { text: tr('正在连接…', 'Connecting…'), cls: 'is-warn' },
-          reconnecting: { text: tr('正在重连…', 'Reconnecting…'), cls: 'is-warn' },
-          signed_out: { text: tr('请登录云账号', 'Sign in required'), cls: 'is-muted' },
-          disabled: { text: tr('未启用', 'Disabled'), cls: 'is-muted' },
-          error: { text: tr('连接异常', 'Connection error'), cls: 'is-err' },
-        };
-        const relayBadge = relayStateMap[relayInfo.state] || relayStateMap.disabled;
+        const relayStateMap = new Map([
+          ['disabled', [tr('未启用', 'Disabled'), 'is-muted', tr('保存设置后启用远程访问。', 'Save to enable remote access.')]],
+          ['connecting', [tr('正在连接', 'Connecting'), 'is-warn', tr('正在建立安全连接，请稍候。', 'Establishing a secure connection…')]],
+          ['connected', [tr('已连接', 'Connected'), 'is-ok', tr('已允许经过授权的设备远程访问。', 'Authorized devices can now connect remotely.')]],
+          ['reconnecting', [tr('正在恢复连接', 'Reconnecting'), 'is-warn', tr('连接中断，正在自动重试。', 'Connection lost. Retrying automatically.'), 'R101']],
+          ['signed_out', [tr('需要登录', 'Sign in required'), 'is-muted', tr('请重新登录 AnY 账号以恢复远程访问。', 'Sign in to AnY again to restore remote access.'), 'R201']],
+          ['error', [tr('暂时无法连接', 'Unable to connect'), 'is-err', tr('暂时无法建立远程连接，请检查网络后重试。', 'Check your network and try again.'), 'R301']],
+          ['unavailable', [tr('服务暂不可用', 'Service unavailable'), 'is-err', tr('远程访问服务暂不可用，请稍后重试。', 'Remote access is temporarily unavailable. Try again later.'), 'R401']],
+        ]);
         const relayStatusHtml = local
           ? '<div id="networkCloudRelayStatus" class="cloud-relay-status-box"' + (curScope === 'cloud_relay' ? '' : ' hidden') + '>'
-            + '<div class="cloud-relay-status-head">'
-            + '<span class="cloud-relay-pill ' + relayBadge.cls + '">' + esc(relayBadge.text) + '</span>'
-            + (relayInfo.region ? '<span class="hint">' + esc(tr('节点：', 'Region: ') + relayInfo.region) + '</span>' : '')
-            + '</div>'
-            + (relayInfo.public_url
-              ? '<div class="cloud-relay-url-row"><code>' + esc(relayInfo.public_url) + '</code>'
-                + '<button type="button" id="networkRelayCopyBtn">' + esc(tr('复制地址', 'Copy URL')) + '</button></div>'
-              : '<p class="hint" style="margin:6px 0 0">' + esc(relayInfo.state === 'signed_out' ? tr('请先登录 AnY 云账号以恢复云中继通道。', 'Sign in to AnY Cloud to restore the relay tunnel.') : tr('建立加密隧道后将自动显示专属 HTTPS 地址。', 'Your dedicated HTTPS URL will appear once the encrypted tunnel connects.')) + '</p>')
-            + (relayInfo.last_error ? '<p class="ext-error" style="margin:6px 0 0">' + esc(tr('最近错误：', 'Last error: ') + relayInfo.last_error) + '</p>' : '')
+            + '<div class="cloud-relay-status-head" role="status"><span class="cloud-relay-pill"></span><span class="hint"></span></div>'
             + '<div class="cloud-relay-status-actions">'
-            + '<button type="button" id="networkRelayReconnectBtn">' + esc(tr('重新连接中继', 'Reconnect Relay')) + '</button>'
-            + '</div></div>'
-          : '';
+            + '<button type="button" id="networkRelayDevicesBtn">' + esc(tr('管理访问设备', 'Manage devices')) + '</button>'
+            + '<button type="button" id="networkRelayReconnectBtn">' + esc(tr('重新连接', 'Reconnect')) + '</button>'
+            + '</div></div>' : '';
         const legacyBannerHtml = (local && net.legacy_relay_opt_in)
           ? '<div class="cloud-relay-account-bar" id="networkLegacyRelayBanner">'
             + '<span>' + esc(tr('已登录云账号，可启用加密云中继。', 'Signed in — Cloud Relay is ready.')) + '</span>'
@@ -831,20 +824,20 @@ async function bindSettingsTab(tab) {
           + '<p id="networkStatusMsg" class="hint" role="status"></p>'
           + '<p id="networkErrorMsg" class="ext-error" role="alert"></p>'
           + '</div>'
-          + '<div class="settings-group"><h4>' + esc(tr('当前生效主入口', 'Active Entry Point')) + '</h4>'
+          + (curMode === 'cloud_relay' ? '' : '<div class="settings-group"><h4>' + esc(tr('当前生效主入口', 'Active Entry Point')) + '</h4>'
           + '<p class="hint">' + (preferred
             ? tr('主入口：', 'Entry URL: ') + '<code>' + esc(preferred) + '</code>'
             : esc(curMode === 'local_only'
               ? tr('仅本机访问（127.0.0.1）', 'Local only (127.0.0.1)')
-              : (curMode === 'cloud_relay'
-                ? tr('云中继未就绪，请检查云账号与网络。', 'Cloud relay not ready.')
-                : tr('未检测到可用远程地址（仅 127.0.0.1）', 'No reachable remote address (127.0.0.1 only)')))) + '</p>'
+              : tr('未检测到可用远程地址（仅 127.0.0.1）', 'No reachable remote address (127.0.0.1 only)'))) + '</p>'
           + (detected.length ? '<div class="network-detected">' + detected.map(line => '<p class="hint">' + line + '</p>').join('') + '</div>' : '')
           + (net.hostname_hint ? '<p class="hint network-privacy-tip">' + esc(tr('隐私提示：', 'Privacy note: ') + net.hostname_hint.message) + '</p>' : '')
-          + '</div>';
+          + '</div>');
+        let editingNetwork = false;
+        const generation = mount._generation = (mount._generation || 0) + 1;
         const reloadNetworkSnapshot = () => fetch('/api/settings/network', { cache: 'no-store' })
           .then(r => r.json().then(d => ({ ok: r.ok, d })))
-          .then(({ ok, d }) => { if (ok && mount.isConnected) renderNetwork(d); })
+          .then(({ ok, d }) => { if (ok && mount.isConnected && mount._generation === generation && !editingNetwork) renderNetwork(d); })
           .catch(() => {});
         const syncRelayAccountBar = () => {
           const host = document.getElementById('networkCloudRelayAccountHost');
@@ -865,20 +858,45 @@ async function bindSettingsTab(tab) {
           if (openCloudFromNetwork) openCloudFromNetwork.onclick = () => openAppSettings('cloud');
         };
         syncRelayAccountBar();
-        const copyRelayBtn = document.getElementById('networkRelayCopyBtn');
-        if (copyRelayBtn && relayInfo.public_url) {
-          copyRelayBtn.onclick = async () => {
-            try { await navigator.clipboard.writeText(relayInfo.public_url); copyRelayBtn.textContent = tr('已复制', 'Copied'); setTimeout(() => { if (copyRelayBtn.isConnected) copyRelayBtn.textContent = tr('复制地址', 'Copy URL'); }, 1500); } catch (_) {}
-          };
-        }
+        const devicesBtn = document.getElementById('networkRelayDevicesBtn');
+        if (devicesBtn) devicesBtn.onclick = () => openAppSettings('personal', 'access');
         const reconnectBtn = document.getElementById('networkRelayReconnectBtn');
         if (reconnectBtn) {
+          const box = document.getElementById('networkCloudRelayStatus');
+          let busy = false, timer = 0, revision = 0;
+          const update = info => {
+            const [label, cls, message, code] = relayStateMap.get(info?.state) || relayStateMap.get('error');
+            const pill = box.querySelector('.cloud-relay-pill');
+            pill.className = 'cloud-relay-pill ' + cls;
+            pill.textContent = label;
+            box.querySelector('.hint').textContent = message + (code ? ' (' + code + ')' : '');
+            reconnectBtn.disabled = busy || info?.can_reconnect === false || ['disabled','connecting','signed_out'].includes(info?.state);
+          };
+          const refreshStatus = async () => {
+            if (!box.isConnected || !mount.isConnected || busy) return;
+            const current = revision;
+            try {
+              if (!document.hidden && !busy && !box.hidden) {
+                const response = await fetch('/api/settings/network', {cache:'no-store'});
+                const data = response.ok ? await response.json() : null;
+                if (data && current === revision && box.isConnected) update(data.cloud_relay);
+              }
+            } catch (_) { /* A settings request does not determine core health. */ }
+            if (box.isConnected && current === revision) timer = setTimeout(refreshStatus, 3500);
+          };
+          update(relayInfo);
+          timer = setTimeout(refreshStatus, 2200);
           reconnectBtn.onclick = async () => {
-            reconnectBtn.disabled = true;
+            if (busy) return;
+            clearTimeout(timer);
+            revision++;
+            busy = true;
+            update({state:'reconnecting'});
             const [ok, res] = await post('/api/settings/network/relay/reconnect', {});
-            reconnectBtn.disabled = false;
-            if (ok && res && res.network) renderNetwork(res.network);
-            setTimeout(reloadNetworkSnapshot, 1200);
+            busy = false;
+            if (!box.isConnected) return;
+            update(ok && res?.network?.cloud_relay || {state:'error'});
+            timer = setTimeout(refreshStatus, 1200);
           };
         }
         const enableRelayBtn = document.getElementById('networkEnableRelayBtn');
@@ -889,10 +907,9 @@ async function bindSettingsTab(tab) {
             enableRelayBtn.disabled = false;
             if (ok && res && res.network) {
               renderNetwork(res.network);
-              setTimeout(reloadNetworkSnapshot, 1200);
             } else {
               const errEl = document.getElementById('networkErrorMsg');
-              if (errEl) errEl.textContent = (res && res.error) || tr('开启失败', 'Failed to enable');
+              if (errEl) errEl.textContent = tr('请登录 AnY 账号并检查网络后重试（R201）。', 'Sign in and check the network (R201).');
             }
           };
         }
@@ -926,8 +943,9 @@ async function bindSettingsTab(tab) {
           if (relayBox) relayBox.hidden = scope !== 'cloud_relay';
         };
         mount.querySelectorAll('input[name="networkScope"], input[name="networkPrivateKind"]').forEach(radio => {
-          radio.onchange = syncNetworkVisibility;
+          radio.onchange = () => { editingNetwork = true; syncNetworkVisibility(); };
         });
+        mount.querySelector('#networkCustomUrl')?.addEventListener('input', () => { editingNetwork = true; });
         const saveBtn = document.getElementById('networkSaveBtn');
         if (saveBtn) saveBtn.onclick = async () => {
           const scope = mount.querySelector('input[name="networkScope"]:checked')?.value || 'private';
@@ -950,7 +968,9 @@ async function bindSettingsTab(tab) {
           const [ok, res] = await post('/api/settings/network', payload);
           saveBtn.disabled = false;
           if (!ok) {
-            if (errEl) errEl.textContent = (res && res.error) || tr('保存失败', 'Failed to save');
+            if (errEl) errEl.textContent = picked === 'cloud_relay'
+              ? tr('请登录 AnY 账号并检查网络后重试（R201）。', 'Sign in and check the network (R201).')
+              : res?.error || tr('保存失败', 'Failed to save');
             return;
           }
           renderNetwork(res.network || net);
@@ -958,13 +978,12 @@ async function bindSettingsTab(tab) {
           if (nextSt) nextSt.textContent = picked === 'local_only'
             ? tr('已切换为「仅本机」模式，远程访问已立即关闭。', 'Switched to local-only mode. Remote access is now disabled.')
             : picked === 'cloud_relay'
-              ? (res.network?.preferred_public_base
+              ? (res.network?.cloud_relay?.connected
                 ? tr('已开启 AnY 加密云中继，手机端登录同一云账号即可一键发现此主机。', 'AnY Encrypted Cloud Relay enabled. Sign in on mobile with the same account to discover this host.')
-                : tr('已开启 AnY 加密云中继，正在建立加密隧道…', 'AnY Encrypted Cloud Relay enabled. Establishing encrypted tunnel…'))
+                : tr('已启用官方云中继，正在连接…', 'AnY Cloud Relay enabled. Connecting…'))
               : res.network?.preferred_public_base
                 ? tr('已保存主机入口，请在另一台设备上验证可达性。', 'Host entry URL saved. Verify reachability from another device.')
                 : tr('已保存，暂未检测到可用入口。请检查网络后重新保存。', 'Saved, but no reachable address was detected. Check your network and save again.');
-          if (picked === 'cloud_relay') setTimeout(reloadNetworkSnapshot, 1200);
         };
       };
       fetch('/api/settings/network', { cache: 'no-store' })
@@ -1244,7 +1263,7 @@ function bindHostCenter(body) {
   const history = get('hostHistory');
   const address = get('hostAddress');
   const nickname = get('hostNickname');
-  const launch = async (link, name) => {
+  const launch = async (link, name, source = "user") => {
     error.textContent = '';
     if (!link) {
       error.textContent = tr('请使用 http:// 或 https:// 主机根地址、完整配对链接或会议邀请。', 'Enter an http:// or https:// host root URL, pairing link, or room invite.');
@@ -1258,9 +1277,9 @@ function bindHostCenter(body) {
       error.textContent = tr('打开失败，请检查主机地址、网络和远程访问设置。', 'Failed to open. Check the host URL, network, and remote access settings.');
       return;
     }
-    if (link.pathname !== '/join') {
+    if (source === 'user' && link.pathname !== '/join') {
       const others = recentHosts().filter(row => row.origin !== link.origin);
-      const saved = [{ origin: link.origin, name: name || link.host }, ...others].slice(0, 16);
+      const saved = [{ source, origin: link.origin, name: name || link.host }, ...others].slice(0, 16);
       safeStorageSet(hostHistoryKey, JSON.stringify(saved));
       draw();
     }
@@ -1269,12 +1288,13 @@ function bindHostCenter(body) {
   function draw() {
     const rows = recentHosts();
     history.innerHTML = rows.map((row, i) => '<div class="host-row"><button type="button" data-connect="' + i + '"><strong>'
-      + esc(row.name) + '</strong><small>' + esc(row.origin) + '</small></button>'
+      + esc(row.source === 'user' || row.name !== workspaceTarget(row.origin)?.host ? row.name : tr('历史主机 ', 'Saved host ') + (i + 1))
+      + '</strong><small>' + (row.source === 'user' ? esc(row.origin) : '') + '</small></button>'
       + '<button type="button" data-remove="' + i + '">' + esc(tr('移除', 'Remove')) + '</button></div>').join('')
       || '<p class="hint">' + esc(tr('暂无记录。连接后可从这里返回。', 'No recent hosts yet. Connected hosts will appear here.')) + '</p>';
     history.querySelectorAll('[data-connect]').forEach(btn => btn.onclick = () => {
       const row = rows[Number(btn.dataset.connect)];
-      launch(workspaceTarget(row.origin), row.name);
+      launch(workspaceTarget(row.origin), row.name, row.source || 'legacy');
     });
     history.querySelectorAll('[data-remove]').forEach(btn => btn.onclick = () => {
       const selected = rows[Number(btn.dataset.remove)];
@@ -1297,13 +1317,23 @@ function bindHostCenter(body) {
       return;
     }
     for (const host of result.hosts || []) {
-      const link = workspaceTarget(host.public_url);
-      if (host.current || !link || link.protocol !== 'https:' || link.href !== link.origin + '/') continue;
+      if (host.current || !host.host_ref) continue;
       const button = document.createElement('button');
       button.type = 'button';
       button.disabled = !host.online;
-      button.textContent = host.label + ' · ' + link.host + (host.online ? tr(' · 连接', ' · Connect') : tr(' · 离线', ' · Offline'));
-      button.onclick = () => launch(link, host.label);
+      button.textContent = host.label + (host.online ? tr(' · 连接', ' · Connect') : tr(' · 离线', ' · Offline'));
+      button.onclick = async () => {
+        button.disabled = true;
+        const result = await root.anyCloudAccount.resolveHost(host.host_ref);
+        if (!button.isConnected) return;
+        button.disabled = false;
+        const link = workspaceTarget(result.origin);
+        if (!link || link.protocol !== 'https:' || link.href !== link.origin + '/') {
+          error.textContent = tr('暂时无法连接这台主机，请刷新后重试。', 'Unable to connect. Refresh and try again.');
+          return;
+        }
+        await launch(link, host.label, 'managed');
+      };
       rows.append(button);
     }
     if (!rows.children.length) rows.textContent = tr('未发现其他在线主机。', 'No other online hosts found.');
@@ -1328,7 +1358,7 @@ function bindHostCenter(body) {
     openAppSettings(btn.dataset.hostTab);
   });
   const identity = get('hostIdentity'), facts = get('hostFacts'), devices = get('hostDevices');
-  identity.textContent = tr('当前主机 · ', 'Current Host · ') + (root.anyDesktop?.kind === 'electron' ? tr('本机', 'Local') : location.host);
+  identity.textContent = tr('当前主机', 'Current Host');
   connectionGet('/api/devices').then(([ok, data]) => {
     if (!facts.isConnected) return;
     if (!ok) throw Error();
@@ -1339,8 +1369,10 @@ function bindHostCenter(body) {
     const net = data.network || {};
     const count = (data.pending_requests || []).length;
     const current = (data.devices || []).find(row => row.current);
-    const role = data.local_workspace ? tr('本机', 'Local') : tr('远程 · ', 'Remote · ') + location.host;
-    const mode = net.mode === 'local_only' ? tr('仅本机', 'Local only') : net.preferred_public_base || tr('暂无可用远程入口', 'No remote entry point');
+    const role = data.local_workspace ? tr('本机', 'Local')
+      : net.mode === 'cloud_relay' || data.network_mode === 'cloud_relay' ? tr('远程主机', 'Remote host')
+      : tr('远程 · ', 'Remote · ') + location.host;
+    const mode = net.mode === 'cloud_relay' ? tr('官方云中继', 'AnY Cloud Relay') : net.mode === 'local_only' ? tr('仅本机', 'Local only') : net.preferred_public_base || tr('暂无可用远程入口', 'No remote entry point');
     const id = data.host?.device_id;
     identity.textContent = role + (id ? ' · ' + id.slice(-8) : '');
     const scope = data.local_workspace ? tr('主机所有者', 'Host owner') : data.can_manage ? tr('可管理协作', 'Can manage collaboration') : current?.read_only ? tr('只读', 'Read-only') : tr('受限设备', 'Restricted device');
@@ -1452,7 +1484,7 @@ function syncHostSwitcherLabel() {
   if (!button || typeof location === 'undefined') return;
   const label = root.anyDesktop?.kind === 'electron' || ['localhost','127.0.0.1','[::1]'].includes(location.hostname)
     ? tr('本机', 'Local')
-    : location.host;
+    : tr('远程主机', 'Remote host');
   button.textContent = label + ' ▾';
   button.title = tr('主机与连接 · ', 'Hosts & Connections · ') + label;
 }

@@ -162,8 +162,8 @@ def _http_json(base: str, path: str, data=None, *, headers: dict[str, str] | Non
         status = resp.status
     except (OSError, http.client.HTTPException) as error:
         raise CliError(tr(
-            f"无法连接远程 AnY 主机（{base}）：{error}",
-            f"Unable to connect to remote AnY host ({base}): {error}",
+            "无法连接远程主机，请检查网络及授权后重试（R301）。",
+            "Unable to reach the remote host. Check network and access (R301).",
         )) from error
     finally:
         conn.close()
@@ -171,6 +171,9 @@ def _http_json(base: str, path: str, data=None, *, headers: dict[str, str] | Non
         payload = json.loads(raw)
     except (ValueError, UnicodeError):
         payload = None
+    # Never echo a gateway body or upstream exception to the terminal.
+    if status >= 400:
+        return status, {}
     return status, payload
 
 
@@ -197,12 +200,7 @@ class RemoteClient:
             timeout=timeout,
         )
         if not 200 <= status < 300:
-            detail = (payload.get("error") or payload.get("msg")) if isinstance(payload, dict) else None
-            if status in (401, 403) and not detail:
-                detail = tr(
-                    f"远程主机「{self.alias or self.base}」的设备凭证已失效，请重新运行 any connect {self.base}",
-                    f"Device credentials for remote host \"{self.alias or self.base}\" have expired. Run `any connect {self.base}` again.",
-                )
+            detail = tr("远程主机拒绝了请求，请检查设备授权。", "Access denied. Check device authorization.") if status in (401, 403) else ""
             raise CliError(detail or tr(f"远程 AnY 请求失败（HTTP {status}）。", f"Remote AnY request failed (HTTP {status})."), status)
         if not isinstance(payload, dict):
             raise CliError(tr("远程 AnY 返回了无法识别的响应。", "Remote AnY returned an unrecognized response."))
@@ -229,7 +227,7 @@ class RemoteClient:
             resp = conn.getresponse()
             raw = resp.read()
         except (OSError, http.client.HTTPException) as error:
-            raise CliError(tr(f"上传失败：{error}", f"Upload failed: {error}")) from error
+            raise CliError(tr("上传中断，请检查连接后重试。", "Upload interrupted. Check your connection and retry.")) from error
         finally:
             conn.close()
         try:
@@ -237,8 +235,7 @@ class RemoteClient:
         except (ValueError, UnicodeError):
             payload = None
         if not 200 <= resp.status < 300 or not isinstance(payload, dict):
-            detail = payload.get("error") if isinstance(payload, dict) else None
-            raise CliError(detail or tr(f"上传失败（HTTP {resp.status}）。", f"Upload failed (HTTP {resp.status})."), resp.status)
+            raise CliError(tr(f"上传失败（HTTP {resp.status}）。", f"Upload failed (HTTP {resp.status})."), resp.status)
         return payload
 
 
@@ -296,7 +293,7 @@ def list_hosts() -> dict:
             continue
         items.append({
             "alias": alias,
-            "base": entry.get("base", ""),
+            "base": entry.get("base", "") if entry.get("service_source") != "managed" else "",
             "label": entry.get("label", ""),
             "device_id": entry.get("device_id", ""),
             "default": alias == default_alias,
@@ -319,7 +316,8 @@ def use_host(alias: str) -> dict:
         ))
     store["default"] = name
     _write_store(_hosts_path(), store)
-    return {"ok": True, "default": name, "base": hosts[name].get("base", "")}
+    base = hosts[name].get("base", "") if hosts[name].get("service_source") != "managed" else ""
+    return {"ok": True, "default": name, "base": base}
 
 
 def remove_host(alias: str) -> dict:
@@ -358,7 +356,7 @@ def resolve_remote_client(host_arg: str = "") -> RemoteClient | None:
 
 
 def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval: float = 1.5,
-                 max_wait: int = 300, progress=None, cancelled=None) -> dict:
+                 max_wait: int = 300, progress=None, cancelled=None, managed: bool = False) -> dict:
     def report(message):
         if progress:
             progress(message)
@@ -367,6 +365,7 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
 
     parsed = parse_connect_target(target)
     base = parsed["base"]
+    destination = tr("主机", "host") if managed else base
     clean_label = (label or "").strip() or default_cli_device_label()
     token = ""
     device_info: dict = {}
@@ -389,8 +388,8 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
             pretty = f"{check[:3]} {check[3:]}" if len(check) == 6 else check
             code_id = parsed["code"].partition(".")[0]
             report(tr(
-                f"验证码 {pretty}，等待 {base} 批准（或运行 any device approve {code_id} {check}）",
-                f"Code {pretty}, waiting for {base} (or run: any device approve {code_id} {check})",
+                f"验证码 {pretty}，等待 {destination} 批准（或运行 any device approve {code_id} {check}）",
+                f"Code {pretty}, waiting for {destination} (or run: any device approve {code_id} {check})",
             ))
             deadline = min(time.time() + max_wait, float(body.get("expires") or (time.time() + max_wait)))
             device_info = _wait_for_approval(base, token, deadline, poll_interval, cancelled)
@@ -405,8 +404,8 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
         check = str(body.get("check") or "")
         pretty = f"{check[:3]} {check[3:]}" if len(check) == 6 else check
         report(tr(
-            f"验证码 {pretty}，等待 {base} 批准（或运行 any device approve {check}）",
-            f"Code {pretty}, waiting for {base} (or run: any device approve {check})",
+            f"验证码 {pretty}，等待 {destination} 批准（或运行 any device approve {check}）",
+            f"Code {pretty}, waiting for {destination} (or run: any device approve {check})",
         ))
         deadline = min(time.time() + max_wait, float(body.get("expires") or (time.time() + max_wait)))
         device_info = _wait_for_approval(base, token, deadline, poll_interval, cancelled)
@@ -417,10 +416,11 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
         raise CliError(tr("主机未返回设备凭证，请检查地址或重新配对。", "Host did not return device credentials. Check the URL or pair again."))
     store = _read_store(_hosts_path(), {"default": "", "hosts": {}})
     hosts = _hosts_map(store)
-    chosen_alias = (alias or "").strip() or _make_alias(parsed["hostname"], hosts)
+    chosen_alias = (alias or "").strip() or _make_alias("remote" if managed else parsed["hostname"], hosts)
     if chosen_alias in ("local", "本机"):
         raise CliError(tr("主机别名不能使用保留名 local。", "Host alias cannot use the reserved name \"local\"."))
     hosts[chosen_alias] = {
+        "service_source": "managed" if managed else "user",
         "base": base,
         "token": token,
         "label": device_info.get("label") or clean_label,
@@ -432,7 +432,7 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
     return {
         "ok": True,
         "alias": chosen_alias,
-        "base": base,
+        "base": "" if managed else base,
         "device": device_info or {"label": clean_label},
     }
 

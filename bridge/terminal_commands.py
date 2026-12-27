@@ -10,7 +10,7 @@ from rich.text import Text
 from textual import on, work
 from textual.widgets import Button, OptionList, Static
 
-from . import cli_updater, common
+from . import cli_updater, common, network_settings
 from .cli import (
     TASK_ACTIONS,
     CliError,
@@ -1534,23 +1534,14 @@ async def _run_network_command(self: "AnYTerminal", mode=""):
         if mode:
             await self.request("/api/settings/network", {"mode": mode})
         res = await self.request("/api/settings/network")
-        lines = [
-            tr(f"网络模式：{res.get('mode') or 'direct'}", f"Network mode: {res.get('mode') or 'direct'}"),
-            tr(f"首选主入口：{res.get('preferred_public_base') or '（仅本机）'}", f"Preferred URL: {res.get('preferred_public_base') or '(Local only)'}"),
-        ]
-        relay = res.get("cloud_relay")
-        if isinstance(relay, dict) and (res.get("mode") == "cloud_relay" or relay.get("public_url")):
-            relay_state = {
-                "connected": tr("已连接", "Connected"),
-                "connecting": tr("连接中", "Connecting"),
-                "reconnecting": tr("重连中", "Reconnecting"),
-                "signed_out": tr("未登录云账号", "Signed out"),
-                "disabled": tr("未启用", "Disabled"),
-            }.get(str(relay.get("state") or ""), str(relay.get("state") or tr("未启用", "Disabled")))
-            region = tr(f"（{relay['region']}）", f" ({relay['region']})") if relay.get("region") else ""
-            lines.append(tr(f"云中继：{relay_state}{region}", f"Cloud relay: {relay_state}{region}"))
-            if relay.get("public_url"):
-                lines.append(tr(f"云中继入口：{relay['public_url']}", f"Cloud relay URL: {relay['public_url']}"))
+        mode = res.get("mode") or "direct"
+        lines = [tr(f"网络模式：{mode}", f"Network mode: {mode}")]
+        if mode == "cloud_relay":
+            label = network_settings.relay_label(res.get("cloud_relay") or {})
+            lines.append(tr(f"官方云中继：{label}", f"AnY Cloud Relay: {label}"))
+        else:
+            base = res.get("preferred_public_base") or tr("（仅本机）", "(local only)")
+            lines.append(tr(f"首选主入口：{base}", f"Preferred URL: {base}"))
         if res.get("lan_url"):
             lines.append(tr(f"局域网：{res['lan_url']}", f"LAN: {res['lan_url']}"))
         if res.get("tailscale_serve_url"):

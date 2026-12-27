@@ -5,6 +5,7 @@ import base64
 from contextlib import nullcontext
 from dataclasses import dataclass
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -30,7 +31,7 @@ _ACTION_FIELDS = {
     "email_send": ("email", "consent"), "email_verify": ("email", "code", "consent"),
     "oauth_start": (), "oauth_poll": (), "oauth_cancel": (),
     "sms_bind": ("phone", "code", "consent"), "session": (), "devices": (),
-    "rename": ("name",), "hosts": (), "revoke_prepare": ("id",), "revoke_send": ("id",), "revoke": ("id", "code"), "logout": (), "preferences": (),
+    "rename": ("name",), "hosts": (), "resolve_host": (), "revoke_prepare": ("id",), "revoke_send": ("id",), "revoke": ("id", "code"), "logout": (), "preferences": (),
     "sync": ("version", "preferences"), "pair_create": (),
     "workspace_hosts": (), "workspace_access_prepare": (), "workspace_trust_send": (),
     "workspace_trust_verify": ("code",), "workspace_trust_approve": ("target_installation",),
@@ -89,7 +90,7 @@ def _emit_relay_hook(event: str, info: dict[str, Any] | None = None) -> None:
     try:
         hook(event, dict(info or {}))
     except Exception as exc:
-        logger.debug("Cloud relay hook failed: %s", exc)
+        logger.debug("Cloud relay hook failed: %s", type(exc).__name__)
 
 
 def session_consent_version() -> str:
@@ -532,6 +533,50 @@ def handle(data: dict[str, Any], *, callback_port: int = 0) -> tuple[int, dict[s
         return 503, {"error": "cloud_unavailable"}
 
 
+def _host_ref(token: str, installation: str) -> str:
+    # Correlate discovery records only inside the signed-in installation.
+    if not token or not installation:
+        return ""
+    return hmac.new(token.encode(), ("host/" + installation).encode(), "sha256").hexdigest()[:32]
+
+
+def host_ref(installation: str) -> str:
+    with _LOCK:
+        state = _state()
+        return _host_ref(str(state.get("token") or ""), installation)
+
+
+def _discovery_view(action: str, result: dict, token: str, current: str, ref: Any) -> tuple[int, dict]:
+    from . import network_settings
+    rows = []
+    for h in result.get("hosts") or []:
+        if not isinstance(h, dict):
+            continue
+        installation = str(h.get("installation") or h.get("id") or "")
+        key = _host_ref(token, installation)
+        if action == "resolve_host":
+            if not key or key != ref or installation == current or not h.get("online"):
+                continue
+            try:
+                origin = network_settings.clean_base_url(h.get("public_url"))
+            except network_settings.NetworkSettingsError:
+                origin = ""
+            if not origin.startswith("https://"):
+                break
+            return 200, {"origin": origin, "service_source": "managed"}
+        item = {
+            "host_ref": key, "current": installation == current or bool(h.get("current")),
+            "label": str(h.get("label") or "AnY")[:60], "online": bool(h.get("online")),
+            "last_seen": h.get("last_seen") or "",
+        }
+        if action == "workspace_hosts":
+            item.update({k: h[k] for k in ("host_id", "sharing_mode", "allow_ai", "allow_create", "status") if k in h})
+        rows.append(item)
+    if action == "resolve_host":
+        return 409, {"error": "host_offline"}
+    return 200, {"hosts": rows, "trusted": bool(result.get("trusted"))}
+
+
 def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, Any]]:
     global _attempt
     payload = {key: data[key] for key in _ACTION_FIELDS[action] if key in data}
@@ -546,7 +591,7 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60:
             return 400, {"error": "invalid_request"}
         payload["name"] = name.strip()
-    payload["action"] = action
+    payload["action"] = "hosts" if action == "resolve_host" else action
     try:
         with _LOCK:
             state = _state()
@@ -579,10 +624,15 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
         with _LOCK:
             state = _state()
             same_session = str(state.get("token") or "") == old_token and state.get("endpoint") == url
-            if action == "hosts" and status == 200:
-                for host in result.get("hosts", []):
-                    host["current"] = host.get("id") == state["installation"]
+            if action in ("hosts", "resolve_host", "workspace_hosts") and status != 401:
+                if not old_token or not same_session:
+                    return 401, {"error": "signed_out"}
+                if status != 200 or result.get("error"):
+                    return 503, {"error": "cloud_unavailable"}
+                return _discovery_view(action, result, old_token, state["installation"], data.get("host_ref"))
             if action == "capabilities" and status == 200:
+                result = {k: result[k] for k in ("wechat", "sms", "email", "device_reauth", "workspace_access",
+                          "agent_shares", "oauth", "pairing", "relay", "relay_sharing", "test", "consent_version") if k in result}
                 result.update(enabled=True, signed_in=same_session and bool(old_token), name=state["name"])
             if status == 401 and old_token and same_session:
                 state.pop("token", None)

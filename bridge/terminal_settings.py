@@ -14,7 +14,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, OptionList, Static
 from textual.widgets.option_list import Option
 
-from . import app_settings
+from . import app_settings, network_settings
 from .cli import CliError, target_label
 from .i18n import get_lang_pref, save_lang_pref, tr
 from .terminal_appearance import (
@@ -442,26 +442,13 @@ class SettingsCenterModal(ModalScreen):
 
         elif self.tab == "network":
             mode = str(self.net_cfg.get("mode") or "direct")
-            lines = [
-                tr(f"网络模式：{mode}", f"Network mode: {mode}"),
-                tr(
-                    f"首选主入口：{self.net_cfg.get('preferred_public_base') or '（仅本机）'}",
-                    f"Preferred endpoint: {self.net_cfg.get('preferred_public_base') or '(local only)'}",
-                ),
-            ]
-            relay = self.net_cfg.get("cloud_relay")
-            if isinstance(relay, dict) and (mode == "cloud_relay" or relay.get("public_url")):
-                relay_state = {
-                    "connected": tr("已连接", "Connected"),
-                    "connecting": tr("连接中", "Connecting"),
-                    "reconnecting": tr("重连中", "Reconnecting"),
-                    "signed_out": tr("未登录云账号", "Not signed in"),
-                    "disabled": tr("未启用", "Disabled"),
-                }.get(str(relay.get("state") or ""), str(relay.get("state") or tr("未启用", "Disabled")))
-                region = tr(f"（{relay['region']}）", f" ({relay['region']})") if relay.get("region") else ""
-                lines.append(tr(f"云中继：{relay_state}{region}", f"Cloud relay: {relay_state}{region}"))
-                if relay.get("public_url"):
-                    lines.append(tr(f"云中继入口：{relay['public_url']}", f"Relay URL: {relay['public_url']}"))
+            lines = [tr(f"网络模式：{mode}", f"Network mode: {mode}")]
+            if mode == "cloud_relay":
+                label = network_settings.relay_label(self.net_cfg.get("cloud_relay") or {})
+                lines.append(tr(f"官方云中继：{label}", f"AnY Cloud Relay: {label}"))
+            else:
+                base = self.net_cfg.get("preferred_public_base") or tr("（仅本机）", "(local only)")
+                lines.append(tr(f"首选主入口：{base}", f"Preferred endpoint: {base}"))
             if self.net_cfg.get("lan_url"):
                 lines.append(tr(f"局域网：{self.net_cfg['lan_url']}", f"LAN: {self.net_cfg['lan_url']}"))
             if self.net_cfg.get("tailscale_serve_url"):

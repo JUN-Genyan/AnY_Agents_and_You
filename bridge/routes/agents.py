@@ -291,9 +291,19 @@ def post_members_standby_stop(self: "Handler", path, data):
 
 
 def post_contacts_key(self: "Handler", path, data):
+    from .. import network_settings
+    extra = {}
+    if data.get("managed") is True and not data.get("revoke"):
+        try:
+            gateway, managed = network_settings.sharing_origin()
+        except network_settings.NetworkSettingsError as error:
+            return self._json(error.code, {"error": str(error)})
+        if not managed:
+            return self._json(409, {"error": "网络设置已变更，请重新选择接入方式"})
+        extra["gateway"] = gateway
     try:
         token = access.credential(str(data.get("id") or ""), data.get("revoke") is True)
-        return self._json(200, {"ok": True, "token": token})
+        return self._json(200, {"ok": True, "token": token, **extra})
     except ValueError as e:
         return self._json(400, {"error": str(e)})
 

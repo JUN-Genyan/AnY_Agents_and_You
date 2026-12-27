@@ -875,6 +875,7 @@
   window.anyCloudAccount = {
     mount,
     listHosts: () => api('hosts'),
+    resolveHost: host_ref => api('resolve_host', {host_ref}),
     getStatus,
     setPreference: enqueue,
     start(integration) {

@@ -26,6 +26,11 @@ const relayBaseDomain = env("ANY_RELAY_BASE_DOMAIN").trim().toLowerCase().replac
 const relayRegion = (env("ANY_RELAY_REGION").trim().toLowerCase() || "tw-asia-east1");
 const relayControlUrl = env("ANY_RELAY_CONTROL_URL").trim();
 const relayEnabled = Boolean(supabase && service && relaySecret.length >= 32 && /^[a-z0-9.-]+$/.test(relayBaseDomain));
+// The product origin is independently provisioned. Never substitute a tunnel
+// hostname when the gateway wildcard has not been deployed.
+const gatewayDomain = env("ANY_RELAY_GATEWAY_DOMAIN").trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+const gatewayEnabled = relayEnabled && gatewayDomain !== relayBaseDomain &&
+  gatewayDomain.length <= 218 && /^(?:[a-z\d][a-z\d-]*\.)+[a-z]{2,63}$/.test(gatewayDomain);
 const relayLeaseSeconds = 900;
 const relayRenewAfterSeconds = 480;
 const relayHeartbeatSeconds = 180;
@@ -91,13 +96,23 @@ function base64UrlEncode(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-async function signRelayLease(payload: Obj): Promise<string> {
-  const body = base64UrlEncode(encoder.encode(JSON.stringify(payload)));
+async function relayMac(value: string) {
   const key = await crypto.subtle.importKey(
     "raw", encoder.encode(relaySecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
   );
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)));
-  return body + "." + base64UrlEncode(sig);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(value)));
+}
+
+async function gatewayFor(slug: string): Promise<string> {
+  if (!gatewayEnabled || !/^[a-z0-9]{12}$/.test(slug)) return "";
+  const mac = await relayMac("any-gateway-v1/" + slug);
+  const alias = [...mac.slice(0, 16)].map(n => n.toString(16).padStart(2, "0")).join("");
+  return "https://" + alias + "." + gatewayDomain;
+}
+
+async function signRelayLease(payload: Obj): Promise<string> {
+  const body = base64UrlEncode(encoder.encode(JSON.stringify(payload)));
+  return body + "." + base64UrlEncode(await relayMac(body));
 }
 
 async function auth(action: string, payload: Obj) {
@@ -360,7 +375,7 @@ async function handle(req: Request) {
       workspace_access: Boolean(supabase && service),
       agent_shares: Boolean(supabase && service),
       oauth: supabaseAuth ? oauthProviders : [], pairing: Boolean(supabaseAuth && pairPage),
-      relay: relayEnabled, relay_regions: relayEnabled ? [relayRegion] : [],
+      relay: relayEnabled, relay_sharing: gatewayEnabled,
       test: !official, consent_version: consentVersion });
   }
   if (action.startsWith("workspace_")) {
@@ -399,6 +414,14 @@ async function handle(req: Request) {
     }
     if (action === "workspace_hosts") {
       const res = await workspaceRpc("list_hosts", token, {});
+      // Browser connectors obtain their route only when redeeming an authorized ticket.
+      if (mobile && Array.isArray(res.hosts)) {
+        const hosts = res.hosts.map((h: Obj) => ({
+          host_id: h.host_id, label: h.label, current: h.current, online: h.online,
+          last_seen: h.last_seen, status: h.status, sharing_mode: h.sharing_mode,
+        }));
+        return json({ trusted: res.trusted === true, hosts });
+      }
       return json(res, res.error === "signed_out" ? 401 : 200);
     }
     if (action === "workspace_access_prepare") {
@@ -456,6 +479,17 @@ async function handle(req: Request) {
     if (!token) return json({ error: "signed_out" }, 401);
     if (action === "hosts") {
       const result = await relayRpc("list_hosts", token, {});
+      if (Array.isArray(result.hosts)) {
+        result.hosts = await Promise.all(result.hosts.map(async (h: Obj) => {
+          const meta = { label: h.label, online: h.online, last_seen: h.last_seen };
+          if (mobile) return { ...meta, status: "CLIENT_TOO_OLD" };
+          // Only this RPC represents managed relays. Do not reinterpret user URLs.
+          const origin = field(h, "public_url");
+          const slug = /^https:\/\/([a-z0-9]{12})\./.exec(origin)?.[1] || "";
+          const gateway = await gatewayFor(slug);
+          return { ...meta, id: h.id, public_url: gateway || origin };
+        }));
+      }
       return json(result, result.error === "signed_out" ? 401 : 200);
     }
     if (mobile) return json({ error: "invalid_request" }, 403);
@@ -474,6 +508,7 @@ async function handle(req: Request) {
       return json({
         slug: result.slug,
         public_url: result.public_url,
+        gateway_url: await gatewayFor(result.slug),
         tunnel_url: tunnelUrl,
         region: result.region,
         lease_token: leaseToken,

@@ -75,7 +75,7 @@ def _social_rpc(action: str, data: dict[str, Any] | None = None, *, token_overri
     st, res = cloud_account.social_request(action, data or {}, token_override=token_override)
     if not (200 <= st < 300) or res.get("error"):
         code = str(res.get("error_code") or res.get("error") or "cloud_unavailable")
-        msg = str(res.get("message") or {
+        messages = {
             "signed_out": "请先登录 AnY 云账号。",
             "cloud_unavailable": "暂时无法连接 AnY 云服务。",
             "account_mismatch": "此定向邀请仅限指定受邀账号使用。",
@@ -86,7 +86,13 @@ def _social_rpc(action: str, data: dict[str, Any] | None = None, *, token_overri
             "invite_expired": "该定向邀请已过期。",
             "blocked": "目标账号已限制接收邀请。",
             "user_not_found": "未找到目标账号。",
-        }.get(code, code))
+            "INVITE_REVOKED": "该定向邀请已被撤销。",
+            "INVITE_EXPIRED": "该定向邀请已过期。",
+            "rate_limited": "请求过于频繁，请稍后再试。",
+        }
+        if code not in messages:
+            code = "cloud_unavailable"
+        msg = messages[code]
         raise SocialError(st if 400 <= st < 600 else 503, code, msg)
     return res
 
@@ -459,6 +465,10 @@ def onboard_external_agent(
     raw = str(label_or_id or "").strip()
     if not raw:
         raise SocialError(400, "invalid_request", "请填写外部 Agent 名称或 ID")
+    try:
+        origin, _ = network_settings.sharing_origin(base_url)
+    except network_settings.NetworkSettingsError as exc:
+        raise SocialError(exc.code, "SHARE_UNAVAILABLE", str(exc)) from exc
     spec = registry.get(raw)
     if spec is None:
         cid = "harness-" + secrets.token_hex(6)
@@ -494,7 +504,7 @@ def onboard_external_agent(
                     r.set_members(ids, all_perms)
 
     net = network_settings.snapshot()
-    host_base = (base_url or net.get("preferred_public_base") or net.get("tailscale_serve_url")
+    host_base = (origin or net.get("preferred_public_base") or net.get("tailscale_serve_url")
                  or net.get("tailscale_url") or net.get("lan_url") or "http://127.0.0.1:8765").rstrip("/")
     worker_token = worker["token"]
     command = f"any member --server {host_base} --token {worker_token} --mount {cid} --workdir ."

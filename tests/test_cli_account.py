@@ -190,7 +190,7 @@ class TerminalAccountTests(unittest.TestCase):
 
         asyncio.run(run())
 
-    def test_cli_network_status_prints_cloud_relay_state_and_url(self):
+    def test_cli_network_status_prints_state_and_redacts_legacy_relay_but_keeps_custom(self):
         import io
         from contextlib import redirect_stdout
         from types import SimpleNamespace
@@ -204,13 +204,15 @@ class TerminalAccountTests(unittest.TestCase):
                 self.calls.append((path, data))
                 net = {
                     "mode": "cloud_relay",
-                    "preferred_public_base": "https://a7k9m2p4x8q1.35-236-170-212.sslip.io",
+                    "custom_base_url": "https://owner.example.org:9443",
+                    "preferred_public_base": "https://a7k9m2p4x8q1.internal.test",
                     "cloud_relay": {
                         "enabled": True,
                         "state": "connected",
-                        "public_url": "https://a7k9m2p4x8q1.35-236-170-212.sslip.io",
+                        "public_url": "https://a7k9m2p4x8q1.internal.test",
                         "slug": "a7k9m2p4x8q1",
                         "region": "tw-asia-east1",
+                        "last_error": "vendor_trace lease_123",
                     },
                 }
                 return {"network": net} if data is not None else net
@@ -223,8 +225,12 @@ class TerminalAccountTests(unittest.TestCase):
         self.assertEqual(fake.calls, [("/api/settings/network", {"mode": "cloud_relay"})])
         self.assertIn("AnY 加密云中继", out)
         self.assertIn("已连接", out)
-        self.assertIn("tw-asia-east1", out)
-        self.assertIn("https://a7k9m2p4x8q1.35-236-170-212.sslip.io", out)
+        legacy_json = str(cli._run_network(fake, SimpleNamespace(network_action="status", json=True)))
+        self.assertIn("connected", legacy_json)
+        for text in (out, legacy_json):
+            self.assertIn("https://owner.example.org:9443", text)
+            for secret in ("tw-asia-east1", "a7k9m2p4x8q1", "internal.test", "vendor_trace", "lease_123", "last_error"):
+                self.assertNotIn(secret, text)
 
 
 if __name__ == "__main__":

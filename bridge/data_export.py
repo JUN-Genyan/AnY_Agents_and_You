@@ -30,8 +30,8 @@ EXCLUDED_SECRET_FILES = (
     "device_login_requests.json", "devices.json", "guests.json", "invites.json",
 )
 SENSITIVE_KEY_PARTS = ("token", "password", "secret", "api_key", "api-key", "apikey", "access_key", "authorization", "cookie")
-SENSITIVE_EXACT_KEYS = {"key", "auth", "bridge_key"}
-REDACTED_CONFIG_FILES = {"agents.json"}
+SENSITIVE_EXACT_KEYS = {"key", "auth", "bridge_key", "approval", "recovery", "ticket", "pairing", "device_key"}
+REDACTED_CONFIG_FILES = set(CONFIG_FILES) - {"projects.json", "hidden_presets.json"}
 
 
 def _redacted(value):
@@ -47,6 +47,8 @@ def _redacted(value):
         return out
     if isinstance(value, list):
         return [_redacted(item) for item in value]
+    if isinstance(value, str):
+        return common.redact_credentials(value)
     return value
 
 

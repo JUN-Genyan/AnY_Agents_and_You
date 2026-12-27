@@ -49,6 +49,10 @@ def _static(self: "Handler", name, ctype):
     if body is None:
         with open(p, "rb") as f:
             body = f.read()
+    if name == "enroll.html":
+        from .. import network_settings
+        source = b"managed" if network_settings.load()["mode"] == "cloud_relay" else b"user"
+        body = body.replace(b"__SERVICE_SOURCE__", source)
     self._send(200, body, ctype)
 
 
@@ -245,6 +249,7 @@ def server_info(self: "Handler", path, qs):
             "tailscale_serve_url": net["tailscale_serve_url"],
             "preferred_public_base": net["preferred_public_base"],
             "network_mode": net["mode"],
+            "service_source": net["service_source"],
             "cloud_relay": net.get("cloud_relay"),
             "cloud_relay_ready": bool(net.get("cloud_relay_ready")),
             "device_ttl_seconds": net["device_ttl_seconds"],

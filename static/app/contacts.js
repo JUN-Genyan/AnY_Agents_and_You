@@ -42,10 +42,11 @@ function renderConnectionDevice(w) {
     + '<p class="hint">' + tr('同局域网用局域网地址；跨网络用私有网络或 HTTPS 地址。', 'Use LAN on same Wi-Fi, or private network / HTTPS across networks.') + '</p>'
     + '<div class="btns connection-actions"><button id="connDeviceNext" class="pri">' + tr('下一步：选择 Harness 类型', 'Next: Choose Harness Type') + '</button></div>');
   const input = document.getElementById('connRemoteBase');
+  if (w.info?.network_mode === 'cloud_relay') input.placeholder = tr('留空使用官方云中继', 'Leave blank for AnY Cloud Relay');
   input.oninput = () => { w.base = input.value.trim().replace(/\/+$/, ''); wizardError(''); };
   document.getElementById('connDeviceNext').onclick = () => {
-    const warning = connectionBaseWarning(w.base);
-    if (warning || !validConnectionBase(w.base)) { wizardError(warning || tr('请填写对方设备能打开的 AnY 根地址。', 'Enter a root AnY URL reachable from the other device.')); return; }
+    const warning = connectionBaseWarning(w.base, w.info);
+    if (warning || (w.base && !validConnectionBase(w.base))) { wizardError(warning || tr('请填写对方设备能打开的 AnY 根地址。', 'Enter a root AnY URL reachable from the other device.')); return; }
     connectionGo(w, 'kind');
   };
 }
@@ -323,12 +324,17 @@ function renderConnectionSetup(w) {
   if (baseInput && w.type !== 'user') {
     const hint = document.getElementById('connBaseHint');
     const showBaseHint = () => {
-      const issue = connectionBaseWarning(w.base);
+      const issue = connectionBaseWarning(w.base, w.info);
+      if (!w.base && w.info?.network_mode === 'cloud_relay') {
+        hint.textContent = tr('留空使用官方云中继。', 'Leave blank to use AnY Cloud Relay.');
+        return;
+      }
       hint.textContent = issue || tr('这个地址必须能在朋友的电脑上打开。同一局域网可用局域网地址；跨网络需双方可达的私有网络或 HTTPS 地址。HTTP 的消息和密钥未加密，避免在不可信网络使用。', 'This URL must be reachable from your teammate’s computer (LAN URL on same Wi-Fi, or a reachable private network / HTTPS URL across networks). Avoid plain HTTP on untrusted networks.');
       hint.classList.toggle('warn', !!issue);
     };
     showBaseHint();
     baseInput.oninput = () => {
+      w.shareBase = "";
       w.base = baseInput.value.trim().replace(/\/+$/, '');
       showBaseHint();
       if (w.token) renderConnectionCredentials(w);

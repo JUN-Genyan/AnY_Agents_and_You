@@ -192,7 +192,7 @@ def _default_remote_base(self: "Handler"):
         lan_url=getattr(self.server, "lan_url", None),
         tailscale_url=getattr(self.server, "tailscale_url", None),
         tailscale_serve_url=getattr(self.server, "tailscale_serve_url", None),
-        relay_url=cloud_relay.public_url(),
+        relay_url=cloud_relay.share_base(),
         cloud_signed_in=cloud_account.is_signed_in(),
     )
 

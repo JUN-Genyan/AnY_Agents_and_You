@@ -9,12 +9,12 @@
 | 编号 | 范围 | 基线 | 结果或下一步 |
 | --- | --- | --- | --- |
 | 1 | 执行前置要求 | 已完整解决 | git fetch、ls-remote、status、版本、工作区规则已核对 |
-| 2.1 | 清理用户界面中的官方中继信息 | 已部分解决 | B1 设置页有状态，但响应中的节点、地址、复制和原始错误都被显示 |
-| 2.2 | 重构官方云中继设置卡片 | 已部分解决 | B1 设置页有状态，但响应中的节点、地址、复制和原始错误都被显示 |
-| 2.3 | 区分官方中继与用户自建服务 | 已由其他更合理方案解决 | network_settings 已区分四种模式，保留来源和自建根地址校验，需回归 |
-| 2.4 | 检查数据接口 | 尚未解决 | snapshot、server/info 和远程目录返回连接信息，须拆分 |
-| 2.5 | 检查邀请链接和二维码 | 已部分解决 | 访客票据和设备码已有时效，分享路径仍用底层地址，设备长链接需区分凭证和授权期 |
-| 2.6 | 诊断与日志脱敏 | 已部分解决 | workspace_directory 透传上游文本，relay 调试日志记录异常 |
+| 2.1 | 清理用户界面中的官方中继信息 | 已部分解决 | R1 浏览器受控七状态、重连、设备入口、无地址 DOM 实测通过。CLI 状态与旧核心响应投影自动化通过 |
+| 2.2 | 重构官方云中继设置卡片 | 已部分解决 | R1 浏览器受控七状态、重连、设备入口、无地址 DOM 实测通过。CLI 状态与旧核心响应投影自动化通过 |
+| 2.3 | 区分官方中继与用户自建服务 | 已由其他更合理方案解决 | R1 自定义根地址保存、设备码和旧链接回归通过，保留私有网络选项 |
+| 2.4 | 检查数据接口 | 尚未解决 | R1 状态和发现只给展示字段，连接时按当前账号解析，真实双核心目录回归通过 |
+| 2.5 | 检查邀请链接和二维码 | 已部分解决 | R1 托管链接使用独立网关，未配置返回 R402。一次性兑换、明确时效、撤销和旧链接转发通过。公网网关须另部署，成员配置继续在 8 和 18 验收 |
+| 2.6 | 诊断与日志脱敏 | 已部分解决 | R1 核心日志、诊断复制、CLI、远程请求收窄。日志用例通过，桌面壳实机待测 |
 | 3.1 | 排查会话切换状态竞争 | 已部分解决 | B1 本机有 generation，远端另起状态，实测同 ID 草稿和返回正文串用 |
 | 3.2 | 建立统一的会话切换事务 | 已部分解决 | B1 本机有 generation，远端另起状态，实测同 ID 草稿和返回正文串用 |
 | 3.3 | 输入框安全处理 | 已部分解决 | B1 本机有 generation，远端另起状态，实测同 ID 草稿和返回正文串用 |
@@ -84,3 +84,6 @@
 
 - B0 · 起点 `d8d375e`。执行 `python packaging/tidy_workspace.py` 未发现散落文件。核对 AGENTS、HANDOFF、WORKSPACE_LAYOUT、RELEASE_WORKFLOW。下一步为逐项核对现有实现和实际入口，随后依次执行 P0、导航与设备、布局、上手与执行、跨端回归。
 - B1 · 核心以 python -m bridge 启动，Chromium 实际新建、切换、联系人、详情、设置、调整窗口、结束并重启核心。远程目录、消息与中继状态使用受控响应。验证文件 ui-b0-2.txt 与 baseline 系列截图在独立测试区。下一步按 2 至 6 顺序修复。
+- R1 · 清单提交 c2e726b。修改范围为 bridge 网络、设备、账号、远程目录、CLI 与诊断，static 接入和设置，website 手机配对，cloud/relay，supabase 云函数，桌面壳和启动器，ABI 10 锁与回归用例。版本仍为 2.10.4。Linux 分文件 test_relay_privacy 5、test_cloud_relay 5、test_devices 46、test_cli 24、test_cli_account 7、test_workspace_directory 2、test_host_switch 4、test_terminal_keyboard 4、test_connections 16、test_harness_ui 11、test_social_and_external_agent 2、test_agent_shares_and_permissions 3、test_desktop_shell 3、test_logging_and_errors 8 均单独通过。Node relay 4 项通过，ruff、mypy、ABI 和版本通过。首次总跑器超时和两处失败已单独复测，最终还需完整跑一遍。
+- R1 · 浏览器证据 P0-relay.png 和 relay-ui.txt。真实 HTTP 内核和受控租约，非生产 TLS。使用独立通配产品域名、证书、反向代理和节点端同名 ANY_RELAY_GATEWAY_DOMAIN，部署 Edge Function 后才能发托管分享。旧书签和直连客户端仍能在网络层看到旧端点。普通数据导出包含用户主动保存的消息与文件，需继续按私密资料保管。
+- R2 · 2026-12-27 21:55 UTC 额度恢复，原工作区与日志完整，重新 fetch 确认 main 仍为 d8d375e。cloud-e2e.txt 已通过账号、配对、OAuth、主机恢复，CLI 授权网页确认按钮不可见。下一步修复该链路，再进入 3 至 6。

@@ -28,7 +28,7 @@ def _send(self: "Handler", code, body, ctype, extra=None):
         if self.command != "HEAD":
             self.wfile.write(body)
     except _CLIENT_ABORT_ERRORS as error:
-        logger.debug("客户端已断开响应（%s）：%s", getattr(self, "path", ""), error)
+        logger.debug("客户端已断开响应 (%s)", type(error).__name__)
 
 def _json(self: "Handler", code, obj, extra=None):
     self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", extra)
@@ -49,7 +49,7 @@ def _send_file(self: "Handler", code, filename, ctype, extra=None):
             while chunk := handle.read(256 * 1024):
                 self.wfile.write(chunk)
     except _CLIENT_ABORT_ERRORS as error:
-        logger.debug("客户端已断开文件响应（%s）：%s", getattr(self, "path", ""), error)
+        logger.debug("客户端已断开文件响应 (%s)", type(error).__name__)
 
 def _length(self: "Handler"):
     try:

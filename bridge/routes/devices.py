@@ -203,13 +203,17 @@ def post_invites(self: "Handler", path, data):
     if r is None or common.is_archived(r.meta.get("status")):
         return self._json(400, {"error": "会话不存在或已归档"})
     try:
+        origin, managed = network_settings.sharing_origin(data.get("base"))
+        base = origin or self._default_remote_base()
+    except network_settings.NetworkSettingsError as error:
+        return self._json(error.code, {"error": str(error)})
+    try:
         issued = invites.create(room_id, data.get("permissions"), str(data.get("label") or "游客邀请"),
                                 data.get("expires_days"))
     except invites.InviteError as error:
         return self._json(error.code, {"error": str(error)})
-    base = self._base_url(data.get("base")) or self._default_remote_base()
     url = (base.rstrip("/") + "/join#invite=" + quote(issued["token"])) if base else ""
-    return self._json(200, {"ok": True, "token": issued["token"],
+    return self._json(200, {"ok": True, **({} if managed else {"token": issued["token"]}),
                             "invite": invites.public(issued), "url": url,
                             "expires": issued["expires"]})
 
@@ -243,7 +247,11 @@ def post_devices_code(self: "Handler", path, data):
         return self._json(409, {"error": "主机当前仅允许本机访问，请先调整网络与访问设置"})
     if (not personal or quick) and not self._is_host_owner():
         return self._json(403, {"error": "请在主机电脑上生成扫码直连或受限接入码"})
-    base = self._base_url(data.get("base")) or self._default_remote_base()
+    try:
+        origin, _ = network_settings.sharing_origin(data.get("base"))
+        base = origin or self._default_remote_base()
+    except network_settings.NetworkSettingsError as error:
+        return self._json(error.code, {"error": str(error)})
     if quick and not base:
         return self._json(409, {"error": "未检测到远程地址，请检查主机网络设置"})
     ttl_kwargs = {"ttl_seconds": data.get("ttl_seconds")} if "ttl_seconds" in data else {}
@@ -401,7 +409,23 @@ def post_devices_pause(self: "Handler", path, data):
 
 
 def post_devices_link(self: "Handler", path, data):
-    base = self._base_url(data.get("base")) or self._default_remote_base()
+    try:
+        origin, managed = network_settings.sharing_origin(data.get("base"))
+        base = origin or self._default_remote_base()
+    except network_settings.NetworkSettingsError as error:
+        return self._json(error.code, {"error": str(error)})
+    if managed:
+        if data.get("replace_device_id"):
+            return self._json(409, {"error": "请通过需要确认的配对流程替换已有设备。"})
+        # Issue a short-lived enrollment, never a reusable device cookie.
+        try:
+            code = devices.create_code(str(data.get("label") or ""),
+                                       default_dispatch=data.get("default_dispatch") is True,
+                                       ttl_seconds=data.get("ttl_seconds", devices.DEVICE_TTL))
+        except devices.DeviceError as error:
+            return self._json(error.code, {"error": str(error)})
+        return self._json(200, {"ok": True, "id": code["id"], "one_time": True,
+                                "expires_at": code["expires"], "url": base + "/enroll#code=" + quote(code["token"])})
     if not base:
         return self._json(400, {"error": "请填写设备可以访问的地址"})
     try:

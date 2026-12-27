@@ -125,9 +125,7 @@ async function renderDeviceSetup(w) {
   const custom = document.getElementById('connDeviceCustomBase');
   const hint = document.getElementById('connDeviceBaseHint');
   const options = [];
-  if (w.info && w.info.preferred_public_base && w.info.network_mode === 'cloud_relay') {
-    options.push([w.info.preferred_public_base, tr('AnY 加密云中继', 'AnY Encrypted Cloud Relay')]);
-  }
+  const managed = w.info && w.info.network_mode === 'cloud_relay';
   if (w.info && w.info.custom_base_url && w.info.network_mode === 'custom_domain') {
     options.push([w.info.custom_base_url, tr('自定义域名', 'Custom domain')]);
   }
@@ -145,7 +143,8 @@ async function renderDeviceSetup(w) {
     options.push([w.info.tailscale_url, label]);
   }
   options.sort((a, b) => (b[0].startsWith('https://') ? 1 : 0) - (a[0].startsWith('https://') ? 1 : 0));
-  options.push([connectionBrowserOrigin(), tr('当前地址', 'Current address')]);
+  if (managed) options.unshift(['', tr('官方云中继', 'AnY Cloud Relay')]);
+  else options.push([connectionBrowserOrigin(), tr('当前地址', 'Current address')]);
   const deduped = [];
   const seenBase = new Set();
   for (const item of options) {
@@ -159,10 +158,17 @@ async function renderDeviceSetup(w) {
   const localOpen = isLoopbackHost(hostFromUrl(connectionBrowserOrigin()));
   const hasHttps = deduped.some(([value]) => value.startsWith('https://'));
   const showHint = () => {
-    const issue = connectionBaseWarning(w.base);
+    const issue = connectionBaseWarning(w.base, w.info);
     const httpNonLoopback = w.base && w.base.startsWith('http://') && !isLoopbackHost(hostFromUrl(w.base));
     const hostHint = (w.info && w.info.hostname_hint && w.base && w.base.includes(w.info.hostname_hint.hostname))
       ? ' ' + w.info.hostname_hint.message : '';
+    if (managed && select.value === '') {
+      hint.textContent = w.info.cloud_relay?.share_available
+        ? tr('使用限时一次性链接。', 'Uses a time-limited, one-time link.')
+        : tr('远程分享入口暂不可用，可选择局域网或自建地址（R402）。', 'Sharing unavailable. Choose LAN or a custom URL (R402).');
+      hint.classList.remove('warn');
+      return;
+    }
     hint.textContent = (issue || (httpNonLoopback && hasHttps
       ? tr('建议优先使用 HTTPS 地址。', 'Prefer an HTTPS address above.')
       : (localOpen
@@ -557,7 +563,8 @@ async function generateDeviceCode(w) {
   if (nameInput) w.form.deviceName = nameInput.value;
   if (baseSelect) w.base = baseSelect.value === '__custom__'
     ? document.getElementById('connDeviceCustomBase').value.trim().replace(/\/+$/, '') : baseSelect.value;
-  try {
+  const managed = w.info?.network_mode === 'cloud_relay' && baseSelect?.value === '';
+  if (!managed) try {
     const url = new URL(w.base);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw 0;
   } catch (e) { wizardError(tr('请填写完整的服务根地址，例如 https://example.ts.net', 'Enter a full root service URL, e.g. https://example.ts.net')); return; }
@@ -571,7 +578,8 @@ async function generateDeviceCode(w) {
       default_dispatch: Boolean(document.getElementById('connDeviceDefaultDispatch')?.checked),
     });
     if (!ok) throw Error(data.error || tr('生成失败', 'Generation failed'));
-    const issue = connectionBaseWarning(w.base);
+    if (!wizardCurrent(w)) return;
+    const issue = connectionBaseWarning(w.base, w.info);
     const box = document.getElementById('connDeviceResult');
     box.innerHTML = quick ? '<p id="connDeviceLinkStatus">' + esc(tr('10 分钟内扫码即可直接进入 AnY，免确认。上一个直连码已作废。', 'Scan within 10 minutes to enter AnY directly without confirmation. Any previous quick code has been invalidated.')) + '</p>'
       + '<div class="connection-link-row"><input id="connDeviceUrl" readonly aria-label="' + esc(tr('设备接入链接', 'Device connection link')) + '"><button id="connDeviceCopy">' + esc(tr('复制接入链接', 'Copy Link')) + '</button></div>'
@@ -587,11 +595,11 @@ async function generateDeviceCode(w) {
       : '<div class="connection-evidence success"><b>' + esc(tr('✓ 受限直连链接已生成', '✓ Restricted Direct Link Created')) + '</b>'
       + (data.expires_at === null ? '<p>' + esc(tr('永久有效，随时可撤销。', 'Never expires; revocable anytime.')) + '</p>'
         : '<p>' + esc(tr('有效期至 ' + new Date(data.expires_at * 1000).toLocaleString(), 'Valid until ' + new Date(data.expires_at * 1000).toLocaleString())) + '</p>')
-      + '<p id="connDeviceLinkStatus">' + esc(tr('请妥善保管此链接。', 'Store this link safely.')) + '</p></div>'
+      + '<p id="connDeviceLinkStatus">' + esc(data.one_time ? tr('一次有效，连接后按所选授权期限生效。', 'One use. The selected duration starts on enrollment.') : tr('请妥善保管此链接。', 'Store this link safely.')) + '</p></div>'
       + '<div class="connection-link-row"><input id="connDeviceUrl" readonly aria-label="' + esc(tr('设备接入链接', 'Device connection link')) + '"><button id="connDeviceCopy">' + esc(tr('复制接入链接', 'Copy Link')) + '</button></div>'
       + (issue ? '<p class="hint connection-base-warning">' + esc(issue) + tr(' 先换一个设备能打开的地址。', ' Switch to an address the device can reach first.') + '</p>'
                : '<div id="connQr" class="connection-qr" aria-label="' + esc(tr('设备接入二维码', 'Device connection QR code')) + '"></div>');
-    if (quick) {
+    if (quick || data.one_time) {
       const cancel = document.createElement('button');
       cancel.type = 'button';
       cancel.textContent = tr('作废此码', 'Invalidate Code');
@@ -609,7 +617,7 @@ async function generateDeviceCode(w) {
     };
     if (!issue) renderConnectionQrUrl('connQr', data.url || '');
     clearInterval(w.timer);
-    w.timer = setInterval(() => personal ? pollPersonalEnrollment(w, data.id) : pollDeviceEnrollment(w, data.id), 2000);
+    w.timer = setInterval(() => personal || data.one_time ? pollPersonalEnrollment(w, data.id) : pollDeviceEnrollment(w, data.id), 2000);
     if (personal && !quick) document.getElementById('connDeviceApprove').onclick = async event => {
       const button = event.currentTarget;
       button.disabled = true;
@@ -649,7 +657,7 @@ async function pollPersonalEnrollment(w, id) {
   if (status.used || status.expired) {
     clearInterval(w.timer);
     document.getElementById('connDeviceResult').textContent = status.used
-      ? tr('个人设备已确认，可直接进入 AnY。', 'Personal device approved and ready to use AnY.')
+      ? tr('设备已接入，可在设备管理中更改权限。', 'Device connected. Manage permissions in Devices.')
       : tr('配对码已过期，请重新生成。', 'Pairing code expired. Generate a new one.');
     if (status.used) {
       const [loaded, listing] = await connectionGet('/api/devices');

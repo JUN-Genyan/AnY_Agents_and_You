@@ -191,21 +191,20 @@
   if (get('mobile-ws-back')) get('mobile-ws-back').onclick = closeMobileWs;
 
   async function openMobileWorkspaceHost(host) {
-    const target = workspaceUrl(host && (host.route_url || host.relay_url || host.public_url));
-    if (!target || target.protocol !== 'https:') return;
     closeMobileWs();
     if (wsViewer) wsViewer.hidden = false;
     if (wsTitle) wsTitle.textContent = String(host.label || tr('AnY 主机', 'AnY Host'));
     if (wsStatus) wsStatus.textContent = tr('正在建立临时会话…', 'Starting temporary session…');
     const issued = await api('workspace_access_issue', { host_id: host.host_id }, token);
-    if (!issued.ok || !issued.ticket) {
-      if (wsStatus) wsStatus.textContent = issued.message || msg(issued.error) || tr('无法签发临时访问票据。', 'Could not issue a temporary access ticket.');
+    const target = workspaceUrl(issued.route_url || host.route_url);
+    if (!issued.ok || !issued.ticket || !target || target.protocol !== 'https:' || target.href !== target.origin + '/') {
+      if (wsStatus) wsStatus.textContent = msg(issued.error) || tr('无法签发临时访问票据。', 'Could not issue a temporary access ticket.');
       return;
     }
     try {
       const redeemed = await hostWsJson(target.origin, '/api/workspace/session', { method: 'POST', body: { ticket: issued.ticket } });
       if (!redeemed.ok || !redeemed.data?.token) {
-        if (wsStatus) wsStatus.textContent = redeemed.data?.error || tr('主机拒绝了临时会话请求。', 'Host rejected the temporary session request.');
+        if (wsStatus) wsStatus.textContent = tr('主机拒绝了临时会话请求。', 'Host rejected the temporary session request.');
         return;
       }
       const rawScope = redeemed.data.scope;
@@ -228,7 +227,7 @@
       };
       const cat = await hostWsJson(target.origin, '/api/workspace/rooms?limit=100', { wsToken: activeMobileWs.wsToken });
       if (!cat.ok) {
-        if (wsStatus) wsStatus.textContent = cat.data?.error || tr('读取会话列表失败。', 'Failed to load room list.');
+        if (wsStatus) wsStatus.textContent = tr('读取会话列表失败。', 'Failed to load room list.');
         return;
       }
       const rooms = (cat.data.rooms || []).map(r => ({ ...r, id: r.id || r.room_id, project: r.project ?? r.project_id ?? '' }));
@@ -286,7 +285,7 @@
     wsStatus.textContent = tr('正在加载「' + (room.title || room.id) + '」…', 'Loading "' + (room.title || room.id) + '"…');
     const res = await hostWsJson(activeMobileWs.base, `/api/workspace/rooms/${encodeURIComponent(room.id)}/messages?limit=50`, { wsToken: activeMobileWs.wsToken });
     if (!res.ok) {
-      wsStatus.textContent = res.data?.error || tr('读取消息失败。', 'Failed to load messages.');
+      wsStatus.textContent = tr('读取消息失败。', 'Failed to load messages.');
       return;
     }
     const msgs = res.data.messages || [];
@@ -329,7 +328,7 @@
         method: 'POST', body: { text, request_id: reqId }, wsToken: activeMobileWs.wsToken,
       });
       if (!res.ok) {
-        wsStatus.textContent = res.data?.error || tr('发送未确认，可安全重试。', 'Send unconfirmed — retry safely.');
+        wsStatus.textContent = tr('发送未确认，可安全重试。', 'Send unconfirmed — retry safely.');
         return;
       }
       activeMobileWs.pendingReqId = '';
@@ -353,7 +352,7 @@
     if (res.trusted) { trustDialog.close(); await loadHosts(); return; }
     trustStatus.textContent = res.ok
       ? tr('验证码已发送，请查收邮箱。', 'Verification code sent. Check your inbox.')
-      : (res.message || msg(res.error) || tr('发送失败。', 'Failed to send code.'));
+      : (msg(res.error) || tr('发送失败。', 'Failed to send code.'));
   };
   if (get('trust-form')) get('trust-form').onsubmit = async event => {
     event.preventDefault();
@@ -363,7 +362,7 @@
     trustSubmit.disabled = true;
     const res = await api('workspace_trust_verify', { host_id: trustHost.host_id, code }, token);
     trustSubmit.disabled = false;
-    if (!res.ok) { trustStatus.textContent = res.message || msg(res.error) || tr('验证失败。', 'Verification failed.'); return; }
+    if (!res.ok) { trustStatus.textContent = msg(res.error) || tr('验证失败。', 'Verification failed.'); return; }
     trustDialog.close();
     await loadHosts();
   };
@@ -374,7 +373,6 @@
     const deviceTrusted = Boolean(result.trusted);
     for (const host of result.hosts) {
       if (host.current) continue;
-      const target = workspaceUrl(host && (host.route_url || host.relay_url || host.public_url));
       online ||= Boolean(host.online);
       const item = document.createElement('li');
       const meta = document.createElement('div');
@@ -408,7 +406,7 @@
             trustDialog?.showModal();
           };
           item.append(trustBtn);
-        } else if (target && target.protocol === 'https:') {
+        } else if (host.host_id) {
           const browseBtn = document.createElement('button');
           browseBtn.type = 'button';
           browseBtn.className = 'primary';
@@ -416,15 +414,6 @@
           browseBtn.onclick = () => void openMobileWorkspaceHost(host);
           item.append(browseBtn);
         }
-      }
-      if (host.online && target && target.protocol === 'https:') {
-        const link = document.createElement('a');
-        link.className = 'host-open';
-        link.href = target.origin + '/';
-        link.rel = 'noreferrer';
-        link.textContent = tr('进入完整主机', 'Open full host');
-        link.onclick = () => saveOrigins([target.origin, ...savedOrigins().filter(entry => entry !== target.origin)]);
-        item.append(link);
       }
       cloudHostsList.append(item);
     }

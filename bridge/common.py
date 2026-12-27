@@ -148,6 +148,43 @@ _LOG_LOCK = threading.RLock()
 _LOG_CONFIGURED = False
 
 
+_DIAGNOSTIC_URL = re.compile(r"(?i)\b(?:https?|wss?)://[^\s<>\"']+")
+_DIAGNOSTIC_SECRET = re.compile(
+    r"(?i)\b(?:bearer\s+|(?:[\w-]*(?:token|secret|authorization|cookie|password|approval_key|device_key)"
+    r"|invite|pairing|code|key|ticket|rt_owner)[\"']?\s*[:=]\s*[\"']?(?:bearer\s+)?)[^\s,\"';]+"
+    r"|\b(?:dev|code|inv|dinv|worker|wst|ws|ashare|agent|guest|rt)_[a-z0-9._-]{12,}"
+    r"|\b[a-f0-9]{48,}\b"
+)
+_DIAGNOSTIC_ENDPOINT = re.compile(
+    r"(?i)(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?"
+    r"|(?<![\w.])(?:[a-z0-9-]+\.){2,}[a-z]{2,63}(?::\d+)?"
+    r"|/(?:api|cloud/oauth|v1)/[^\s\"']*"
+)
+
+
+def redact_credentials(text: str) -> str:
+    """For exported preferences. Preserve user addresses, never credential values."""
+    return _DIAGNOSTIC_SECRET.sub("[redacted]", text)
+
+
+def diagnostic_text(text: str) -> str:
+    """Keep operator diagnostics free of endpoints, query strings and secrets."""
+    value = _DIAGNOSTIC_URL.sub("[address]", str(text))
+    value = _DIAGNOSTIC_ENDPOINT.sub("[endpoint]", value)
+    return redact_credentials(value)
+
+
+class _DiagnosticFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        # Format a copy to avoid caching exception text in other handlers.
+        safe = logging.makeLogRecord(record.__dict__)
+        safe.msg, safe.args = diagnostic_text(record.getMessage()), ()
+        if safe.exc_info and safe.exc_info[0] is not None:
+            safe.msg += " (" + safe.exc_info[0].__name__ + ")"
+        safe.exc_info = safe.exc_text = safe.stack_info = None
+        return super().format(safe)
+
+
 def reset_logging() -> None:
     """Close and detach handlers on the shared bridge logger (for tests and log rotation reset)."""
     global _LOG_CONFIGURED
@@ -191,7 +228,7 @@ def setup_logging(
                 encoding="utf-8",
                 delay=True,
             )
-            handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+            handler.setFormatter(_DiagnosticFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
             logger.addHandler(handler)
         except OSError:
             logger.addHandler(logging.NullHandler())

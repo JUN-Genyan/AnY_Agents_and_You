@@ -482,7 +482,9 @@ def enroll(token, label="", client_id="", previous_token=""):
             row.update({"label": _clean(label or row.get("label"), str(row.get("label") or "我的设备")),
                         "default_dispatch": bool(row.get("default_dispatch") or record.get("default_dispatch")),
                         "secret_hash": _digest(device_token), "last_seen": now, "revoked": False})
-        row["expires_at"] = now + DEVICE_TTL
+        ttl_mode = record.get("device_ttl", "default")
+        row["expires_at"] = _resolve_expires(now, None if ttl_mode == "never" else (
+            _UNSET if ttl_mode == "default" else ttl_mode))
         if cid:
             row["client_id"] = cid
         _save("devices.json", {"devices": current})

@@ -455,7 +455,9 @@ class DeviceCenterModal(ModalScreen):
             net = await asyncio.to_thread(self.client.call, "/api/settings/network")
             base = (net.get("preferred_public_base") or net.get("tailscale_serve_url")
                     or net.get("tailscale_url") or net.get("lan_url") or "")
-            if not base:
+            if net.get("mode") == "cloud_relay":
+                base = ""
+            elif not base:
                 self._set_status(tr("未检测到可用远程入口，请先在 /network 配置局域网/Tailscale/云中继。", "No remote endpoint found. Configure LAN/Tailscale/Cloud Relay in /network first."))
                 return
             res = await asyncio.to_thread(self.client.call, "/api/devices/code", {

@@ -115,7 +115,7 @@
           window.anyDesktop?.openDataDir?.().catch(() => {});
           closePopover();
         } else if (act === 'copy') {
-          const diag = `AnY Desktop ${version}\nPhase: ${corePhase}\nAddress: ${portText}\nOnline: ${online}\nRunning: ${runningCount}\nData: ${info.dataDir || ''}\nLog: ${info.logPath || ''}`;
+          const diag = `AnY Desktop ${version}\nPhase: ${corePhase}\nOnline: ${online}\nRunning: ${runningCount}`;
           try {
             await navigator.clipboard.writeText(diag);
             showToast(tr('已复制诊断信息', 'Diagnostics copied'), 'ok', 1800);

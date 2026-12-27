@@ -11,6 +11,7 @@ const trustProxy = process.env.ANY_RELAY_TRUST_PROXY !== '0';
 
 const server = createRelayServer({
   baseDomain,
+  gatewayDomain: process.env.ANY_RELAY_GATEWAY_DOMAIN,
   signingSecret,
   region,
   maxHosts,
@@ -18,7 +19,7 @@ const server = createRelayServer({
 });
 
 await server.listen(publicPort, internalPort, bindHost);
-console.log(`any-relay listening on ${bindHost}:${publicPort} (internal 127.0.0.1:${internalPort}, domain=${baseDomain}, region=${region})`);
+console.log('AnY relay listening');
 
 const shutdown = async () => {
   await server.close();

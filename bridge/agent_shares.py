@@ -133,7 +133,7 @@ def _share_lock(share_id: str) -> threading.Lock:
 
 def _public_share(row: dict[str, Any]) -> dict[str, Any]:
     now = time.time()
-    out = {k: v for k, v in row.items() if k not in ("token_hash", "share_token")}
+    out = {k: v for k, v in row.items() if k not in ("token_hash", "share_token", "owner_route_url")}
     out["expired"] = bool(row.get("expires_at") and float(row["expires_at"]) <= now)
     out["active"] = not row.get("revoked") and not out["expired"]
     usage = row.get("daily_usage") or {}
@@ -201,7 +201,11 @@ def create_share(
     share_token = share_id + "." + secrets.token_urlsafe(32)
     caps = dict(SHARE_PRESETS[preset]["caps"], allow_handoff=bool(allow_handoff))
     host_id = workspace_access.host_id()
-    resolved_route = (route_url or _resolve_owner_route_url()).rstrip("/")
+    try:
+        public_origin, _ = network_settings.sharing_origin(route_url)
+    except network_settings.NetworkSettingsError as exc:
+        raise ShareError(exc.code, "SHARE_UNAVAILABLE", str(exc)) from exc
+    resolved_route = (public_origin or _resolve_owner_route_url()).rstrip("/")
     owner_acct = str(cloud_account.local_status().get("account") or devices.account()["id"])
     resolved_owner_label = str(owner_label or cloud_account.local_status().get("name") or devices.account().get("label") or "主机所有者")
 
@@ -940,7 +944,8 @@ def invoke_received_share(
             headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            from .member import NoRedirect
+            with urllib.request.build_opener(NoRedirect).open(req, timeout=15) as resp:
                 return resp.status, json.loads(resp.read().decode("utf-8") or "{}")
         except urllib.error.HTTPError as err:
             try:
@@ -948,12 +953,24 @@ def invoke_received_share(
             except Exception:
                 err_body = {"error": f"远端请求失败（HTTP {err.code}）"}
             return err.code, err_body
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise ShareError(503, "HOST_OFFLINE", f"对方设备当前离线或网络不可达：{exc}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            raise ShareError(503, "HOST_OFFLINE", "对方设备当前离线或网络不可达（R301）。") from exc
 
     code, res = _req("POST", "/api/external/share/invoke", payload)
     if code >= 400:
-        raise ShareError(code, str(res.get("error_code") or "SHARE_ERROR"), str(res.get("error") or "调用共享 Agent 失败"))
+        messages = {
+            "SHARE_INVALID": "授权无效，请联系对方重新共享。",
+            "SHARE_REVOKED": "对方已撤销该授权。",
+            "SHARE_EXPIRED": "该授权已过期。",
+            "QUOTA_EXCEEDED": "共享调用次数已达上限。",
+            "ACCOUNT_MISMATCH": "此共享仅限受邀账号。",
+            "HANDOFF_FORBIDDEN": "对方不允许自动转派。",
+            "CAPABILITY_DENIED": "对方未授权这项操作。",
+            "HOST_OFFLINE": "对方设备当前离线。",
+        }
+        reason = str(res.get("error_code") or "") if isinstance(res, dict) else ""
+        raise ShareError(code, reason if reason in messages else "SHARE_ERROR",
+                         messages.get(reason, "共享调用失败，请检查连接或授权后重试（R301）。"))
 
     task = res.get("task") or {}
     if stage != "qa" or task.get("state") in ("delivered", "failed", "revoked", "rejected"):

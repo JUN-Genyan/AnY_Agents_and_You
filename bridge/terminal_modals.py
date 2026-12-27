@@ -902,7 +902,7 @@ class HostPicker(ModalScreen):
         options = [Option(Text(tr("本机 · local", "Local · local")))]
         names: list[Any] = ["local"]
         for row in self.hosts["hosts"]:
-            options.append(Option(Text(plain(row["alias"] + " · " + row["base"]))))
+            options.append(Option(Text(plain(row["alias"] + " · " + (row["base"] or tr("已授权主机", "Authorized host"))))))
             names.append(row["alias"])
         return options, names
 
@@ -1007,9 +1007,7 @@ class HostPicker(ModalScreen):
             options_widget = self.query_one("#host-options", OptionList)
             prev_idx = options_widget.highlighted
             base_opts, next_names = self._base_options()
-            known = {row["base"].rstrip("/") for row in self.hosts["hosts"]}
-            seen_urls: set[str] = set(known)
-            seen_labels: set[str] = set()
+            seen_refs: set[str] = set()
             online_count = 0
 
             ws_status_labels = {
@@ -1027,36 +1025,31 @@ class HostPicker(ModalScreen):
                 label = str(host.get("label") or hid or tr("远程主机", "Remote host")).strip()
                 hstatus = str(host.get("status") or ("online" if host.get("online") else "offline"))
                 url = str(host.get("route_url") or host.get("relay_url") or "").strip().rstrip("/")
-                if url:
-                    seen_urls.add(url)
-                seen_labels.add(label.casefold())
+                if host.get("host_ref") and hstatus in ("online", "trust_required"):
+                    seen_refs.add(host["host_ref"])
                 if hstatus == "online":
                     online_count += 1
                     scope_tag = tr("只读", "Read-only") if host.get("sharing_mode") == "view_only" else tr("可发言", "Can post")
                     state_txt = tr(f"在线 ({scope_tag})", f"Online ({scope_tag})")
                 else:
                     state_txt = ws_status_labels.get(hstatus, hstatus)
-                detail = f"{label} · {url} · {state_txt}" if url else f"{label} · {state_txt}"
+                detail = f"{label} · {url} · {state_txt}" if url and host.get("service_source") == "user" else f"{label} · {state_txt}"
                 selectable = hstatus in ("online", "trust_required")
                 base_opts.append(Option(Text(plain(detail)), disabled=not selectable))
                 next_names.append({"workspace_host": hid, "status": hstatus, "label": label, "url": url})
 
             for host in relay_hosts:
-                url = str(host.get("public_url") or "").strip().rstrip("/")
+                ref = str(host.get("host_ref") or "")
                 label = str(host.get("label") or tr("远程主机", "Remote host")).strip()
-                if not url.startswith("https://") or url in seen_urls:
-                    continue
-                # If the same-account workspace directory already tracks this host label, avoid showing
-                # a stale offline relay tunnel entry alongside it.
-                if label.casefold() in seen_labels and not host.get("online"):
+                if not ref or ref in seen_refs:
                     continue
                 is_online = bool(host.get("online"))
                 if is_online:
                     online_count += 1
                 state = tr("申请连接", "Request access") if is_online else tr("离线", "Offline")
-                base_opts.append(Option(Text(plain(f"{label} · {url} · {state}")), disabled=not is_online))
-                next_names.append(url)
-                seen_urls.add(url)
+                base_opts.append(Option(Text(plain(f"{label} · {state}")), disabled=not is_online))
+                next_names.append({"relay_host": ref, "online": is_online})
+                seen_refs.add(ref)
 
             self.names = next_names
             options_widget.set_options(base_opts)
@@ -1085,6 +1078,10 @@ class HostPicker(ModalScreen):
         if idx is None or idx < 0 or idx >= len(self.names):
             return
         entry = self.names[idx]
+        if isinstance(entry, dict) and entry.get("relay_host"):
+            if entry.get("online"):
+                self.connect_target("", entry["relay_host"])
+            return
         if isinstance(entry, dict) and entry.get("workspace_host"):
             self.dismiss(entry)
             return
@@ -1119,26 +1116,39 @@ class HostPicker(ModalScreen):
         self.action_cancel()
 
     @on(Input.Submitted, "#host-link")
+    def connect(self, event):
+        self.connect_target(event.value.strip())
+
     @work
-    async def connect(self, event):
+    async def connect_target(self, target: str, host_ref: str = ""):
         from .cli_remote import connect_host, join_guest
-        if self.busy or not event.value.strip():
+        from .terminal_account import account_request
+        if self.busy or not (target or host_ref):
             return
         self.busy = True
-        event.input.disabled = True
+        link = self.query_one("#host-link", Input)
+        link.disabled = True
         self.query_one("#host-options").disabled = True
         self.status(tr("正在连接…", "Connecting…"))
         try:
             loop = asyncio.get_running_loop()
-            if urlsplit(event.value.strip()).path == "/join":
-                joined = await asyncio.to_thread(join_guest, event.value)
+            if host_ref:
+                response = await account_request(self.client, "resolve_host", host_ref=host_ref)
+                target = str(response.get("origin") or "")
+                if self.cancelled.is_set():
+                    return
+                if not target.startswith("https://"):
+                    self.status(tr("暂时无法连接，请刷新后重试", "Unable to connect. Refresh and try again."))
+                    return
+            if urlsplit(target).path == "/join":
+                joined = await asyncio.to_thread(join_guest, target)
                 if self.cancelled.is_set():
                     return
                 self.app.push_screen(GuestRoom(joined.get("room")))
-                event.input.clear()
+                link.clear()
                 self.status(tr("已加入会议", "Joined room"))
             else:
-                result = await asyncio.to_thread(connect_host, event.value, cancelled=self.cancelled,
+                result = await asyncio.to_thread(connect_host, target, cancelled=self.cancelled, managed=bool(host_ref),
                                                  progress=lambda msg: loop.call_soon_threadsafe(self.status, msg))
                 if not self.cancelled.is_set():
                     self.dismiss(result["alias"])
@@ -1148,7 +1158,7 @@ class HostPicker(ModalScreen):
             self.busy = False
             if self.is_mounted and not self.cancelled.is_set():
                 self.query_one("#host-options").disabled = False
-                event.input.disabled = False
+                link.disabled = False
 
     def action_cancel(self):
         self.cancelled.set()
@@ -1176,7 +1186,7 @@ class GuestRoom(ModalScreen):
 
     def compose(self):
         with Vertical(id="guest-room"):
-            yield Static(tr("受邀会话 · ", "Invited Room · ") + plain(self.client.base), markup=False)
+            yield Static(tr("受邀会话", "Invited Room"), markup=False)
             yield OptionList(id="guest-options", compact=True)
             with VerticalScroll(id="guest-feed"):
                 yield Static("", id="guest-history", markup=False)

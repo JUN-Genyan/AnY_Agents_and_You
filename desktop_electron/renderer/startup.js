@@ -192,7 +192,6 @@
       'AnY Desktop 诊断信息',
       `时间: ${new Date().toISOString()}`,
       `状态: ${currentStatus.phase}`,
-      `详情: ${currentStatus.message}`,
       `建议: ${diagnosisTitle.textContent} - ${diagnosisHint.textContent}`,
     ].join('\n');
     try {

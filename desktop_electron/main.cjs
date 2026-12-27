@@ -104,6 +104,17 @@ async function loadWorkspace({ forceClearCache = false } = {}) {
   await window.loadURL(origin + '/' + workspaceQuery);
 }
 
+// The raw exception may contain proxy responses, request URLs or user paths.
+function coreProblem(error) {
+  const text = String(error?.message || error || '');
+  if (/另一份\s*AnY|由外部启动/.test(text)) return '已有另一份 AnY 正在运行。请关闭旧窗口后重试（C101）。';
+  if (/端口|占用/.test(text)) return '本机端口暂不可用。请检查其他实例后重试（C102）。';
+  if (/版本/.test(text)) return '核心版本与工作台不一致。请退出旧版后重试（C103）。';
+  if (/身份|认证|授权/.test(text)) return '无法验证本机核心身份。请重新连接（C104）。';
+  if (/超时|无法启动|找不到/.test(text)) return '本机核心启动超时或无法启动。请重试（C105）。';
+  return '与本机核心的连接中断，请重新连接（C106）。';
+}
+
 function setStatus(phase, message) {
   status = { phase, message };
   if (window && !window.isDestroyed()) window.webContents.send('desktop:status', status);
@@ -113,9 +124,9 @@ async function logStartupError(error) {
   const directory = app.getPath('userData');
   try {
     await fs.mkdir(directory, { recursive: true });
-    await fs.appendFile(path.join(directory, 'startup.log'), `${new Date().toISOString()} ${error.stack || error}\n`);
-  } catch (logError) {
-    console.error(error, logError);
+    await fs.appendFile(path.join(directory, 'startup.log'), `${new Date().toISOString()} ${coreProblem(error)}\n`);
+  } catch {
+    console.error(coreProblem(error));
   }
 }
 
@@ -152,7 +163,7 @@ function connect(message = '正在连接本机核心…') {
       heartbeatTimer = setInterval(tick, 5000);
     } catch (error) {
       if (closing || controller.signal.aborted || error?.name === 'AbortError') return;
-      setStatus('error', error.message);
+      setStatus('error', coreProblem(error));
       await logStartupError(error);
     }
   })().finally(() => {
@@ -187,7 +198,7 @@ function tick() {
     setStatus('starting', message);
     await window.loadURL(startup);
     connect(message);
-  }).catch(error => setStatus('error', error.message))
+  }).catch(error => setStatus('error', coreProblem(error)))
     .finally(() => { heartbeat = null; });
 }
 
@@ -247,7 +258,7 @@ async function restartCoreForUpdate() {
     if (window && !window.isDestroyed()) await loadWorkspace({ forceClearCache: true });
     heartbeatTimer = setInterval(tick, 5000);
   } catch (error) {
-    setStatus('error', error.message);
+    setStatus('error', coreProblem(error));
     await logStartupError(error);
   } finally {
     updating = false;
@@ -359,7 +370,7 @@ async function serve(request) {
 function external(value) {
   const url = new URL(value);
   if (['http:', 'https:', 'mailto:'].includes(url.protocol) && !url.username && !url.password) {
-    void shell.openExternal(url.href).catch(console.error);
+    void shell.openExternal(url.href).catch(() => console.error('无法打开外部链接。'));
   }
 }
 
@@ -963,7 +974,7 @@ else {
     connect();
   }).catch(async error => {
     await logStartupError(error);
-    dialog.showErrorBox('无法打开 AnY', error.message);
+    dialog.showErrorBox('无法打开 AnY', coreProblem(error));
     app.exit(1);
   });
 }

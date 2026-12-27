@@ -53,6 +53,7 @@ class _NodeRelayHarness:
 import {{ createRelayServer }} from {json.dumps((ROOT / 'cloud' / 'relay' / 'server.mjs').as_uri())};
 const srv = createRelayServer({{
   baseDomain: {json.dumps(BASE_DOMAIN)},
+  gatewayDomain: "product.test",
   signingSecret: {json.dumps(SECRET)},
   region: 'tw-asia-east1',
   maxBodyBytes: 4 * 1024 * 1024,
@@ -246,12 +247,15 @@ class CloudRelayClientTests(unittest.TestCase):
         relay = _NodeRelayHarness()
         stop = threading.Event()
         lease_calls = []
+        alias = hmac.new(SECRET.encode(), ("any-gateway-v1/" + SLUG).encode(), hashlib.sha256).hexdigest()[:32]
+        gateway = alias + ".product.test"
 
         def fake_relay_request(action, data=None, timeout=None):
             lease_calls.append(action)
             if action == "relay_lease":
                 return 200, {
                     "slug": SLUG,
+                    "gateway_url": "https://" + gateway,
                     "public_url": f"https://{SLUG}.{BASE_DOMAIN}",
                     "tunnel_url": f"ws://127.0.0.1:{relay.public_port}/v1/tunnel",
                     "tunnel_host": BASE_DOMAIN,
@@ -283,6 +287,27 @@ class CloudRelayClientTests(unittest.TestCase):
                 self.assertFalse(body["local_owner"])
                 self.assertTrue(body["https"])
                 self.assertEqual(body["host"], f"{SLUG}.{BASE_DOMAIN}")
+
+                # A separately configured product hostname reaches the same authenticated
+                # tunnel as old bookmarks, without disclosing its routing slug.
+                self.assertEqual(cloud_relay.share_base(), "https://" + gateway)
+                self.assertNotIn(SLUG, gateway)
+                conn = http.client.HTTPConnection("127.0.0.1", relay.public_port, timeout=5)
+                conn.request("GET", "/test/whoami", headers={"Host": gateway})
+                resp = conn.getresponse()
+                info = json.loads(resp.read())
+                conn.close()
+                self.assertEqual(resp.status, 200)
+                self.assertFalse(info["local_owner"])
+                self.assertTrue(info["https"])
+                self.assertEqual(info["host"], gateway)
+                for host, expected in ((gateway, 200), ("unbound.product.test", 403)):
+                    conn = http.client.HTTPConnection("127.0.0.1", relay.internal_port, timeout=5)
+                    conn.request("GET", "/internal/allow-host?domain=" + host)
+                    check = conn.getresponse()
+                    check.read()
+                    conn.close()
+                    self.assertEqual(check.status, expected)
 
                 # 2. Enrollment through relay sets __Host-any_device cookie
                 code = devices.create_code("Relay Phone")["token"]

@@ -47,6 +47,28 @@ def ensure_stdio():
     sys.stdout = sys.stderr = stream
 
 
+def _protect_boot_log():
+    # Called after bundle activation so the packaged runtime always loads first.
+    from bridge.common import diagnostic_text
+    import threading
+    stream = sys.stderr
+
+    class BootLog:
+        def write(self, value):
+            stream.write(diagnostic_text(value))
+            return len(value)
+
+        def __getattr__(self, name):
+            return getattr(stream, name)
+
+    def report(exc_type, _exc, _tb):
+        print("AnY 启动或后台服务异常（C106）", exc_type.__name__, file=sys.stderr)
+
+    sys.stdout = sys.stderr = BootLog()
+    sys.excepthook = report
+    threading.excepthook = lambda args: report(args.exc_type, None, None)
+
+
 _SUBCOMMANDS = frozenset(
     ("member", "member-ui", "hook-codex", "detached-job", "mcp-stdio", "install", "join", "doctor", "agents")
 )
@@ -105,6 +127,8 @@ def main():
             print("%-12s %-8s %s" % (s["id"], s["driver"], "启用" if s["enabled"] else "没启用"))
         raise SystemExit(0)
     trace_boot = os.environ.get("ROUNDTABLE_CORE_BOOT_LOG") == "1"
+    if trace_boot or os.path.basename(str(getattr(sys.stderr, "name", ""))) == "any.log":
+        _protect_boot_log()
     if trace_boot:
         print("正在加载 AnY 核心。", flush=True)
     try:

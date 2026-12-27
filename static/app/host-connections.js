@@ -11,20 +11,18 @@ function validConnectionBase(base) {
 }
 async function generateConnection(w) {
   if (w.busy) return; wizardError(''); captureConnectionForm(w);
-  if (!validConnectionBase(w.base)) { wizardError(tr('请填写 AnY 根地址，例如 http://127.0.0.1:8765 或 https://bridge.example.com', 'Enter a valid AnY root URL, e.g. http://127.0.0.1:8765 or https://bridge.example.com')); return; }
+  const managed = !w.base && w.info?.network_mode === 'cloud_relay';
+  if (!managed && !validConnectionBase(w.base)) { wizardError(tr('请填写 AnY 根地址，例如 http://127.0.0.1:8765 或 https://bridge.example.com', 'Enter a valid AnY root URL, e.g. http://127.0.0.1:8765 or https://bridge.example.com')); return; }
   if ((w.status && w.status.has_key || w.token) && !await connConfirm(tr('重新生成会使这个联系人的旧密钥和邀请立即失效，继续？', 'Regenerating will immediately revoke this contact\'s previous key and invites. Continue?'), {title:tr('重新生成密钥', 'Regenerate Key'),confirmText:tr('重新生成', 'Regenerate'),danger:true})) return;
   setConnectionBusy(w, true);
   try {
     await saveConnectionContact(w); if (!wizardCurrent(w)) return;
-    const [ok, j] = await post('/api/contacts/key', {id: w.id}); if (!ok) throw Error(j.error || tr('生成失败', 'Generation failed'));
+    const [ok, j] = await post('/api/contacts/key', {id: w.id, ...(managed ? {managed: true} : {})}); if (!ok) throw Error(j.error || tr('生成失败', 'Generation failed'));
     if (!wizardCurrent(w)) return;
-    w.token = j.token; w.member = {automatic:false}; w.status = {state: 'waiting', label: tr('等待对方连接', 'Waiting for connection'), has_key: true};
+    w.shareBase = managed ? j.gateway : ''; w.token = j.token; w.member = {automatic:false}; w.status = {state: 'waiting', label: tr('等待对方连接', 'Waiting for connection'), has_key: true};
     renderConnectionWizard();
   } catch (e) { if (wizardCurrent(w)) wizardError(e.message || tr('生成失败', 'Generation failed')); }
   finally { if (wizardCurrent(w)) setConnectionBusy(w, false); }
-}
-function connectionGuestUrl(base, token) {
-  return base.replace(/\/+$/, '') + '/join#invite=' + encodeURIComponent(token);
 }
 function connectionInviteStatus(invite) {
   if (!invite || invite.revoked) return tr('已撤销', 'Revoked');
@@ -42,8 +40,9 @@ async function renderGuestSetup(w) {
   const baseInput = document.getElementById('connBase');
   const hint = document.getElementById('connBaseHint');
   const showHint = () => {
-    const issue = connectionBaseWarning(w.base);
-    hint.textContent = issue || '';
+    const issue = connectionBaseWarning(w.base, w.info);
+    hint.textContent = issue || (!w.base && w.info?.network_mode === 'cloud_relay'
+      ? tr('留空使用官方云中继，也可填写自建或局域网地址。', 'Leave blank for AnY Cloud Relay or enter a custom or LAN address.') : '');
     hint.classList.toggle('warn', !!issue);
   };
   if (baseInput) {
@@ -88,7 +87,7 @@ async function loadGuestInvites(w) {
 function renderGuestInviteResult(w) {
   const box = document.getElementById('connGuestResult');
   if (!box) return;
-  const issue = connectionBaseWarning(w.base);
+  const issue = connectionBaseWarning(w.base, w.info);
   box.innerHTML = (issue ? '<p class="hint connection-base-warning">' + esc(issue) + tr(' 先换一个对方能打开的地址。', ' Switch to an address the guest can reach first.') + '</p>' : '')
     + '<div class="connection-link-row"><input id="connGuestUrl" readonly aria-label="' + esc(tr('邀请链接', 'Invite link')) + '"><button id="connGuestCopy">' + esc(tr('复制邀请链接', 'Copy Invite Link')) + '</button></div>'
     + (issue ? '' : '<div id="connGuestQr" class="connection-qr" aria-label="' + esc(tr('邀请二维码', 'Invite QR code')) + '"></div>');
@@ -139,7 +138,9 @@ async function generateGuestInvite(w) {
       room: w.target, permissions: w.permissions, label: tr('游客邀请', 'Guest Invite'), expires_days: days, base: w.base
     });
     if (!ok) throw Error(data.error || tr('邀请生成失败', 'Failed to generate invite'));
-    w.inviteUrl = data.url || connectionGuestUrl(w.base, data.token);
+    if (!data.url) throw Error(tr('没有可用的分享入口，请检查网络设置。', 'No sharing endpoint. Check network settings.'));
+    if (!wizardCurrent(w)) return;
+    w.inviteUrl = data.url;
     w.step = 2;
     renderConnectionWizard();
   } catch (error) {

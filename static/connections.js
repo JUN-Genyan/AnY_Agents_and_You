@@ -30,6 +30,7 @@ function isLoopbackHost(host) {
 }
 function connectionDefaultBase(type, info, origin) {
   if (!['user', 'external', 'mydevice'].includes(type)) return origin;
+  if (info?.network_mode === 'cloud_relay') return ''; // Server chooses the product gateway at issuance.
   const host = hostFromUrl(origin);
   if (!host) return origin;
   // When already using a remote address, it is the only address known to
@@ -48,7 +49,8 @@ function connectionDefaultBase(type, info, origin) {
   if (type === 'mydevice') return lan || ts || origin;
   return lan || ts || origin;
 }
-function connectionBaseWarning(base) {
+function connectionBaseWarning(base, info) {
+  if (!base && info?.network_mode === 'cloud_relay') return '';
   try {
     const host = new URL(base).hostname.replace(/^\[|\]$/g, '');
     if (['127.0.0.1', 'localhost', '::1'].includes(host)) return tr('这是本机地址，只有这台电脑能打开；手机和别的设备连不上。', 'This is a loopback address only reachable on this computer; phones and other devices cannot connect to it.');
@@ -275,14 +277,14 @@ function renderConnectionCredentials(w) {
   const box = document.getElementById('connCredentials'); if (!box || !w.token) return;
   if (w.memberMode !== 'manual') {
     box.innerHTML = '<p><a href="/static/member-connector.zip" download="AnY-Member.zip">' + tr('下载成员连接端', 'Download Member Connector') + '</a></p><button id="connDownloadMember" class="pri">' + tr('下载连接配置', 'Download Profile') + '</button><button id="connCopyMember">' + tr('复制配置 JSON', 'Copy Profile JSON') + '</button><p class="hint">' + tr('含成员密钥，请私密发送；对方无需开放入站端口。', 'Contains secret token — share privately. No inbound ports needed.') + '</p><details class="connection-advanced"><summary>' + tr('查看对方接入步骤', 'View Setup Steps') + '</summary><ol class="connection-instructions"><li>' + tr('解压连接端并运行 start-member.bat（Windows）或 start-member.command（macOS）。', 'Unzip and run start-member.bat (Windows) or start-member.command (macOS).') + '</li><li>' + tr('导入配置 JSON，选本机 Harness 与目录，点击连接。', 'Import the profile JSON, pick local Harness & folder, and connect.') + '</li></ol></details>';
-    const profile = JSON.stringify({protocol:1, server:w.base, key:w.token, member:w.id},null,2);
+    const profile = JSON.stringify({protocol:1, server:w.shareBase || w.base, key:w.token, member:w.id},null,2);
     document.getElementById('connCopyMember').onclick = () => copyText(profile);
     document.getElementById('connDownloadMember').onclick = () => { const url=URL.createObjectURL(new Blob([profile],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ai-bridge-'+w.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); };
   } else {
     box.innerHTML = '<label>' + tr('MCP 地址', 'MCP URL') + '<input id="connMcpUrl" readonly></label><button type="button" id="connCopyMcpUrl">' + tr('复制地址', 'Copy URL') + '</button>'
       + '<label>' + tr('联系人接入密钥', 'Contact Access Token') + '<input id="connRawKey" readonly></label><button type="button" id="connCopyKey">' + tr('复制密钥', 'Copy Token') + '</button>'
       + '<p class="hint">' + tr('填入 AI_BRIDGE_URL 与 AI_BRIDGE_TOKEN 并重载 MCP。', 'Set AI_BRIDGE_URL and AI_BRIDGE_TOKEN, then reload MCP.') + '</p>';
-    const url = w.base + '/mcp';
+    const url = (w.shareBase || w.base) + '/mcp';
     document.getElementById('connMcpUrl').value = url;
     document.getElementById('connRawKey').value = w.token;
     document.getElementById('connCopyMcpUrl').onclick = () => copyText(url);

@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { createHmac } from 'node:crypto';
 import {
   FRAME,
   INITIAL_WINDOW,
@@ -55,6 +56,11 @@ function rejectUpgrade(socket, status, text) {
 
 export function createRelayServer(options) {
   const baseDomain = normalizeHost(options.baseDomain);
+  const gatewayDomain = normalizeHost(options.gatewayDomain).replace(/^\.+|\.+$/g, '');
+  if (gatewayDomain && (gatewayDomain === baseDomain || gatewayDomain.length > 218 ||
+      !/^(?:[a-z\d][a-z\d-]*\.)+[a-z]{2,63}$/.test(gatewayDomain))) {
+    throw new Error('A distinct product gateway domain is required');
+  }
   const signingSecret = String(options.signingSecret || '');
   const region = String(options.region || 'tw-asia-east1');
   const maxHosts = Number(options.maxHosts || 500);
@@ -80,6 +86,11 @@ export function createRelayServer(options) {
   const upgradeHits = new Map();
   let totalStreams = 0;
   const suffix = '.' + baseDomain;
+  const gatewayHosts = new Map();
+  function gatewayHost(slug) {
+    const alias = createHmac('sha256', signingSecret).update('any-gateway-v1/' + slug).digest('hex').slice(0, 32);
+    return alias + '.' + gatewayDomain;
+  }
 
   function checkUpgradeRate(ip) {
     const now = Date.now();
@@ -96,6 +107,7 @@ export function createRelayServer(options) {
 
   function parseSlugFromHost(host) {
     const h = normalizeHost(host);
+    if (gatewayHosts.has(h)) return gatewayHosts.get(h);
     if (!h.endsWith(suffix)) return '';
     const slug = h.slice(0, -suffix.length);
     return SLUG_RE.test(slug) ? slug : '';
@@ -109,8 +121,13 @@ export function createRelayServer(options) {
     if (tunnels.has(slug)) return true;
     const until = graceUntil.get(slug) || 0;
     if (until > Date.now()) return true;
-    graceUntil.delete(slug);
+    dropGrace(slug);
     return false;
+  }
+
+  function dropGrace(slug) {
+    graceUntil.delete(slug);
+    if (gatewayDomain && !tunnels.has(slug)) gatewayHosts.delete(gatewayHost(slug));
   }
 
   class TunnelSession {
@@ -477,6 +494,7 @@ export function createRelayServer(options) {
     const prev = tunnels.get(lease.slug);
     const session = new TunnelSession(ws, lease);
     tunnels.set(lease.slug, session);
+    if (gatewayDomain) gatewayHosts.set(gatewayHost(lease.slug), lease.slug);
     graceUntil.delete(lease.slug);
     if (prev && prev !== session) {
       prev.close(1000);
@@ -504,7 +522,7 @@ export function createRelayServer(options) {
       }
     }
     for (const [slug, until] of graceUntil.entries()) {
-      if (until <= now) graceUntil.delete(slug);
+      if (until <= now) dropGrace(slug);
     }
   }, pingIntervalMs);
   reaper.unref?.();

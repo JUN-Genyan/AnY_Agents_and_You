@@ -1,4 +1,4 @@
-"""网络与对外访问模式设置（4 档统一模型：仅本机 / 直连 / 自定义域名 / 预留云中继）。"""
+"""网络与对外访问模式设置（4 档统一模型：仅本机 / 直连 / 自定义域名 / 官方云中继）。"""
 from __future__ import annotations
 
 import os
@@ -165,6 +165,22 @@ def preferred_public_base(
     return ""
 
 
+def sharing_origin(requested: str | None = "") -> tuple[str, bool]:
+    """Resolve a manual origin or a product gateway before creating any credential."""
+    base = clean_base_url(requested)
+    if load()["mode"] != "cloud_relay":
+        return base, False
+    from . import cloud_relay
+    gateway = cloud_relay.share_base()
+    # Old clients may echo the last automatic address. Compare exact origins
+    # with the active lease, never classify user deployments by a DNS suffix.
+    if base and base.lower() not in {gateway.lower(), cloud_relay.public_url().lower().rstrip("/")}:
+        return base, False
+    if not gateway:
+        raise NetworkSettingsError(409, "远程分享入口暂不可用，请使用同账号会话、局域网或自建地址（R402）。")
+    return gateway, True
+
+
 def hostname_privacy_hint(url: str | None) -> dict | None:
     text = str(url or "").strip()
     if not text:
@@ -185,6 +201,62 @@ def hostname_privacy_hint(url: str | None) -> dict | None:
     return None
 
 
+# Internal tunnel addresses and errors must not cross the status API boundary.
+# Codes are stable across languages so support can identify a failure category.
+RELAY_STATES = {
+    "disabled": ("未启用", "Disabled", "", ""),
+    "connecting": ("正在连接", "Connecting", "", ""),
+    "connected": ("已连接", "Connected", "", ""),
+    "reconnecting": ("正在恢复连接", "Reconnecting", "R101", "连接中断，正在自动重试。"),
+    "signed_out": ("需要登录", "Sign in required", "R201", "请重新登录 AnY 账号以恢复远程访问。"),
+    "error": ("暂时无法连接", "Unable to connect", "R301", "暂时无法建立远程连接，请检查网络后重试。"),
+    "unavailable": ("服务暂不可用", "Service unavailable", "R401", "远程访问服务暂不可用，请稍后重试。"),
+}
+
+
+def public_relay_status(raw: dict | None, *, enabled: bool, signed_in: bool) -> dict:
+    info = raw if isinstance(raw, dict) else {}
+    state = str(info.get("state") or "connecting")
+    if not enabled:
+        state = "disabled"
+    elif not signed_in or state == "signed_out":
+        state = "signed_out"
+    elif state == "disabled":
+        state = "connecting"
+    elif state not in RELAY_STATES:
+        state = "error"
+    connected_at = info.get("last_connected_at") or info.get("connected_at")
+    _, _, code, message = RELAY_STATES[state]
+    return {
+        "source": "managed", "enabled": enabled, "state": state, "connected": state == "connected",
+        "can_reconnect": enabled and signed_in and state not in ("connecting", "signed_out"),
+        "last_connected_at": connected_at if type(connected_at) is int and enabled else 0,
+        "public_error_code": code, "public_error_message": message,
+        "share_available": state == "connected" and bool(info.get("gateway_url") or info.get("share_available")),
+    }
+
+
+def relay_label(info: dict) -> str:
+    from .i18n import tr
+    zh, en, code, _ = RELAY_STATES.get(str(info.get("state")), RELAY_STATES["error"])
+    return tr(zh, en) + (f" ({code})" if code else "")
+
+
+def public_network_status(raw: dict) -> dict:
+    """Also project responses from older cores before CLI JSON/text output."""
+    result = dict(raw)
+    managed = (result.get("mode") or result.get("network_mode")) == "cloud_relay"
+    relay = result.get("cloud_relay")
+    if managed:
+        result["preferred_public_base"] = ""
+        for key in ("public_url", "slug", "lease_token", "region", "relay_url", "gateway_url",
+                    "last_error", "tunnel_url", "tunnel_host", "relay_regions"):
+            result.pop(key, None)
+    if isinstance(relay, dict):
+        result["cloud_relay"] = public_relay_status(relay, enabled=managed, signed_in=relay.get("state") != "signed_out")
+    return result
+
+
 def snapshot(
     *,
     lan_url: str | None = None,
@@ -195,26 +267,18 @@ def snapshot(
     legacy_relay_opt_in: bool = False,
 ) -> dict:
     cfg = load()
-    relay_info = dict(relay_status) if isinstance(relay_status, dict) else {
-        "enabled": False,
-        "state": "signed_out" if not cloud_signed_in else "disabled",
-        "public_url": "",
-        "slug": "",
-        "region": "",
-        "last_error": "",
-        "connected_at": 0,
-    }
-    relay_url = str(relay_info.get("public_url") or "")
+    managed = cfg["mode"] == "cloud_relay"
+    relay_info = public_relay_status(relay_status, enabled=managed, signed_in=cloud_signed_in)
     preferred = preferred_public_base(
         lan_url=lan_url,
         tailscale_url=tailscale_url,
         tailscale_serve_url=tailscale_serve_url,
-        relay_url=relay_url,
         cloud_signed_in=cloud_signed_in,
         settings=cfg,
     )
     return {
         "mode": cfg["mode"],
+        "service_source": "managed" if managed else "user",
         "mode_explicit": bool(cfg.get("mode_explicit")),
         "custom_base_url": cfg["custom_base_url"],
         "preferred_public_base": preferred,

@@ -120,7 +120,19 @@ def host_status(port: int = 8765) -> dict[str, Any]:
     alive = bool(pid and _pid_alive(pid))
     ready = bool(server_ready(recorded_port))
     account = cloud_account.local_status()
-    net = network_settings.snapshot()
+    # This command runs in a separate process. Only the running core knows
+    # whether its outbound connection is healthy.
+    net = network_settings.snapshot(cloud_signed_in=bool(account.get("signed_in")))
+    if ready:
+        from .cli import CliError, LocalClient
+        try:
+            net = network_settings.public_network_status(LocalClient(recorded_port).call("/api/settings/network"))
+        except CliError:
+            ready = False
+    if not ready and net.get("mode") == "cloud_relay":
+        net["cloud_relay"] = network_settings.public_relay_status(
+            {"state": "unavailable"}, enabled=True, signed_in=bool(account.get("signed_in")))
+
     policy = workspace_access.get_policy()
     system = platform.system().lower()
     autostart_enabled = False

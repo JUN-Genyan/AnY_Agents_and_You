@@ -155,7 +155,8 @@ async function clientId() {
 }
 el('name').value = defaultName();
 const isInAppWebView = /MicroMessenger|DingTalk|QQ\//i.test(navigator.userAgent || '');
-el('address').textContent = tr('主机：', 'Host: ') + location.origin
+el('address').textContent = ('__SERVICE_SOURCE__' === 'managed' ? tr('目标主机 · 官方云中继', 'Target host · AnY Cloud Relay')
+  : tr('目标主机 · ', 'Target host · ') + location.origin)
   + (isInAppWebView ? tr(' · 建议在系统浏览器中打开', ' · Open in system browser') : '');
 el('name-field').hidden = Boolean(deviceLink || quickMode);
 if (recovering) {

@@ -190,7 +190,7 @@
         + '<div class="gd-sub-note">' + esc(
           s === 0 ? tr('仅当前电脑可用，对外端口关闭。', 'Accessible only on this computer.')
           : s === 1 ? tr('同局域网、Tailscale 或自建域名统一入口。', 'Unified URL for LAN, Tailscale, or custom reverse proxy.')
-          : tr('免配置专属 HTTPS 入口，端到端转发不存数据。', 'Zero-config HTTPS relay; stores no sessions or files.')
+          : tr('已授权设备可通过互联网访问在线的主机。', 'Authorized devices can access your online host over the internet.')
         ) + '</div></div>'
         + '</div></div></div>'
       );
