@@ -1,28 +1,28 @@
 {
   "app": "AnY",
-  "version": "2.10.2",
-  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.10.2.exe",
-  "sha256": "8bea988417662c3932a0420dc0648af00aa5a0a1e1b985c320f2a5ed9ba4dba6",
-  "size": 158728614,
-  "notes": "Full English Desktop/CLI/TUI UI, bilingual website & English docs, public-beta Supabase cloud hardening (3x lower heartbeat load), cross-device remote room chrome isolation, and desktop loopback/recovery hardening.",
-  "windows_release": "v2.10.2-unsigned-windows",
-  "companion_version": "2.10.2",
-  "macos_version": "2.10.2",
-  "macos_release": "v2.10.2-macos-electron",
-  "runtime_abi": 7,
+  "version": "2.10.3",
+  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.10.3.exe",
+  "sha256": "ed5e24a1b6aeed8bd04ed434943c94712777283505cfa581b01266db510c0089",
+  "size": 158741405,
+  "notes": "修复权限角色变更与撤销同步、更新取消隔离、存储元数据保留、成员连接端回调与压缩包校验、消息防半发与回执清晰化、桌面端编辑/焦点与多语言控制、引导向导、进程回收与发布脚本保护（RUNTIME_ABI 升级至 8）。",
+  "windows_release": "v2.10.3-unsigned-windows",
+  "companion_version": "2.10.3",
+  "macos_version": "2.10.3",
+  "macos_release": "v2.10.3-macos-electron",
+  "runtime_abi": 8,
   "portable": {
-    "version": "2.10.2",
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.10.2.exe",
-    "sha256": "36ed1388afcd3cd1eb4a0804e3158aaf0e00c3e7e44a02eeaf54be79bb0e6498",
-    "size": 16826100
+    "version": "2.10.3",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.10.3.exe",
+    "sha256": "a395e38d14296761085928f37b7d79363d72119e9099568b02be292f12a0b7ab",
+    "size": 16834790
   },
   "bundle": {
-    "version": "2.10.2",
+    "version": "2.10.3",
     "api_revision": 3,
-    "runtime_abi": 7,
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.10.2.zip",
-    "sha256": "17d341a4ae7c6a161c33fdacffaa7e53904df279a192501ed3a5de329532d4ea",
-    "size": 2190851,
-    "notes": "适用于 ABI 7。终端可通过 any update 更新到 CLI 2.10.2。"
+    "runtime_abi": 8,
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.10.3.zip",
+    "sha256": "b139d4d9c1e77a55fb0e7046718501a805b92dd8a5da3dbdbf0932571db2b2ea",
+    "size": 2197664,
+    "notes": "适用于 ABI 8。终端可通过 any update 更新到 CLI 2.10.3。"
   }
 }

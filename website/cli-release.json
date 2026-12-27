@@ -1,5 +1,5 @@
 {
   "app": "AnY-CLI",
-  "version": "2.10.2",
-  "notes": "Full English CLI & TUI (--lang / any lang / live Settings switch), public-beta cloud hardening, and bilingual docs."
+  "version": "2.10.3",
+  "notes": "同步修复权限角色变更/撤销、存储元数据一致性、成员连接端回调、更新取消隔离与打包保护。"
 }
