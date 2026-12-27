@@ -810,8 +810,11 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const js = require('./tests/frontend_sources.cjs')('connections.js');
 const context = vm.createContext({tr:(zh)=>zh, uiIcon: () => '', URL, Date});
 vm.runInContext(js, context);
-assert.equal(context.connectionGuestUrl('http://192.168.1.9:8766/', 'inv_abc.def'),
+assert.equal(context.connectionGuestUrl('http://192.168.1.9:8766/join#invite=inv_abc.def'),
              'http://192.168.1.9:8766/join#invite=inv_abc.def');
+assert.equal(context.connectionGuestUrl('http://192.168.1.9:8766/'), '');
+assert.equal(context.connectionGuestUrl('https://test.invalid/join?secret=ignored#invite=inv_abc.def'), '');
+assert.equal(context.connectionGuestUrl('javascript:invalid'), '');
 assert.equal(context.connectionInviteStatus({revoked: true}), '已撤销');
 assert.equal(context.connectionInviteStatus({expires: 1}), '已过期');
 assert.equal(context.connectionInviteStatus({expires: 9999999999, guest_count: 2}), '已加入 2 位游客');

@@ -277,6 +277,15 @@ def send_once(self: "Room", data, device, *, allow_ai_dispatch: bool | None = No
             if source_device is not None:
                 return 200, {"ok": True, "id": mid, "deduplicated": True}
             return 200, {"ok": True, "id": mid}
+        if (("expected_room" in data and data["expected_room"] != self.id)
+                or ("expected_mode" in data and data["expected_mode"] != self.mode())):
+            return 409, {"code": "room_changed", "error": "会话或工作模式已变化，请重新确认后发送"}
+        if ("expected_dispatch" in data and device and allow_ai_dispatch is None
+                and self.device_can_dispatch(device) != data["expected_dispatch"]):
+            return 409, {"code": "room_changed", "error": "设备权限已变化，请重新确认后发送"}
+        if ("expected_room" in data and selected is not None
+                and any(target not in self.ais for target in selected)):
+            return 409, {"code": "room_changed", "error": "接收成员已变化，请重新确认后发送"}
         if (data.get("branch_id", "") != self.meta.get("branch_id", "") or
                 ("branch_rev" in data and data["branch_rev"] != self.meta.get("branch_rev", 0))):
             return 409, {"error": "当前任务分支已变化，请确认分支后重新发送"}

@@ -1,6 +1,101 @@
 import { subscribe } from './app/events.js';
 var tr = (zh, en) => (typeof window !== 'undefined' && typeof window.anyTr === 'function' ? window.anyTr(zh, en) : (typeof globalThis !== 'undefined' && typeof globalThis.anyTr === 'function' ? globalThis.anyTr(zh, en) : zh));
 let polling=null, roomViewGeneration=0, recallCount=0, connFailCount=0, lastStateSyncAt=0;   // 渲染时也保持单次轮询，切换会话后丢弃旧批次
+// The only transition into a local or a remote room. RID is deliberately
+// empty during remote access so a local command can never address that host.
+const roomNavigation = {
+  current:null,
+  key(target){
+    return 'any.read.'+JSON.stringify([target.scope,target.host,target.id]);
+  },
+  remember(){
+    const target=this.current;
+    if(!target?.ready)return;
+    const position=feed.scrollHeight-feed.clientHeight-feed.scrollTop<60?-1:feed.scrollTop;
+    try{sessionStorage.setItem(this.key(target),String(position))}catch{}
+  },
+  start(id,{host='',scope='',title='',retry=null}={}){
+    this.remember();
+    this.current?.controller.abort();
+    ta.blur();
+    const view=this.current={id,host,scope,title:title||id,ready:false,retry,
+      generation:++roomViewGeneration,controller:new AbortController()};
+    RID=host?null:id;
+    discardPendingStates();
+    resetRoomView();
+    drawState();
+    drawStatus();
+    const popover=document.getElementById('composerPopover');
+    if(popover)popover.hidden=true;
+    document.getElementById('title').textContent=view.title;
+    this.block(view);
+    return view;
+  },
+  block(view,error=''){
+    if(this.current!==view)return;
+    view.ready=false;
+    document.body.classList.add('room-opening');
+    document.body.classList.remove('no-room');
+    const status=document.getElementById('roomOpening');
+    status.hidden=false;
+    status.querySelector('span').textContent=error||tr('正在打开「'+view.title+'」…','Opening “'+view.title+'”…');
+    const retry=document.getElementById('roomRetry');
+    retry.hidden=!error;
+    retry.onclick=()=>{if(this.current===view)(view.retry||(()=>switchRoom(view.id,true)))()};
+    this.controls();
+  },
+  controls(){
+    const view=this.current;
+    if(!view)return;
+    const disabled=!this.localReady(RID);
+    for(const id of ['clip','file','sideToggleBtn'])document.getElementById(id).disabled=disabled;
+    if(!view.host){
+      ta.disabled=disabled;
+      document.getElementById('send').disabled=disabled;
+    }
+  },
+  localReady(id){
+    const view=this.current;
+    return !!id&&RID===id&&view?.id===id&&!view.host&&view.ready&&view.generation===roomViewGeneration&&S?.meeting===id;
+  },
+  finish(view){
+    if(!view||this.current!==view||view.ready||view.generation!==roomViewGeneration)return;
+    if(!view.host&&(S?.meeting!==view.id||curMeeting!==view.id))return;
+    view.ready=true;
+    document.body.classList.remove('room-opening','no-room');
+    document.getElementById('roomOpening').hidden=true;
+    this.controls();
+    let position=-1;
+    try{position=Number(sessionStorage.getItem(this.key(view))??-1)}catch{}
+    feed.scrollTop=position<0?feed.scrollHeight:position;
+    queueJump();
+    if(!view.host){
+      if(!view.uploadsResumed){view.uploadsResumed=true;resumeDraftUploads(view.id)}
+      if(pendingComposerFocus?.id===view.id){
+        if(document.activeElement===pendingComposerFocus.previous&&!ta.disabled)ta.focus({preventScroll:true});
+        pendingComposerFocus=null;
+      }
+    }
+  },
+  fail(generation){
+    const view=this.current;
+    if(view&&!view.host&&view.generation===generation&&!view.ready){
+      this.block(view,tr('无法打开「'+view.title+'」，请重试或选择其他会话。','Unable to open “'+view.title+'”. Retry or select a different session.'));
+    }
+  },
+  signal(){
+    const signal=this.current?.controller.signal;
+    if(!signal||!AbortSignal.any||!AbortSignal.timeout)return signal;
+    return AbortSignal.any([signal,AbortSignal.timeout(15000)]);
+  },
+  clear(){
+    this.current?.controller.abort();
+    this.current=null;
+    document.body.classList.remove('room-opening');
+    document.getElementById('roomOpening').hidden=true;
+  }
+};
+addEventListener('pagehide',()=>roomNavigation.remember());
 function syncConnectionBanner(failed){
   const banner=document.getElementById('connBanner');
   if(!banner)return;
@@ -26,12 +121,13 @@ async function poll(){
   const rid=RID, generation=roomViewGeneration, request={rid,generation};polling=request;
   let needStateSync=false, hadError=false, polledMessages=[];
   try{
-    if(!S)await loadState();if(rid!==RID||generation!==roomViewGeneration)return;
-    const r=await fetch(api('messages')+'?since='+since+'&live=1',{cache:'no-store'});
+    if(!S)await loadState();if(!S||rid!==RID||generation!==roomViewGeneration)return;
+    const r=await fetch(api('messages')+'?since='+since+'&live=1',{cache:'no-store',signal:globalThis.roomNavigation?.signal()});
     if(r.status===404){if(rid!==RID||generation!==roomViewGeneration)return;if(polling===request)polling=null;return roomGone()}
     if(r.ok===false||(typeof r.status==='number'&&r.status>=400))throw new Error('HTTP '+r.status);
     const j=await r.json();
     if(rid!==RID||generation!==roomViewGeneration)return;
+    if(j.meeting!==rid||!Array.isArray(j.messages))throw Error('Unexpected room');
     if(typeof syncConnectionBanner==='function')syncConnectionBanner(false);
     if(j.meeting!==curMeeting){curMeeting=j.meeting;feed.innerHTML='';if(since!==0||j.messages.length<j.next){since=0;if(polling===request)polling=null;return poll()}}
     const atBottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<60;
@@ -53,11 +149,18 @@ async function poll(){
       needStateSync=true;
     }
     if(!document.hidden)markSeen(rid,j.next);
-  }catch(e){hadError=true;if(typeof syncConnectionBanner==='function')syncConnectionBanner(true);}
+    globalThis.roomNavigation?.finish(globalThis.roomNavigation.current);
+  }catch(e){
+    hadError=true;
+    if(rid===RID&&generation===roomViewGeneration){
+      globalThis.roomNavigation?.fail(generation);
+      if(typeof syncConnectionBanner==='function')syncConnectionBanner(true);
+    }
+  }
   finally{if(polling===request)polling=null}
-  if(rid!==RID||hadError)return;
+  if(rid!==RID||generation!==roomViewGeneration||hadError)return;
   if(needStateSync)await loadState(polledMessages);
-  drawStatus();
+  if(rid===RID&&generation===roomViewGeneration)drawStatus();
 }
 let pendingComposerFocus=null;
 let stateRequestSeq=0, stateAppliedSeq=0;   // 并发的 /state 晚到的旧响应不能盖掉新状态
@@ -122,12 +225,13 @@ async function loadState(newMessages){
   if(typeof window!=='undefined'&&window.anyWorkspaceDir?.isRemoteActive?.())return;
   if(!RID)return;const generation=roomViewGeneration, seq=++stateRequestSeq;
   try{
-    const r=await fetch(api('state'),{cache:'no-store'});
+    const r=await fetch(api('state'),{cache:'no-store',signal:globalThis.roomNavigation?.signal()});
     if(generation!==roomViewGeneration||seq<=stateAppliedSeq)return;
     if(r.status===404)return roomGone();
     if(r.ok===false||(typeof r.status==='number'&&r.status>=400))throw new Error('HTTP '+r.status);
     const j=await r.json();
     if(generation!==roomViewGeneration||seq<=stateAppliedSeq)return;
+    if(!RID||j.meeting!==RID)throw Error('Unexpected room');
     stateAppliedSeq=seq;
     const prevLive=S&&S.live;
     if(prevLive&&j&&j.live){
@@ -137,16 +241,15 @@ async function loadState(newMessages){
     }
     lastStateSyncAt=Date.now();
     if(typeof syncConnectionBanner==='function')syncConnectionBanner(false);
-    // The empty feed may not mutate, so reveal the composer before focusing it.
-    if(j.meeting===RID)document.body?.classList.remove('no-room');
-    S=j;drawState();
-    if(pendingComposerFocus&&pendingComposerFocus.id===j.meeting){
-      const previous=pendingComposerFocus.previous;
-      pendingComposerFocus=null;
-      if(document.activeElement===previous&&!ta.disabled)ta.focus({preventScroll:true});
-    }
+    S=j;
+    drawState();
+    globalThis.roomNavigation?.controls();
     checkDesktopAlerts(j,newMessages);
-  }catch(e){if(typeof syncConnectionBanner==='function')syncConnectionBanner(true);}
+  }catch(e){
+    if(generation!==roomViewGeneration||seq<=stateAppliedSeq)return;
+    globalThis.roomNavigation?.fail(generation);
+    if(typeof syncConnectionBanner==='function')syncConnectionBanner(true);
+  }
 }
 // ===== 几场会议：切换、列表、谁在跑、哪场在等你 =====
 const roomList=document.getElementById('roomList');
@@ -167,6 +270,7 @@ roomList.addEventListener('click',e=>{
   e.preventDefault();switchRoom(a.dataset.id);
 });
 function resetRoomView(){
+  if(!RID&&!globalThis.anyWorkspaceDir?.isRemoteActive())globalThis.roomNavigation?.clear();
   if(typeof watchEvents==='function')watchEvents();
   hideMenu();selectionTools.hidden=true;setMeetingSide(false);
   if(typeof closeComposerSlashMenu==='function')closeComposerSlashMenu();
@@ -181,8 +285,12 @@ function resetRoomView(){
 }
 function switchRoom(id,replace,focusComposer=false){
   if(!id)return;
+  globalThis.anyWorkspaceDir?.leaveRemoteRoom();
+  const navigation=globalThis.roomNavigation;
   pendingComposerFocus=focusComposer?{id,previous:document.activeElement}:null;
-  if(id!==RID){
+  if(navigation){
+    if(!navigation.localReady(id))navigation.start(id,{title:ROOMS.find(m=>m.id===id)?.title});
+  }else if(id!==RID){
     ta.blur();roomViewGeneration++;RID=id;resetRoomView();resumeDraftUploads(id);
   }else if(!S){restoreDraft();resumeDraftUploads(id)}
   const params=new URLSearchParams(location.search);
@@ -191,16 +299,15 @@ function switchRoom(id,replace,focusComposer=false){
   if(location.search!==u)(replace?history.replaceState:history.pushState).call(history,{r:id},'',u);
   post(api('open'),{});
   drawRooms();
-  poll().then(()=>{
-    if(RID!==id)return;
-    feed.scrollTop=feed.scrollHeight;queueJump();
-  });
+  return poll();
 }
-addEventListener('popstate',()=>{
+addEventListener('popstate',event=>{
+  if(event.state?.remote)return globalThis.anyWorkspaceDir?.restoreRemoteRoom(event.state.remote);
   const id=new URLSearchParams(location.search).get('r');
-  if(id&&id!==RID)switchRoom(id,true);
+  if(id&&(id!==RID||!roomNavigation.localReady(id)))switchRoom(id,true);
+  else if(!id&&globalThis.anyWorkspaceDir?.isRemoteActive())globalThis.anyWorkspaceDir.closeRemoteRoom();
 });
-addEventListener('pageshow',event=>{if(event.persisted)restoreDraft()});
+addEventListener('pageshow',event=>{if(event.persisted&&RID)restoreDraft()});
 let goneShown=false;
 function roomGone(){
   if(goneShown)return;goneShown=true;
@@ -214,7 +321,7 @@ async function pickRoom(){
   pickingRoom=true;
   const j=await pollRooms();
   pickingRoom=false;
-  if(RID)return;
+  if(RID||globalThis.anyWorkspaceDir?.isRemoteActive())return;
   initialRoomLoadFailed=!j;
   if(!j){
     if(document.getElementById('retryRooms'))return;
@@ -256,17 +363,17 @@ function watchEvents(){
   clearTimeout(refreshTimer);
   refreshTimer=0;
   if(document.hidden || typeof subscribe !== 'function')return;
-  const room=RID;
+  const room=RID,generation=roomViewGeneration;
   let roomsChanged=false, stateChanged=false, messagesChanged=false;
   function invalidate(topic){
-    if(room!==RID || document.hidden)return;
+    if(room!==RID || generation!==roomViewGeneration||document.hidden)return;
     if(topic==='rooms')roomsChanged=true;
     else if(topic.endsWith(':state'))stateChanged=true;
     else messagesChanged=true;
     if(refreshTimer)return;
     refreshTimer=setTimeout(async()=>{
       refreshTimer=0;
-      if(document.hidden || room!==RID)return;
+      if(document.hidden || generation!==roomViewGeneration||room!==RID)return;
       if(roomsChanged){roomsChanged=false;pollRooms()}
       if(!room)return;
       if(stateChanged){stateChanged=false;loadState()}
@@ -289,7 +396,7 @@ setInterval(()=>{if(!document.hidden&&(!stream?.active||initialRoomLoadFailed)){
 // Compatibility for workspace actions and shared state used by the other modules.
 if (typeof window !== 'undefined' && globalThis === window) {
   Object.assign(window, {
-    poll, discardPendingStates, loadState, roomList, roomBadge, resetRoomView, switchRoom, pickRoom
+    roomNavigation, poll, discardPendingStates, loadState, roomList, roomBadge, resetRoomView, switchRoom, pickRoom
   });
   Object.defineProperties(window, {
     roomViewGeneration: { configurable: true, get: () => roomViewGeneration, set: value => { roomViewGeneration = value; } },
@@ -304,4 +411,7 @@ setInterval(()=>{if(!document.hidden&&stream?.active){if(RID)poll();pollRooms()}
 addEventListener('pagehide',()=>stream?.close());
 addEventListener('pageshow',event=>{if(event.persisted)watchEvents()});
 watchEvents();
-if(RID)switchRoom(RID,true);else pickRoom();
+if(RID)switchRoom(RID,true);
+else if(typeof history!=='undefined'&&history.state?.remote){
+  setTimeout(()=>globalThis.anyWorkspaceDir?.restoreRemoteRoom(history.state.remote),0);
+}else pickRoom();

@@ -130,8 +130,10 @@ annBtn.onclick=()=>{annTa.value=annVal;annEdit.style.display='block';annEl.class
 function closeEdit(){annEdit.style.display='none';annText.style.display='';annBtn.style.display=''}
 document.getElementById('annCancel').onclick=closeEdit;
 document.getElementById('annSave').onclick=async()=>{
+  const view=globalThis.roomNavigation?.current;
   try{
     const r=await fetch(api('announcement'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:annTa.value})});
+    if(view!==globalThis.roomNavigation?.current)return;
     if(!r.ok)throw 0;annVal=annTa.value;showAnn();closeEdit();poll();
   }catch(e){await meetAlert(tr('目标保存失败（可能超过 16KB）','Failed to save goal (may exceed 16 KB)'),{title:tr('保存失败','Save Failed')})}
 };
@@ -305,6 +307,7 @@ function drawState(){
   drawStops();
   drawClaims();
   drawMeetingDetails();
+  globalThis.roomNavigation?.controls();
   if(typeof syncHarnessUi==='function')syncHarnessUi();
 }
 function joinWorkdirPath(base,rel){
@@ -777,12 +780,15 @@ async function undoStep(n){
 }
 let modeSwitching=false;
 async function toggleMode(to=(S&&S.mode==='work')?'discuss':'work'){
+  const view=globalThis.roomNavigation?.current;
+  if(!S||globalThis.roomNavigation?.localReady(RID)===false)return false;
   if(S?.mode===to)return true;
   if(modeSwitching)return false;
   modeSwitching=true;
   if(typeof syncComposerBar==='function')syncComposerBar();
   try{
     const [ok,j]=await post(api('mode'),{mode:to});
+    if(view!==globalThis.roomNavigation?.current)return false;
     if(ok){
       if(typeof discardPendingStates==='function')discardPendingStates();
       if(S){S.mode=to;drawState();}
@@ -970,9 +976,11 @@ async function stopAi(a){
   const [ok,j]=await post(api('stop'),a?{ai:a}:{});if(!ok)await meetAlert(j.error||tr('失败','Failed to stop'),{title:tr('停止失败','Stop Failed')});poll();
 }
 document.getElementById('bWrap').onclick=async()=>{
+  const view=globalThis.roomNavigation?.current;
   const targetId=wrapupTarget();
   const targetName=targetId?((agentMeta(targetId)||{}).label||targetId):'AI';
   if(!await meetConfirm(targetName+tr(' 会把这场会话定下的结论写进工作文件夹里的文档（文件夹里有 wrapup 技能就照它做），然后 git 提交并推送。\n这一轮它有完整权限，不管现在是讨论还是干活模式。',' will write this session’s conclusions into project docs (using your wrapup skill if present), then commit and push.\nIt runs with full permissions for this turn regardless of Discuss/Work mode.'),{title:tr('整理并落盘','Wrap Up Session'),confirmText:tr('开始落盘','Start Wrap Up')}))return;
+  if(view!==globalThis.roomNavigation?.current)return;
   const [ok,j]=await post(api('wrapup'));if(!ok)await meetAlert(j.error||tr('失败','Wrap up failed'),{title:tr('落盘失败','Wrap Up Failed')});setMeetingSide(false);poll();
 };
 document.getElementById('bAgents').onclick=()=>{setMeetingSide(false);openAgents()};

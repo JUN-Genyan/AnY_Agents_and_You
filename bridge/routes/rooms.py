@@ -416,7 +416,8 @@ def get_room(self: "Handler", path, q):
         if act == "state":
             for ai in list(r.ais):
                 model_catalog.schedule_refresh(r, ai)
-            return self._json(200, r.api_state())
+            device = getattr(self, "_device_id", "")
+            return self._json(200, dict(r.api_state(), can_dispatch=not device or r.device_can_dispatch(device)))
         if act == "models/catalog":
             ai = (q.get("ai") or [""])[0]
             if ai not in r.ais:

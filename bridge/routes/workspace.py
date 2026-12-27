@@ -220,7 +220,8 @@ def handle_post(self: "Handler", path: str) -> bool:
                 unquote(rm.group(2)),
                 text=str(data.get("text") or ""),
                 request_id=str(data.get("request_id") or ""),
-                trigger_ai=bool(data.get("trigger_ai")),
+                trigger_ai=data.get("trigger_ai") is True,
+                context=data,
             )
             self._json(200, res)
         except WorkspaceAccessError as err:

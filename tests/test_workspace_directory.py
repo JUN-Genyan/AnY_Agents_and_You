@@ -244,6 +244,22 @@ class WorkspaceDirectoryBatch1BTests(unittest.TestCase):
         self.assertEqual(st, 200, msgs)
         self.assertTrue(any("Host A initial note" in (m.get("text") or "") for m in msgs["messages"]))
 
+        remote = f"/api/workspace/remote/{quote(host_a_id, safe='')}/rooms/{quote(pub_room['id'], safe='')}"
+        self.assertEqual(msgs["account_scope"], directory["account_scope"])
+        self.assertNotIn(self.email, msgs["account_scope"])
+        self.assertNotEqual(msgs["account_scope"], self.inst_b)
+        for fields, expected in [
+            ({"account_scope": "different-session"}, 403),
+            ({"expected_mode": "work" if msgs["mode"] == "discuss" else "discuss"}, 409),
+            ({"preview_rev": msgs["preview_rev"] + 1}, 409),
+        ]:
+            status, _, _ = self.host_b.api(remote + "/send", {"text": "do not deliver", **fields})
+            self.assertEqual(status, expected)
+        for fields in ({"expected_room": priv_room["id"]}, {"expected_room": pub_room["id"], "targets": ["not-a-member"]}):
+            status, _, _ = self.host_a.api(f"/api/r/{quote(pub_room['id'], safe='')}/send",
+                                           {"text": "do not deliver", **fields})
+            self.assertEqual(status, 409)
+
         req_id = "dual-dedup-001"
         st1, _, sent1 = self.host_b.api(
             f"/api/workspace/remote/{quote(host_a_id, safe='')}/rooms/{quote(pub_room['id'], safe='')}/send",
@@ -260,6 +276,15 @@ class WorkspaceDirectoryBatch1BTests(unittest.TestCase):
         self.assertEqual(st2, 200, sent2)
         self.assertTrue(sent2.get("deduplicated"))
         self.assertEqual(sent2["message"]["id"], sent1["message"]["id"])
+
+        status, _, batch = self.host_b.api(remote + "/messages?since=0&limit=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(batch["next"], 1)
+        self.assertTrue(batch["has_more"])
+        status, _, rest = self.host_b.api(remote + "/messages?since=1")
+        self.assertEqual(status, 200)
+        self.assertNotIn("do not deliver", [m["text"] for m in batch["messages"] + rest["messages"]])
+        self.assertIn(sent1["message"]["id"], [m["id"] for m in rest["messages"]])
 
         # Verify Host A really received the message once and created zero guest contacts
         st, _, host_a_msgs = self.host_a.api(f"/api/r/{quote(pub_room['id'], safe='')}/messages?since=0")

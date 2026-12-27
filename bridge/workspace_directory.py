@@ -61,8 +61,10 @@ def _current_account_info() -> tuple[bool, str]:
     status = cloud_account.local_status()
     if not status.get("signed_in"):
         return False, "local"
-    scope = str(status.get("account_id") or status.get("installation") or status.get("label") or "").strip()
-    return True, (scope or "signed_in")
+    # Installation and display labels can survive sign-out. Use a purpose-bound
+    # opaque session reference, never the raw token, email or a shared fallback.
+    scope = cloud_account.host_ref("workspace-session")
+    return (True, scope) if scope else (False, "local")
 
 
 def _sync_account_scope() -> tuple[bool, str]:
@@ -154,6 +156,8 @@ def _error_from_remote(status: int, data: dict[str, Any], default_code: str = "R
             code = "SHARING_DISABLED"
         elif status == 404:
             code = "ROOM_GONE"
+        elif status == 409:
+            code = "ROOM_CHANGED"
         else:
             code = default_code
     if code not in ERROR_MESSAGES:
@@ -308,12 +312,16 @@ def _call_remote_with_retry(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Invoke a remote workspace endpoint, auto-issuing/retrying once on expired ws_ session."""
     entry = _ensure_session(scope, host_id, host_meta)
+    if _current_account_info() != (True, scope):
+        raise WorkspaceAccessError(403, "ACCOUNT_SIGNED_OUT")
     status, data = _http_json(entry["base"], path, method=method, payload=payload, token=entry["token"], timeout=timeout)
     if status == 401 and str(data.get("error_code") or "") in ("ACCESS_REVOKED", ""):
         # Retry once with a newly issued ticket in case the 60s lease just expired on the host
         with _LOCK:
             _SESSIONS.pop((scope, host_id), None)
         entry = _ensure_session(scope, host_id, host_meta, force_new=True)
+        if _current_account_info() != (True, scope):
+            raise WorkspaceAccessError(403, "ACCOUNT_SIGNED_OUT")
         status, data = _http_json(entry["base"], path, method=method, payload=payload, token=entry["token"], timeout=timeout)
     if not (200 <= status < 300):
         code = str(data.get("error_code") or "")
@@ -321,6 +329,8 @@ def _call_remote_with_retry(
             with _LOCK:
                 _SESSIONS.pop((scope, host_id), None)
         raise _error_from_remote(status, data)
+    if _current_account_info() != (True, scope) or data.get("host_id", host_id) != host_id:
+        raise WorkspaceAccessError(403, "ACCESS_REVOKED")
     return entry, data
 
 
@@ -492,6 +502,8 @@ def fetch_directory(*, force_refresh: bool = False) -> dict[str, Any]:
     rank = {"online": 0, "trust_required": 1, "sharing_disabled": 2, "unreachable": 3, "frozen": 4, "revoked": 5, "offline": 6, "client_too_old": 7}
     remote_entries.sort(key=lambda h: (rank.get(h.get("status", "offline"), 9), str(h.get("label") or "").lower()))
 
+    if signed_in and _current_account_info() != (True, scope):
+        signed_in, scope, remote_entries = False, "local", []
     result = {
         "ok": True,
         "account_scope": scope,
@@ -552,6 +564,8 @@ def read_remote_messages(
         params.append(f"before={max(0, int(before))}")
     path = f"/api/workspace/rooms/{quote(room_id, safe='')}/messages?" + "&".join(params)
     entry, data = _call_remote_with_retry(scope, resolved_id, meta, path, timeout=REMOTE_IO_TIMEOUT)
+    if data.get("room_id", room_id) != room_id:
+        raise WorkspaceAccessError(403, "ROOM_FORBIDDEN")
     data["host_id"] = resolved_id
     data["host_label"] = entry.get("label") or meta.get("label") or resolved_id
     data["account_scope"] = scope
@@ -567,10 +581,15 @@ def send_remote_message(
     text: str,
     request_id: str = "",
     trigger_ai: bool = False,
+    context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     scope, resolved_id, meta = _resolve_remote_host(host_id)
+    context = context or {}
+    if "account_scope" in context and (context["account_scope"] != scope or resolved_id != host_id):
+        raise WorkspaceAccessError(403, "ACCESS_REVOKED")
     req_id = str(request_id or "").strip() or f"wsmsg_{secrets.token_hex(12)}"
     payload = {"text": text, "request_id": req_id, "trigger_ai": bool(trigger_ai)}
+    payload.update({key: context[key] for key in ("expected_mode", "preview_rev") if key in context})
     path = f"/api/workspace/rooms/{quote(room_id, safe='')}/send"
     try:
         entry, data = _call_remote_with_retry(scope, resolved_id, meta, path, method="POST", payload=payload, timeout=REMOTE_IO_TIMEOUT)
@@ -583,6 +602,8 @@ def send_remote_message(
                 extra={"request_id": req_id},
             ) from err
         raise
+    if data.get("room_id", room_id) != room_id:
+        raise WorkspaceAccessError(403, "ROOM_FORBIDDEN")
     data["host_id"] = resolved_id
     data["host_label"] = entry.get("label") or meta.get("label") or resolved_id
     data["request_id"] = req_id

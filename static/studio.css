@@ -118,7 +118,7 @@ header{background:var(--bg);backdrop-filter:none;-webkit-backdrop-filter:none;bo
 #bar #bSide{border:1px solid var(--line);background:var(--bar);color:var(--fg)}
 #bar .cap{font-size:10px;background:transparent;border:0;color:var(--mut);box-shadow:none;border-radius:0;padding:4px 10px 4px 0;order:-1}
 .cap .cn{font-weight:500}.cap .cn::before{width:5px;height:5px;margin-right:5px}.cap .cm,.cap .cs{font-size:10px}
-#feed{background:radial-gradient(ellipse at 50% 0%,var(--soft),var(--bg) 62%);scroll-behavior:smooth;overscroll-behavior:contain}
+#feed{background:radial-gradient(ellipse at 50% 0%,var(--soft),var(--bg) 62%);scroll-behavior:auto;overscroll-behavior:contain}
 .msg{font-size:14px;line-height:1.78;margin-bottom:22px}
 .msg .who{font-size:11px;gap:8px;margin-bottom:6px;align-items:center;color:var(--mut)}
 .msg .who .nm{font-size:13px;font-weight:700;color:var(--fg)}

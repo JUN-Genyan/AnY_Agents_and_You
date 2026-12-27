@@ -33,6 +33,7 @@ ERROR_MESSAGES = {
     "ACCOUNT_SIGNED_OUT": "云账号登录状态已失效，请重新登录。",
     "ACCESS_REVOKED": "这台设备的访问权限已被撤销。",
     "ROOM_FORBIDDEN": "当前策略不允许从其他设备访问该会话。",
+    "ROOM_CHANGED": "会话模式、成员或权限已变化，请核对后再发送。",
     "ROOM_GONE": "该会话已删除或不存在。",
     "CLIENT_TOO_OLD": "目标主机版本较旧，升级后支持本人会话访问，目前仍可手工连接。",
     "SEND_UNCERTAIN": "消息发送结果待确认，请刷新检查后再决定是否重试。",
@@ -565,7 +566,7 @@ def verify_session(token: str, *, require_cloud_check: bool = False) -> dict[str
             snapshot["allow_create"] = bool(snapshot.get("allow_create")) and bool(policy["allow_create"])
 
     if needs_check:
-        _online_check_session(snapshot)
+        return _online_check_session(snapshot)
     return snapshot
 
 
@@ -826,6 +827,8 @@ def read_messages(
         queued = r.queued_count()
         title = r.title()
         participants = list(r.ais)
+        mode = r.mode()
+        preview_rev = r.meta.get("perm_rev", 0)
         pid = _room_project_id(r.meta)
         archived = is_archived(r.meta.get("status"))
     return {
@@ -835,8 +838,10 @@ def read_messages(
         "title": title,
         "archived": archived,
         "participants": participants,
+        "mode": mode,
+        "preview_rev": preview_rev,
         "messages": [_sanitize_message(m) for m in slice_msgs],
-        "next": total,
+        "next": start + len(slice_msgs) if since is not None and before is None else total,
         "has_more": has_more,
         "next_before": next_before,
         "recalled": recalled,
@@ -869,7 +874,10 @@ def send_message(session: dict[str, Any], room_id: str, data: dict[str, Any]) ->
         return 400, {"error": "无效的发送编号", "error_code": "invalid_request"}
 
     # Build a clean payload: human message only (no arbitrary host attachments/tool escalations).
-    send_payload: dict[str, Any] = {"text": text}
+    send_payload: dict[str, Any] = {"text": text, "expected_room": room_id}
+    for field in ("expected_mode", "preview_rev"):
+        if field in data:
+            send_payload[field] = data[field]
     if request_id is not None:
         send_payload["request_id"] = request_id
     if data.get("reply_to") is not None:

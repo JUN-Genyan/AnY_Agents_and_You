@@ -161,9 +161,12 @@
   const trustCancel = get('trust-cancel');
   const trustStatus = get('trust-status');
   let trustHost = null;
-  let activeMobileWs = null; // { host, wsToken, base, scope, roomId, cursor, earliest, hasMore, pendingReqId, pendingText }
+  let activeMobileWs = null, mobileGeneration = 0, mobilePollTimer;
+  const mobileDrafts = new Map();
+  const currentMobile = state => state && activeMobileWs === state && state.generation === mobileGeneration
+    && state.account === token && token === localStorage.getItem(keys.token);
 
-  async function hostWsJson(base, path, { method = 'GET', body = null, wsToken = '' } = {}) {
+  async function hostWsJson(base, path, { method = 'GET', body = null, wsToken = '', signal } = {}) {
     const headers = { Accept: 'application/json' };
     if (wsToken) headers['X-AnY-Workspace-Token'] = wsToken;
     if (body !== null) headers['Content-Type'] = 'application/json';
@@ -172,13 +175,18 @@
       headers,
       body: body !== null ? JSON.stringify(body) : undefined,
       cache: 'no-store',
-      signal: AbortSignal.timeout(12000),
+      signal: signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000),
     });
     const data = await resp.json().catch(() => ({}));
     return { ok: resp.ok, status: resp.status, data };
   }
 
   function closeMobileWs() {
+    mobileGeneration++;
+    clearInterval(mobilePollTimer);
+    activeMobileWs?.controller?.abort();
+    if (wsInput) wsInput.value = '';
+    if (wsForm) wsForm.hidden = true;
     if (activeMobileWs?.wsToken && activeMobileWs?.base) {
       void hostWsJson(activeMobileWs.base, '/api/workspace/session/logout', { method: 'POST', body: {}, wsToken: activeMobileWs.wsToken }).catch(() => {});
     }
@@ -192,10 +200,13 @@
 
   async function openMobileWorkspaceHost(host) {
     closeMobileWs();
+    const generation = mobileGeneration, account = token;
+    const selected = () => generation === mobileGeneration && account === token && account === localStorage.getItem(keys.token);
     if (wsViewer) wsViewer.hidden = false;
     if (wsTitle) wsTitle.textContent = String(host.label || tr('AnY 主机', 'AnY Host'));
     if (wsStatus) wsStatus.textContent = tr('正在建立临时会话…', 'Starting temporary session…');
     const issued = await api('workspace_access_issue', { host_id: host.host_id }, token);
+    if (!selected()) return;
     const target = workspaceUrl(issued.route_url || host.route_url);
     if (!issued.ok || !issued.ticket || !target || target.protocol !== 'https:' || target.href !== target.origin + '/') {
       if (wsStatus) wsStatus.textContent = msg(issued.error) || tr('无法签发临时访问票据。', 'Could not issue a temporary access ticket.');
@@ -203,6 +214,12 @@
     }
     try {
       const redeemed = await hostWsJson(target.origin, '/api/workspace/session', { method: 'POST', body: { ticket: issued.ticket } });
+      if (!selected() || (redeemed.data.host_id && redeemed.data.host_id !== host.host_id)) {
+        if (redeemed.data.token) void hostWsJson(target.origin, '/api/workspace/session/logout', {
+          method: 'POST', body: {}, wsToken: redeemed.data.token,
+        }).catch(() => {});
+        return;
+      }
       if (!redeemed.ok || !redeemed.data?.token) {
         if (wsStatus) wsStatus.textContent = tr('主机拒绝了临时会话请求。', 'Host rejected the temporary session request.');
         return;
@@ -214,19 +231,12 @@
         allow_create: Boolean(redeemed.data.allow_create),
       };
       activeMobileWs = {
-        host,
-        base: target.origin,
-        wsToken: redeemed.data.token,
-        scope: scopeObj,
-        roomId: '',
-        cursor: 0,
-        earliest: null,
-        hasMore: false,
-        pendingReqId: '',
-        pendingText: '',
+        host, generation, account, base: target.origin, wsToken: redeemed.data.token, scope: scopeObj,
+        renewAt: Date.now() + 40000,
       };
       const cat = await hostWsJson(target.origin, '/api/workspace/rooms?limit=100', { wsToken: activeMobileWs.wsToken });
-      if (!cat.ok) {
+      if (!selected()) return;
+      if (!cat.ok || cat.data.host_id !== host.host_id) {
         if (wsStatus) wsStatus.textContent = tr('读取会话列表失败。', 'Failed to load room list.');
         return;
       }
@@ -247,24 +257,26 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.textContent = (projMap.get(r.project) ? projMap.get(r.project) + ' / ' : '') + (r.title || r.id);
-        btn.onclick = () => void openMobileRoom(r);
+        btn.onclick = () => { if (selected()) void openMobileRoom(r); };
         li.append(btn);
         wsRoomsEl.append(li);
       }
     } catch (_) {
-      if (wsStatus) wsStatus.textContent = tr('无法连接主机，请确认电脑在线并已开启云中继。', 'Unable to reach host. Make sure your computer is online with Cloud Relay enabled.');
+      if (selected() && wsStatus) wsStatus.textContent = tr('无法连接主机，请确认电脑在线并已开启云中继。', 'Unable to reach host. Make sure your computer is online with Cloud Relay enabled.');
     }
   }
 
   function appendMobileMessages(rows, prepend = false) {
     const build = m => {
       const li = document.createElement('li');
+      li.dataset.message = m.id;
       const src = m.source_device?.label
         ? tr('（来自 ' + m.source_device.label + '）', ' (from ' + m.source_device.label + ')')
         : '';
       li.textContent = `${m.speaker || ''}${src} [${m.time || ''}]: ${m.text || ''}`;
       return li;
     };
+    rows = rows.filter(m => Number.isSafeInteger(m.id) && !wsMessagesEl.querySelector('[data-message="' + m.id + '"]'));
     if (prepend) {
       const frag = document.createDocumentFragment();
       rows.forEach(m => frag.append(build(m)));
@@ -274,71 +286,121 @@
     }
   }
 
-  async function openMobileRoom(room) {
-    if (!activeMobileWs) return;
-    activeMobileWs.roomId = room.id;
-    activeMobileWs.cursor = 0;
-    activeMobileWs.earliest = null;
-    activeMobileWs.hasMore = false;
+  function openMobileRoom(room) {
+    if (!currentMobile(activeMobileWs)) return;
+    clearInterval(mobilePollTimer);
+    activeMobileWs.controller?.abort();
+    const key = JSON.stringify([activeMobileWs.host.host_id, room.id]);
+    const draft = mobileDrafts.get(key) || { text: '' };
+    mobileDrafts.set(key, draft);
+    const state = activeMobileWs = {
+      ...activeMobileWs, controller: new AbortController(), room, draft, cursor: null,
+      earliest: null, reading: false, canPost: false, revoked: false, sending: false,
+    };
+    wsInput.value = draft.text;
+    wsForm.hidden = true;
+    wsMoreBtn.hidden = true;
     wsMessagesEl.replaceChildren();
     wsChat.hidden = false;
-    wsStatus.textContent = tr('正在加载「' + (room.title || room.id) + '」…', 'Loading "' + (room.title || room.id) + '"…');
-    const res = await hostWsJson(activeMobileWs.base, `/api/workspace/rooms/${encodeURIComponent(room.id)}/messages?limit=50`, { wsToken: activeMobileWs.wsToken });
-    if (!res.ok) {
-      wsStatus.textContent = tr('读取消息失败。', 'Failed to load messages.');
-      return;
-    }
-    const msgs = res.data.messages || [];
-    if (msgs.length) activeMobileWs.earliest = Number(msgs[0].id || 0);
-    activeMobileWs.cursor = Number(res.data.next || 0);
-    activeMobileWs.hasMore = Boolean(res.data.has_more);
-    appendMobileMessages(msgs, false);
-    wsMoreBtn.hidden = !activeMobileWs.hasMore;
-    const canPost = Boolean(res.data.capabilities ? res.data.capabilities.post : (activeMobileWs.scope.sharing_mode === 'view_post'));
-    wsForm.hidden = !canPost;
-    wsStatus.textContent = (room.title || room.id) + (canPost ? tr(' · 可发言', ' · Can post') : tr(' · 只读', ' · Read-only'));
+    wsStatus.textContent = tr('正在加载「' + room.title + '」…', 'Opening “' + room.title + '”…');
+    mobilePollTimer = setInterval(() => {
+      if (!document.hidden && currentMobile(state)) void readMobileRoom(state);
+    }, 2500);
+    void readMobileRoom(state);
   }
 
-  if (wsMoreBtn) wsMoreBtn.onclick = async () => {
-    if (!activeMobileWs || !activeMobileWs.roomId || activeMobileWs.earliest === null) return;
-    const res = await hostWsJson(activeMobileWs.base, `/api/workspace/rooms/${encodeURIComponent(activeMobileWs.roomId)}/messages?before=${activeMobileWs.earliest}&limit=50`, { wsToken: activeMobileWs.wsToken });
-    if (!res.ok) return;
-    const msgs = res.data.messages || [];
-    if (msgs.length) {
-      activeMobileWs.earliest = Number(msgs[0].id || activeMobileWs.earliest);
-      appendMobileMessages(msgs, true);
+  function mobileFailure(state, revoked) {
+    if (!currentMobile(state)) return;
+    state.canPost = false;
+    wsForm.hidden = true;
+    wsMoreBtn.hidden = true;
+    if (revoked) {
+      state.revoked = true;
+      clearInterval(mobilePollTimer);
+      wsMessagesEl.replaceChildren();
+      wsRoomsEl.replaceChildren();
+      wsInput.value = '';
     }
-    activeMobileWs.hasMore = Boolean(res.data.has_more);
-    wsMoreBtn.hidden = !activeMobileWs.hasMore;
-  };
+    wsStatus.textContent = revoked
+      ? tr('访问已失效，请返回主机列表重新连接。', 'Access expired. Return to the hosts list to reconnect.')
+      : tr('暂时无法连接主机，将自动重试。', 'Host unavailable. Retrying automatically.');
+  }
 
+  async function readMobileRoom(state, older = false) {
+    if (!currentMobile(state) || !state.room || state.reading || state.revoked) return;
+    state.reading = true;
+    const options = { wsToken: state.wsToken, signal: state.controller.signal };
+    try {
+      if (Date.now() >= state.renewAt) {
+        const lease = await hostWsJson(state.base, '/api/workspace/session/renew', { ...options, method: 'POST', body: {} });
+        if (!currentMobile(state)) return;
+        if (!lease.ok) return mobileFailure(state, [401,403,404].includes(lease.status));
+        state.renewAt = Date.now() + 40000;
+      }
+      const params = new URLSearchParams({ limit: '50' });
+      if (older && state.earliest !== null) params.set('before', state.earliest);
+      else if (state.cursor !== null) params.set('since', state.cursor);
+      const path = '/api/workspace/rooms/' + encodeURIComponent(state.room.id) + '/messages?' + params;
+      const res = await hostWsJson(state.base, path, options);
+      if (!currentMobile(state) || state.revoked) return;
+      if (!res.ok) return mobileFailure(state, [401,403,404].includes(res.status));
+      const data = res.data;
+      if (state.host.host_id !== data.host_id || state.room.id !== data.room_id || !data.capabilities?.read) return mobileFailure(state, true);
+      const msgs = data.messages || [];
+      if (older || state.earliest === null) {
+        if (msgs.length) state.earliest = Number(msgs[0].id);
+        wsMoreBtn.hidden = !(data.has_more && state.earliest > 0);
+      }
+      if (!older) state.cursor = msgs.length ? Number(msgs[msgs.length - 1].id) + 1 : Number(data.next || 0);
+      appendMobileMessages(msgs, older);
+      for (const id of data.recalled || []) {
+        if (Number.isSafeInteger(id)) wsMessagesEl.querySelector('[data-message="' + id + '"]')?.remove();
+      }
+      state.mode = data.mode;
+      state.previewRev = data.preview_rev;
+      state.canPost = Boolean(data.capabilities.post && !data.archived);
+      wsForm.hidden = !state.canPost;
+      wsSendBtn.disabled = state.sending || !state.canPost;
+      wsStatus.textContent = (data.title || state.room.title) + (state.canPost ? tr(' · 可发言', ' · Can post') : tr(' · 只读', ' · Read-only'));
+      if (params.has('since') && data.has_more && msgs.length) setTimeout(() => void readMobileRoom(state), 0);
+    } catch (_) { mobileFailure(state, false); }
+    finally { state.reading = false; }
+  }
+
+  if (wsMoreBtn) wsMoreBtn.onclick = () => readMobileRoom(activeMobileWs, true);
+  if (wsInput) wsInput.oninput = () => {
+    if (currentMobile(activeMobileWs) && activeMobileWs.canPost) activeMobileWs.draft.text = wsInput.value;
+  };
   if (wsForm) wsForm.onsubmit = async event => {
     event.preventDefault();
-    if (!activeMobileWs || !activeMobileWs.roomId) return;
-    const text = wsInput.value.trim();
+    const state = activeMobileWs;
+    if (!currentMobile(state) || !state.canPost || state.sending || state.revoked) return;
+    const original = wsInput.value, text = original.trim();
     if (!text) return;
-    const reqId = (activeMobileWs.pendingReqId && activeMobileWs.pendingText === text)
-      ? activeMobileWs.pendingReqId
-      : ('wsmsg_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10));
-    activeMobileWs.pendingReqId = reqId;
-    activeMobileWs.pendingText = text;
-    wsSendBtn.disabled = true;
+    const { draft, room } = state;
+    if (draft.pendingText !== text) {
+      draft.requestId = 'wsmsg_' + crypto.randomUUID();
+      draft.pendingText = text;
+    }
+    state.sending = wsSendBtn.disabled = true;
     try {
-      const res = await hostWsJson(activeMobileWs.base, `/api/workspace/rooms/${encodeURIComponent(activeMobileWs.roomId)}/send`, {
-        method: 'POST', body: { text, request_id: reqId }, wsToken: activeMobileWs.wsToken,
+      const res = await hostWsJson(state.base, '/api/workspace/rooms/' + encodeURIComponent(room.id) + '/send', {
+        method: 'POST', body: { text, request_id: draft.requestId, expected_mode: state.mode, preview_rev: state.previewRev },
+        wsToken: state.wsToken,
       });
-      if (!res.ok) {
-        wsStatus.textContent = tr('发送未确认，可安全重试。', 'Send unconfirmed — retry safely.');
+      if (!currentMobile(state) || state.revoked) return;
+      if ([401,403,404].includes(res.status)) return mobileFailure(state, true);
+      if (!res.ok || state.host.host_id !== res.data.host_id || room.id !== res.data.room_id) {
+        wsStatus.textContent = tr('发送未确认，请核对记录后重试。', 'Delivery unconfirmed. Check the history before retrying.');
         return;
       }
-      activeMobileWs.pendingReqId = '';
-      activeMobileWs.pendingText = '';
-      wsInput.value = '';
-      if (res.data.message) appendMobileMessages([res.data.message], false);
+      draft.pendingText = '';
+      if (wsInput.value === original) wsInput.value = draft.text = '';
+      await readMobileRoom(state);
     } catch (_) {
-      wsStatus.textContent = tr('网络波动，请重试。', 'Network error — please retry.');
+      if (currentMobile(state)) wsStatus.textContent = tr('网络波动，请核对记录后重试。', 'Connection interrupted. Check the history before retrying.');
     } finally {
-      wsSendBtn.disabled = false;
+      if (currentMobile(state)) { state.sending = false; wsSendBtn.disabled = !state.canPost; }
     }
   };
 
@@ -634,6 +696,8 @@
   }
 
   function hideSession() {
+    closeMobileWs();
+    mobileDrafts.clear();
     if (revokeDialog.open) revokeDialog.close();
     sessionActions.hidden = true;
     accountRooms.hidden = true;

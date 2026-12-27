@@ -468,7 +468,8 @@ function drawRooms(){
 // The server supplies resolved project IDs, including migrated folder groups.
 function legacyProject(wd){return (PROJECTS.find(p=>p.workdir===wd)||{}).id||''}
 const collapsedProjects=new Set();
-async function pollRooms(){try{const r=await fetch('/api/rooms',{cache:'no-store'});if(!r.ok)throw Error(tr('读取项目失败','Failed to load projects'));const j=await r.json();ROOMS=j.rooms||[];PROJECTS=j.projects||[];const m=seenMap();ROOMS.forEach(r=>{if(m[r.id]==null)m[r.id]=r.count});try{localStorage.setItem('rt_seen',JSON.stringify(m))}catch(e){}drawRooms();return j}catch(e){return null}}
+let roomListRequest=0,roomListApplied=0;
+async function pollRooms(){const seq=++roomListRequest;try{const r=await fetch('/api/rooms',{cache:'no-store'});if(!r.ok)throw Error(tr('读取项目失败','Failed to load projects'));const j=await r.json();if(seq<roomListApplied)return {rooms:ROOMS,projects:PROJECTS};roomListApplied=seq;ROOMS=j.rooms||[];PROJECTS=j.projects||[];const m=seenMap();ROOMS.forEach(r=>{if(m[r.id]==null)m[r.id]=r.count});try{localStorage.setItem('rt_seen',JSON.stringify(m))}catch(e){}drawRooms();return j}catch(e){return null}}
 function attachWorkspaceFolderPicker(inputId){
   const input=document.getElementById(inputId);if(!input)return;
   const append=input.dataset?.appendFolders!==undefined;

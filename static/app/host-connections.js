@@ -24,6 +24,16 @@ async function generateConnection(w) {
   } catch (e) { if (wizardCurrent(w)) wizardError(e.message || tr('生成失败', 'Generation failed')); }
   finally { if (wizardCurrent(w)) setConnectionBusy(w, false); }
 }
+// The service chooses the public sharing origin. Never rebuild it from a
+// transport route or copy a malformed credential into the invitation field.
+function connectionGuestUrl(issuedUrl) {
+  try {
+    const url = new URL(issuedUrl);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search ||
+        url.pathname !== '/join' || !/^#invite=inv_[A-Za-z0-9_.-]+$/.test(url.hash)) return '';
+    return url.href;
+  } catch { return ''; }
+}
 function connectionInviteStatus(invite) {
   if (!invite || invite.revoked) return tr('已撤销', 'Revoked');
   if (!invite.expires || invite.expires * 1000 < Date.now()) return tr('已过期', 'Expired');
@@ -138,9 +148,10 @@ async function generateGuestInvite(w) {
       room: w.target, permissions: w.permissions, label: tr('游客邀请', 'Guest Invite'), expires_days: days, base: w.base
     });
     if (!ok) throw Error(data.error || tr('邀请生成失败', 'Failed to generate invite'));
-    if (!data.url) throw Error(tr('没有可用的分享入口，请检查网络设置。', 'No sharing endpoint. Check network settings.'));
+    const inviteUrl = connectionGuestUrl(data.url);
+    if (!inviteUrl) throw Error(tr('没有可用的分享入口，请检查网络设置。', 'No sharing endpoint. Check network settings.'));
     if (!wizardCurrent(w)) return;
-    w.inviteUrl = data.url;
+    w.inviteUrl = inviteUrl;
     w.step = 2;
     renderConnectionWizard();
   } catch (error) {

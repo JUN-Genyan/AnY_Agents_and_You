@@ -194,3 +194,9 @@ body.no-room footer>:is(.composer-box,.quick,.composer-meta){display:none}
 #mbox .settings-nav button{border:0;border-radius:8px;background:transparent;box-shadow:none;color:var(--mut);font-weight:500}
 #mbox .settings-nav button:hover{background:var(--hover);color:var(--fg)}
 #mbox .settings-nav button[aria-selected="true"]{background:var(--soft);border:0;font-weight:600;box-shadow:none;color:var(--fg)}
+
+body.room-opening :is(#greet,#quick,#composerModeBtn,#composerModelBtn,#composerExtBtn,#debateBtn,#replyTargets,#modeTag,#composerTargetHint){display:none!important}
+body.room-opening #pend{pointer-events:none}
+#roomOpening span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#roomOpening button{flex:none}
+#roomOpening:has(#roomRetry[hidden]){background:var(--bar);color:var(--mut);border-color:var(--line)}

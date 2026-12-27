@@ -10,7 +10,9 @@
   let directoryData = null;
   let activeFilterHost = 'all';
   let activeRemote = null; // { hostId, hostLabel, roomId, roomTitle, scope, accountScope, cursor, earliest, hasMore, gen, pendingRequestId, pendingText }
-  let remoteGen = 0;
+  let lastLocalRoom = null;
+  let restoreRequest = null;
+  let accountRevision = 0;
   let remotePollTimer = 0;
   let dirPollTimer = 0;
   let loadingDir = false;
@@ -95,8 +97,8 @@
       return;
     }
     document.body.classList.add('is-remote-workspace');
-    const mode = activeRemote.scope?.sharing_mode || 'view_only';
-    const modeLabel = mode === 'view_post'
+    const mode = activeRemote.scope?.can_post === false ? 'view_only' : activeRemote.scope?.sharing_mode || 'view_only';
+    const modeLabel = !activeRemote.view.ready ? (activeRemote.revoked ? tr('需重新验证', 'Verification required') : tr('尚未确认权限', 'Access pending')) : mode === 'view_post'
       ? (activeRemote.scope?.allow_ai ? tr('可发言 · 可唤起 AI', 'Can post · AI enabled') : tr('可发言 · 仅人工', 'Can post · No AI trigger'))
       : tr('仅查看历史', 'View history only');
     banner.hidden = false;
@@ -107,9 +109,13 @@
       + (errorText ? '<span class="remote-banner-err">' + escHtml(errorText) + '</span>' : '')
       + '</div>'
       + '<div class="remote-banner-actions">'
+      + (mode === 'view_post' && activeRemote.scope.allow_ai && activeRemote.view.ready
+        ? '<label><input type="checkbox" id="remoteAskAI"' + (activeRemote.askAI ? ' checked' : '') + '>' + escHtml(tr('请 AI 回复', 'Ask AI')) + '</label>' : '')
       + (activeRemote.hasMore ? '<button type="button" id="remoteLoadMoreBtn">' + escHtml(tr('加载更早消息', 'Load Earlier Messages')) + '</button>' : '')
       + '<button type="button" id="remoteBackLocalBtn">' + escHtml(tr('返回本机', 'Back to Local')) + '</button>'
       + '</div>';
+    const askAI = document.getElementById('remoteAskAI');
+    if (askAI) askAI.onchange = () => { activeRemote.askAI = askAI.checked; };
     const backBtn = document.getElementById('remoteBackLocalBtn');
     if (backBtn) backBtn.onclick = () => closeRemoteRoom();
     const moreBtn = document.getElementById('remoteLoadMoreBtn');
@@ -297,8 +303,15 @@
     });
   }
 
-  async function fetchDirectory(force = false) {
-    if (loadingDir) return directoryData;
+  let directoryRequest;
+  function fetchDirectory(force = false) {
+    if (loadingDir) return directoryRequest;
+    directoryRequest = loadDirectory(force);
+    return directoryRequest;
+  }
+
+  async function loadDirectory(force) {
+    const revision = accountRevision;
     loadingDir = true;
     const refreshBtn = document.getElementById('remoteDirRefresh');
     if (force && refreshBtn) {
@@ -309,10 +322,16 @@
       const resp = await fetch('/api/workspace/directory' + (force ? '?refresh=1' : ''), { cache: 'no-store' });
       if (!resp.ok) return directoryData;
       const data = await resp.json();
+      if (revision !== accountRevision) return null;
       const prevScope = directoryData?.account_scope;
       directoryData = data;
       if (prevScope && prevScope !== data.account_scope && activeRemote) {
         closeRemoteRoom();
+      } else if (activeRemote && data.signed_in && !data.cloud_error) {
+        const host = data.hosts?.find(row => row.host_id === activeRemote.hostId);
+        if (!host || ['revoked','frozen','sharing_disabled','trust_required'].includes(host.status)) {
+          remoteFailure(activeRemote, true);
+        }
       }
       renderDirectory();
       return data;
@@ -330,7 +349,7 @@
   function renderRemoteMessageList(messages, { prepend = false } = {}) {
     const feedEl = document.getElementById('feed');
     if (!feedEl) return;
-    if (!prepend && activeRemote && activeRemote.cursor === 0) {
+    if (!prepend && activeRemote && !activeRemote.initialized) {
       feedEl.innerHTML = '';
     }
     const buildNode = m => {
@@ -351,7 +370,9 @@
       for (const m of messages) {
         if (!feedEl.querySelector('.msg[data-id="' + m.id + '"]')) frag.appendChild(buildNode(m));
       }
+      const oldHeight = feedEl.scrollHeight;
       feedEl.prepend(frag);
+      feedEl.scrollTop += feedEl.scrollHeight - oldHeight;
     } else {
       const atBottom = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 80;
       for (const m of messages) {
@@ -361,66 +382,84 @@
     }
   }
 
-  async function pollRemoteRoom() {
+  function remoteFailure(state, revoked = false) {
+    if (state !== activeRemote) return;
+    if (state.view.ready) window.roomNavigation.remember();
+    if (revoked) {
+      state.revoked = true;
+      state.view.controller.abort();
+      state.scope = {};
+      state.hasMore = false;
+      document.getElementById('feed').replaceChildren();
+      document.getElementById('ta').value = '';
+      clearInterval(remotePollTimer);
+    }
+    state.askAI = false;
+    const reason = revoked
+      ? tr('访问权限已变化，请重新验证设备。', 'Access changed. Verify this device again.')
+      : tr('暂时无法连接这台设备，可重试或返回本机。', 'Device unavailable. Retry or return to this computer.');
+    window.roomNavigation.block(state.view, reason);
+    syncRemoteComposerState();
+    renderRemoteBanner();
+  }
+
+  async function pollRemoteRoom(older = false) {
     const state = activeRemote;
-    if (!state) return;
-    const gen = state.gen;
-    const url = '/api/workspace/remote/' + encodeURIComponent(state.hostId)
-      + '/rooms/' + encodeURIComponent(state.roomId)
-      + '/messages?' + (state.cursor > 0 ? 'since=' + state.cursor + '&limit=50' : 'limit=50');
+    if (!state || state.reading || state.revoked || (older && (!state.hasMore || state.earliest === null))) return;
+    state.reading = true;
+    const params = new URLSearchParams({ limit: '50' });
+    if (older) params.set('before', state.earliest);
+    else if (state.initialized) params.set('since', state.cursor);
     try {
-      const resp = await fetch(url, { cache: 'no-store' });
+      const resp = await fetch(state.base + '/messages?' + params, {
+        cache: 'no-store', signal: window.roomNavigation.signal()
+      });
       const data = await resp.json().catch(() => ({}));
-      if (!activeRemote || activeRemote.gen !== gen) return;
-      if (!resp.ok) {
-        renderRemoteBanner(data.error || tr('远程主机不可用（HTTP ' + resp.status + '）', 'Remote host unavailable (HTTP ' + resp.status + ')'));
-        return;
+      if (activeRemote !== state || state.revoked) return;
+      if (!resp.ok) return remoteFailure(state, [401,403,404].includes(resp.status));
+      if (data.host_id !== state.hostId || data.account_scope !== state.accountScope ||
+          (data.room_id || data.room?.id) !== state.roomId || !Array.isArray(data.messages) ||
+          data.capabilities?.read === false) return remoteFailure(state, true);
+      state.scope = data.scope || {};
+      if (data.capabilities?.post === false || data.archived) state.scope.can_post = false;
+      if (!state.scope.allow_ai || data.capabilities?.ai === false || data.mode !== state.mode) state.askAI = false;
+      if (data.capabilities?.ai === false) state.scope.allow_ai = false;
+      state.mode = data.mode;
+      state.previewRev = data.preview_rev;
+      state.roomTitle = data.room?.title || data.title || state.roomTitle;
+      document.getElementById('title').textContent = state.roomTitle;
+      document.title = state.roomTitle + ' · ' + state.hostLabel + ' · AnY';
+      const msgs = data.messages.filter(m => Number.isSafeInteger(m.id) && m.id >= 0);
+      if (older || state.earliest === null) {
+        if (msgs.length) state.earliest = msgs[0].id;
+        state.hasMore = Boolean(data.has_more && state.earliest > 0);
       }
-      if (data.scope) state.scope = data.scope;
-      if (data.room?.title) {
-        state.roomTitle = data.room.title;
-        const titleEl = document.getElementById('title');
-        if (titleEl) titleEl.textContent = state.roomTitle;
+      renderRemoteMessageList(msgs, { prepend: older });
+      if (!older) {
+        // Older hosts return the total count even for a partial page.
+        state.cursor = msgs.length ? msgs[msgs.length - 1].id + 1 : Number(data.next ?? state.cursor);
+        state.initialized = true;
       }
-      const msgs = Array.isArray(data.messages) ? data.messages : [];
-      if (state.earliest === null && msgs.length) {
-        state.earliest = Number(msgs[0].id || 0);
-        state.hasMore = Boolean(data.has_more);
+      for (const id of data.recalled || []) {
+        if (Number.isSafeInteger(id)) document.querySelector('#feed .msg[data-id="' + id + '"]')?.remove();
       }
-      renderRemoteMessageList(msgs, { prepend: false });
-      if (typeof data.next === 'number' && data.next > state.cursor) state.cursor = data.next;
+      window.roomNavigation.finish(state.view);
       syncRemoteComposerState();
-      renderRemoteBanner('');
-    } catch (_) {
-      if (activeRemote && activeRemote.gen === gen) {
-        renderRemoteBanner(tr('远程主机连接中断，本机服务仍正常运行。', 'Connection to remote host interrupted. Local service is still running.'));
+      renderRemoteBanner();
+      if (!older && data.has_more && state.cursor > 0 && params.has('since') && msgs.length) {
+        setTimeout(() => { if (state === activeRemote) void pollRemoteRoom(); }, 0);
       }
+    } catch (_) {
+      if (!state.revoked) remoteFailure(state);
+    } finally {
+      state.reading = false;
     }
   }
 
-  async function loadOlderRemoteMessages() {
-    const state = activeRemote;
-    if (!state || !state.hasMore || state.earliest === null) return;
-    const gen = state.gen;
-    const url = '/api/workspace/remote/' + encodeURIComponent(state.hostId)
-      + '/rooms/' + encodeURIComponent(state.roomId)
-      + '/messages?before=' + state.earliest + '&limit=50';
-    try {
-      const resp = await fetch(url, { cache: 'no-store' });
-      const data = await resp.json().catch(() => ({}));
-      if (!activeRemote || activeRemote.gen !== gen || !resp.ok) return;
-      const msgs = Array.isArray(data.messages) ? data.messages : [];
-      if (msgs.length) {
-        state.earliest = Number(msgs[0].id || state.earliest);
-        renderRemoteMessageList(msgs, { prepend: true });
-      }
-      state.hasMore = Boolean(data.has_more);
-      renderRemoteBanner('');
-    } catch (_) {}
-  }
+  function loadOlderRemoteMessages() { return pollRemoteRoom(true); }
 
   const REMOTE_HIDDEN_IDS = [
-    'headerRosterPills', 'quick', 'replyTargets', 'modeTag',
+    'hostSwitcher', 'headerRosterPills', 'quick', 'replyTargets', 'modeTag',
     'sideToggleBtn', 'status', 'composerTargetHint',
     'clip', 'composerModeBtn', 'composerExtBtn', 'debateBtn', 'composerModelBtn',
   ];
@@ -456,110 +495,133 @@
     const sendBtn = document.getElementById('send');
     if (!activeRemote || !taEl) return;
     syncRemoteChrome(true);
-    const canPost = activeRemote.scope?.sharing_mode === 'view_post';
+    const canPost = activeRemote.view.ready && !activeRemote.revoked && activeRemote.scope?.sharing_mode === 'view_post' && activeRemote.scope?.can_post !== false;
     taEl.disabled = !canPost;
-    taEl.placeholder = canPost
+    taEl.placeholder = !activeRemote.view.ready ? tr('连接确认后可继续', 'Waiting for connection') : canPost
       ? tr('向 ' + activeRemote.hostLabel + ' 发言…', 'Post to ' + activeRemote.hostLabel + '…')
       : tr('当前仅查看，无法发言', 'View-only mode');
-    if (sendBtn) sendBtn.disabled = !canPost;
+    if (sendBtn) sendBtn.disabled = !canPost || activeRemote.sending;
   }
 
-  function openRemoteRoom(hostId, roomId) {
-    const host = (directoryData?.hosts || []).find(h => h.host_id === hostId);
-    const room = (host?.rooms || []).find(r => r.id === roomId);
-    if (typeof window.saveDraft === 'function' && !activeRemote) window.saveDraft();
-    clearInterval(remotePollTimer);
-    activeRemote = {
-      hostId,
-      hostLabel: host?.label || hostId,
-      roomId,
-      roomTitle: room?.title || roomId,
-      scope: host?.scope || { sharing_mode: host?.sharing_mode || 'view_only', allow_ai: Boolean(host?.allow_ai) },
-      accountScope: directoryData?.account_scope || 'local',
-      cursor: 0,
-      earliest: null,
-      hasMore: false,
-      gen: ++remoteGen,
-      pendingRequestId: '',
-      pendingText: '',
+  function openRemoteRoom(hostId, roomId, replace = false) {
+    restoreRequest = null;
+    const host = directoryData?.hosts?.find(h => h.host_id === hostId && !h.is_local);
+    const room = host?.rooms?.find(r => r.id === roomId);
+    if (!directoryData?.signed_in || !host || !room || room.archived) return false;
+    if (!activeRemote) lastLocalRoom = window.RID || lastLocalRoom;
+    leaveRemoteRoom();
+    const state = activeRemote = {
+      hostId, hostLabel: host.label || tr('其他设备', 'Other device'),
+      roomId, roomTitle: room.title || tr('会话', 'Session'), scope: {},
+      accountScope: directoryData.account_scope, cursor: 0, earliest: null,
+      hasMore: false, sending: false, askAI: false,
+      base: '/api/workspace/remote/' + encodeURIComponent(hostId) + '/rooms/' + encodeURIComponent(roomId),
     };
-    const titleEl = document.getElementById('title');
-    if (titleEl) titleEl.textContent = activeRemote.roomTitle;
+    state.view = window.roomNavigation.start(roomId, {
+      host: hostId, scope: state.accountScope, title: state.roomTitle,
+      retry: () => openRemoteRoom(hostId, roomId, true)
+    });
+    const params = new URLSearchParams(location.search);
+    params.delete('r');
+    history[replace ? 'replaceState' : 'pushState']({
+      remote: { hostId, roomId, accountScope: state.accountScope, lastLocalRoom }
+    }, '', location.pathname + (params.size ? '?' + params : ''));
     const ctxEl = document.getElementById('roomContext');
-    if (ctxEl) { ctxEl.hidden = false; ctxEl.textContent = activeRemote.hostLabel + tr(' · 跨设备会话', ' · Remote Session'); }
-    const taEl = document.getElementById('ta');
-    if (taEl) taEl.value = loadRemoteDraft(activeRemote);
+    ctxEl.hidden = false;
+    ctxEl.textContent = state.hostLabel + tr(' · 跨设备会话', ' · Remote Session');
+    document.getElementById('ta').value = loadRemoteDraft(state);
+    window.resizeComposer?.();
     syncRemoteComposerState();
-    renderRemoteBanner('');
+    renderRemoteBanner();
     renderDirectory();
     void pollRemoteRoom();
     remotePollTimer = setInterval(() => {
-      if (!document.hidden && activeRemote) void pollRemoteRoom();
+      if (!document.hidden && activeRemote === state) void pollRemoteRoom();
     }, 2200);
+    return true;
+  }
+
+  async function restoreRemoteRoom(target) {
+    if (!target) return;
+    const request = restoreRequest = {};
+    const directory = await fetchDirectory();
+    if (restoreRequest !== request) return;
+    restoreRequest = null;
+    lastLocalRoom = target.lastLocalRoom;
+    if (!directory || target.accountScope !== directory.account_scope || !openRemoteRoom(target.hostId, target.roomId, true)) {
+      closeRemoteRoom();
+    }
+  }
+
+  function leaveRemoteRoom() {
+    restoreRequest = null;
+    if (!activeRemote) return;
+    clearInterval(remotePollTimer);
+    activeRemote = null;
+    const taEl = document.getElementById('ta');
+    taEl.placeholder = tr('输入消息…（@ 成员，/ 命令）', 'Message… (@ mention, / commands)');
+    syncRemoteChrome(false);
+    renderRemoteBanner();
+    renderDirectory();
   }
 
   function closeRemoteRoom() {
-    if (!activeRemote) return;
-    const taEl = document.getElementById('ta');
-    if (taEl) saveRemoteDraft(activeRemote, taEl.value);
-    clearInterval(remotePollTimer);
-    remotePollTimer = 0;
-    activeRemote = null;
-    remoteGen++;
-    if (taEl) {
-      taEl.disabled = false;
-      taEl.placeholder = tr('有什么新想法？@ 指定成员，/ 命令与技能…', 'Type a message… @ to mention, / for commands & skills');
-    }
-    const sendBtn = document.getElementById('send');
-    if (sendBtn) sendBtn.disabled = false;
-    syncRemoteChrome(false);
-    renderRemoteBanner('');
-    renderDirectory();
-    if (typeof window.switchRoom === 'function' && window.RID) {
-      window.switchRoom(window.RID, true);
-    } else if (typeof window.restoreDraft === 'function') {
-      window.restoreDraft();
-    }
+    leaveRemoteRoom();
+    if (lastLocalRoom) return window.switchRoom(lastLocalRoom, true);
+    window.roomNavigation.clear();
+    history.replaceState({}, '', location.pathname + location.search);
+    window.resetRoomView();
+    window.drawState();
+    return window.pickRoom();
   }
 
   async function sendRemoteMessage() {
     const state = activeRemote;
     const taEl = document.getElementById('ta');
-    if (!state || !taEl) return;
-    const text = taEl.value.trim();
+    if (!state || state.revoked || !state.view.ready || state.sending || taEl.disabled || state.scope.can_post === false ||
+        state.scope.sharing_mode !== 'view_post') return;
+    const original = taEl.value;
+    const text = original.trim();
     if (!text) return;
-    if (state.scope?.sharing_mode !== 'view_post') {
-      renderRemoteBanner(tr('此远程主机当前为「仅查看」模式，无法发言。', 'This remote host is in view-only mode; posting is disabled.'));
-      return;
+    const payload = { text, trigger_ai: Boolean(state.askAI && state.scope.allow_ai),
+      account_scope: state.accountScope, expected_mode: state.mode, preview_rev: state.previewRev };
+    const key = draftStorageKey(state.accountScope, state.hostId, state.roomId) + '.attempt';
+    let attempt = state.attempt;
+    try { attempt ||= JSON.parse(sessionStorage.getItem(key)); } catch {}
+    if (attempt?.payload !== JSON.stringify(payload)) {
+      attempt = { payload: JSON.stringify(payload), id: 'wsmsg_' + (crypto.randomUUID?.() || crypto.getRandomValues(new Uint32Array(4)).join('-')) };
     }
-    const reqId = (state.pendingRequestId && state.pendingText === text)
-      ? state.pendingRequestId
-      : ('wsmsg_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10));
-    state.pendingRequestId = reqId;
-    state.pendingText = text;
-    const sendBtn = document.getElementById('send');
-    if (sendBtn) sendBtn.disabled = true;
+    state.attempt = attempt;
+    try { sessionStorage.setItem(key, JSON.stringify(attempt)); } catch {}
+    state.sending = true;
+    syncRemoteComposerState();
     try {
-      const [ok, res] = await window.post(
-        '/api/workspace/remote/' + encodeURIComponent(state.hostId) + '/rooms/' + encodeURIComponent(state.roomId) + '/send',
-        { text, request_id: reqId }
-      );
-      if (!activeRemote || activeRemote.gen !== state.gen) return;
-      if (!ok) {
-        renderRemoteBanner(res?.error || tr('发送结果未确认，保留草稿以便安全重试。', 'Delivery unconfirmed; draft kept so you can safely retry.'));
+      const [ok, res] = await window.post(state.base + '/send', { ...payload, request_id: attempt.id });
+      if (state !== activeRemote || state.revoked) return;
+      if (!ok || res?.host_id !== state.hostId || res?.room_id !== state.roomId || res?.request_id !== attempt.id) {
+        if (['ACCOUNT_SIGNED_OUT','ROOM_FORBIDDEN','ACCESS_REVOKED','SHARING_DISABLED'].includes(res?.error_code)) return remoteFailure(state, true);
+        if (res?.error_code === 'ROOM_CHANGED') {
+          state.attempt = null;
+          try { sessionStorage.removeItem(key); } catch {}
+          await pollRemoteRoom();
+          if (activeRemote === state) renderRemoteBanner(tr('会话模式或成员已变化，请确认后再发。', 'Mode or members changed. Confirm before sending.'));
+          return;
+        }
+        renderRemoteBanner(tr('发送结果未确认，草稿已保留，请核对记录后再试。', 'Delivery unconfirmed. Check the history before retrying.'));
         return;
       }
-      state.pendingRequestId = '';
-      state.pendingText = '';
-      taEl.value = '';
-      saveRemoteDraft(state, '');
-      if (res?.message) {
-        renderRemoteMessageList([res.message], { prepend: false });
-        if (typeof res.message.id === 'number') state.cursor = Math.max(state.cursor, res.message.id + 1);
+      state.attempt = null;
+      try { sessionStorage.removeItem(key); } catch {}
+      if (taEl.value === original) {
+        taEl.value = '';
+        saveRemoteDraft(state, '');
+        window.resizeComposer?.();
       }
-      renderRemoteBanner('');
+      // Catch up from the previous cursor, including other replies that raced our send.
+      await pollRemoteRoom();
     } finally {
-      if (sendBtn && activeRemote === state) syncRemoteComposerState();
+      state.sending = false;
+      if (activeRemote === state) syncRemoteComposerState();
     }
   }
 
@@ -587,17 +649,23 @@
       }
     }, true);
   }
-  const localRoomList = document.getElementById('roomList');
-  if (localRoomList) {
-    localRoomList.addEventListener('click', event => {
-      if (activeRemote && event.target.closest('a[data-id]')) {
-        closeRemoteRoom();
-      }
-    }, true);
-  }
   const navSearch = document.getElementById('navSearch');
   if (navSearch) navSearch.addEventListener('input', () => renderDirectory());
-  window.addEventListener('any:cloud-account-changed', () => { void fetchDirectory(true); });
+  let signedIn = null;
+  window.addEventListener('any:cloud-account-changed', event => {
+    const next = Boolean(event.detail?.signed_in);
+    if (next === signedIn) return;
+    signedIn = next;
+    accountRevision++;
+    if (!next && directoryData?.signed_in) {
+      directoryData = null;
+      if (activeRemote) closeRemoteRoom();
+      renderDirectory();
+    }
+    if (loadingDir) directoryRequest.finally(() => fetchDirectory(true));
+    else void fetchDirectory(true);
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && activeRemote) void pollRemoteRoom(); });
   window.addEventListener('any:lang-changed', () => {
     renderDirectory();
     if (activeRemote) {
@@ -611,7 +679,7 @@
   window.anyWorkspaceDir = {
     refresh: (force = true) => fetchDirectory(force),
     openRemoteRoom,
-    closeRemoteRoom,
+    closeRemoteRoom, leaveRemoteRoom, restoreRemoteRoom,
     isRemoteActive: () => Boolean(activeRemote),
     getDirectory: () => directoryData,
   };

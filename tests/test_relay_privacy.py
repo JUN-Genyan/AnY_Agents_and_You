@@ -113,6 +113,10 @@ class ManagedPrivacy(unittest.TestCase):
             self.assertEqual(before, (len(invites.listing()), len(devices._codes())))
             private = self.http("/api/devices/code", {"base": "https://my-own.example:9443"})
             self.assertTrue(private["url"].startswith("https://my-own.example:9443/enroll#code="))
+            manual = self.http("/api/invites", {**payload, "base": "http://192.168.1.9:8766/"})
+            manual_token = parse_qs(urlsplit(manual["url"]).fragment)["invite"][0]
+            self.assertEqual(manual["url"], "http://192.168.1.9:8766/join#invite=" + manual_token)
+            self.assertEqual(invites.find(manual_token)["room"], room)
         result = self.http("/api/invites", payload)
         self.assertTrue(result["url"].startswith(GATEWAY + "/join#invite="))
         self.assertNotIn("token", result)

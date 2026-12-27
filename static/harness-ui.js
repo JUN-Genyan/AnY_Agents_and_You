@@ -330,7 +330,7 @@ if (typeof document !== 'undefined') {
       const empty=feedEl&&!feedEl.querySelector('.msg,.agent-progress');
       document.body.classList.toggle('chat-empty',!!empty);
       let noRoom=true;
-      try{noRoom=(typeof RID==='undefined')||!RID}catch(e){}
+      try{noRoom=((typeof RID==='undefined')||!RID)&&!globalThis.anyWorkspaceDir?.isRemoteActive()}catch(e){}
       document.body.classList.toggle('no-room',noRoom);
     };
     if(feedEl&&typeof MutationObserver==='function')new MutationObserver(syncEmpty).observe(feedEl,{childList:true,subtree:true});

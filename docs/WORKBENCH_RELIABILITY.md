@@ -15,10 +15,10 @@
 | 2.4 | 检查数据接口 | 尚未解决 | R1 状态和发现只给展示字段，连接时按当前账号解析，真实双核心目录回归通过 |
 | 2.5 | 检查邀请链接和二维码 | 已部分解决 | R1 托管链接使用独立网关，未配置返回 R402。一次性兑换、明确时效、撤销和旧链接转发通过。公网网关须另部署，成员配置继续在 8 和 18 验收 |
 | 2.6 | 诊断与日志脱敏 | 已部分解决 | R1 核心日志、诊断复制、CLI、远程请求收窄。日志用例通过，桌面壳实机待测 |
-| 3.1 | 排查会话切换状态竞争 | 已部分解决 | B1 本机有 generation，远端另起状态，实测同 ID 草稿和返回正文串用 |
-| 3.2 | 建立统一的会话切换事务 | 已部分解决 | B1 本机有 generation，远端另起状态，实测同 ID 草稿和返回正文串用 |
-| 3.3 | 输入框安全处理 | 已部分解决 | B1 本机有 generation，远端另起状态，实测同 ID 草稿和返回正文串用 |
-| 3.4 | 验收 | 已部分解决 | B1 本机有 generation，远端另起状态，实测同 ID 草稿和返回正文串用 |
+| 3.1 | 排查会话切换状态竞争 | 已部分解决 | S1 切换用主机、账号范围、房间和导航序号，终止旧读取和 SSE，恢复独立草稿与阅读位置。实测同编号不串台 |
+| 3.2 | 建立统一的会话切换事务 | 已部分解决 | S1 切换用主机、账号范围、房间和导航序号，终止旧读取和 SSE，恢复独立草稿与阅读位置。实测同编号不串台 |
+| 3.3 | 输入框安全处理 | 已部分解决 | S1 等状态和消息均确认后才启用，上传、快捷键、发言预览和模式更新按当前目标复核。服务端核对房间、模式、调度权和成员 |
+| 3.4 | 验收 | 已部分解决 | S1 真实 Chromium 操作与核心，受控同号远端。42 次快速切换、旧 JSON 延迟、切换中输入与拖放、其他会话新消息、离线、重试、撤权、刷新和恢复通过。真实双核心的远程 UI 与 AI 在第 13 项续验 |
 | 4.1 | 排查创建流程 | 已部分解决 | B1 基础创建成功，默认模式来自全局设置，项目目录会在创建时再查 |
 | 4.2 | 创建进度反馈 | 已部分解决 | B1 禁用按钮但无超时处理 |
 | 4.3 | 幂等与恢复 | 尚未解决 | B1 同一请求 ID 重投会生成两个房间 |
@@ -88,3 +88,4 @@
 - R1 · 浏览器证据 P0-relay.png 和 relay-ui.txt。真实 HTTP 内核和受控租约，非生产 TLS。使用独立通配产品域名、证书、反向代理和节点端同名 ANY_RELAY_GATEWAY_DOMAIN，部署 Edge Function 后才能发托管分享。旧书签和直连客户端仍能在网络层看到旧端点。普通数据导出包含用户主动保存的消息与文件，需继续按私密资料保管。
 - R2 · 2026-12-27 21:55 UTC 额度恢复，原工作区与日志完整，重新 fetch 确认 main 仍为 d8d375e。cloud-e2e.txt 已通过账号、配对、OAuth、主机恢复，CLI 授权网页确认按钮不可见。下一步修复该链路，再进入 3 至 6。
 - R3 · 1f3c414 已保存中继整改。修正 tests/cloud_account_integration.mjs 的本地 Edge 测试页 CSP、语言脚本和通过真实同步选定的界面语言。cloud-e2e3.txt 已跑完隔离 PostgreSQL、Deno、两台核心、Chromium 和无桌面 CLI，包含授权、配对、邮箱、设备下线、历史访问与访客隔离。未访问生产账号。下一步处理 3.1 至 3.4。
+- S1 · 上一断点 ddbe432。修改 static/app-runtime、app-chat、app-meeting、app/workspace-directory、workspace、harness-ui、布局，index.html、website/pair-device、bridge 的 room_runner、routes 和 workspace_*。tests/workbench_browser.py 执行 Workbench.test_navigation 通过，证据 ui-nav-4.txt、switch-pending.png。修复单页断线补偿、读取游标、远端 409 错误误判和账号作用域。测试 test_workspace_directory 2、test_workspace_access 4、test_devices 46、test_frontend_runtime 46、test_group_dispatch 28、test_relay_privacy 5、test_meeting_navigation 10、test_harness_ui 11、test_ui_ux_batch1 13、test_ui_ux_batch2 9、test_simplified_frontend 3、test_connections 16 分文件通过。cloud-e2e4.txt 再次通过。访客链接由后端生成，前端验证成品，原本机链接断言补入服务端实测。下一步为 4.1 至 4.4。

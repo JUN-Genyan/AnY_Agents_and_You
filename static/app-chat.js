@@ -426,7 +426,7 @@ function persistDraft(rid,draft){
   }catch(e){try{sessionStorage.setItem(draftKey(rid),JSON.stringify(draft))}catch(e){}}
 }
 function saveDraft(){
-  if(!RID)return;
+  if(!RID||globalThis.roomNavigation?.localReady(RID)===false)return;
   const draft=getDraft(RID);
   Object.assign(draft,{text:ta.value,attachments:pend,quote});persistDraft(RID,draft);
 }
@@ -453,7 +453,7 @@ function drawPend(){
   if(uploading){const c=document.createElement('div');c.className='chip';c.textContent=tr('上传中 ','Uploading ')+uploading+tr(' 个…','…');pendEl.appendChild(c)}
 }
 async function upload(f,rid=RID,replace=null,edit=null,saved=null){
-  if(!rid||!f)return false;
+  if(!rid||!f||globalThis.roomNavigation?.localReady(rid)===false)return false;
   uploads.set(rid,(uploads.get(rid)||0)+1);
   try{
     if(rid===RID)drawPend();
@@ -464,7 +464,7 @@ async function upload(f,rid=RID,replace=null,edit=null,saved=null){
   }
 }
 async function uploadFiles(files,rid){
-  if(!rid)return files.map(()=>false);
+  if(!rid||globalThis.roomNavigation?.localReady(rid)===false)return files.map(()=>false);
   const count=getDraft(rid).attachments.length+(uploads.get(rid)||0);
   if(count+files.length>10){
     const message=tr('每条消息最多 10 个附件。已有 '+count+' 个，本次选择的 '+files.length+' 个未添加。草稿已保留，请分批发送。',
@@ -535,6 +535,7 @@ async function transferUpload(f,rid,replace,edit,saved){
     const at=attachments.indexOf(replace);
     if(edit)j.edit=edit;
     j.uploadId=record.id;
+    if(globalThis.roomNavigation)j.roomId=rid;
     if(!replace)attachments.push(j);else if(at>=0)attachments.splice(at,1,j);
     persistDraft(rid,draft);
     await safeUploadStoreOp('readwrite',s=>s.delete(record.id));
@@ -545,7 +546,10 @@ async function transferUpload(f,rid,replace,edit,saved){
     activeUploads.delete(record.id);
   }
 }
-document.getElementById('clip').onclick=()=>{filePickerRoom=RID;fileEl.click()};
+document.getElementById('clip').onclick=()=>{
+  if(!RID||globalThis.roomNavigation?.localReady(RID)===false)return;
+  filePickerRoom={id:RID,view:globalThis.roomNavigation?.current};fileEl.click();
+};
 // 粘贴：剪贴板里有图片 / 文件就当附件传；同时有文字时文字照常粘
 ta.addEventListener('paste',e=>{
   const cd=e.clipboardData;if(!cd)return;
@@ -692,7 +696,7 @@ document.addEventListener('keydown',e=>{
 });
 feed.addEventListener('scroll',()=>{hideMenu();updateSelectionTools()});
 addEventListener('resize',()=>{hideMenu();updateSelectionTools()});
-fileEl.onchange=()=>{const fs=[...fileEl.files],rid=filePickerRoom||RID;filePickerRoom=null;fileEl.value='';uploadFiles(fs,rid)};
+fileEl.onchange=()=>{const fs=[...fileEl.files],picker=filePickerRoom;filePickerRoom=null;fileEl.value='';if(!picker||picker.view===globalThis.roomNavigation?.current)uploadFiles(fs,picker?.id||RID)};
 let routeTimer,routeKey='',routePlan=null;
 function routingApprovals(){
   return Object.values(S.ais||{}).map(a=>a.approval?.id).filter(Boolean);
@@ -712,9 +716,10 @@ function previewMentions(){
   return mentions;
 }
 async function getPlan(key){
+  const view=globalThis.roomNavigation?.current;
   if(!key||key!==routingKey())return null;
   const [ok,p]=await post(api('dispatch/preview'),{text:previewMentions(),reply_to:quote?.id,targets:getDraft(RID).targets});
-  if(!RID||key!==routingKey())return null;
+  if(!RID||key!==routingKey()||view!==globalThis.roomNavigation?.current)return null;
   if(!ok)throw new Error(p.error||tr('暂时无法预览','Preview unavailable'));
   routeKey=key;routePlan=p;
   if(p.refresh_after_ms)setTimeout(()=>{
@@ -922,7 +927,12 @@ function editTasks(rid){
 }
 ta.addEventListener('input',refreshRouting);
 async function send(){
-  const rid=RID,original=ta.value;
+  const rid=RID,original=ta.value,view=globalThis.roomNavigation?.current;
+  const current=()=>rid===RID&&view===globalThis.roomNavigation?.current&&globalThis.roomNavigation?.localReady(rid)!==false;
+  if(!current()||globalThis.modeSwitching)return;
+  const mode=typeof S!=='undefined'?S?.mode:null;
+  const dispatch=typeof S!=='undefined'?S?.can_dispatch:null;
+  const revisionAtStart=typeof S!=='undefined'?S?.preview_rev:null;
   let unconfirmed=false;
   const harness=typeof window!=='undefined'&&(window.AnYHarness||window.CojamHarness);
   let text=original.trim();
@@ -935,6 +945,7 @@ async function send(){
     text=text.slice(1);
   }else if(!atts.length&&typeof harness?.handleComposerSlashCommand==='function'){
     const slashResult=await harness.handleComposerSlashCommand(text);
+    if(!current())return;
     if(slashResult&&slashResult.handled){
       if(slashResult.clear){
         const draft=getDraft(rid);
@@ -946,10 +957,12 @@ async function send(){
       return;
     }
   }
-  if(rid!==RID||sendingRooms.has(rid))return;
+  if(!current()||sendingRooms.has(rid)||original!==ta.value)return;
   saveDraft();sendingRooms.add(rid);
   try{
+    if(atts.some(a=>a.roomId&&a.roomId!==rid))throw Error(tr('附件属于其他会话，请重新添加。','Attachment belongs to a different session. Attach it again.'));
     const body={text,attachments:atts.map(a=>({path:a.path,kind:a.kind}))};
+    if(view)Object.assign(body,{expected_room:rid,expected_mode:mode,expected_dispatch:dispatch,preview_rev:revisionAtStart});
     if(typeof S!=='undefined'&&S?.task_branches?.revision){
       body.branch_id=S.task_branches.active;body.branch_rev=S.task_branches.revision;
     }
@@ -966,12 +979,17 @@ async function send(){
     }else if(typeof S!=='undefined'&&S?.reply_policy&&(!/^\/compact(?:\s|$)/i.test(text)||pending.targets!==undefined)){
       const key=routingKey();
       const plan=key===routeKey?routePlan:await getPlan(key);
-      if(!plan||rid!==RID||original!==ta.value)return;
+      if(!plan||!current()||original!==ta.value)return;
       if((plan.branch_id||'')!==(body.branch_id||'')||(plan.branch_rev||0)!==(body.branch_rev||0))throw new Error(tr('当前任务已变化，请刷新后确认再发送','Current task branch changed — refresh and confirm before sending'));
       if(plan.wait_hint)throw new Error(plan.wait_hint);
       body.targets=plan.targets;body.relay_targets=plan.relay;revision=plan.preview_rev;
       if(plan.wait_message_id!==undefined)body.wait_message_id=plan.wait_message_id;
       body.auto_preview=pending.targets===undefined;
+    }
+    if(!current()||ta.value!==original||quote!==qm||pend.length!==atts.length||pend.some((a,i)=>a!==atts[i]))return;
+    if(view&&(globalThis.modeSwitching||S.mode!==mode||S.can_dispatch!==dispatch||S.preview_rev!==revisionAtStart||
+        (body.targets||[]).some(id=>!S.participants.includes(id)))){
+      throw Error(tr('会话模式、成员或权限已变化，请重新确认。','Mode, members or permissions changed. Check before sending.'));
     }
     const payload=JSON.stringify(body);
     if(pending.sendAttempt?.payload!==payload){
@@ -990,7 +1008,7 @@ async function send(){
     if(!r.ok){
       if(r.status===409){
         delete pending.sendAttempt;persistDraft(rid,pending);
-        routeKey='';routePlan=null;refreshRouting();
+        if(current()){routeKey='';routePlan=null;refreshRouting();globalThis.loadState?.()}
       }
       const failure=await r.json();
       if(failure.code==='too_many_attachments')throw new Error(tr('每条消息最多 10 个附件，请分批发送。','Send up to 10 attachments per message.'));
@@ -999,15 +1017,15 @@ async function send(){
     }
     delete pending.sendAttempt;
     delete pending.targets;
-    if(rid===RID)saveDraft();
+    if(current())saveDraft();
     const draft=getDraft(rid);
     if(draft.text===original)draft.text='';
     draft.attachments=draft.attachments.filter(a=>!atts.includes(a));
     if(draft.quote===qm)draft.quote=null;
     persistDraft(rid,draft);
-    if(rid===RID){restoreDraft();poll();setTimeout(()=>{if(rid===RID)feed.scrollTop=feed.scrollHeight},100)}
+    if(current()){restoreDraft();poll();setTimeout(()=>{if(current())feed.scrollTop=feed.scrollHeight},100)}
   }catch(e){
-    if(rid===RID){
+    if(current()){
       const title=unconfirmed?tr('发送结果未确认','Delivery Unconfirmed'):tr('发送失败','Send Failed');
       const message=unconfirmed?tr('未收到服务器确认。草稿已保留，请先核对聊天记录，若未送达可原样重试。','No confirmation was received. Your draft was kept. Check the chat, then retry unchanged if the message is missing.'):e.message||tr('草稿已保留','Your draft was kept.');
       if(typeof uiAlert==='function')await uiAlert(message,{title});else alert(message);
@@ -1196,6 +1214,6 @@ feed?.addEventListener?.('scroll',()=>syncScrollBottomPill(0));
 // Compatibility for workspace actions and shared state used by the other modules.
 if (typeof window !== 'undefined' && globalThis === window) {
   Object.assign(window, {
-    refreshRouting, render, add, applyMessageRecalls, stopAttachmentPreview, resumeDraftUploads, saveDraft, restoreDraft, upload, selectionTools, placeMessageTools, hideMenu, send, queueJump, openToc, closeToc, openRoomSearch, syncScrollBottomPill
+    refreshRouting, resizeComposer, render, add, applyMessageRecalls, stopAttachmentPreview, resumeDraftUploads, saveDraft, restoreDraft, upload, selectionTools, placeMessageTools, hideMenu, send, queueJump, openToc, closeToc, openRoomSearch, syncScrollBottomPill
   });
 }
