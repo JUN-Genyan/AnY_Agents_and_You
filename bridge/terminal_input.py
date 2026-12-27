@@ -72,7 +72,7 @@ COMMANDS = {
     "resume": Command("搜索并切换会话", "Search and switch session"),
     "model": Command("选择成员的模型和思考强度", "Choose member model and reasoning effort", "[成员 [模型 [强度]]]", "[member [model [effort]]]", optional=True),
     "debate": Command("开启论道，设置议题和参辩成员", "Start debate with topic and participants", "[议题]", "[topic]", optional=True),
-    "to": Command("只叫选定成员（无参弹窗选择）", "Address selected members only (opens picker if omitted)", "[成员1,成员2 消息]", "[member1,member2 message]", optional=True),
+    "to": Command("只叫选定成员", "Address selected members", "[成员1,成员2 消息]", "[member1,member2 message]", optional=True),
     "silent": Command("仅记录，不唤醒", "Record note without waking AI", "消息", "message"),
     "preview": Command("预览接收者，不发送", "Preview recipients without sending", "消息", "message"),
     "semantic": Command("本地话题选人建议与对比", "Local topic routing suggestions and comparison", "[status|off|shadow|suggest]", "[status|off|shadow|suggest]", optional=True),
@@ -85,7 +85,7 @@ COMMANDS = {
     "debate-resume": Command("从断点恢复未完成的论道", "Resume an interrupted debate from checkpoint"),
     "debate-continue": Command("补充意见，继续上一场论道", "Add feedback and continue the last debate", "[补充意见]", "[feedback]", optional=True),
     "debate-finish": Command("结束轮流发言并请主持人总结", "Finish turns and ask moderator to summarize"),
-    "mode": Command("切换讨论或干活模式（省略参数则切换）", "Switch discuss or work mode (toggles if omitted)", "[discuss|work]", "[discuss|work]", optional=True),
+    "mode": Command("切换讨论/干活模式", "Switch discuss/work mode", "[discuss|work]", "[discuss|work]", optional=True),
     "board": Command("开关会话看板", "Toggle session board", "[settings]", "[settings]", optional=True),
     "status": Command("查看目录、成员和执行状态", "View workspace, members, and execution status"),
     "stop": Command("停止当前回复", "Stop current reply", "[成员]", "[member]", optional=True),
@@ -104,7 +104,7 @@ COMMANDS = {
     "compact": Command("压缩成员上下文", "Compact member context", "[成员]", "[member]", optional=True),
     "agents": Command("查看已配置的联系人", "View configured contacts and agents"),
     "contact-add": Command("添加其他设备上的 Agent 或其他用户", "Add an Agent on another device or another user", "[agent|user 名称]", "[agent|user name]", optional=True),
-    "contacts": Command("打开外部 Agent 分阶段接入向导与联系人状态（区分账号联系人/访客）", "Open external Agent onboarding wizard and contact status"),
+    "contacts": Command("外部 Agent 接入向导与状态", "External Agent wizard & status"),
     "friends": Command("查看或管理云账号好友、好友申请与定向房间邀请", "View or manage cloud friends, requests, and room invites", "[list|request|accept|reject|invite]", "[list|request|accept|reject|invite]", optional=True),
     "scan": Command("查找本机 CLI / ACP Harness", "Scan local CLI / ACP harnesses"),
     "connect": Command("接入并检查本机 Harness", "Connect and verify a local harness", "[成员 cli|acp]", "[member cli|acp]", optional=True),
@@ -114,7 +114,7 @@ COMMANDS = {
     "approvals": Command("查看并审批跨账号资料申请、补丁外发与共享授权", "Review cross-account requests, patches, and share grants"),
     "kick": Command("将成员移出当前会话", "Remove a member from current session", "[成员]", "[member]", optional=True),
     "perm": Command("查看或修改成员权限与预设", "View or update member permissions and presets", "[成员 权限|preset 值]", "[member perm|preset value]", optional=True),
-    "claim": Command("占锁文件（防 AI 并发改写）", "Lock a file against concurrent AI edits", "路径 [原因]", "path [reason]"),
+    "claim": Command("占锁文件", "Lock file", "路径 [原因]", "path [reason]"),
     "unclaim": Command("放开文件锁", "Release a file lock", "[路径关键词或编号]", "[path-keyword or index]", optional=True),
     "handoff": Command("交给 Harness 的原生终端", "Hand off session to native harness terminal", "[成员]", "[member]", optional=True),
     "return": Command("从原生终端收回会话", "Return session from native terminal", "[成员]", "[member]", optional=True),
@@ -132,17 +132,17 @@ COMMANDS = {
     "session-reset": Command("重置成员底层上下文会话", "Reset member underlying context session", "[成员]", "[member]", optional=True),
     "endpoint": Command("切换成员执行端（cli / desktop）", "Switch member execution endpoint (cli / desktop)", "[成员 cli|desktop]", "[member cli|desktop]", optional=True),
     "theme": Command("配置外观与主题预设", "Configure appearance and theme presets", "[cozy|light|sky|clay|midnight|ansi]", "[cozy|light|sky|clay|midnight|ansi]", optional=True),
-    "appearance": Command("打开详细外观配置（圆角/透明底/配色/图标/密度）", "Open detailed appearance settings (border/bg/accent/icons/density)", "[reset|border|transparent|accent]", "[reset|border|transparent|accent]", optional=True),
+    "appearance": Command("外观详细配置", "Appearance settings", "[reset|border|transparent|accent]", "[reset|border|transparent|accent]", optional=True),
     "account": Command("账号、主机授权与云登录设备", "Account, host authorization, and cloud devices"),
     "settings": Command("查看或修改本机应用设置", "View or edit local app settings", "[list|get 字段|set 字段 值]", "[list|get key|set key value]", optional=True),
-    "hosts": Command("选择并切换主机，成功后设为默认（F6）", "Select and switch host, saving default on success (F6)", "[别名|local]", "[alias|local]", optional=True),
-    "rooms": Command("刷新并返回跨设备项目与会话目录", "Refresh and return to cross-device rooms directory"),
-    "refresh": Command("强制刷新同账号跨设备主机在线状态与会话列表（首页 F5）", "Force refresh cross-device host status and rooms (Home F5)"),
+    "hosts": Command("切换主机 (F6)", "Switch host (F6)", "[别名|local]", "[alias|local]", optional=True),
+    "rooms": Command("返回跨设备会话目录", "Return to rooms directory"),
+    "refresh": Command("刷新跨设备主机与会话 (F5)", "Refresh hosts & rooms (F5)"),
     "workspace": Command("查看或设置本机跨设备共享策略", "View or set local cross-device sharing policy", "[local_only|view_only|view_post|allow-ai|revoke]", "[local_only|view_only|view_post|allow-ai|revoke]", optional=True),
     "more": Command("加载当前远程会话的更早历史消息", "Load older history for current remote session"),
     "device": Command("查看或审批设备用户登录请求", "View or approve device sign-in requests", "[pending|approve [ID] 6位码|reject ID]", "[pending|approve [ID] 6-digit-code|reject ID]", optional=True),
     "network": Command("查看或切换网络接入模式", "View or switch network access mode", "[local_only|direct|cloud_relay]", "[local_only|direct|cloud_relay]", optional=True),
-    "join": Command("连接主机或加入受邀会议（F6）", "Connect to a host or join an invited session (F6)", "[主机地址或邀请链接]", "[host-url or invite-link]", optional=True),
+    "join": Command("连接主机或加入会话 (F6)", "Connect host or join room (F6)", "[主机地址或邀请链接]", "[host-url or invite-link]", optional=True),
     "login": Command("登录 AnY 账号", "Sign in to AnY account"),
     "logout": Command("退出 AnY 账号", "Sign out of AnY account"),
     "update": Command("检查或更新 AnY CLI 终端版", "Check or update AnY CLI", "[check|install]", "[check|install]", optional=True),
@@ -358,11 +358,11 @@ class Composer(Vertical):
 
     def compose(self):
         yield OptionList(id="completion", compact=True)
-        yield Prompt(id="message", placeholder=tr("输入消息，或用 @ 指定成员", "Type a message, or @ to mention a member"), highlight_cursor_line=False)
-        yield Static(tr("/ 命令    @ 成员    Tab 看板    Shift+Enter 换行    F1 帮助", "/ Commands    @ Mention    Tab Board    Shift+Enter Newline    F1 Help"), id="prompt-hint", markup=False)
+        yield Prompt(id="message", placeholder=tr("输入消息…", "Message…"), highlight_cursor_line=False)
+        yield Static(tr("/ 命令 · @ 成员 · F1 帮助", "/ Commands · @ Mention · F1 Help"), id="prompt-hint", markup=False)
 
     def refresh_locale(self):
-        self.prompt.placeholder = tr("输入消息，或用 @ 指定成员", "Type a message, or @ to mention a member")
+        self.prompt.placeholder = tr("输入消息…", "Message…")
         self.menu_state = None
         self.refresh_completion()
 
@@ -433,8 +433,8 @@ class Composer(Vertical):
         self.size_completion_menu()
         self.menu.display = bool(suggestions)
         self.query_one("#prompt-hint", Static).update(
-            tr("↑↓ 选择  ·  Tab 补全  ·  Enter 确认  ·  Esc 收起", "↑↓ Select  ·  Tab Complete  ·  Enter Confirm  ·  Esc Dismiss") if suggestions
-            else tr("/ 命令    @ 成员    Tab 看板    Shift+Enter 换行    F1 帮助", "/ Commands    @ Mention    Tab Board    Shift+Enter Newline    F1 Help")
+            tr("Tab 补全 · Esc 收起", "Tab Complete · Esc Dismiss") if suggestions
+            else tr("/ 命令 · @ 成员 · F1 帮助", "/ Commands · @ Mention · F1 Help")
         )
 
     def size_completion_menu(self):

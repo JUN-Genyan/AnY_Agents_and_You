@@ -43,7 +43,7 @@ async function renderGuestSetup(w) {
   const hint = document.getElementById('connBaseHint');
   const showHint = () => {
     const issue = connectionBaseWarning(w.base);
-    hint.textContent = issue || tr('游客的手机/电脑要能打开这个地址。跨网络需要你提供双方可达的地址。', 'Guests must be able to reach this URL from their phone or computer. For cross-network access, provide a publicly reachable address.');
+    hint.textContent = issue || '';
     hint.classList.toggle('warn', !!issue);
   };
   if (baseInput) {

@@ -33,7 +33,7 @@ function showImg(){
   document.getElementById('vInfo').textContent=(vList.length>1?(vIdx+1)+' / '+vList.length+'  ':'')+(it.name||'');
   document.getElementById('vPrev').style.visibility=vIdx>0?'':'hidden';
   document.getElementById('vNext').style.visibility=vIdx<vList.length-1?'':'hidden';
-  vHint.textContent=vList.length>1?(touch?tr('左右滑动切换 · 点图缩放','Swipe to switch · Tap to zoom'):tr('← → 切换 · 滚轮/点图缩放 · Esc 关闭','← → Switch · Scroll/click to zoom · Esc to close')):(touch?tr('点图缩放','Tap to zoom'):tr('滚轮/点图缩放 · Esc 关闭','Scroll/click to zoom · Esc to close'));
+  vHint.textContent='';
 }
 function step(d){const j=vIdx+d;if(j<0||j>=vList.length||ed)return;vIdx=j;showImg()}
 feed.addEventListener('click',e=>{
@@ -147,11 +147,11 @@ function syncTools(){
   ['vDone','vSave','vCancel'].forEach(id=>document.getElementById(id).disabled=ed.busy);
   document.getElementById('vThick').textContent=thickLabel(ed.thick);
   if(ed.pendingCrop){
-    vHint.innerHTML=tr('已框选裁剪区域（','Crop area selected (')+ed.pendingCrop.w+'×'+ed.pendingCrop.h+tr('）',')')+' <button type="button" id="vCropApply" class="pri" style="margin-left:8px;padding:2px 10px">'+tr('确认裁剪 (Enter)','Apply Crop (Enter)')+'</button> <button type="button" id="vCropCancel" style="margin-left:4px;padding:2px 10px">'+tr('取消选区 (Esc)','Cancel (Esc)')+'</button>';
+    vHint.innerHTML=ed.pendingCrop.w+'×'+ed.pendingCrop.h+' <button type="button" id="vCropApply" class="pri" style="margin-left:8px;padding:2px 10px">'+tr('确认裁剪','Apply Crop')+'</button> <button type="button" id="vCropCancel" style="margin-left:4px;padding:2px 10px">'+tr('取消','Cancel')+'</button>';
     document.getElementById('vCropApply').onclick=applyPendingCrop;
     document.getElementById('vCropCancel').onclick=clearPendingCrop;
   }else{
-    vHint.textContent=toolHint(ed.tool)+(touch?'':tr(' · Ctrl+Z 撤销 · Esc 取消',' · Ctrl+Z Undo · Esc Cancel'));
+    vHint.textContent='';
   }
   vWrap.style.cursor=ed.tool==='text'?'text':'crosshair';
 }
@@ -242,7 +242,7 @@ vWrap.addEventListener('pointerdown',e=>{
   const a=pt(e),{tool,color}=ed,width=lw()*(tool==='erase'?4:1);
   if(tool==='text'){
     const current=ed;
-    viewerPrompt(tr('输入标注文字（支持换行，Ctrl+Enter 确认）','Enter annotation text (multiline supported, Ctrl+Enter to confirm)'),{title:tr('添加文字标注','Add Text Annotation'),multiline:true,placeholder:tr('输入要添加到图片上的文字…','Enter text to place on image…'),confirmText:tr('添加','Add')}).then(text=>{
+    viewerPrompt(tr('标注文字','Annotation text'),{title:tr('添加文字标注','Add Text Annotation'),multiline:true,placeholder:tr('输入文字…','Enter text…'),confirmText:tr('添加','Add')}).then(text=>{
       if(!text||!text.trim()||ed!==current||ed.busy)return;
       commitEdit({tool,color,width,a,text,size:Math.max(16,Math.round(Math.max(vCv.width,vCv.height)/32*ed.thick))});
     });

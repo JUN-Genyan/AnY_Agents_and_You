@@ -127,9 +127,9 @@ def _render_oauth_callback_page(detail: dict) -> tuple[int, str, dict[str, str]]
         badge = "✓"
         heading = "授权已完成"
         desc = (
-            f"已完成 {provider_label} 账号验证，正在自动返回 AnY 桌面应用。如果浏览器未自动弹出应用，请点击下方按钮。"
+            f"已完成 {provider_label} 验证，正在返回 AnY。"
             if desktop_return
-            else f"已完成 {provider_label} 账号验证。你可以关闭此标签页并返回 AnY 查看登录状态。"
+            else f"已完成 {provider_label} 验证，可关闭此标签页。"
         )
     elif outcome == "cancelled":
         tone = "warn"

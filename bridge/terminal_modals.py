@@ -81,7 +81,7 @@ class HomeResult(ModalScreen):
             yield Label(self.heading, classes="heading")
             with VerticalScroll(id="result-scroll"):
                 yield Static(self.text, id="result-text", markup=False)
-            yield Static(tr("↑↓ 翻阅    Esc 返回", "↑↓ Scroll    Esc Back"), id="result-hint")
+            yield Static("", id="result-hint")
 
     def action_close(self):
         self.dismiss()
@@ -124,13 +124,7 @@ class ContactForm(ModalScreen):
         }.get(kind)
         self.query_one("#contact-title", Label).update(tr("添加联系人", "Add Contact") + (f"  /  {label}" if label else ""))
         self.query_one("#contact-hint", Static).update(
-            tr(
-                "Enter 保存联系人，随后在会话用 /invite 邀请    Esc 上一步",
-                "Enter Save contact, then use /invite in a room    Esc Back",
-            ) if kind else tr(
-                "↑↓ 选择类型    Enter 下一步    Esc 取消\n本机的 AI 请用 /scan 查找，再用 /connect 接入。",
-                "↑↓ Select type    Enter Next    Esc Cancel\nFor local AI tools, use /scan to find and /connect to attach.",
-            )
+            "" if kind else tr("本机 AI 请用 /scan", "For local AI tools, use /scan")
         )
         (name if kind else options).focus()
 
@@ -215,10 +209,8 @@ class BoardSettings(ModalScreen):
     def compose(self):
         with Vertical(id="board-settings"):
             yield Label(tr("看板设置", "Board Settings"), classes="heading")
-            yield Static(tr("仅影响本机 CLI。待审批操作始终显示。", "Applies to local CLI only. Pending approvals are always shown."))
             yield SelectionList[str](*[(label, key, key in self.selected)
                                        for key, label in board_sections().items()], id="board-fields")
-            yield Static(tr("空格 选择    Enter 保存    Esc 取消", "Space Toggle    Enter Save    Esc Cancel"))
 
     def action_apply(self):
         selected = self.query_one(SelectionList).selected
@@ -253,10 +245,7 @@ class SessionPicker(ModalScreen):
         with Vertical(id="session-picker"):
             yield Label(tr("筛选与切换会话", "Filter & Switch Rooms"), classes="heading")
             yield SessionSearch(
-                placeholder=tr(
-                    "搜索或筛选：关键词 / p:项目 / @成员 / m:work / s:running",
-                    "Search or filter: keyword / p:project / @member / m:work / s:running",
-                ),
+                placeholder=tr("搜索或筛选（p: / @ / m: / s:）", "Search or filter (p: / @ / m: / s:)"),
                 id="session-search",
             )
             yield OptionList(compact=True, id="session-results")
@@ -323,13 +312,13 @@ def effort_label(level: str) -> str:
 
 def effort_desc(level: str) -> str:
     descs = {
-        "none": tr("不额外思考，最快最省", "No extra thinking, fastest & cheapest"),
-        "minimal": tr("几乎不思考，只答最直接的", "Minimal thinking, direct answers only"),
-        "low": tr("轻度思考，简单任务更快更省", "Light thinking, faster for simple tasks"),
-        "medium": tr("速度与思考深度平衡", "Balanced speed and reasoning depth"),
-        "high": tr("深入思考，复杂任务更稳", "Deep thinking, steadier on complex tasks"),
-        "xhigh": tr("更深的推理，耗时明显增加", "Deeper reasoning, noticeably slower"),
-        "max": tr("最大思考预算，最慢", "Maximum reasoning budget, slowest"),
+        "none": tr("最快", "Fastest"),
+        "minimal": tr("极简", "Minimal"),
+        "low": tr("轻度", "Light"),
+        "medium": tr("平衡", "Balanced"),
+        "high": tr("深入", "Deep"),
+        "xhigh": tr("更深", "Deeper"),
+        "max": tr("最高预算", "Max budget"),
     }
     return descs.get(level, "")
 
@@ -364,7 +353,7 @@ class ModelPicker(ModalScreen):
             yield Label("", classes="heading", id="mp-heading")
             yield Static("", id="mp-sub", markup=False)
             yield OptionList(compact=True, id="mp-options")
-            yield Static(tr("↑↓ 移动 · Enter 确认 · Esc 返回/取消", "↑↓ Move · Enter Confirm · Esc Back/Cancel"), id="mp-hint", markup=False)
+            yield Static("", id="mp-hint", markup=False)
 
     def on_mount(self):
         self.render_step()
@@ -377,8 +366,8 @@ class ModelPicker(ModalScreen):
         options = []
         current_at = [-1]
         if self.step == "member":
-            heading.update(tr("选择要配置的 AI 成员", "Select AI Member to Configure"))
-            sub.update(tr("之后再选模型与思考强度", "Then choose model and reasoning effort"))
+            heading.update(tr("选择 AI 成员", "Select AI Member"))
+            sub.update("")
             for pid, label, summary in self.members:
                 options.append(Option(Text.assemble((plain(label), "bold"), ("  " + plain(summary), "dim")), id=pid))
         elif self.step == "model":
@@ -515,7 +504,7 @@ class HelpModal(ModalScreen):
                 "  Full CLI docs: https://jun-genyan.github.io/AnY_Agents_and_You/cli.html",
             ),
             "",
-            tr("系统命令行（在普通 Shell 中运行，而非终端内 / 命令）", "Shell Commands (run in your regular shell, not as / commands)"),
+            tr("系统命令行", "Shell Commands"),
             tr(
                 "  any rooms --all-hosts              — 查看本机与同账号所有主机的会话",
                 "  any rooms --all-hosts              — List rooms across local & same-account hosts",
@@ -533,14 +522,10 @@ class HelpModal(ModalScreen):
                 "  any workspace policy --mode ...    — Configure local cross-device sharing mode",
             ),
             "",
-            tr("全屏终端内命令（输入 / 触发）", "TUI Slash Commands (type / to trigger)"),
+            tr("终端内命令", "TUI Commands"),
         ]
         home = self.home
-        lines.append(
-            tr("  首页命令", "  Home Commands")
-            if home
-            else tr("  会话命令 · 按 F2 回首页管理设备、设置和更新", "  Room Commands · Press F2 for Home to manage devices, settings & updates")
-        )
+        lines.append(tr("  首页命令", "  Home Commands") if home else tr("  会话命令", "  Room Commands"))
         for name in HOME_COMMANDS if home else COMMANDS:
             if not home and name in HOME_TOOLS:
                 continue
@@ -548,9 +533,9 @@ class HelpModal(ModalScreen):
             args = f" {spec.arguments}" if spec.arguments else ""
             lines.append(f"  /{name}{args}  —  {spec.description}")
         with VerticalScroll(id="help-box"):
-            yield Label(tr("AnY CLI 快捷键与命令速查", "AnY CLI Shortcuts & Command Reference"), classes="heading")
+            yield Label(tr("快捷键与命令", "Shortcuts & Commands"), classes="heading")
             yield Static("\n".join(lines), id="help-body", markup=False)
-            yield Button(tr("关闭 (Esc)", "Close (Esc)"), id="help-close", variant="primary")
+            yield Button(tr("关闭", "Close"), id="help-close", variant="primary")
 
     @on(Button.Pressed, "#help-close")
     def action_close(self):
@@ -615,7 +600,7 @@ class CreateForm(ModalScreen):
                 id="new-title",
             )
             if not self.create_project:
-                choices = [(tr("独立会话（不绑定项目）", "Standalone room (no project)"), "")] + [(plain(p["name"]), p["id"]) for p in self.projects]
+                choices = [(tr("独立会话", "Standalone"), "")] + [(plain(p["name"]), p["id"]) for p in self.projects]
                 yield Select(choices, value=self.current_project, allow_blank=False, id="new-project")
                 yield Input(placeholder=tr("会话目标（可选）", "Room goal (optional)"), id="new-goal")
                 if self.contacts:
@@ -623,10 +608,9 @@ class CreateForm(ModalScreen):
                         (f"{plain(c.get('label') or c['id'])} (@{c['id']})", c["id"], c.get("default_join") is True)
                         for c in self.contacts
                     ]
-                    yield Label(tr("邀请成员（空格勾选）", "Invite members (Space to toggle)"))
+                    yield Label(tr("邀请成员", "Invite members"))
                     yield SelectionList[str](*items, id="new-members")
             yield Input(os.getcwd(), placeholder=tr("工作目录", "Working directory"), id="new-directory")
-            yield Static(tr("Enter 创建    Tab 更多选项    Esc 取消", "Enter Create    Tab More options    Esc Cancel"))
             with Horizontal(id="new-actions"):
                 yield Button(tr("创建", "Create"), id="create", variant="primary")
                 yield Button(tr("取消", "Cancel"), id="cancel")
@@ -708,22 +692,16 @@ class DebateForm(ModalScreen):
                     yield Label(tr("最少有效轮", "Min effective rounds"))
                     yield Input("", placeholder=tr("留空不需要", "Leave blank for none"), type="integer", id="debate-min-effective")
                 with Vertical():
-                    yield Label(tr("最多轮数 · 留空不限", "Max rounds · blank = unlimited"))
-                    yield Input("3", type="integer", id="debate-max")
+                    yield Label(tr("最多轮数", "Max rounds"))
+                    yield Input("3", placeholder=tr("留空不限", "Unlimited"), type="integer", id="debate-max")
             yield Checkbox(
-                tr("再辩首轮独立盲发（全员完成后一并公开）", "Blind first follow-up round (reveal all together)")
+                tr("再辩首轮独立盲发", "Blind first follow-up round")
                 if resume
-                else tr("首轮独立盲发（全员完成后一并公开）", "Blind first round (reveal all together)"),
+                else tr("首轮独立盲发", "Blind first round"),
                 value=True,
                 id="debate-blind",
             )
-            yield Label(
-                tr(
-                    "最少轮数是最低进行次数；最少有效轮用于防止过早拟合后集体跳过，至少一人有实质发言才计入。门槛数值不会告知 Agent，达标后才开放共识收尾。",
-                    "Min rounds sets the floor; min effective rounds prevents premature agreement (counts only when at least one agent gives a substantive reply). Thresholds are hidden from agents until reached.",
-                )
-            )
-            yield Label(tr("参辩成员 · 空格切换", "Participants · Space to toggle"))
+            yield Label(tr("参辩成员", "Participants"))
             included = set(self.previous["participants"] if resume else self.members)
             moderator = (self.previous or {}).get("moderator")
             selected = [pid for pid in self.members if pid in included]
@@ -824,7 +802,7 @@ class DebateResumeForm(ModalScreen):
                 who = self.members.get(err.get("ai"), err.get("ai") or "")
                 prefix = tr(f"{plain(who)}：", f"{plain(who)}: ") if who else ""
                 yield Label(tr("上次失败：", "Last failure: ") + prefix + plain(err["message"]), markup=False)
-            yield Label(tr("参辩成员 · 空格切换（可取消勾选离线成员）", "Participants · Space to toggle (uncheck offline members)"))
+            yield Label(tr("参辩成员", "Participants"))
             included = set(self.previous.get("participants") or self.members)
             moderator = self.previous.get("moderator")
             selected = [pid for pid in self.members if pid in included]
@@ -945,17 +923,11 @@ class HostPicker(ModalScreen):
                 id="host-link",
             )
             with Horizontal(id="host-actions"):
-                yield Button(tr("本次打开 (不改默认)", "Open Once (Keep Default)"), id="host-open-once", variant="primary", compact=True)
+                yield Button(tr("本次打开", "Open Once"), id="host-open-once", variant="primary", compact=True)
                 yield Button(tr("设为默认并打开", "Set Default & Open"), id="host-set-default", compact=True)
                 yield Button(tr("刷新 F5", "Refresh F5"), id="host-refresh", compact=True)
                 yield Button(tr("取消", "Cancel"), id="host-cancel", compact=True)
             yield Static("", id="host-progress", markup=False)
-            yield Static(
-                tr(
-                    "↑↓ 选主机 · Enter 打开 · F5/R 刷新 · Tab/←→ 切按钮或粘贴链接 · Esc 返回",
-                    "↑↓ Select · Enter Open · F5/R Refresh · Tab/←→ Buttons or Paste URL · Esc Back",
-                )
-            )
 
     def on_mount(self):
         if self.link:
@@ -1097,12 +1069,7 @@ class HostPicker(ModalScreen):
                 if online_count:
                     self.status(tr(f"已刷新 · 发现 {online_count} 台在线主机", f"Refreshed · {online_count} online host(s) found"))
                 elif ws_hosts or relay_hosts:
-                    self.status(
-                        tr(
-                            "已刷新 · 当前没有可直接连接的在线远程主机（请确认对方已开启云中继或 HTTPS 访问）",
-                            "Refreshed · No directly reachable online remote hosts (ensure cloud relay or HTTPS is enabled)",
-                        )
-                    )
+                    self.status(tr("已刷新 · 暂无在线远程主机", "Refreshed · No online remote hosts"))
                 elif ws_error and relay_error:
                     self.status(tr("刷新失败，仍可粘贴主机地址连接。", "Refresh failed; you can still paste a host URL to connect."))
                 else:
@@ -1125,7 +1092,7 @@ class HostPicker(ModalScreen):
         if idx > len(self.hosts["hosts"]):
             self.query_one("#host-link", Input).value = name
             self.query_one("#host-link").focus()
-            self.status(tr("按 Enter 向这台主机申请访问。", "Press Enter to request access to this host."))
+            self.status(tr("按 Enter 申请访问", "Enter to request access"))
         elif set_default:
             self.dismiss(name)
         else:
@@ -1169,7 +1136,7 @@ class HostPicker(ModalScreen):
                     return
                 self.app.push_screen(GuestRoom(joined.get("room")))
                 event.input.clear()
-                self.status(tr("已加入会议。按 Esc 返回原工作区。", "Joined room. Press Esc to return to your workspace."))
+                self.status(tr("已加入会议", "Joined room"))
             else:
                 result = await asyncio.to_thread(connect_host, event.value, cancelled=self.cancelled,
                                                  progress=lambda msg: loop.call_soon_threadsafe(self.status, msg))
@@ -1214,7 +1181,7 @@ class GuestRoom(ModalScreen):
             with VerticalScroll(id="guest-feed"):
                 yield Static("", id="guest-history", markup=False)
             yield Static(tr("正在读取会话…", "Loading room…"), id="guest-status", markup=False)
-            yield Input(placeholder=tr("输入消息，Enter 发送", "Type a message, Enter to send"), id="guest-send", disabled=True)
+            yield Input(placeholder=tr("输入消息…", "Message…"), id="guest-send", disabled=True)
 
     @work
     async def on_mount(self):
@@ -1278,17 +1245,11 @@ class GuestRoom(ModalScreen):
             text = "\n".join(self.messages.values())
             feed = self.query_one("#guest-feed", VerticalScroll)
             follow = feed.is_vertical_scroll_end
-            self.query_one("#guest-history", Static).update(
-                text or tr("暂无可见消息，历史范围由邀请人设置。", "No visible messages yet; history window is set by the inviter.")
-            )
+            self.query_one("#guest-history", Static).update(text or tr("暂无可见消息", "No visible messages"))
             if follow:
                 feed.scroll_end(animate=False)
             send.disabled = not data.get("permissions", {}).get("post")
-            status.update(
-                tr("只读 · Esc 返回", "Read-only · Esc Back")
-                if send.disabled
-                else tr("可发言 · Tab 切换 · Esc 返回", "Can post · Tab Switch · Esc Back")
-            )
+            status.update(tr("只读", "Read-only") if send.disabled else tr("可发言", "Can post"))
         except CliError as error:
             if room == self.room and self.is_mounted:
                 status.update(plain(error))
@@ -1333,13 +1294,10 @@ class WorkspaceTrustModal(ModalScreen):
                 classes="heading",
             )
             yield Static(
-                tr(
-                    "首次访问这台同账号主机的会话前，需要通过账号邮箱验证码确认这台设备受信任（与下线设备的 10 分钟校验独立）。",
-                    "Before accessing rooms on this same-account host for the first time, verify this device with an email code (separate from the 10-minute device-removal check).",
-                ),
+                tr("首次跨设备访问需邮箱验证码验证信任。", "Verify device trust via email code for first-time access."),
                 id="trust-info",
             )
-            yield Input(placeholder=tr("收到邮件后输入验证码", "Enter verification code from email"), id="trust-code")
+            yield Input(placeholder=tr("输入验证码", "Verification code"), id="trust-code")
             yield Static("", id="trust-status")
             with Horizontal(id="confirm-actions"):
                 yield Button(tr("发送邮箱验证码", "Send Email Code"), id="trust-send", variant="primary")
@@ -1364,12 +1322,7 @@ class WorkspaceTrustModal(ModalScreen):
             if res.get("trusted"):
                 self.dismiss(True)
                 return
-            self._set_status(
-                tr(
-                    "验证码已发送到账号邮箱，请输入验证码并点击「验证并继续」。",
-                    "Verification code sent to your account email. Enter it and select Verify & Continue.",
-                )
-            )
+            self._set_status(tr("验证码已发送至邮箱。", "Verification code sent."))
             self.query_one("#trust-code", Input).focus()
         except CliError as error:
             self._set_status(str(error))

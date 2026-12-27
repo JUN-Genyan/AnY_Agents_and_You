@@ -514,7 +514,7 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
             + '<div class="gd-grid-3">'
             +   '<div class="gd-tile"><b>' + t('仅本机', 'Local') + '</b><small>127.0.0.1</small></div>'
             +   '<div class="gd-tile is-selected"><b>' + t('私有网络 / 自建', 'Private / Self-hosted') + '</b><small>' + t('局域网 / 反代域名', 'LAN / Custom URL') + '</small></div>'
-            +   '<div class="gd-tile"><b>' + t('AnY 云中继', 'AnY Relay') + '</b><small>' + t('即将上线', 'Coming soon') + '</small></div>'
+            +   '<div class="gd-tile"><b>' + t('AnY 加密云中继', 'AnY Cloud Relay') + '</b><small>' + t('免配置公网直连', 'Zero-config HTTPS') + '</small></div>'
             + '</div></div>'
           : s === 1
           ? '<div class="gd-card-pop is-enter"><div class="gd-card-title">' + t('邀请协作者 · 单会话权限隔离', 'Invite Guest · Per-Room Permissions') + '</div>'

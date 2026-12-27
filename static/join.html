@@ -25,7 +25,6 @@
     </div>
 
     <div id="panelDevice" class="gate-panel" role="tabpanel" aria-labelledby="tabDevice">
-      <p class="gate-desc" data-i18n-en="Connect this phone, tablet, or computer back to your AnY host. Enter the 6-digit code on your host computer to open your full workspace.">把这台手机、平板或电脑连回你的 AnY 主机。发起请求后，在电脑主机端输入 6 位验证码即可进入完整工作台。</p>
       <div id="deviceLoginForm">
         <label class="gate-field">
           <span data-i18n-en="Device Name">设备名称</span>
@@ -36,30 +35,28 @@
       <div id="deviceLoginPending" class="gate-code-box" hidden>
         <p class="gate-code-label" data-i18n-en="Enter this 6-digit code in AnY on your host computer">请在主机电脑的 AnY 中输入此 6 位验证码</p>
         <div id="deviceLoginCode" class="gate-code-digits" aria-live="polite"></div>
-        <p class="gate-code-hint" data-i18n-html-en="Open &ldquo;My Devices&rdquo; in AnY on your computer (or run <code>/device approve</code> in the terminal) to approve.">打开电脑端 AnY 的「我的设备」弹窗（或终端输入 <code>/device approve</code>）即可一键批准。</p>
+        <p class="gate-code-hint" data-i18n-html-en="Approve in &ldquo;My Devices&rdquo; or <code>/device approve</code>.">在主机「我的设备」或 <code>/device approve</code> 中批准。</p>
         <p id="deviceLoginTimer" class="gate-code-timer"></p>
         <button type="button" id="deviceLoginCancel" class="gate-secondary" data-i18n-en="Cancel & Start Over">取消并重新发起</button>
       </div>
       <p id="deviceLoginError" class="gate-error" role="alert"></p>
 
       <details class="gate-recovery">
-        <summary data-i18n-en="Lost all paired devices and away from your host?">所有设备都已丢失且不在主机旁？</summary>
-        <p data-i18n-en="If you only cleared browser history or switched browsers, click &ldquo;Request Host Connection&rdquo; above. Use the emergency recovery key only if all old devices are lost and you need to revoke old credentials and pause remote dispatch.">日常清历史或换浏览器只需直接点上方「请求连接此主机」重连。仅当所有旧设备丢失、需要远程撤销旧凭证并冻结派活时，才使用紧急恢复密钥。</p>
-        <a href="/enroll?recover=1" data-i18n-en="Recover host access with Emergency Recovery Key →">使用紧急恢复密钥恢复主机访问 →</a>
+        <summary data-i18n-en="Lost all paired devices?">所有设备已丢失？</summary>
+        <p data-i18n-en="Use the emergency recovery key to revoke old credentials and pause dispatch.">仅用于远程撤销旧凭证并冻结派活。</p>
+        <a href="/enroll?recover=1" data-i18n-en="Recover with Emergency Recovery Key →">使用紧急恢复密钥恢复 →</a>
       </details>
     </div>
 
     <div id="panelGuest" class="gate-panel" role="tabpanel" aria-labelledby="tabGuest" hidden>
-      <p class="gate-desc" data-i18n-en="Invited by a teammate? Paste the invite link or token from the host to join only the authorized session.">受邀协作的朋友或同事，请粘贴房主发来的邀请链接或邀请码，仅进入被授权的会话。</p>
       <label class="gate-field" for="key">
-        <span data-i18n-en="Invite Link or Contact Access Token">邀请链接或联系人接入密钥</span>
-        <input id="key" type="password" placeholder="粘贴邀请链接（inv_…）或接入密钥" data-i18n-placeholder-en="Paste invite link (inv_…) or access token" autocomplete="off">
+        <span data-i18n-en="Invite Link or Access Token">邀请链接或接入密钥</span>
+        <input id="key" type="password" placeholder="粘贴邀请链接或接入密钥" data-i18n-placeholder-en="Paste invite link or access token" autocomplete="off">
       </label>
       <button type="button" id="connect" class="pri gate-submit" data-i18n-en="Join Session">加入会话</button>
 
       <div id="namePrompt" class="gate-name-prompt" hidden>
-        <b data-i18n-en="What should we call you?">怎么称呼你？</b>
-        <p data-i18n-en="Used only as your display name in the session; does not change permissions.">只用于会话中的发言署名，不改变权限。</p>
+        <b data-i18n-en="Display name">设置称呼</b>
         <input id="guestName" maxlength="40" placeholder="访客" data-i18n-placeholder-en="Guest" autocomplete="nickname">
         <button type="button" id="nameConfirm" class="pri" data-i18n-en="Continue">继续加入</button>
       </div>
@@ -86,19 +83,19 @@
     </div>
   </aside>
   <main>
-    <h2 id="title" data-i18n-en="Select a Session">选择一个会话</h2>
-    <p id="status" data-i18n-en="Choose an invited session from the left.">请从左侧选择一场受邀会话。</p>
-    <div id="feed" aria-live="polite"><div id="feedState" role="status" data-i18n-en="Choose an invited session from the left.">从左侧选择一场受邀会话。</div></div>
+    <h2 id="title" data-i18n-en="Sessions">会话</h2>
+    <p id="status"></p>
+    <div id="feed" aria-live="polite"><div id="feedState" role="status" data-i18n-en="Select a session">选择一场会话</div></div>
     <div id="workRequestWrap" class="work-request-bar" hidden>
       <label class="work-request-label">
         <input id="requestWork" type="checkbox">
         <span data-i18n-en="Request isolated @Agent work from host">向房主申请让 @Agent 隔离干活</span>
       </label>
       <button type="button" id="workHelpBtn" class="work-help-btn" aria-expanded="false" aria-label="什么是隔离干活" data-i18n-aria-en="What is isolated work?">?</button>
-      <p id="workHelpNote" class="work-help-note" hidden data-i18n-en="Check this box, then @mention one Agent and describe the task. Once the host approves, the Agent runs in an isolated copy without directly modifying the main folder.">勾选后请在消息中 @ 一位 Agent 并写明任务。提交后会通知房主审批，批准后 Agent 在独立副本中执行，不会直接改动主目录。</p>
+      <p id="workHelpNote" class="work-help-note" hidden data-i18n-en="@mention an Agent with your task. After host approval, it runs in an isolated copy without touching the main folder.">在消息中 @ 一位 Agent 并写明任务；房主批准后在独立副本中执行。</p>
     </div>
     <form id="send">
-      <textarea id="text" placeholder="输入消息…（Enter 发送，Shift+Enter 换行）" data-i18n-placeholder-en="Type a message… (Enter to send, Shift+Enter for newline)" disabled></textarea>
+      <textarea id="text" placeholder="输入消息…" data-i18n-placeholder-en="Type a message…" disabled></textarea>
       <button id="submit" class="pri" disabled data-i18n-en="Send">发送</button>
     </form>
     <p id="roomError" role="alert"></p>
@@ -287,8 +284,8 @@ function clear(){
   guestStream?.close();guestStream=null;pendingPoll=false;
   generation++;rid='';since=0;historyFrom=null;permission=false;canTrigger=false;
   el('feed').replaceChildren(el('feedState'));el('text').value='';el('text').disabled=el('submit').disabled=true;
-  showFeedState(tr('从左侧选择一场受邀会话。','Choose an invited session from the left.'));
-  el('title').textContent=tr('选择一个会话','Select a Session');
+  showFeedState(tr('选择一场会话','Select a session'));
+  el('title').textContent=tr('会话','Sessions');
   syncWorkRequestBar();
 }
 function openRoom(room){clear();rid=room.id;
@@ -307,7 +304,7 @@ async function refresh(){
     const j=await request('/api/external/rooms');
     if(gen!==generation)return;
     setAuthState(true);
-    el('identity').textContent=tr('当前身份：','Signed in as: ')+j.contact.label+tr(' · 游客会话已记住',' · Guest session saved');
+    el('identity').textContent=j.contact.label;
     el('list').replaceChildren();
     for(const room of j.rooms){
       const b=document.createElement('button');
@@ -323,8 +320,8 @@ async function refresh(){
       clear();el('status').textContent=tr('此会话的访问权限已撤销','Access to this session was revoked');
       showFeedState(tr('可从左侧打开其他受邀会话。','Select another invited session from the left.'));
     }else if(!rid){
-      el('status').textContent=j.rooms.length?tr('请选择要打开的会话','Select a session to open'):tr('当前没有受邀的会话','No invited sessions');
-      showFeedState(j.rooms.length?tr('从左侧选择一场受邀会话。','Choose an invited session from the left.'):tr('请向房主索取邀请链接。','Ask the host for an invite link.'));
+      el('status').textContent='';
+      showFeedState(j.rooms.length?tr('选择一场会话','Select a session'):tr('暂无受邀会话','No invited sessions'));
     }
     showError('');
   }catch(e){
@@ -479,7 +476,7 @@ async function poll(){
     const running=Array.isArray(j.running)?j.running:[];
     if(running.length)el('status').textContent=running.join(tr('、',', '))+tr(' 正在思考并回复…',' thinking…');
     else if(Date.now()<waitingReplyUntil)el('status').textContent=tr('已发送，等待 AI 回复中…','Sent — waiting for AI reply…');
-    else el('status').textContent=permission?tr('可以发言（Enter 发送，Shift+Enter 换行）','Ready to chat (Enter to send, Shift+Enter for newline)'):tr('此会话当前为只读模式','This session is read-only');
+    else el('status').textContent=permission?tr('可发言','Ready'):tr('只读','Read-only');
     if(el('roomError').textContent.startsWith(tr('网络波动','Network issue')))el('roomError').textContent='';
   }catch(e){
     if(gen===generation){

@@ -22,8 +22,8 @@
       target: '#ta',
       title: '3/6 @ 定向点名与 / 斜杠命令',
       titleEn: '3/6 @ Mentions & / Commands',
-      body: '直接发消息会通知全员，输入 @ 定向提问某位 AI，输入 / 唤出全部命令与技能。',
-      bodyEn: 'Send to all room AIs, @ mention a single member, or type / for commands & skills.',
+      body: '未点名时按默认回复规则选人，输入 @ 定向提问，输入 / 唤出命令与技能。',
+      bodyEn: 'Replies follow your room rule by default; use @ to mention or / for commands & skills.',
     },
     {
       id: 'qt-mode',

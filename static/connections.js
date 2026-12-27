@@ -56,19 +56,19 @@ function connectionBaseWarning(base) {
   return '';
 }
 const CONNECTION_TYPES = {
-  mydevice: ['我的设备', '管理已连接的手机、平板和远程电脑，或通过二维码与 6 位验证码接入新设备。', uiIcon('device')],
-  local: ['本机 Harness', '接入运行在这台设备上的 CLI 或桌面软件。', uiIcon('terminal')],
-  external: ['其他设备上的 Harness', '先填写对方能打开的 AnY 地址，再选择那台设备上的 CLI 或桌面端。', uiIcon('device')],
-  http: ['HTTP 服务', '填写你自己的 Harness 服务地址，由本应用主动调用并测试回复。', uiIcon('link')],
-  user: ['邀请加入会话', '生成邀请链接或二维码，让其他人加入指定会话。', uiIcon('user')]
+  mydevice: ['我的设备', '扫码或 6 位验证码接入', uiIcon('device')],
+  local: ['本机 Harness', '本机 CLI 或桌面软件', uiIcon('terminal')],
+  external: ['其他设备上的 Harness', '远程设备上的 CLI 或桌面 MCP', uiIcon('device')],
+  http: ['HTTP 服务', '自建 HTTP 回调服务', uiIcon('link')],
+  user: ['邀请加入会话', '生成单会话邀请链接或二维码', uiIcon('user')]
 };
 function connectionTypeInfo(id) {
   const map = {
-    mydevice: [tr('我的设备', 'My Devices'), tr('管理已连接的手机、平板和远程电脑，或通过二维码与 6 位验证码接入新设备。', 'Manage connected phones, tablets, and remote computers, or pair a new device via QR code and 6-digit code.'), uiIcon('device')],
-    local: [tr('本机 Harness', 'Local Harness'), tr('接入运行在这台设备上的 CLI 或桌面软件。', 'Connect a CLI or desktop app running on this computer.'), uiIcon('terminal')],
-    external: [tr('其他设备上的 Harness', 'Remote Device Harness'), tr('先填写对方能打开的 AnY 地址，再选择那台设备上的 CLI 或桌面端。', 'Enter a reachable AnY URL, then connect a CLI or desktop app on another device.'), uiIcon('device')],
-    http: [tr('HTTP 服务', 'HTTP Service'), tr('填写你自己的 Harness 服务地址，由本应用主动调用并测试回复。', 'Enter your own Harness HTTP endpoint to invoke and verify replies.'), uiIcon('link')],
-    user: [tr('邀请加入会话', 'Invite to Session'), tr('生成邀请链接或二维码，让其他人加入指定会话。', 'Generate an invite link or QR code so others can join a session.'), uiIcon('user')],
+    mydevice: [tr('我的设备', 'My Devices'), tr('扫码或 6 位验证码接入', 'Pair via QR or 6-digit code'), uiIcon('device')],
+    local: [tr('本机 Harness', 'Local Harness'), tr('本机 CLI 或桌面软件', 'Local CLI or desktop app'), uiIcon('terminal')],
+    external: [tr('其他设备上的 Harness', 'Remote Device Harness'), tr('远程设备上的 CLI 或桌面 MCP', 'Remote CLI or desktop MCP'), uiIcon('device')],
+    http: [tr('HTTP 服务', 'HTTP Service'), tr('自建 HTTP 回调服务', 'Custom HTTP callback endpoint'), uiIcon('link')],
+    user: [tr('邀请加入会话', 'Invite to Session'), tr('生成单会话邀请链接或二维码', 'Create a session invite link or QR'), uiIcon('user')],
   };
   return map[id] || CONNECTION_TYPES[id];
 }
@@ -264,7 +264,7 @@ function wizardFrame(w, content) {
   document.getElementById('connClose').onclick = hideModal;
 }
 function connectionChoices(w, title, hint, choices, select) {
-  wizardFrame(w, '<h3>' + title + '</h3><p class="hint">' + hint + '</p><div class="connection-choices">'
+  wizardFrame(w, '<h3>' + title + '</h3>' + (hint ? '<p class="hint">' + hint + '</p>' : '') + '<div class="connection-choices">'
     + choices.map(([id, [label, detail, icon]]) => '<button type="button" class="connection-choice" data-connection-type="' + id + '"><span class="connection-symbol">' + icon + '</span><span><b>' + label + '</b><small>' + detail + '</small></span><span aria-hidden="true">›</span></button>').join('') + '</div>');
   mbox.querySelectorAll('[data-connection-type]').forEach(button => { button.onclick = () => select(button.dataset.connectionType); });
 }
@@ -274,14 +274,14 @@ function connectionDeviceUrl(base, code) { return base.replace(/\/+$/, '') + '/e
 function renderConnectionCredentials(w) {
   const box = document.getElementById('connCredentials'); if (!box || !w.token) return;
   if (w.memberMode !== 'manual') {
-    box.innerHTML = '<ol class="connection-instructions"><li>' + tr('下载下方的成员连接端和连接配置，通过可信渠道把两个文件发给朋友。', 'Download the member connector and profile below, then share both files with your teammate through a trusted channel.') + '</li><li>' + tr('朋友解压连接端：Windows 双击 start-member.bat；Mac 双击 start-member.command（需要 Python 3.11 和 Tk）。', 'Your teammate unzips the connector: double-click start-member.bat on Windows or start-member.command on macOS (requires Python 3.11 and Tk).') + '</li><li>' + tr('朋友导入连接配置，选择自己电脑上的 Harness 和工作文件夹，点击「连接并开启自动响应」。', 'They import the profile, pick their local Harness and working folder, and click "Connect & Enable Auto-Reply".') + '</li><li>' + tr('这里显示「自动响应已连接」后，选择会话与权限。成员随后能接收任务、回复和互相 @。', 'Once "Auto-reply connected" appears here, pick a session and permissions. The member can then receive tasks, reply, and @mention others.') + '</li></ol><p><a href="/static/member-connector.zip" download="AnY-Member.zip">' + tr('下载成员连接端（Windows / macOS 源码包）', 'Download Member Connector (Windows / macOS package)') + '</a></p><button id="connDownloadMember" class="pri">' + tr('下载此成员的连接配置', 'Download Member Profile') + '</button><button id="connCopyMember">' + tr('复制连接配置', 'Copy Profile JSON') + '</button><p class="hint">' + tr('连接配置含成员密钥，只发给对应朋友，不要公开。跨网络需要朋友能够访问上面的地址；不会自动组网，也无需开放朋友电脑的入站端口。', 'The profile contains a member secret — share it privately only. Cross-network use requires your teammate to reach the URL above; no inbound ports are needed on their machine.') + '</p>';
+    box.innerHTML = '<p><a href="/static/member-connector.zip" download="AnY-Member.zip">' + tr('下载成员连接端', 'Download Member Connector') + '</a></p><button id="connDownloadMember" class="pri">' + tr('下载连接配置', 'Download Profile') + '</button><button id="connCopyMember">' + tr('复制配置 JSON', 'Copy Profile JSON') + '</button><p class="hint">' + tr('含成员密钥，请私密发送；对方无需开放入站端口。', 'Contains secret token — share privately. No inbound ports needed.') + '</p><details class="connection-advanced"><summary>' + tr('查看对方接入步骤', 'View Setup Steps') + '</summary><ol class="connection-instructions"><li>' + tr('解压连接端并运行 start-member.bat（Windows）或 start-member.command（macOS）。', 'Unzip and run start-member.bat (Windows) or start-member.command (macOS).') + '</li><li>' + tr('导入配置 JSON，选本机 Harness 与目录，点击连接。', 'Import the profile JSON, pick local Harness & folder, and connect.') + '</li></ol></details>';
     const profile = JSON.stringify({protocol:1, server:w.base, key:w.token, member:w.id},null,2);
     document.getElementById('connCopyMember').onclick = () => copyText(profile);
     document.getElementById('connDownloadMember').onclick = () => { const url=URL.createObjectURL(new Blob([profile],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ai-bridge-'+w.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); };
   } else {
     box.innerHTML = '<label>' + tr('MCP 地址', 'MCP URL') + '<input id="connMcpUrl" readonly></label><button type="button" id="connCopyMcpUrl">' + tr('复制地址', 'Copy URL') + '</button>'
       + '<label>' + tr('联系人接入密钥', 'Contact Access Token') + '<input id="connRawKey" readonly></label><button type="button" id="connCopyKey">' + tr('复制密钥', 'Copy Token') + '</button>'
-      + '<p class="hint">' + tr('按安装说明把地址和密钥分别填入 AI_BRIDGE_URL 和 AI_BRIDGE_TOKEN。重新加载 MCP，然后让 Harness 调用 list_rooms。分配会话后，就能验证它是否看得到该会话。', 'Set AI_BRIDGE_URL and AI_BRIDGE_TOKEN in your MCP config, reload MCP, and have the Harness call list_rooms. After assigning a session, verify it can see the room.') + '</p>';
+      + '<p class="hint">' + tr('填入 AI_BRIDGE_URL 与 AI_BRIDGE_TOKEN 并重载 MCP。', 'Set AI_BRIDGE_URL and AI_BRIDGE_TOKEN, then reload MCP.') + '</p>';
     const url = w.base + '/mcp';
     document.getElementById('connMcpUrl').value = url;
     document.getElementById('connRawKey').value = w.token;
@@ -303,16 +303,16 @@ function renderPermissionChoices(w) {
   const permGroups = typeof getPermGroups === 'function' ? getPermGroups() : (typeof PERM_GROUPS !== 'undefined' ? PERM_GROUPS : []);
   const humanGroups = typeof getHumanRoomPermGroups === 'function' ? getHumanRoomPermGroups() : (typeof HUMAN_ROOM_PERM_GROUPS !== 'undefined' ? HUMAN_ROOM_PERM_GROUPS : []);
   if (w.type === 'user') {
-    return humanGroups.map(g => '<label><input type="checkbox" data-connection-permission="' + g.id + '"' + (w.permissions[g.id] ? ' checked' : '') + '><span>' + esc(g.label) + '<small class="perm-sub">' + esc(g.hint) + '</small></span></label>').join('');
+    return humanGroups.map(g => '<label><input type="checkbox" data-connection-permission="' + g.id + '"' + (w.permissions[g.id] ? ' checked' : '') + '><span>' + esc(g.label) + (g.hint ? '<small class="perm-sub">' + esc(g.hint) + '</small>' : '') + '</span></label>').join('');
   }
   if (permGroups.length && typeof groupPermValue === 'function') {
-    return permGroups.map(g => '<label><input type="checkbox" data-connection-permission-group="' + g.id + '"' + (groupPermValue(w.permissions, g) ? ' checked' : '') + '><span>' + esc(g.label) + '<small class="perm-sub">' + esc(g.hint) + '</small></span></label>').join('');
+    return permGroups.map(g => '<label><input type="checkbox" data-connection-permission-group="' + g.id + '"' + (groupPermValue(w.permissions, g) ? ' checked' : '') + '><span>' + esc(g.label) + (g.hint ? '<small class="perm-sub">' + esc(g.hint) + '</small>' : '') + '</span></label>').join('');
   }
   return Object.entries(PERM_LABELS).map(([key, label]) => '<label><input type="checkbox" data-connection-permission="' + key + '"' + (w.permissions[key] ? ' checked' : '') + '>' + (typeof permLabel === 'function' ? permLabel(key) : label) + '</label>').join('');
 }
 function renderConnectionAssignment(w) {
   const contact = connectionContact(w) || {label: w.id};
-  wizardFrame(w, '<h3>' + tr('让', 'Which session should ') + esc(contact.label) + tr('加入哪个会话？', ' join?') + '</h3><p class="hint">' + tr('该联系人只会加入你选择的会话。其他会话的成员和权限保持独立。', 'This contact will only be added to the session you pick. Members and permissions in other sessions stay separate.') + '</p><label>' + tr('会话', 'Session') + '<select id="connRoom">' + ROOMS.filter(r => !r.archived || r.id === w.target).map(r => '<option value="' + esc(r.id) + '"' + (w.target === r.id ? ' selected' : '') + '>' + esc(((PROJECTS.find(p => p.id === r.project) || {}).name || tr('项目', 'Project')) + ' / ' + r.title) + '</option>').join('') + '<option value="__new__"' + (w.target === '__new__' ? ' selected' : '') + '>' + tr('＋ 新建会话', '+ New Session') + '</option></select></label><div id="connNewRoom"' + (w.target === '__new__' ? '' : ' hidden') + '><label>' + tr('所属项目', 'Project') + '<select id="connProject">' + PROJECTS.map(p => '<option value="' + esc(p.id) + '"' + (w.project === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '<option value="__new__"' + (w.project === '__new__' ? ' selected' : '') + '>' + tr('＋ 新建项目', '+ New Project') + '</option></select></label><div id="connNewProject"' + (w.project === '__new__' ? '' : ' hidden') + '><label>' + tr('项目名称', 'Project Name') + '<input id="connProjectName" maxlength="60" placeholder="' + esc(tr('例如：我的项目', 'e.g. My Project')) + '"></label><label>' + tr('项目工作文件夹', 'Project Folder') + '<input id="connWorkdir" placeholder="' + esc(tr('已存在的文件夹完整路径', 'Full path to an existing folder')) + '" value="' + esc((agCat && agCat.default_dir) || '') + '"></label></div><label>' + tr('会话标题', 'Session Title') + '<input id="connRoomTitle" maxlength="60" placeholder="' + esc(tr('例如：与 ', 'e.g. Working with ') + contact.label + tr(' 协作', '')) + '"></label></div><h4>' + tr('此会话内的权限', 'Session Permissions') + '</h4><div id="connPermissions" class="perm-grid">' + renderPermissionChoices(w) + '</div><p class="hint">' + tr('干活还需会话切换到干活模式。CLI / 外部 Harness 的文件与命令权限由其自身环境落实。', 'File edits also require the session to be in Work mode. CLI and external Harnesses enforce tool permissions in their own environment.') + '</p><div class="btns connection-actions"><button id="connAssignmentBack">' + tr('返回连接设置', 'Back to Connection') + '</button><button id="connSaveOnly">' + tr('仅保留联系人，暂不加入', 'Save Contact Only') + '</button><button id="connAssign" class="pri">' + tr('保存并加入会话', 'Save & Join Session') + '</button></div>');
+  wizardFrame(w, '<h3>' + tr('让', 'Which session should ') + esc(contact.label) + tr('加入哪个会话？', ' join?') + '</h3><label>' + tr('会话', 'Session') + '<select id="connRoom">' + ROOMS.filter(r => !r.archived || r.id === w.target).map(r => '<option value="' + esc(r.id) + '"' + (w.target === r.id ? ' selected' : '') + '>' + esc(((PROJECTS.find(p => p.id === r.project) || {}).name || tr('项目', 'Project')) + ' / ' + r.title) + '</option>').join('') + '<option value="__new__"' + (w.target === '__new__' ? ' selected' : '') + '>' + tr('＋ 新建会话', '+ New Session') + '</option></select></label><div id="connNewRoom"' + (w.target === '__new__' ? '' : ' hidden') + '><label>' + tr('所属项目', 'Project') + '<select id="connProject">' + PROJECTS.map(p => '<option value="' + esc(p.id) + '"' + (w.project === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '<option value="__new__"' + (w.project === '__new__' ? ' selected' : '') + '>' + tr('＋ 新建项目', '+ New Project') + '</option></select></label><div id="connNewProject"' + (w.project === '__new__' ? '' : ' hidden') + '><label>' + tr('项目名称', 'Project Name') + '<input id="connProjectName" maxlength="60" placeholder="' + esc(tr('例如：我的项目', 'e.g. My Project')) + '"></label><label>' + tr('项目工作文件夹', 'Project Folder') + '<input id="connWorkdir" placeholder="' + esc(tr('已存在的文件夹完整路径', 'Full path to an existing folder')) + '" value="' + esc((agCat && agCat.default_dir) || '') + '"></label></div><label>' + tr('会话标题', 'Session Title') + '<input id="connRoomTitle" maxlength="60" placeholder="' + esc(tr('例如：与 ', 'e.g. Working with ') + contact.label + tr(' 协作', '')) + '"></label></div><h4>' + tr('此会话内的权限', 'Session Permissions') + '</h4><div id="connPermissions" class="perm-grid">' + renderPermissionChoices(w) + '</div><div class="btns connection-actions"><button id="connAssignmentBack">' + tr('返回连接设置', 'Back to Connection') + '</button><button id="connSaveOnly">' + tr('仅保留联系人', 'Save Contact Only') + '</button><button id="connAssign" class="pri">' + tr('保存并加入会话', 'Save & Join Session') + '</button></div>');
   attachWorkspaceFolderPicker('connWorkdir');
   document.getElementById('connRoom').onchange = () => updateConnectionAssignment(w);
   document.getElementById('connProject').onchange = e => { w.project = e.target.value; document.getElementById('connNewProject').hidden = w.project !== '__new__'; };

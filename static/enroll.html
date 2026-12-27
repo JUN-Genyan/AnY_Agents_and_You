@@ -21,7 +21,6 @@ button:disabled{opacity:.5;cursor:not-allowed}#error{color:var(--err);min-height
 <main>
   <img src="/static/logo-collaboration.svg" width="42" height="42" alt="AnY">
   <h1 data-i18n-en="Device Login">设备用户登录</h1>
-  <p data-i18n-en="Connect this device to your AnY host. When confirming a personal device, enter the verification code on your host computer.">把这台设备连接到你的 AnY 主机。确认个人设备时，需在主机端输入验证码。</p>
   <p id="address" class="hint"></p>
   <div id="name-field"><label for="name" data-i18n-en="Device Name">设备名称</label>
   <input id="name" maxlength="40" autocomplete="off"></div>
@@ -31,7 +30,7 @@ button:disabled{opacity:.5;cursor:not-allowed}#error{color:var(--err);min-height
   <button id="enter" hidden data-i18n-en="Open AnY">直接进入 AnY</button>
   <p id="pair-check" role="status" hidden></p>
   <p id="error" role="alert"></p>
-  <a id="recovery-link" href="/" data-i18n-en="Back to Sign In (6-digit code reconnect)">返回登录页（6 位验证码重连）</a>
+  <a id="recovery-link" href="/" data-i18n-en="Back to Sign In">返回登录页</a>
 </main>
 <script>
 const isEn = (() => {
@@ -156,8 +155,8 @@ async function clientId() {
 }
 el('name').value = defaultName();
 const isInAppWebView = /MicroMessenger|DingTalk|QQ\//i.test(navigator.userAgent || '');
-el('address').textContent = tr('目标主机：', 'Target host: ') + location.origin + tr('。', '. ')
-  + (isInAppWebView ? tr('提示：建议点右上角「在浏览器中打开」并添加到主屏幕，关闭后也能直接免登进入。', 'Tip: Open in your system browser and add to Home Screen for instant access next time.') : tr('以后固定用这个地址打开即可直接进入。', 'Bookmark this URL to open directly next time.'));
+el('address').textContent = tr('主机：', 'Host: ') + location.origin
+  + (isInAppWebView ? tr(' · 建议在系统浏览器中打开', ' · Open in system browser') : '');
 el('name-field').hidden = Boolean(deviceLink || quickMode);
 if (recovering) {
   document.querySelector('h1').textContent = tr('恢复主机访问', 'Recover Host Access');

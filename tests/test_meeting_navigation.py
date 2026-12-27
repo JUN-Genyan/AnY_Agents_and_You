@@ -523,7 +523,7 @@ ctx.S.debate=null;
 (async()=>{
   await debateBtn.onclick();
   assert.match(modalHtml,/name="min_effective_rounds"/);
-  assert.match(modalHtml,/留空不需要/);
+  assert.match(modalHtml,/可选/);
   minEffInput.value='';
   await formObj.onsubmit({preventDefault(){}});
   assert.equal(posts[0][1].min_effective_rounds,null);
@@ -632,7 +632,7 @@ assert.match(node('roomList').innerHTML,/独立会话/);
 assert.match(node('roomList').innerHTML,/随手聊/);
 ctx.openNew(true);
 assert.equal(projectOpened,false,'openNew must not force creating a project');
-assert.match(modalHtml,/value="" selected>独立会话（不绑定项目）/);
+assert.match(modalHtml,/value="" selected>独立会话<\/option>/);
 """
         result = subprocess.run(['node', '-e', script], cwd=Path(__file__).resolve().parents[1],
                                 capture_output=True, text=True, timeout=15)

@@ -20,7 +20,6 @@ function remoteRoomUrl(value) {
 }
 function renderJoinRemoteRoom(w) {
   wizardFrame(w, '<h3>' + tr('加入其他 AnY 会议室', 'Join Another AnY Room') + '</h3>'
-    + '<p class="hint">' + tr('填写主机发来的邀请链接，或输入这台设备能访问的 AnY 地址，再在浏览器里输入接入密钥。', 'Paste the invite link from the host, or enter a reachable AnY URL and sign in with your access token in the browser.') + '</p>'
     + '<form id="connJoinRoom"><label>' + tr('邀请链接或 AnY 地址', 'Invite Link or AnY URL') + '<input name="address" type="url" required autocomplete="off" spellcheck="false" placeholder="http://192.168.1.5:8766"></label>'
     + '<div class="btns connection-actions"><button type="submit" class="pri">' + tr('在浏览器中加入', 'Open in Browser') + '</button></div></form>');
   const form = document.getElementById('connJoinRoom');
@@ -38,9 +37,9 @@ function renderJoinRemoteRoom(w) {
   };
 }
 function renderConnectionDevice(w) {
-  wizardFrame(w, '<h3>' + tr('配置其他设备', 'Configure Remote Device') + '</h3><p class="hint">' + tr('先在那台设备的浏览器里打开下方地址，确认能访问这台电脑上的 AnY。', 'First open the URL below in that device’s browser to confirm it can reach AnY on this computer.') + '</p>'
-    + '<label>' + tr('其他设备能访问的 AnY 地址', 'Reachable AnY URL for Remote Device') + '<input id="connRemoteBase" type="url" value="' + esc(w.base) + '"></label>'
-    + '<p class="hint">' + tr('在同一个局域网，使用 AnY 的局域网地址。跨网络请填写双方可访问的私有网络或 HTTPS 地址。', 'On the same Wi-Fi/LAN, use your LAN URL. Across networks, enter a mutually reachable private network or HTTPS URL.') + '</p>'
+  wizardFrame(w, '<h3>' + tr('配置其他设备', 'Configure Remote Device') + '</h3>'
+    + '<label>' + tr('对方可达的 AnY 地址', 'Reachable AnY URL') + '<input id="connRemoteBase" type="url" value="' + esc(w.base) + '"></label>'
+    + '<p class="hint">' + tr('同局域网用局域网地址；跨网络用私有网络或 HTTPS 地址。', 'Use LAN on same Wi-Fi, or private network / HTTPS across networks.') + '</p>'
     + '<div class="btns connection-actions"><button id="connDeviceNext" class="pri">' + tr('下一步：选择 Harness 类型', 'Next: Choose Harness Type') + '</button></div>');
   const input = document.getElementById('connRemoteBase');
   input.oninput = () => { w.base = input.value.trim().replace(/\/+$/, ''); wizardError(''); };
@@ -74,10 +73,10 @@ function renderConnectionWizard() {
         connectionGo(w, w.device === 'remote' ? 'device' : 'kind');
       });
     } else {
-      connectionChoices(w, tr('连接 AnY 会话', 'Connect to AnY'), tr('接入本机或远程 Harness，邀请成员进入本机，或加入其他主机的会议室。', 'Connect a local or remote Harness, invite teammates to this computer, or join another host’s room.'), [
-        ['harness', [tr('Harness 接入', 'Connect Harness'), tr('一键扫描并接入桌面端、CLI 端或自定义 Harness。', 'Scan and connect desktop apps, CLI tools, or custom Harnesses in one click.'), uiIcon('terminal')]],
+      connectionChoices(w, tr('连接 AnY 会话', 'Connect to AnY'), '', [
+        ['harness', [tr('Harness 接入', 'Connect Harness'), tr('桌面端、CLI 或自定义 Harness', 'Desktop, CLI, or custom Harness'), uiIcon('terminal')]],
         ['user', connectionTypeInfo('user')],
-        ['join', [tr('加入其他 AnY 会议室', 'Join Another AnY Room'), tr('粘贴邀请链接或 AnY 地址。', 'Paste an invite link or AnY server URL.'), uiIcon('link')]],
+        ['join', [tr('加入其他 AnY 会议室', 'Join Another AnY Room'), tr('通过邀请链接或主机地址加入', 'Join via invite link or host URL'), uiIcon('link')]],
       ], type => {
         if (type === 'harness') {
           if (typeof pushModalBack === 'function') pushModalBack(() => startConnectionWizard());
@@ -152,7 +151,7 @@ function renderConnectionSetup(w) {
     : w.legacyDirect ? tr('旧版 API 直连（已停用）', 'Legacy Direct API (Discontinued)') : connectionTypeInfo(w.type)[0];
   let content = '<h3>' + title + '</h3>';
   if (w.type === 'mydevice') {
-    content += '<p class="hint">' + tr('手机、平板或远程电脑打开主机地址后，点击「设备用户登录」即可发起 6 位验证码登录，也可以在下方生成二维码直接扫码接入。', 'Open the host URL on your phone, tablet, or remote computer and tap "Device Login" to pair with a 6-digit code, or generate a QR code below.') + '</p>'
+    content += '<p class="hint">' + tr('扫码或输入 6 位验证码接入。', 'Pair via QR code or 6-digit code.') + (typeof helpTip === 'function' ? helpTip('device-pairing') : '') + '</p>'
       + '<div id="connPendingRequests" hidden></div>'
       + '<div class="device-add-card">'
       + '<h4>' + tr('扫码 / 链接添加设备', 'Pair Device via QR / Link') + '</h4>'
@@ -163,9 +162,9 @@ function renderConnectionSetup(w) {
       + '<label>' + tr('连接有效期', 'Session Validity') + '<select id="connDeviceDuration">' + deviceDurationOptions(w.info) + '</select></label>'
       + '<details class="connection-advanced"><summary>' + tr('高级：切换接入方式', 'Advanced: Pairing Mode') + '</summary>'
       + '<label>' + tr('接入方式', 'Pairing Mode') + '<select id="connDeviceType">'
-      + (deviceCanManageLocally() ? '<option value="quick" selected>' + tr('扫码直连（免确认，替代上一张直连码）', 'Direct QR Connect (no code confirmation; replaces previous QR)') + '</option>' : '')
-      + '<option value="personal"' + (deviceCanManageLocally() ? '' : ' selected') + '>' + tr('确认添加个人设备（核对 6 位验证码）', 'Verified Personal Device (verify 6-digit code)') + '</option>'
-      + (deviceCanManageLocally() ? '<option value="link">' + tr('生成受限直连链接（可复用，不走 6 位码）', 'Reusable Direct Link (restricted, no 6-digit code)') + '</option>' : '') + '</select></label>'
+      + (deviceCanManageLocally() ? '<option value="quick" selected>' + tr('扫码直连', 'Direct QR Connect') + '</option>' : '')
+      + '<option value="personal"' + (deviceCanManageLocally() ? '' : ' selected') + '>' + tr('6 位验证码确认', '6-Digit Code Verify') + '</option>'
+      + (deviceCanManageLocally() ? '<option value="link">' + tr('受限直连链接', 'Reusable Direct Link') + '</option>' : '') + '</select></label>'
       + '</details>'
       + '<button id="connDeviceCreate" class="pri">' + tr('生成配对二维码 / 链接', 'Generate Pairing QR / Link') + '</button>'
       + '<div id="connDeviceResult"></div>'
@@ -185,12 +184,11 @@ function renderConnectionSetup(w) {
       w.permissions = {read:true,post:true,trigger:false};
       w.guestPermissionsReady = true;
     }
-    content += '<p class="hint">' + tr('邀请票不会预先创建联系人。对方打开链接后领取身份，只加入你选择的会话。', 'Invite tickets do not pre-create contacts. Guests claim an identity when they open the link and join only the session you pick.') + '</p>'
-      + '<label>' + tr('会话', 'Session') + '<select id="connGuestRoom">' + ROOMS.filter(r => !r.archived).map(r => '<option value="' + esc(r.id) + '"' + (w.target === r.id ? ' selected' : '') + '>' + esc(r.title) + '</option>').join('') + '<option value="__new__"' + (w.target === '__new__' ? ' selected' : '') + '>' + tr('＋ 新建会话', '+ New Session') + '</option></select></label>'
+    content += '<label>' + tr('会话', 'Session') + '<select id="connGuestRoom">' + ROOMS.filter(r => !r.archived).map(r => '<option value="' + esc(r.id) + '"' + (w.target === r.id ? ' selected' : '') + '>' + esc(r.title) + '</option>').join('') + '<option value="__new__"' + (w.target === '__new__' ? ' selected' : '') + '>' + tr('＋ 新建会话', '+ New Session') + '</option></select></label>'
       + '<div id="connGuestNew"' + (w.target === '__new__' ? '' : ' hidden') + '><label>' + tr('新会话标题', 'New Session Title') + '<input id="connGuestTitle" maxlength="60" placeholder="' + esc(tr('例如：与朋友协作', 'e.g. Collaborating with teammate')) + '"></label></div>'
       + '<h4>' + tr('此会话内的权限', 'Session Permissions') + '</h4><div id="connPermissions" class="perm-grid">' + renderPermissionChoices(w) + '</div>'
-      + '<label>' + tr('邀请有效期（天）', 'Invite Expiration (days)') + '<input id="connGuestDays" type="number" min="1" max="30" step="1" value="' + esc(w.inviteExpiryDays || 7) + '"></label><p class="hint">' + tr('默认值来自设置里的「协作约定」，可在这里针对本次邀请调整。', 'Default comes from Collaboration settings; you can adjust it for this invite.') + '</p>'
-      + '<details class="connection-advanced"><summary>' + tr('邀请地址（对方能打开的地址）', 'Invite URL (reachable by guest)') + '</summary><label>' + tr('接入地址', 'Access URL') + '<input id="connBase" value="' + esc(w.base) + '"></label><p class="hint" id="connBaseHint"></p></details>'
+      + '<label>' + tr('邀请有效期（天）', 'Invite Expiration (days)') + '<input id="connGuestDays" type="number" min="1" max="30" step="1" value="' + esc(w.inviteExpiryDays || 7) + '"></label>'
+      + '<details class="connection-advanced"><summary>' + tr('邀请地址', 'Invite URL') + '</summary><label>' + tr('接入地址', 'Access URL') + '<input id="connBase" value="' + esc(w.base) + '"></label><p class="hint" id="connBaseHint"></p></details>'
       + '<button id="connGuestGenerate" class="pri">' + tr('生成邀请', 'Generate Invite') + '</button><div id="connGuestResult"></div>'
       + '<h4>' + tr('邀请与游客', 'Invites & Guests') + '</h4><div id="connInviteList">' + tr('正在读取…', 'Loading…') + '</div>';
   } else if (w.type === 'local') {
@@ -210,8 +208,8 @@ function renderConnectionSetup(w) {
       content += '<section id="connCustom"><h4>' + tr('手动填写本机 CLI / ACP 程序', 'Configure Custom Local CLI / ACP') + '</h4>' + connectionNameFields({...w, saved: false})
         + '<label>' + tr('协议类型', 'Protocol') + '<select id="connLocalDriver"><option value="cli"' + (w.form.localDriver !== 'acp' ? ' selected' : '') + '>' + tr('无头命令行 (CLI)', 'Headless CLI') + '</option><option value="acp"' + (w.form.localDriver === 'acp' ? ' selected' : '') + '>' + tr('ACP 协议 (Agent Client Protocol)', 'ACP (Agent Client Protocol)') + '</option></select></label>'
         + '<label>' + tr('命令或可执行文件路径', 'Command or Executable Path') + '<input id="connCommand" placeholder="' + esc(tr('my-agent 或完整程序路径', 'my-agent or full executable path')) + '" value="' + esc(w.form.command || '') + '"></label>'
-        + '<h4>' + tr('调用参数', 'Arguments') + '</h4><p class="hint">' + tr('每个参数单独添加，不需要引号或配置文件。', 'Add one argument per row — no quotes or config files needed.') + '</p><div id="connArgs">' + connectionArgsMarkup(w) + '</div></section>'
-        + '<button id="connCheck" class="pri">' + tr('检测并验证程序', 'Check & Verify Program') + '</button><p class="hint">' + tr('检查程序是否可用；登录和模型权限将在首次回复时确认。', 'Verifies the binary can launch; account login and model access are confirmed on first reply.') + '</p>';
+        + '<h4>' + tr('调用参数', 'Arguments') + '</h4><div id="connArgs">' + connectionArgsMarkup(w) + '</div></section>'
+        + '<button id="connCheck" class="pri">' + tr('检测并验证程序', 'Check & Verify Program') + '</button>';
     } else if (!hasLocal && w.localChoice !== '__custom__') {
       content += '<div class="cli-install-guide"><h4>' + tr('本机还没有可用的 AI CLI？2 分钟装好一个', 'No local AI CLI detected yet? Install one in 2 minutes') + '</h4>'
         + '<p class="hint">' + tr('先在终端安装任意一个命令行 AI 工具并登录一次，然后点下方「重新检索」即可自动接入：', 'Install any CLI agent below and sign in once, then click Re-scan:') + '</p>'
@@ -223,15 +221,15 @@ function renderConnectionSetup(w) {
         + '<div class="btns" style="justify-content:flex-start"><button id="connRescan" type="button" class="pri">' + tr('我装好了，重新检索', 'Installed — Re-scan Now') + '</button><button type="button" id="connOpenManual">' + tr('手动添加 CLI / ACP 程序', 'Add Custom CLI / ACP') + '</button></div></div>'
         + '<p><button type="button" id="connCustomHttp">' + tr('连接自建 AI 服务（HTTP）', 'Connect Custom HTTP Service') + '</button></p>';
     } else {
-      content += '<p class="hint">' + tr('选择一个已检索到的本机程序。安装或卸载后可以重新检索。', 'Select a detected local program, or re-scan after installing new tools.') + '</p><button id="connRescan" type="button">' + tr('重新检索已安装程序', 'Re-scan Installed Programs') + '</button>'
-        + '<div id="connProgramList">' + connectionProgramRows(local, w.localChoice, tr('手动添加 CLI 或 ACP 程序', 'Add Custom CLI or ACP Program')) + '</div>' + '<section id="connCustom"' + (w.localChoice === '__custom__' ? '' : ' hidden') + '><h4>' + tr('手动填写程序', 'Manual Program Setup') + '</h4>' + connectionNameFields(w.localChoice === '__custom__' ? w : {...w, saved: false}) + '<label>' + tr('协议类型', 'Protocol') + '<select id="connLocalDriver"><option value="cli"' + (w.form.localDriver !== 'acp' ? ' selected' : '') + '>' + tr('无头命令行 (CLI)', 'Headless CLI') + '</option><option value="acp"' + (w.form.localDriver === 'acp' ? ' selected' : '') + '>' + tr('ACP 协议 (Agent Client Protocol)', 'ACP (Agent Client Protocol)') + '</option></select></label><label>' + tr('命令或可执行文件路径', 'Command or Executable Path') + '<input id="connCommand" placeholder="' + esc(tr('my-agent 或完整程序路径', 'my-agent or full executable path')) + '" value="' + esc(w.form.command || '') + '"></label><h4>' + tr('调用参数', 'Arguments') + '</h4><p class="hint">' + tr('每个参数单独添加，不需要引号或配置文件。', 'Add one argument per row — no quotes or config files needed.') + '</p><div id="connArgs">' + connectionArgsMarkup(w) + '</div></section><button id="connCheck" class="pri">' + tr('检测并验证程序', 'Check & Verify Program') + '</button><p class="hint">' + tr('检查程序是否可用；登录和模型权限将在首次回复时确认。', 'Verifies the binary can launch; account login and model access are confirmed on first reply.') + '</p>';
+      content += '<button id="connRescan" type="button">' + tr('重新检索已安装程序', 'Re-scan Installed Programs') + '</button>'
+        + '<div id="connProgramList">' + connectionProgramRows(local, w.localChoice, tr('手动添加 CLI 或 ACP 程序', 'Add Custom CLI or ACP Program')) + '</div>' + '<section id="connCustom"' + (w.localChoice === '__custom__' ? '' : ' hidden') + '><h4>' + tr('手动填写程序', 'Manual Program Setup') + '</h4>' + connectionNameFields(w.localChoice === '__custom__' ? w : {...w, saved: false}) + '<label>' + tr('协议类型', 'Protocol') + '<select id="connLocalDriver"><option value="cli"' + (w.form.localDriver !== 'acp' ? ' selected' : '') + '>' + tr('无头命令行 (CLI)', 'Headless CLI') + '</option><option value="acp"' + (w.form.localDriver === 'acp' ? ' selected' : '') + '>' + tr('ACP 协议 (Agent Client Protocol)', 'ACP (Agent Client Protocol)') + '</option></select></label><label>' + tr('命令或可执行文件路径', 'Command or Executable Path') + '<input id="connCommand" placeholder="' + esc(tr('my-agent 或完整程序路径', 'my-agent or full executable path')) + '" value="' + esc(w.form.command || '') + '"></label><h4>' + tr('调用参数', 'Arguments') + '</h4><div id="connArgs">' + connectionArgsMarkup(w) + '</div></section><button id="connCheck" class="pri">' + tr('检测并验证程序', 'Check & Verify Program') + '</button>';
       content += '<p><button type="button" id="connCustomHttp">' + tr('连接自建 AI 服务（HTTP）', 'Connect Custom HTTP Service') + '</button></p>';
     }
   } else {
     content += connectionNameFields(w);
     if (w.type === 'http') {
       content += w.saved ? '<p class="hint">' + tr('使用此联系人已保存的回调地址和服务密钥。', 'Uses the saved callback URL and service key for this contact.') + '</p>' : '<label>' + tr('Harness 回调地址', 'Harness Callback URL') + '<input id="connEndpoint" placeholder="http://127.0.0.1:9100/bridge" value="' + esc(w.form.endpoint || '') + '"></label><label>' + tr('服务密钥（可选）', 'Service Key (optional)') + '<input id="connServiceKey" type="password" autocomplete="off" value="' + esc(w.form.serviceKey || '') + '"></label>';
-      content += '<p class="hint">' + tr('测试会向服务发送一条只需简短回复的验证消息，可能消耗少量模型额度，不授予工具或文件权限。', 'The test sends a short verification prompt (may use minimal tokens) with no tool or file permissions.') + '</p><button id="connCheck" class="pri">' + tr('测试连接与回复', 'Test Connection & Reply') + '</button><details class="connection-advanced"><summary>' + tr('查看服务需要实现的协议', 'View Expected HTTP Protocol') + '</summary><p>' + tr('接收 POST JSON，其中包含 prompt、speaker、mode、permissions。返回 <code>{"text":"连接成功"}</code>。', 'Accepts POST JSON containing prompt, speaker, mode, and permissions. Respond with <code>{"text":"ok"}</code>.') + '</p></details>';
+      content += '<button id="connCheck" class="pri">' + tr('测试连接与回复', 'Test Connection & Reply') + '</button><details class="connection-advanced"><summary>' + tr('查看 HTTP 协议格式', 'View HTTP Protocol') + '</summary><p>' + tr('接收 POST JSON（prompt / speaker / mode / permissions），返回 <code>{"text":"ok"}</code>。', 'Accepts POST JSON (prompt, speaker, mode, permissions); responds <code>{"text":"ok"}</code>.') + '</p></details>';
     } else {
       if (w.initialContact) {
         content += '<label>' + tr('参与方式', 'Connection Mode') + '<select id="connMemberMode"><option value="auto"'+(w.memberMode !== 'manual'?' selected':'')+'>' + tr('CLI 端 · 自动接收任务并回复', 'CLI · Auto-receive tasks and reply') + '</option><option value="manual"'+(w.memberMode === 'manual'?' selected':'')+'>' + tr('桌面端 · 通过 MCP 参与', 'Desktop · Join via MCP') + '</option></select></label>';
@@ -239,10 +237,10 @@ function renderConnectionSetup(w) {
       } else {
         content += '<p class="hint">' + tr('AnY 地址：', 'AnY URL: ') + '<code>' + esc(w.base) + '</code></p>';
       }
-      if (w.memberMode === 'manual') content += '<p><a href="' + ANY_MCP_PAGE + '" target="_blank" rel="noopener noreferrer">' + tr('下载 AnY MCP 或复制配置提示词 ↗', 'Download AnY MCP or copy setup prompt ↗') + '</a></p><p class="hint">' + tr('在运行 Harness 的设备上按官网指引安装。生成接入密钥后，把这里显示的地址和密钥填入 Harness 的 MCP 设置。', 'Follow the MCP setup guide on the device running the Harness, then enter the generated URL and token into its MCP settings.') + '</p>';
-      else content += '<p class="hint">' + tr('在另一台设备打开成员连接端，导入这里生成的配置，再选择那台设备上的 CLI。', 'Open the Member Connector on the remote device, import the generated profile, and select its local CLI.') + '</p>';
+      if (w.memberMode === 'manual') content += '<p><a href="' + ANY_MCP_PAGE + '" target="_blank" rel="noopener noreferrer">' + tr('下载 AnY MCP / 配置指引 ↗', 'AnY MCP Setup Guide ↗') + '</a></p>';
+      else content += '<p class="hint">' + tr('在对方设备打开成员连接端并导入配置。', 'Import the profile in Member Connector on the remote device.') + '</p>';
       content += '<button id="connGenerate" class="pri">' + (w.memberMode === 'manual' ? tr('生成 MCP 接入密钥', 'Generate MCP Access Token') : tr('生成成员连接配置', 'Generate Member Profile')) + '</button>'
-        + (w.status && w.status.has_key ? '<button id="connRevoke">' + tr('撤销现有密钥 / 邀请', 'Revoke Existing Key / Invite') + '</button><p class="hint">' + tr('已有密钥不会再次显示明文；重新生成会使旧密钥和旧邀请失效。', 'Existing keys are not shown again; regenerating revokes previous keys and invites.') + '</p>' : '') + '<div id="connCredentials"></div>';
+        + (w.status && w.status.has_key ? '<button id="connRevoke">' + tr('撤销现有密钥 / 邀请', 'Revoke Existing Key / Invite') + '</button><p class="hint">' + tr('重新生成会使旧密钥失效。', 'Regenerating revokes previous keys.') + '</p>' : '') + '<div id="connCredentials"></div>';
     }
   }
   if (w.legacyDirect) {
@@ -423,15 +421,15 @@ function updateConnectionEvidence(w) {
   const box = document.getElementById('connEvidence'); if (!box) return;
   let status = w.status || {state: 'unchecked', label: ['external','user'].includes(w.type) ? tr('等待生成连接配置', 'Waiting to generate connection config') : tr('尚未验证', 'Not verified yet')};
   const member = w.member || (agCat.members || {})[w.id];
-  if (member && member.standby) status = {state:'connected', label:tr('MCP 待命中', 'MCP Standing By'), detail:tr('已在软件内开启待命模式（', 'Standby mode active in app (') + member.device + tr('）。', '). ') + (member.roundtrip ? tr('任务闭环已验证。', 'Task roundtrip verified. ') : tr('尚未完成首次任务闭环；心跳只证明通道在线。', 'First task roundtrip not yet verified; heartbeat confirms channel only. ')) + tr('在会话中 @ 它即可派发任务。执行端按会话选择；离线后需手动切回本机程序。', 'Mention @ it in a session to assign tasks. Execution endpoints are per-session.')};
-  else if (w.type === 'external' && member && member.automatic) status = {state:'connected', label:tr('自动响应已连接', 'Auto-Reply Connected'), detail:tr('成员设备：', 'Device: ') + member.device + tr('。被 @ 后会自动处理并回复原会话。', '. Automatically handles @mentions and replies to the room.')};
-  else if (w.type === 'external' && status.state === 'connected') status = {...status, label:tr('消息通道已连接', 'Channel Connected'), detail:tr('可手动参与。自动响应请打开 Antigravity 接听侧栏、使用 /any_standby 或开启成员连接端。', 'Manual participation active. For auto-reply, open the Antigravity listener panel, run /any_standby, or start the Member Connector.')};
+  if (member && member.standby) status = {state:'connected', label:tr('MCP 待命中', 'MCP Standing By'), detail:tr('设备：', 'Device: ') + member.device + (member.roundtrip ? tr(' · 已验证闭环', ' · Verified') : '')};
+  else if (w.type === 'external' && member && member.automatic) status = {state:'connected', label:tr('自动响应已连接', 'Auto-Reply Connected'), detail:tr('设备：', 'Device: ') + member.device};
+  else if (w.type === 'external' && status.state === 'connected') status = {...status, label:tr('消息通道已连接', 'Channel Connected'), detail:tr('自动响应需打开接听侧栏、/any_standby 或成员连接端。', 'Enable auto-reply via listener sidebar, /any_standby, or Member Connector.')};
   const good = ['ready','connected'].includes(status.state) && !(w.type === 'external' && w.memberMode !== 'manual' && !(member && member.automatic));
   const extraBtns = [];
   if (member && member.standby) extraBtns.push('<button type="button" id="connStopStandby">' + tr('停止待命', 'Stop Standby') + '</button>');
   if (w.id && w.type !== 'user' && w.type !== 'mydevice') extraBtns.push('<button type="button" id="connCustomHb">' + tr('自定义此联系人的心跳与超时', 'Custom Heartbeat & Timeout') + '</button>');
   box.className = 'connection-evidence ' + (good ? 'success' : status.state === 'failed' ? 'failure' : 'pending');
-  box.innerHTML = '<b>' + (good ? '✓ ' : '○ ') + esc(status.label) + '</b><p>' + esc(status.detail || (status.state === 'connected' ? tr('已收到对方的认证连接', 'Authenticated connection received') + (status.client ? ' · ' + status.client : '') : ['external','user'].includes(w.type) ? tr('配置或复制邀请后仍需对方实际打开连接。此处会自动更新，无需手动确认。', 'After sharing the config or invite, wait for the remote side to connect. Status updates automatically.') : tr('验证结果会显示在这里。', 'Verification results will appear here.'))) + '</p>' + (extraBtns.length ? '<div class="btns" style="justify-content:flex-start;margin-top:8px">' + extraBtns.join('') + '</div>' : '');
+  box.innerHTML = '<b>' + (good ? '✓ ' : '○ ') + esc(status.label) + '</b><p>' + esc(status.detail || (status.state === 'connected' ? tr('已收到认证连接', 'Authenticated') + (status.client ? ' · ' + status.client : '') : ['external','user'].includes(w.type) ? tr('等待对方连接（自动更新）。', 'Waiting for connection (auto-updates).') : '')) + '</p>' + (extraBtns.length ? '<div class="btns" style="justify-content:flex-start;margin-top:8px">' + extraBtns.join('') + '</div>' : '');
   const stopBtn = document.getElementById('connStopStandby');
   if (stopBtn) stopBtn.onclick = async () => {
     stopBtn.disabled = true;
@@ -588,8 +586,7 @@ function renderDiscoveryModal(disc) {
   };
 
   const cliEmptyGuide = '<div class="harness-empty-guide">'
-    + '<p class="harness-empty-title">' + tr('本机暂未检测到命令行 CLI', 'No local CLI agents detected') + '</p>'
-    + '<p class="hint">' + tr('安装任意一个 CLI 并登录一次，再点上方「一键扫描」即可接入：', 'Install any CLI below, sign in once, and click Scan Now above:') + '</p>'
+    + '<p class="harness-empty-title">' + tr('未检测到本机 CLI', 'No local CLIs detected') + '</p>'
     + '<div class="harness-starter-list">'
     + [
       { name: 'Claude Code', cmd: 'npm install -g @anthropic-ai/claude-code' },
@@ -599,18 +596,17 @@ function renderDiscoveryModal(disc) {
     + '</div></div>';
 
   const desktopEmpty = '<div class="harness-empty-guide">'
-    + '<p class="harness-empty-title">' + tr('未检测到受支持的桌面软件', 'No supported desktop apps detected') + '</p>'
-    + '<p class="hint">' + tr('安装 Claude Desktop、Antigravity、Cursor、Qoder 等桌面软件后点「一键扫描」，或点击下方「自定义」接入。', 'Install Claude Desktop, Antigravity, Cursor, or Qoder and click Scan Now, or use Custom below.') + '</p>'
+    + '<p class="harness-empty-title">' + tr('未检测到桌面软件', 'No desktop apps detected') + '</p>'
     + '</div>';
 
   showModal('<div id="discoveryModal" class="harness-hub">'
     + '<div class="connection-heading">'
     + (canBack ? '<button type="button" class="modal-back" id="discBack">' + tr('← 返回', '← Back') + '</button>' : '')
-    + '<h3>Harness</h3>'
+    + '<h3>Harness' + (typeof helpTip === 'function' ? helpTip('harness-connect') : '') + '</h3>'
     + '<button id="discClose" aria-label="' + esc(tr('关闭', 'Close')) + '">×</button>'
     + '</div>'
     + '<div class="harness-hub-head">'
-    + '<p class="hint">' + tr('在这台电脑上发现 ', 'Found ') + detected.length + tr(' 个 Agent（桌面端 ', ' agent(s) on this computer (Desktop: ') + desktop.length + tr(' · CLI 端 ', ' · CLI: ') + cli.length + tr('）。点击任意一项直接配置；本机 CLI 可直接响应 @。Antigravity App 支持侧栏自动接听，其他桌面软件可用 /any_standby。', '). Click any item to configure. Local CLIs reply to @mentions directly; Antigravity supports sidebar auto-listen and other desktop apps use /any_standby.') + '</p>'
+    + '<p class="hint">' + tr('已发现 ', 'Found ') + detected.length + tr(' 个（桌面 ', ' (Desktop: ') + desktop.length + tr(' · CLI ', ' · CLI: ') + cli.length + tr('）', ')') + '</p>'
     + '</div>'
     + '<button type="button" id="discRescan" class="harness-scan-bar">'
     + '<span class="harness-scan-bar-main">' + tr('↻ 一键扫描', '↻ Scan Now') + '</span>'
@@ -619,23 +615,21 @@ function renderDiscoveryModal(disc) {
     + '<div class="harness-split">'
     + '<section class="harness-pane is-desktop" aria-label="' + esc(tr('桌面端 Harness', 'Desktop Harnesses')) + '">'
     + '<div class="harness-pane-head"><h4>' + tr('桌面端', 'Desktop Apps') + '</h4><span class="harness-pane-count">' + desktop.length + '</span></div>'
-    + '<p class="harness-pane-hint">' + tr('MCP 自动写入 / 桥接应用', 'Auto MCP config / bridge apps') + '</p>'
     + '<div class="harness-pane-list">' + (desktop.length ? desktop.map(renderCard).join('') : desktopEmpty) + '</div>'
     + '</section>'
     + '<section class="harness-pane is-cli" aria-label="' + esc(tr('CLI 端 Harness', 'CLI Harnesses')) + '">'
     + '<div class="harness-pane-head"><h4>' + tr('CLI 端', 'CLI Tools') + '</h4><span class="harness-pane-count">' + cli.length + '</span></div>'
-    + '<p class="harness-pane-hint">' + tr('命令行 / ACP 直连，支持自动回复', 'Direct CLI / ACP with auto-reply') + '</p>'
     + '<div class="harness-pane-list">' + (cli.length ? cli.map(renderCard).join('') : cliEmptyGuide) + '</div>'
     + '</section>'
     + '</div>'
     + '<div class="harness-custom-wrap">'
     + '<button type="button" id="discManual" class="harness-custom-bar" aria-expanded="false">'
-    + '<span>' + tr('＋ 自定义', '+ Custom') + '</span><small>' + tr('手动 CLI / ACP · 其他设备上的 Harness · HTTP 服务', 'Manual CLI / ACP · Remote Device Harness · HTTP Service') + '</small>'
+    + '<span>' + tr('＋ 自定义', '+ Custom') + '</span><small>' + tr('CLI / ACP · 远端设备 · HTTP', 'CLI / ACP · Remote · HTTP') + '</small>'
     + '</button>'
     + '<div id="discCustomDrawer" class="harness-custom-drawer" hidden>'
-    + '<button type="button" class="harness-custom-option" id="discCustomCli"><b>' + tr('手动添加本机 CLI / ACP 程序', 'Add Local CLI / ACP Manually') + '</b><small>' + tr('填写未在扫描列表中的命令行或 ACP 程序路径与参数', 'Specify command path and arguments for an unlisted CLI or ACP tool') + '</small></button>'
-    + '<button type="button" class="harness-custom-option" id="discCustomRemote"><b>' + tr('其他设备上的 Harness', 'Remote Device Harness') + '</b><small>' + tr('连接另一台电脑上的 CLI 成员连接端或远程桌面 MCP', 'Connect a CLI Member Connector or remote desktop MCP on another machine') + '</small></button>'
-    + '<button type="button" class="harness-custom-option" id="discCustomHttp"><b>' + tr('自建 HTTP Harness 服务', 'Custom HTTP Harness Service') + '</b><small>' + tr('填写你自己的 HTTP 回调地址与服务密钥', 'Configure your own HTTP callback endpoint and optional secret') + '</small></button>'
+    + '<button type="button" class="harness-custom-option" id="discCustomCli"><b>' + tr('手动添加本机 CLI / ACP', 'Local CLI / ACP') + '</b></button>'
+    + '<button type="button" class="harness-custom-option" id="discCustomRemote"><b>' + tr('其他设备上的 Harness', 'Remote Device Harness') + '</b></button>'
+    + '<button type="button" class="harness-custom-option" id="discCustomHttp"><b>' + tr('自建 HTTP 服务', 'Custom HTTP Service') + '</b></button>'
     + '</div>'
     + '</div>'
     + '<p id="discError" role="alert"></p>'
@@ -718,12 +712,11 @@ function renderBridgeTrustView(item, disc) {
   const trusted = !!binfo.trusted;
   showModal('<div id="discoveryModal"><div class="connection-heading"><button type="button" class="modal-back" id="btBack">' + tr('← 返回', '← Back') + '</button><span class="eyebrow">' + tr('桥接 Harness 信任确认', 'Bridge Harness Trust') + '</span><button id="btClose" aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div>'
     + '<h3>' + esc(item.label) + ' <small>v' + esc(binfo.version || '') + '</small></h3>'
-    + '<p class="hint">' + tr('这是一份 any-harness-bridge/1 清单。信任后 AnY 会与该机服务配对一次密钥，此后的任务、提示词与权限声明都经此通道发送。只信任你自己安装或开发的 Harness。', 'This is an any-harness-bridge/1 manifest. Trusting pairs a secret with this local service and routes tasks, prompts, and permission declarations over it. Only trust Harnesses you installed or built yourself.') + '</p>'
+    + '<p class="hint">' + tr('仅信任你自己安装或开发的桥接服务；清单变更时需重新确认。', 'Only trust bridge services you installed; manifest changes revoke trust.') + '</p>'
     + '<div class="bridge-manifest"><p><b>' + tr('服务地址', 'Endpoint') + '</b> ' + esc(binfo.endpoint || '') + '</p>'
     + '<p><b>' + tr('声明能力', 'Capabilities') + '</b> ' + esc(capList) + '</p>'
     + '<p><b>' + tr('清单文件', 'Manifest') + '</b> ' + esc(binfo.path || '') + '</p>'
     + '<p><b>' + tr('指纹', 'Fingerprint') + '</b> <code>' + esc((binfo.fingerprint || '').slice(0, 24)) + '…</code></p></div>'
-    + '<p class="hint">' + tr('清单内容若被修改，信任自动失效，需要重新确认。', 'If the manifest changes, trust is automatically revoked and must be reconfirmed.') + '</p>'
     + '<p id="btError" role="alert"></p>'
     + '<div class="btns"><button id="btCancel">' + tr('取消', 'Cancel') + '</button><button id="btConfirm" class="pri">' + (trusted ? tr('配对接入', 'Pair & Connect') : tr('信任并配对接入', 'Trust & Pair')) + '</button></div></div>');
   document.getElementById('btClose').onclick = hideModal;
@@ -784,14 +777,13 @@ async function openConnectionSettingsModal(contactId = '') {
     const f = fields[k];
     const lbl = fieldEnLabels[k] ? tr(f.label, fieldEnLabels[k]) : f.label;
     if (k === 'reconnect') {
-      return '<label>' + esc(lbl) + '<select data-hb-field="' + k + '"><option value="1"' + (current[k] ? ' selected' : '') + '>' + tr('开启（掉线后自动退避重连）', 'Enabled (auto backoff & reconnect)') + '</option><option value="0"' + (!current[k] ? ' selected' : '') + '>' + tr('关闭', 'Disabled') + '</option></select></label>';
+      return '<label>' + esc(lbl) + '<select data-hb-field="' + k + '"><option value="1"' + (current[k] ? ' selected' : '') + '>' + tr('开启', 'Enabled') + '</option><option value="0"' + (!current[k] ? ' selected' : '') + '>' + tr('关闭', 'Disabled') + '</option></select></label>';
     }
     return '<label>' + esc(lbl) + ' <small class="hint">(' + f.min + '–' + f.max + tr('，默认 ', ', default ') + f.default + ')</small><input type="number" data-hb-field="' + k + '" min="' + f.min + '" max="' + f.max + '" value="' + esc(current[k]) + '"></label>';
   }).join('');
   showModal('<div id="connSettingsModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="hbBack">' + tr('← 返回', '← Back') + '</button>' : '') + '<span class="eyebrow">' + tr('AnY 统一管控', 'AnY Control Plane') + '</span><button id="hbClose" aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div>'
-    + '<h3>' + (pid ? tr('联系人心跳与超时设置（@', 'Contact Heartbeat & Timeouts (@') + esc(pid) + tr('）', ')') : tr('全局连接与心跳设置', 'Global Connection & Heartbeat Settings')) + '</h3>'
-    + '<p class="hint">' + tr('所有参数保存在 AnY 端并自动下发给成员连接端、MCP 待命端和本机常驻进程，正在运行的连接端会在下一次心跳时自动同步。', 'All settings are stored in AnY and synced automatically to member connectors, MCP standby listeners, and local daemons on their next heartbeat.') + '</p>'
-    + (pid ? '<p class="hint">' + (hasOverride ? tr('当前使用此联系人的独立覆盖配置。', 'Using custom per-contact overrides.') : tr('当前继承全局默认设置；保存后将仅对此联系人单独生效。', 'Inheriting global defaults; saving creates overrides for this contact only.')) + '</p>' : '')
+    + '<h3>' + (pid ? tr('联系人心跳与超时（@', 'Contact Heartbeat & Timeouts (@') + esc(pid) + tr('）', ')') : tr('全局连接与心跳设置', 'Global Connection & Heartbeat Settings')) + '</h3>'
+    + '<p class="hint">' + tr('修改后将在下次心跳自动同步。', 'Syncs automatically on the next heartbeat.') + (pid ? (hasOverride ? tr(' · 当前独立配置', ' · Custom override') : tr(' · 继承全局', ' · Inheriting global')) : '') + '</p>'
     + '<div class="hb-grid">' + inputsHtml + '</div>'
     + '<p id="hbError" role="alert"></p>'
     + '<div class="btns"><button type="button" id="hbCancel">' + tr('取消', 'Cancel') + '</button>'

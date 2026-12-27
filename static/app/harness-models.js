@@ -226,8 +226,8 @@ const SLASH_COMMANDS = [
     argsHint: '[@成员]',
     argsHintEn: '[@agent]',
     fillArgs: false,
-    desc: '压缩上下文（只记要点；可填 @成员 或 /compact 成员）',
-    descEn: 'Compact context (optionally @agent)',
+    desc: '压缩上下文',
+    descEn: 'Compact context',
   },
   {
     name: 'skills',
@@ -262,7 +262,7 @@ const SLASH_COMMANDS = [
     argsHint: '[@成员]',
     argsHintEn: '[@agent]',
     fillArgs: false,
-    desc: '立即打断正在回复或排队的 AI（默认全停）',
+    desc: '打断正在回复或排队的 AI',
     descEn: 'Stop running/queued agent replies',
   },
   {
@@ -388,8 +388,8 @@ const SLASH_COMMANDS = [
     argsHint: '内容',
     argsHintEn: 'text',
     fillArgs: true,
-    desc: '向当前会话看板新增一条待办（/todo 内容）',
-    descEn: 'Add todo item to board (/todo text)',
+    desc: '新增看板待办',
+    descEn: 'Add board todo',
   },
   {
     name: 'done',
@@ -397,8 +397,8 @@ const SLASH_COMMANDS = [
     argsHint: '#编号',
     argsHintEn: '#id',
     fillArgs: true,
-    desc: '标记看板中的 #编号 待办为已完成',
-    descEn: 'Mark board todo #id as done (/done #id)',
+    desc: '标记待办已完成',
+    descEn: 'Mark board todo done',
   },
   {
     name: 'undo',

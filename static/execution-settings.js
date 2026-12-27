@@ -1,7 +1,7 @@
 var tr = (zh, en) => (typeof window !== 'undefined' && typeof window.anyTr === 'function' ? window.anyTr(zh, en) : (typeof globalThis !== 'undefined' && typeof globalThis.anyTr === 'function' ? globalThis.anyTr(zh, en) : zh));
 function executionSettingsMarkup(ai, owner, busy) {
   if (!owner || !['cli','desktop'].includes(owner.endpoint)) return '';
-  return '<section id="executionSettings"><h3>'+tr('执行端','Execution Endpoint')+'</h3><p class="hint" id="executionCurrent">'+esc(owner.label)+'</p><p class="hint">'+tr('CLI 直连；桌面通过 MCP 待命。每条原生会话同时只由一个端接管，不随在线状态自动切换。','CLI connects directly; desktop stands by via MCP. Each native session is owned by one endpoint at a time and never switches automatically.')+'</p><p class="hint">'+tr('原生会话：','Native session: ')+'<code>'+esc(owner.native_session || tr('尚未建立','Not started yet'))+'</code></p><div id="executionControls"></div><p id="executionMessage" class="hint" role="status" aria-live="polite"></p><div id="executionInstruction"></div><button type="button" id="executionAgentSettings">'+tr('打开 Agent 配置','Open Agent Settings')+'</button></section>';
+  return '<section id="executionSettings"><h3>'+tr('执行端','Execution Endpoint')+'</h3><p class="hint" id="executionCurrent">'+esc(owner.label)+'</p><p class="hint">'+tr('原生会话：','Native session: ')+'<code>'+esc(owner.native_session || tr('尚未建立','Not started'))+'</code></p><div id="executionControls"></div><p id="executionMessage" class="hint" role="status" aria-live="polite"></p><div id="executionInstruction"></div><button type="button" id="executionAgentSettings">'+tr('打开 Agent 配置','Open Agent Settings')+'</button></section>';
 }
 function bindExecutionSettings(ai, owner, busy) {
   const box=document.getElementById('executionSettings');if(!box)return;
@@ -39,7 +39,7 @@ function bindExecutionSettings(ai, owner, busy) {
       state=result.execution;render();
       const instruction=box.querySelector('#executionInstruction');instruction.innerHTML='';
       if(result.instruction){
-        instruction.innerHTML='<p class="hint">'+tr('先在桌面打开指定原生会话，再把这条指令发给桌面 Agent。原会话中的工具记录验证通过后自动完成接管。','Open the specified native session in your desktop app, then send this instruction to the desktop agent. Handoff completes automatically once verified.')+'</p><pre class="execution-prompt"></pre><button type="button" id="executionCopy">'+tr('复制桌面接管指令','Copy Desktop Handoff Prompt')+'</button>'+(result.native_command?'<button type="button" id="executionNativeCommand">'+tr('复制打开原生会话的命令','Copy Native Session Command')+'</button>':'');
+        instruction.innerHTML='<p class="hint">'+tr('在桌面打开对应原生会话并发送下方指令完成接管。','Send this instruction in the matching desktop native session to complete handoff.')+'</p><pre class="execution-prompt"></pre><button type="button" id="executionCopy">'+tr('复制桌面接管指令','Copy Desktop Handoff Prompt')+'</button>'+(result.native_command?'<button type="button" id="executionNativeCommand">'+tr('复制打开原生会话的命令','Copy Native Session Command')+'</button>':'');
         instruction.querySelector('pre').textContent=result.instruction;
         bindCopyFeedback(instruction.querySelector('#executionCopy'),result.instruction);
         bindCopyFeedback(instruction.querySelector('#executionNativeCommand'),result.native_command);

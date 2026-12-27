@@ -264,7 +264,7 @@ function drawChangesPane() {
   pane.innerHTML = '<label class="change-step-label">' + tr('改动步骤', 'Edit Step') + '<select data-change-step>' + rows.map(row =>
     '<option value="' + esc(String(row.seq)) + '"' + (row.seq === step.seq ? ' selected' : '') + '>' + tr('第 ', 'Step ') + esc(String(row.seq)) + tr(' 步 · ', ' · ') + esc(row.ai) + ' · ' + esc(row.time || '') + '</option>').join('')
     + '</select></label><div class="change-files">' + step.files.map(file => '<button type="button" data-change-file="' + esc(file.path) + '" aria-pressed="false"><span>' + esc(file.st) + '</span>' + esc(file.path) + '</button>').join('')
-    + '</div><div class="change-diff" aria-live="polite">' + tr('选择文件查看差异。', 'Select a file to inspect its diff.') + '</div>'
+    + '</div><div class="change-diff" aria-live="polite"></div>'
     + (undone ? '<p class="hint">' + tr('这一步已撤回。', 'This step has been undone.') + '</p>' : '<button type="button" data-change-undo>' + tr('预览撤回这一步', 'Preview Undo Step') + '</button>');
   pane.querySelector('[data-change-step]').onchange = event => openStepChanges(Number(event.target.value));
   const undo = pane.querySelector('[data-change-undo]');
@@ -516,7 +516,7 @@ function drawSideAgentsPane() {
   const contacts = typeof CONTACTS !== 'undefined' ? CONTACTS : [];
   const aiIds = getRoomAiIds(state);
   if (!state || !state.meeting || !aiIds.length) {
-    pane.innerHTML = '<p class="hint">' + tr('当前会话还没有 AI 成员。可在会话管理中邀请成员。', 'No AI members in this session yet. Invite members from session settings.') + '</p>';
+    pane.innerHTML = '<p class="hint">' + tr('暂无 AI 成员', 'No AI members yet') + '</p>';
     return;
   }
   pane.innerHTML = aiIds.map(id => {
@@ -541,7 +541,7 @@ function drawSideAgentsPane() {
       + '<span class="side-agent-name">' + esc(name) + '</span>'
       + '<span class="side-agent-badge' + (desktop ? ' desktop' : '') + '">' + esc(endpointLabel) + '</span></div>'
       + (activity ? '<p class="side-agent-meta side-agent-activity ' + activityClass + '">' + esc(activity) + '</p>' : '')
-      + (permBlocked ? '<p class="side-agent-meta" style="color:var(--work)">' + tr('当前会议已切到干活模式，但此成员未开启「允许干活」权限，仍将只读。', 'Session is in Work mode, but this member does not have "Allow Work" permission and remains read-only.') + '</p>' : '')
+      + (permBlocked ? '<p class="side-agent-meta" style="color:var(--work)">' + tr('未开启干活权限（只读）', 'Read-only (Work off)') + '</p>' : '')
       + '<p class="side-agent-meta">' + esc(modelDesc) + (legacyDirect ? '<br>' + tr('仅保留历史数据，不能再参与讨论', 'History preserved only; can no longer reply') : ctxDesc ? '<br>' + esc(ctxDesc) : '') + '</p>'
       + '<div class="side-agent-actions">'
       + (permBlocked ? '<button type="button" data-open-perms="' + esc(id) + '">' + tr('开启允许干活', 'Allow Work') + '</button>' : '')
@@ -582,7 +582,7 @@ function syncNonGitBanner() {
   }
   if (banner.dataset.lang !== lang) {
     banner.dataset.lang = lang;
-    banner.innerHTML = '<span>' + tr('当前工作目录不是 Git 仓库，干活模式将无法自动快照与按步撤回。建议切换到 Git 项目目录或在目录中运行 <code>git init</code>。', 'The working folder is not a Git repository, so Work mode cannot auto-snapshot or undo steps. Switch to a Git folder or run <code>git init</code>.') + '</span><button type="button" id="nonGitDismiss" aria-label="' + esc(tr('忽略提示', 'Dismiss notice')) + '">' + tr('知道了', 'Got it') + '</button>';
+    banner.innerHTML = '<span>' + tr('非 Git 目录，无法自动快照与按步撤回。', 'Not a Git folder — step undo unavailable.') + (typeof helpTip === 'function' ? helpTip('execution-safety') : '') + '</span><button type="button" id="nonGitDismiss" aria-label="' + esc(tr('忽略', 'Dismiss')) + '">' + tr('忽略', 'Dismiss') + '</button>';
     banner.querySelector('#nonGitDismiss').onclick = () => {
       if (S && S.meeting) dismissedNonGitRooms.add(S.meeting);
       banner.hidden = true;
@@ -663,11 +663,11 @@ function renderHeaderRosterPopover(ai, anchor) {
     ? '<div class="hr-pop-bar"><div class="hr-pop-bar-fill' + levelCls + '" style="width:' + m.ctxPct + '%"></div></div>'
     : '';
   const noteHtml = m.isRemoteOffline
-    ? '<div class="hr-pop-note">' + tr('当前连接已断开，请检查对应执行端或桌面端状态。', 'Connection lost — check the corresponding endpoint or desktop app.') + '</div>'
+    ? '<div class="hr-pop-note">' + tr('连接已断开', 'Disconnected') + '</div>'
     : m.hasFailure
-      ? '<div class="hr-pop-note">' + tr('上一轮调用失败，可在右侧成员面板查看或重试。', 'Last turn failed. Inspect or retry in the right Agents panel.') + '</div>'
+      ? '<div class="hr-pop-note">' + tr('上一轮失败', 'Last turn failed') + '</div>'
       : m.hasApproval
-        ? '<div class="hr-pop-note">' + tr('正在等待你的操作确认。', 'Waiting for your action approval.') + '</div>'
+        ? '<div class="hr-pop-note">' + tr('等待确认', 'Awaiting approval') + '</div>'
         : '';
   pop.innerHTML =
     '<div class="hr-pop-head">'

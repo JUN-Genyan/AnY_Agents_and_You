@@ -412,10 +412,9 @@ def _run_cli_update(*, check_only: bool, as_json: bool) -> int:
             print(json.dumps(installed, ensure_ascii=False))
         else:
             print(tr(
-                f"AnY CLI 已更新至 v{installed['installed']}（commit {installed['commit'][:7]}），桌面端未受影响。",
-                f"AnY CLI updated to v{installed['installed']} (commit {installed['commit'][:7]}). The desktop app is unaffected.",
+                f"已更新至 v{installed['installed']}（{installed['commit'][:7]}），重启 any 生效。",
+                f"Updated to v{installed['installed']} ({installed['commit'][:7]}). Restart `any` to apply.",
             ))
-            print(tr("重新运行 any 即可使用新版 CLI。", "Run `any` again to use the new CLI version."))
         return 0
 
     if as_json:
@@ -432,20 +431,14 @@ def _run_cli_update(*, check_only: bool, as_json: bool) -> int:
         if result["notes"]:
             print(result["notes"])
         print(
-            tr(
-                "运行 any update（或在终端内输入 /update install）即可独立更新 CLI。",
-                "Run `any update` (or `/update install` in the TUI) to update the CLI independently.",
-            )
+            tr("运行 any update 安装更新。", "Run `any update` to install.")
             if result["can_install"]
-            else tr(
-                "当前为源码模式，请在源码目录运行 git pull 更新。",
-                "Running from source. Run `git pull` in the source directory to update.",
-            )
+            else tr("源码模式，请运行 git pull 更新。", "Source mode: run `git pull`.")
         )
     else:
         print(tr(
-            f"AnY CLI 当前已是最新版本（v{result['current']}，桌面端后台 v{VERSION}，两者独立更新）。",
-            f"AnY CLI is up to date (v{result['current']}; desktop backend v{VERSION}, updated independently).",
+            f"AnY CLI 已是最新（v{result['current']}）",
+            f"AnY CLI is up to date (v{result['current']})",
         ))
     return 1 if result["state"] == "error" else 0
 
@@ -460,29 +453,29 @@ def _add_device_commands(commands):
     add_dev.add_argument("--label", default=tr("个人设备", "Personal device"), help=tr("设备名称", "Device label"))
     add_dev.add_argument("--base", default="", help=tr("设备可访问的 AnY 地址，默认使用后台推荐主入口", "Reachable AnY URL (defaults to the host's primary URL)"))
     add_dev.add_argument("--ttl", default="", help=tr("连接有效期（如 7d / 30d / 90d / never）", "Access TTL (e.g. 7d / 30d / 90d / never)"))
-    add_dev.add_argument("--quick", action="store_true", help=tr("扫码/打开即连，无需 6 位验证码确认（仅本机可用）", "Connect immediately without 6-digit confirmation (local host only)"))
-    add_dev.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
-    qr_dev = actions.add_parser("qr", help=tr("生成一次性直连二维码，作废上一个直连码（免 6 位验证码）", "Generate a one-time quick-connect QR code, revoking the previous one"))
+    add_dev.add_argument("--quick", action="store_true", help=tr("扫码即连（免 6 位码，仅本机）", "Connect without 6-digit code (local host only)"))
+    add_dev.add_argument("--json", action="store_true", help=tr("JSON 输出", "Output as JSON"))
+    qr_dev = actions.add_parser("qr", help=tr("生成一次性直连二维码", "Generate a one-time quick-connect QR code"))
     qr_dev.add_argument("--label", default=tr("手机设备", "Mobile device"), help=tr("设备名称", "Device label"))
-    qr_dev.add_argument("--base", default="", help=tr("设备可访问的 AnY 地址，默认使用后台推荐主入口", "Reachable AnY URL (defaults to the host's primary URL)"))
-    qr_dev.add_argument("--ttl", default="", help=tr("连接有效期（默认 30d，可选 5m 至 90d 或 never）", "Access TTL (default: 30d; 5m to 90d or never)"))
-    qr_dev.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
-    cancel = actions.add_parser("cancel", help=tr("作废未使用的接入码，不撤销已连接设备", "Cancel an unused pairing code without revoking connected devices"))
+    qr_dev.add_argument("--base", default="", help=tr("主机地址（留空自动）", "Host URL (auto if empty)"))
+    qr_dev.add_argument("--ttl", default="", help=tr("有效期（默认 30d）", "TTL (default 30d)"))
+    qr_dev.add_argument("--json", action="store_true", help=tr("JSON 输出", "Output as JSON"))
+    cancel = actions.add_parser("cancel", help=tr("作废未使用的接入码", "Cancel an unused pairing code"))
     cancel.add_argument("id", help=tr("接入码 ID", "Pairing code ID"))
-    pair = actions.add_parser("pair", help=tr("生成一次性个人设备配对链接", "Generate a one-time personal device pairing link"))
-    pair.add_argument("base", nargs="?", default="", help=tr("新设备可以访问的 AnY 地址（留空自动选用推荐主入口）", "Reachable AnY URL (leave empty to auto-select primary URL)"))
+    pair = actions.add_parser("pair", help=tr("生成个人设备配对链接", "Generate a personal device pairing link"))
+    pair.add_argument("base", nargs="?", default="", help=tr("主机地址（留空自动）", "Host URL (auto if empty)"))
     pair.add_argument("--label", default=tr("个人设备", "Personal device"))
-    pair.add_argument("--quick", action="store_true", help=tr("扫码/打开即连，无需 6 位验证码确认（仅本机可用）", "Connect immediately without 6-digit confirmation (local host only)"))
-    pair.add_argument("--ttl", default="", help=tr("连接有效期（如 7d / 30d / 90d / never）", "Access TTL (e.g. 7d / 30d / 90d / never)"))
+    pair.add_argument("--quick", action="store_true", help=tr("扫码即连（免 6 位码，仅本机）", "Connect without 6-digit code (local host only)"))
+    pair.add_argument("--ttl", default="", help=tr("有效期（7d/30d/90d/never）", "TTL (7d/30d/90d/never)"))
     pair.set_defaults(endpoint="/code", fields=("base", "label", "personal"), personal=True)
-    status = actions.add_parser("pair-status", help=tr("查询配对请求状态", "Check the status of a pairing code"))
+    status = actions.add_parser("pair-status", help=tr("查询配对状态", "Check pairing code status"))
     status.add_argument("id")
-    approve = actions.add_parser("approve", help=tr("输入新设备上的 6 位验证码批准登录（支持 6 位码或 <code_id> <6位码>）", "Approve a login with the 6-digit code (`<6-digit>` or `<code_id> <6-digit>`)"))
-    approve.add_argument("target", help=tr("请求 ID 或配对 ID，地址登录也可仅输入 6 位码", "Request ID, pairing ID, or just the 6-digit code for direct login"))
-    approve.add_argument("check", nargs="?", default="", help=tr("当首参为配对码 ID 时填入 6 位验证码", "6-digit verification code when the first arg is a pairing code ID"))
+    approve = actions.add_parser("approve", help=tr("用 6 位验证码批准设备登录", "Approve device login with 6-digit code"))
+    approve.add_argument("target", help=tr("请求 ID、配对 ID 或 6 位码", "Request ID, pairing ID, or 6-digit code"))
+    approve.add_argument("check", nargs="?", default="", help=tr("6 位验证码", "6-digit verification code"))
     dup_group = approve.add_mutually_exclusive_group()
-    dup_group.add_argument("--replace", nargs="?", const="__auto__", default="", help=tr("替换同名已有设备（保留权限，可省略设备 ID 自动匹配）", "Replace an existing device with the same name (optional device ID)"))
-    dup_group.add_argument("--new", action="store_true", help=tr("强制作为新设备添加（同名时自动编号）", "Always add as a new device (auto-numbered if duplicate)"))
+    dup_group.add_argument("--replace", nargs="?", const="__auto__", default="", help=tr("替换同名已有设备", "Replace existing device with same name"))
+    dup_group.add_argument("--new", action="store_true", help=tr("强制作为新设备添加", "Add as a new device"))
     approve.add_argument("--ttl", default="", help=tr("连接有效期（如 7d / 30d / 90d / never）", "Access TTL (e.g. 7d / 30d / 90d / never)"))
     reject = actions.add_parser("reject", help=tr("拒绝待审批的设备登录请求", "Reject a pending device login request"))
     reject.add_argument("id", help=tr("待审批请求 ID（通过 any device pending 查看）", "Pending request ID (see `any device pending`)"))
@@ -519,7 +512,7 @@ def _add_device_commands(commands):
     recover = actions.add_parser("cloud-recover", help=tr("经云账号撤销所有旧主机访问凭证", "Revoke all previous host access credentials via the cloud account"))
     recover.add_argument("--email", help=tr("设备名额已用完时，用原云账号的邮箱验证码恢复", "Recover via original cloud account email code when the device quota is full"))
 
-    net = commands.add_parser("network", help=tr("查看或切换主机网络访问模式（仅本机 / 私有网络自动直连 / 自定义域名 / 云中继）", "View or switch host network access mode (local_only / direct / custom_domain / cloud_relay)"))
+    net = commands.add_parser("network", help=tr("查看或切换主机网络模式", "View or switch host network mode"))
     net_actions = net.add_subparsers(dest="network_action")
     net_status = net_actions.add_parser("status", help=tr("查看当前网络模式与首选主入口", "Show current network mode and primary public URL"))
     net_status.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
@@ -532,11 +525,11 @@ def _add_device_commands(commands):
     net_url.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
     net.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
 
-    conn = commands.add_parser("connect", help=tr("以设备用户身份连接远程 AnY 主机（支持主机地址或配对链接）", "Connect to a remote AnY host as a paired device (host URL or pairing link)"))
-    conn.add_argument("target", help=tr("远程主机地址（如 https://any.example.com 或私有网络地址）或配对链接", "Remote host URL (e.g. https://any.example.com or private IP) or pairing link"))
-    conn.add_argument("--name", default="", help=tr("为这台主机起个别名（用于 --host 或 any use）", "Alias for this host (used with --host or `any use`)"))
-    conn.add_argument("--label", default="", help=tr("在目标主机上显示的设备名称", "Device label displayed on the target host"))
-    conn.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    conn = commands.add_parser("connect", help=tr("连接远程 AnY 主机", "Connect to a remote AnY host"))
+    conn.add_argument("target", help=tr("远程主机地址或配对链接", "Remote host URL or pairing link"))
+    conn.add_argument("--name", default="", help=tr("主机别名", "Host alias"))
+    conn.add_argument("--label", default="", help=tr("本机显示名称", "Device label"))
+    conn.add_argument("--json", action="store_true", help=tr("JSON 输出", "Output as JSON"))
 
     hosts = commands.add_parser("hosts", help=tr("查看、切换或移除已连接的远程 AnY 主机", "List, switch, or remove connected remote AnY hosts"))
     host_actions = hosts.add_subparsers(dest="hosts_action")
@@ -783,10 +776,7 @@ def settings_text(result):
     rows = result["settings"] if "settings" in result else {result["key"]: result["value"]}
     lines.extend(f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in rows.items())
     if result.get("saved"):
-        lines.append(tr(
-            "已保存。默认值用于后续新建的会话、邀请或审批。",
-            "Saved. Defaults apply to newly created rooms, invites, and approvals.",
-        ))
+        lines.append(tr("已保存。", "Saved."))
     return "\n".join(lines)
 
 
@@ -899,25 +889,22 @@ def _run_device(client, args):
                 )
             )
             print(tr(
-                f"接入码 10 分钟内一次有效，设备授权 {duration}。作废此码：any device cancel {res['id']}",
-                f"Code is single-use for 10 minutes; device access: {duration}. Cancel with: any device cancel {res['id']}",
+                f"接入码 10 分钟有效，授权 {duration}（作废：any device cancel {res['id']}）",
+                f"Code valid 10m; access {duration} (cancel: any device cancel {res['id']})",
             ))
             if is_quick:
-                print(tr(
-                    "此链接免确认，已替代上一张直连码。仅供本人使用。",
-                    "This link connects without confirmation and replaces the previous quick-connect code. For personal use only.",
-                ))
+                print(tr("直连码免确认，仅供本人使用。", "No-confirm link; personal use only."))
                 _print_qr(res["url"])
             else:
                 dup = res.get("duplicate_device")
                 if dup:
                     print(tr(
-                        f"提示：已存在同名设备「{dup['label']}」（{dup['id']}），确认时可加 --replace 替换旧设备。",
-                        f"Note: A device named \"{dup['label']}\" ({dup['id']}) already exists. Pass --replace when approving to replace it.",
+                        f"已存在同名设备「{dup['label']}」（{dup['id']}），可用 --replace 替换。",
+                        f"Existing device \"{dup['label']}\" ({dup['id']}); pass --replace to overwrite.",
                     ))
                 print(tr(
-                    f"确认命令：any device approve {res.get('id')} <新设备上的6位码>",
-                    f"Approve with: any device approve {res.get('id')} <6-digit-code-from-new-device>",
+                    f"批准：any device approve {res.get('id')} <6位码>",
+                    f"Approve: any device approve {res.get('id')} <6-digit-code>",
                 ))
             return None
         return res
@@ -958,10 +945,7 @@ def _run_device(client, args):
         from secrets import token_hex
 
         if args.device_action == "cloud-bind":
-            approval = getpass(tr(
-                "已有受信任主机时输入审批密钥，首次登记直接回车：",
-                "Enter the approval key if you already have a trusted host (press Enter for first-time enrollment): ",
-            ))
+            approval = getpass(tr("审批密钥（首次直接回车）：", "Approval key (Enter if first-time): "))
             return client.call("/api/devices/cloud/bind", {"approval": approval})
         recovery = getpass(tr("云端恢复密钥：", "Cloud recovery key: "))
         payload = {"recovery": recovery, "new_recovery": token_hex(32), "new_approval": token_hex(32)}
@@ -1251,7 +1235,7 @@ def _main_impl(argv, saved_lang):
     revoke.add_argument("id", help=tr("设备列表里的 ID", "Device ID from `any account devices`"))
     pair_cmd = account_actions.add_parser("pair", help=tr("生成同账号添加设备的链接", "Generate a link to add another device to this account"))
     pair_cmd.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
-    upd = commands.add_parser("update", help=tr("检查或更新 AnY CLI（与桌面端更新分离）", "Check for or install AnY CLI updates (independent of desktop app)"))
+    upd = commands.add_parser("update", help=tr("检查或更新 AnY CLI", "Check or install AnY CLI updates"))
     upd.add_argument("--check", action="store_true", help=tr("只检查是否有 CLI 新版本", "Only check if a newer CLI version is available"))
     upd.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
     doc = commands.add_parser("doctor", help=tr("一键诊断本机 AnY CLI 与 Harness 环境", "Diagnose local AnY CLI and Harness environment"))
@@ -1380,12 +1364,8 @@ def _main_impl(argv, saved_lang):
                 print(json.dumps(res, ensure_ascii=False))
             else:
                 print(tr(
-                    f"已连接远程主机「{res['alias']}」({res['base']})。",
-                    f"Connected to remote host \"{res['alias']}\" ({res['base']}).",
-                ))
-                print(tr(
-                    f"使用示例：any rooms --host {res['alias']}  或  any use {res['alias']} 设为默认主机。",
-                    f"Examples: `any rooms --host {res['alias']}`  or  `any use {res['alias']}` to set as default.",
+                    f"已连接「{res['alias']}」({res['base']})",
+                    f"Connected \"{res['alias']}\" ({res['base']})",
                 ))
             return 0
         if args.command == "use":
@@ -1405,15 +1385,11 @@ def _main_impl(argv, saved_lang):
                     print(json.dumps({"hosts": rows}, ensure_ascii=False))
                     return 0
                 if not rows:
-                    print(tr(
-                        "暂无其他主机。在另一台电脑运行 any network mode cloud_relay，或使用 any connect 连接主机地址。",
-                        "No other hosts found. Run `any network mode cloud_relay` on another computer, or use `any connect <host-url>`.",
-                    ))
+                    print(tr("暂无其他主机。", "No other hosts found."))
                     return 0
                 for row in rows:
                     status = tr("在线", "Online") if row["online"] else tr("离线", "Offline")
                     print(f"{row['label']} · {status}  {row['public_url']}")
-                print(tr("使用 any connect <在线主机地址> 申请访问。", "Run `any connect <online-host-url>` to request access."))
                 return 0
             if act == "use":
                 res = cli_remote.use_host(args.alias)
@@ -1432,10 +1408,7 @@ def _main_impl(argv, saved_lang):
                     mark = " *" if row["default"] else "  "
                     print(f"{mark} {row['alias']:<16} {row['base']}  ({row['label']})")
                 if not res["hosts"]:
-                    print(tr(
-                        "  （尚未保存远程主机，运行 any connect <主机地址> 添加）",
-                        "  (No saved remote hosts yet; run `any connect <host-url>` to add one)",
-                    ))
+                    print(tr("  （暂无远程主机）", "  (No saved remote hosts)"))
             return 0
         if args.command == "join":
             res = cli_remote.join_guest(args.invite, name=args.name)
@@ -1445,12 +1418,8 @@ def _main_impl(argv, saved_lang):
                 who = (res.get("contact") or {}).get("label") or tr("游客", "Guest")
                 room_cnt = len(res.get("rooms") or [])
                 print(tr(
-                    f"已以游客身份「{who}」加入 {res['base']}（受邀会话 {room_cnt} 个）。",
-                    f"Joined {res['base']} as guest \"{who}\" ({room_cnt} invited room(s)).",
-                ))
-                print(tr(
-                    "可用命令：any guest rooms / any guest messages <room> / any guest send <room> <text> / any leave",
-                    "Commands: any guest rooms / any guest messages <room> / any guest send <room> <text> / any leave",
+                    f"已加入 {res['base']}（{who} · {room_cnt} 个会话）",
+                    f"Joined {res['base']} ({who} · {room_cnt} room(s))",
                 ))
             return 0
         if args.command == "leave":
@@ -1592,16 +1561,10 @@ def _main_impl(argv, saved_lang):
                 result = client.call("/api/contacts/onboard", {"id": args.target, "room": args.room, "base": args.base})
                 if not getattr(args, "json", False):
                     print(tr(
-                        f"已准备外部 Agent「{result['label']}」({result['id']}) · 阶段：{result['stage_label']}",
-                        f"Prepared external Agent \"{result['label']}\" ({result['id']}) · stage: {result['stage_label']}",
-                    ))
-                    print(tr(
-                        f"请在对方设备运行：\n  {result['command']}",
-                        f"Run on the target device:\n  {result['command']}",
-                    ))
-                    print(tr(
-                        f"接入后运行验证：any contact verify {result['id']}",
-                        f"Verify once connected: any contact verify {result['id']}",
+                        f"已准备「{result['label']}」({result['id']}) · {result['stage_label']}\n"
+                        f"  {result['command']}",
+                        f"Prepared \"{result['label']}\" ({result['id']}) · {result['stage_label']}\n"
+                        f"  {result['command']}",
                     ))
                     return 0
             elif act == "verify":

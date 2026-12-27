@@ -687,7 +687,7 @@
       button.disabled = false;
       if (!result.url) return say(errMsg(result.error) || tr('暂时无法生成设备配对码。', 'Unable to generate pairing code right now.'));
       const instructions = document.createElement('p');
-      instructions.textContent = tr('用手机相机扫码，再登录与这台电脑相同的 AnY 账号。配对码 10 分钟内可使用一次。连接主机还需要单独授权。', 'Scan with your phone camera, then sign in with the same AnY account. One-time code expires in 10 minutes. Host access requires separate authorization.');
+      instructions.textContent = tr('手机扫码登录同一 AnY 账号（10 分钟内有效）。', 'Scan and sign in with the same AnY account (valid 10 min).');
       const qr = document.createElement('div');
       qr.className = 'connection-qr';
       qr.setAttribute('aria-label', tr('账号设备配对二维码', 'Account device pairing QR code'));
@@ -734,7 +734,7 @@
         return;
       }
       pane.innerHTML = '<section class="settings-group"><h4>' + escapeHtml(tr('账号登录设备', 'Signed-in Devices')) + '</h4>'
-        + '<p class="hint">' + escapeHtml(tr('退出账号会停止这台设备的同步。若要断开它与本机的连接，请在「本机访问」中撤销授权。', 'Signing out stops sync on that device. To disconnect it from this host, revoke its access under "Local Access".')) + '</p><p data-device-limit></p>'
+        + '<p data-device-limit></p>'
         + (caps.pairing ? '<div class="cloud-actions"><button type="button" data-pair-create>' + escapeHtml(tr('添加登录设备', 'Add Signed-in Device')) + '</button>'
           + '<button type="button" data-refresh-devices>' + escapeHtml(tr('刷新设备列表', 'Refresh List')) + '</button></div><div class="cloud-pairing" data-pair-output></div>' : '')
         + '<form class="cloud-actions" data-device-name><label>' + escapeHtml(tr('此设备名称', 'This Device Name')) + '<input name="name" maxlength="60" required></label>'
@@ -763,7 +763,7 @@
         + '<span class="cloud-profile-badge">' + escapeHtml(tr('已登录', 'Signed in')) + '</span>'
         + '</div></section>'
         + '<section class="settings-group"><button type="button" data-manage-logins>' + escapeHtml(tr('管理账号登录设备', 'Manage Signed-in Devices')) + '</button></section>'
-        + '<section class="settings-group"><h4>' + escapeHtml(tr('偏好同步', 'Preference Sync')) + '</h4><p class="hint">' + escapeHtml(tr('同步外观主题与界面语言。云端已有偏好时，本机将采用云端设置。', 'Syncs appearance and language across devices. If cloud preferences exist, this device will adopt them.')) + '</p>'
+        + '<section class="settings-group"><h4>' + escapeHtml(tr('偏好同步', 'Preference Sync')) + '</h4><p class="hint">' + escapeHtml(tr('同步主题与界面语言。', 'Syncs theme and language.')) + '</p>'
         + '<div data-sync></div></section>'
         + (!caps.email && caps.sms && !session.phone_bound ? '<details class="settings-group"><summary>' + escapeHtml(tr('绑定手机号', 'Link Phone Number')) + '</summary>'
           + consentHtml() + '<form class="cloud-actions" data-sms-form></form></details>' : '')
@@ -784,7 +784,7 @@
         .map(([provider, label]) => '<button type="button" class="cloud-oauth-btn" data-oauth-provider="' + provider + '">'
           + (oauthIcons[provider] || '') + '<span>' + escapeHtml(tr('使用 ' + label + ' 登录', 'Continue with ' + label)) + '</span></button>').join('');
       pane.innerHTML = '<section class="settings-group" data-supabase-login>'
-        + '<p class="hint">' + escapeHtml(tr('登录 AnY 云账号，用于多设备管理、偏好同步及即将开放的 AnY 加密云中继。本地多 AI 协作仍可免登录使用。', 'Sign in to AnY Cloud for multi-device management, preference sync, and encrypted cloud relay. Local multi-AI collaboration works without an account.')) + '</p>' + consentHtml()
+        + '<p class="hint">' + escapeHtml(tr('用于多设备管理、偏好同步与加密云中继（本地协作免登录）。', 'For device management, sync, and Cloud Relay (local use needs no account).')) + '</p>' + consentHtml()
         + '<div class="cloud-oauth-grid">' + buttons + '</div>'
         + '<div class="cloud-actions">'
         + '<button type="button" data-email-toggle aria-expanded="false">' + escapeHtml(tr('邮箱验证码', 'Email Code')) + '</button>'
@@ -818,7 +818,7 @@
     pane.innerHTML = '<section class="settings-group"><div class="settings-segmented" data-channels>'
       + '<button type="button" data-channel="wechat">' + escapeHtml(tr('微信扫码', 'WeChat QR')) + '</button>'
       + (caps.sms ? '<button type="button" data-channel="sms">' + escapeHtml(tr('手机号登录', 'Phone')) + '</button>' : '')
-      + '</div><p class="hint">' + escapeHtml(tr('测试环境 · 也可继续免登录使用 AnY。', 'Test environment · You can also use AnY without signing in.')) + '</p>' + consentHtml()
+      + '</div><p class="hint">' + escapeHtml(tr('测试环境', 'Test environment')) + '</p>' + consentHtml()
       + '<div class="cloud-qr" data-qr hidden><img alt="' + escapeHtml(tr('微信登录二维码', 'WeChat sign-in QR code')) + '" width="176" height="176" hidden>'
       + '<button type="button" data-refresh-qr>' + escapeHtml(tr('获取二维码 / 刷新', 'Get / Refresh QR')) + '</button></div>'
       + '<form class="cloud-actions" data-sms-form hidden></form><p class="hint" role="status"></p></section>';

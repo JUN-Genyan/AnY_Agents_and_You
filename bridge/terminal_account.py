@@ -156,11 +156,11 @@ class AccountScreen(ModalScreen):
                 yield Button(tr("跨设备共享", "Cross-device sharing"), id="account-sharing", compact=True)
             yield OptionList(id="account-provider", compact=True)
             yield OptionList(
-                Option(Text.assemble((tr("  本机访问设备", "  Host access devices"), "bold"), tr("    查看与管理可访问这台主机的设备", "    View and manage devices authorized for this host")), id="go:host"),
-                Option(Text.assemble((tr("  账号登录设备", "  Signed-in devices"), "bold"), tr("    查看或下线其他已登录设备", "    View or sign out other signed-in devices")), id="go:cloud"),
-                Option(Text.assemble((tr("  跨设备共享", "  Cross-device sharing"), "bold"), tr("      控制同账号跨设备查看与发言", "    Control same-account cross-device view & post")), id="go:sharing"),
-                Option(Text.assemble((tr("  完整设备中心", "  Full Device Center"), "bold"), tr("    配对添加、审批与执行设备 (/device)", "    Pair, approve, and manage worker devices (/device)")), id="open:device"),
-                Option(Text.assemble((tr("  退出 AnY 账号", "  Sign out of AnY"), danger_style), tr("   退出当前后台的云账号登录", "    Sign out of the cloud account on this backend")), id="action:logout"),
+                Option(Text(tr("  本机访问设备", "  Host access devices"), style="bold"), id="go:host"),
+                Option(Text(tr("  账号登录设备", "  Signed-in devices"), style="bold"), id="go:cloud"),
+                Option(Text(tr("  跨设备共享", "  Cross-device sharing"), style="bold"), id="go:sharing"),
+                Option(Text(tr("  完整设备中心", "  Device Center"), style="bold"), id="open:device"),
+                Option(Text(tr("  退出 AnY 账号", "  Sign out of AnY"), style=danger_style), id="action:logout"),
                 id="account-overview-actions",
                 compact=True,
             )
@@ -240,10 +240,8 @@ class AccountScreen(ModalScreen):
             button.set_class(self.group == key, "active")
         self.query_one("#account-device-list").display = not overview
         self.query_one("#account-help", Static).update(
-            tr("↑↓ 选择登录方式    Enter 确认    Tab 切换控件    Esc 关闭", "↑↓ Choose sign-in    Enter Confirm    Tab Switch focus    Esc Close") if overview and self.account_status != "signed_in"
-            else tr("← → 切分页    ↑↓ 选操作    Enter 执行    Esc 关闭", "← → Switch tab    ↑↓ Select action    Enter Run    Esc Close") if overview
-            else tr("← → 切分页    ↑↓ 选策略项    Enter 切换/保存    Esc 关闭", "← → Switch tab    ↑↓ Select policy    Enter Toggle/Save    Esc Close") if self.group == "sharing"
-            else tr("← → 切分页    ↑↓ 选设备    Enter 管理/下线    Esc 关闭", "← → Switch tab    ↑↓ Select device    Enter Manage/Revoke    Esc Close"))
+            "" if overview and self.account_status != "signed_in" else tr("← → 切分页", "← → Tabs")
+        )
         show_login = overview and self.account_status == "signed_out" and bool(available_providers(self.caps))
         show_overview_actions = overview and self.account_status == "signed_in" and not self.logout_requested
         self.query_one("#account-heading", Static).update(account_label(self.account_status, self.caps))
@@ -289,12 +287,9 @@ class AccountScreen(ModalScreen):
             rows = result.get("devices", [])
             pending = len(result.get("pending_requests", []))
             summary = (tr(f"访问此主机 · {len(rows)} 台设备", f"Host access · {len(rows)} device(s)") if host else
-                       tr(f"已登录 · {len(rows)} 台设备    下线不会撤销主机授权", f"Signed in · {len(rows)} device(s)    Signing out does not revoke host access"))
+                       tr(f"已登录 · {len(rows)} 台设备", f"Signed in · {len(rows)} device(s)"))
             if host and pending:
-                summary += tr(
-                    f"\n待审批 {pending} 项 · 选中下方「待审批请求」按 Enter 直接处理",
-                    f"\n{pending} pending approval(s) · Select \"Pending requests\" below and press Enter",
-                )
+                summary += tr(f" · 待审批 {pending}", f" · {pending} pending")
             panel.update(summary if rows or (host and pending) else summary + tr("\n\n暂无设备", "\n\nNo devices"))
             for row in rows:
                 current = bool(row.get("current"))
@@ -322,9 +317,8 @@ class AccountScreen(ModalScreen):
                 choices.add_option(Option(Text.assemble(("  " + name, "bold"), "    " + state)))
             if host and pending:
                 self.targets.append(("pending", "", tr(f"待审批设备登录请求（{pending} 项）", f"Pending device requests ({pending})"), True))
-                choices.add_option(Option(Text.assemble(
-                    (tr(f"  待审批设备登录请求（{pending} 项）", f"  Pending device requests ({pending})"), "bold yellow"),
-                    tr("    按 Enter 立即审批", "    Press Enter to review"),
+                choices.add_option(Option(Text(
+                    tr(f"  待审批设备请求（{pending}）", f"  Pending requests ({pending})"), style="bold yellow",
                 )))
             has_items = bool(self.targets)
             choices.display = has_items
@@ -450,7 +444,7 @@ class AccountScreen(ModalScreen):
         title, effect = (
             (tr("撤销主机访问", "Revoke host access"), tr("该设备将断开与本主机的连接，云登录仍有效。", "This device will lose access to this host; its cloud sign-in remains active."))
             if kind == "host" else
-            (tr("下线云账号", "Sign out cloud device"), tr("该设备需重新登录。主机访问权限另行管理。首次操作将发送邮箱验证码，10 分钟内可免重复验证。", "This device will need to sign in again. Host access is managed separately. An email verification code is required once every 10 minutes."))
+            (tr("下线云账号", "Sign out cloud device"), tr("下线后需重新登录，首次操作需邮箱验证。", "Requires sign-in again; first revoke requires email verification."))
         )
         def confirmed(ok):
             if ok:
@@ -487,10 +481,7 @@ class AccountScreen(ModalScreen):
                 # Also disconnect any active same-account cross-device workspace sessions on this host.
                 with suppress(CliError):
                     await asyncio.to_thread(self.client.call, "/api/workspace/sessions/revoke", {"device_id": device_id})
-                self.feedback(tr(
-                    "此设备的云账号已下线，同时已断开其在本机的跨设备会话（本机历史手工配对授权另行在 /device 管理）。",
-                    "Cloud session signed out and cross-device sessions on this host disconnected (manual pairings are managed in /device).",
-                ))
+                self.feedback(tr("已下线并断开跨设备会话。", "Signed out and disconnected cross-device sessions."))
         except CliError as error:
             self.feedback(str(error))
         finally:
@@ -516,20 +507,13 @@ class AccountScreen(ModalScreen):
             providers = available_providers(self.caps)
             choices = self.query_one("#account-provider", OptionList)
             for key, label in providers.items():
-                title = label if key == "email" else label + tr("  ·  在其他设备授权", "  ·  Authorize on another device")
-                choices.add_option(Option(title, id=key))
+                choices.add_option(Option(label, id=key))
             self.update_controls()
             if self.account_status == "remote":
                 self.select_group("host")
-                self.feedback(tr(
-                    "远程主机 · 在本机运行 any --host local account status 管理云账号。",
-                    "Remote host · Run `any --host local account status` locally to manage your cloud account.",
-                ))
+                self.feedback(tr("远程主机 · 请在本机管理云账号。", "Remote host · Manage cloud account locally."))
             elif self.logout_requested and self.account_status == "signed_in":
-                self.feedback(tr(
-                    "退出后，共用这个后台的桌面端和 CLI 都将退出账号。主机授权仍然有效。",
-                    "Signing out also signs out Desktop and CLI sharing this backend. Host authorizations remain valid.",
-                ))
+                self.feedback(tr("共用此后台的桌面端与 CLI 将一并退出。", "Desktop and CLI sharing this backend will also sign out."))
                 self.query_one("#account-logout", Button).focus()
             elif self.account_status == "signed_in":
                 actions = self.query_one("#account-overview-actions", OptionList)

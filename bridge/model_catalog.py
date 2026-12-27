@@ -1015,7 +1015,7 @@ def capabilities(room, pid):
                         efforts_by_model={}, model_labels={}, context_windows_by_model={},
                         catalog_default_model="", catalog_default_effort="",
                         observed=actual, source="桌面原生会话", checked_at=None, stale=False, error="",
-                        note="此桌面 MCP 接入支持接单与读取实际模型，未提供模型/effort 写入接口；可继续参与，切换控件受限。")
+                        note="桌面 MCP 仅支持读取当前模型，暂不支持远程切换。")
     spec = registry.get(pid) or {}
     cached = _cached(_key(pid, room))
     default_source = (
@@ -1041,7 +1041,7 @@ def capabilities(room, pid):
     model_labels = dict(cached.get("model_labels") or {})
     model_supported = base["model_supported"] or (spec.get("driver") == "acp" and bool(cached.get("models")))
     effort_supported = base["effort_supported"] or bool(cached.get("effort_supported"))
-    note = "模型列表来自执行端查询；可在 Agent 设置中补充自定义模型，账户权限以实际调用为准。" if cached.get("models") else base["note"]
+    note = "" if cached.get("models") else base["note"]
     return dict(base, note=note, models=models, efforts_by_model=effort_map, model_labels=model_labels,
                 context_windows_by_model=dict(cached.get("context_windows_by_model") or {}),
                 catalog_default_model=str(cached.get("default_model") or ""),

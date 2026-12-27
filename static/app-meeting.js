@@ -123,7 +123,7 @@ function drawStatus(){
 // 公告
 const annEl=document.getElementById('ann'),annText=document.getElementById('annText'),annEdit=document.getElementById('annEdit'),annTa=document.getElementById('annTa'),annBtn=document.getElementById('annBtn');
 let annVal='';
-function showAnn(){annText.textContent=annVal.trim()||tr('（还没写这场会话的目标，点“编辑”写一句：要做成什么）','(No session goal set yet — click "Edit" to describe what you want to achieve.)')}
+function showAnn(){annText.textContent=annVal.trim()||tr('尚未设置目标','No session goal set')}
 function loadAnn(){if(S&&annEdit.style.display!=='block'){annVal=S.announcement||'';showAnn()}}
 annText.onclick=()=>annEl.classList.toggle('open');
 annBtn.onclick=()=>{annTa.value=annVal;annEdit.style.display='block';annEl.classList.remove('open');annText.style.display='none';annBtn.style.display='none';annTa.focus()};
@@ -156,7 +156,7 @@ function drawBoard(){
       (i.kind==='todo'?'<input type="checkbox" aria-label="'+esc(tr('标记待办 #','Toggle todo #'))+i.id+'"'+(i.done?' checked':'')+'>':'<span class="pin" aria-hidden="true">›</span>')+
       '<span class="bt">#'+i.id+' '+esc(i.text)+'<small>'+esc(i.by)+'</small></span><button type="button" class="bx" title="'+esc(tr('删掉','Delete'))+'">&times;</button></li>').join('')
   ).join('')
-    :'<li class="empty">'+tr('（空的。你和会里的 AI 都能往这写公告、待办）','(Empty. Both you and AIs in this session can add notes and todos here.)')+'</li>';
+    :'<li class="empty">'+tr('暂无条目','Empty')+'</li>';
 }
 async function boardPost(o){const [ok,j]=await post(api('board'),o);if(!ok)await meetAlert(j.error||tr('失败','Action failed'),{title:tr('操作失败','Action Failed')});await loadState();poll()}
 boardList.onclick=async e=>{
@@ -224,7 +224,7 @@ function fmtK(n){return n>=1e6?(n/1e6).toFixed(n%1e6?1:0)+'M':Math.round(n/1000)
 function ctxTitle(x){
   const tr=(zh,en)=>(typeof window!=='undefined'&&typeof window.anyTr==='function'?window.anyTr(zh,en):zh);
   const c=x&&x.ctx;
-  if(!c||(!c.used&&!(c.ratio>0)))return tr('上下文：还没数据（回过一轮话后显示）','Context: no data yet (appears after first reply)');
+  if(!c||(!c.used&&!(c.ratio>0)))return tr('上下文：暂无数据','Context: no data yet');
   if(c.used&&c.window){
     const pct=Math.min(100,Math.round(c.used*100/c.window));
     const tag=c.window_source==='reference'?tr('参考上限 · ','Reference limit · '):c.window_source==='custom'?tr('自定义上限 · ','Custom limit · '):'';
@@ -291,7 +291,7 @@ function drawState(){
   const wrapLabel=wrapId?((agentMeta(wrapId)||{}).label||wrapId):'';
   wrapBtn.disabled=!has||!wrapAi||wrapAi.handed_off||wrapAi.busy;
   if(!has)wrapBtn.title=tr('请先打开一个会话','Open a session first');
-  else if(!wrapAi)wrapBtn.title=tr('需要至少一位开启「允许干活」权限的 AI 成员才能整理并落盘','Requires at least one AI member with "Allow Work" permission');
+  else if(!wrapAi)wrapBtn.title=tr('需开启 AI 干活权限','Requires AI Work permission');
   else if(wrapAi.handed_off)wrapBtn.title=wrapLabel+tr(' 当前在终端里，请先收回后再落盘',' is in terminal — return it before wrapping up');
   else if(wrapAi.busy)wrapBtn.title=wrapLabel+tr(' 正在处理中，请稍候再落盘',' is busy — wait for it to finish');
   else wrapBtn.title=tr('由 ','Wrap up and save conclusions with ')+wrapLabel+tr(' 整理本场结论并落盘','');
@@ -328,10 +328,10 @@ function drawMeetingDetails(){
   const put=(id,html)=>{const el=document.getElementById(id);if(el&&el.innerHTML!==html)el.innerHTML=html};
   const git=state.git;
   put('envBox',state.workdir?'<p class="detail-path">'+esc(state.workdir)+'</p>'+pathActionsHtml(state.workdir,true)+'<p class="hint">'+(git?tr('分支 ','Branch ')+esc(git.branch)+' · '+esc(git.changed)+tr(' 处未提交改动',' uncommitted change(s)')+(git.track?' · '+esc(git.track):''):tr('此工作目录未提供 Git 状态','Git status unavailable for this folder'))+'</p>':empty(tr('尚未选择会议工作目录。','No working folder selected yet.')));
-  put('ctxBox',ais.map(([id,x])=>'<div class="detail-agent"><b>'+esc(label(id))+'</b><p class="hint">'+esc(ctxTitle(x))+'</p><button data-detail-agent="'+esc(id)+'">'+tr('模型与执行端','Model & Endpoint')+'</button></div>').join('')||empty(tr('邀请 Agent 后可查看其上下文状态。','Invite an Agent to inspect its context usage.')));
+  put('ctxBox',ais.map(([id,x])=>'<div class="detail-agent"><b>'+esc(label(id))+'</b><p class="hint">'+esc(ctxTitle(x))+'</p><button data-detail-agent="'+esc(id)+'">'+tr('模型与执行端','Model & Endpoint')+'</button></div>').join('')||empty(tr('暂无 AI 成员','No AI members')));
   const steps=(state.steps||[]).filter(step=>!step.undone&&step.files&&step.files.length);
   const files=steps.slice(-8).reverse().map(step=>'<div class="detail-agent"><b>'+esc(label(step.ai))+tr(' · 第 ',' · Step ')+esc(step.seq)+tr(' 步','')+'</b>'+step.files.map(file=>{const full=joinWorkdirPath(state.workdir,file.path);return '<div class="detail-file-row"><p class="detail-path">'+esc(file.st)+' · '+esc(file.path)+'</p>'+pathActionsHtml(full||file.path,false)+'</div>'}).join('')+'</div>').join('');
-  put('outBox',files||empty(tr('暂无已记录的文件改动；共享附件请在消息中查看。','No tracked file changes yet; check the chat feed for shared attachments.')));
+  put('outBox',files||empty(tr('暂无文件改动','No file changes yet')));
   document.getElementById('outN').textContent=steps.length?steps.length+tr(' 步',' step(s)'):'';
   document.getElementById('claimN').textContent=(state.claims||[]).length||'';
   if(typeof drawSideAgentsPane==='function')drawSideAgentsPane();
@@ -591,7 +591,7 @@ function drawDebate(){
   const d=S&&S.debate,active=isDebateActive(d);
   debateBtn.disabled=!(S&&S.meeting)||!!(active&&(d.finish_requested||d.status==='summarizing'));
   debateBtn.textContent=!active?tr('多AI论道','Debate'):d.status==='summarizing'?tr('正在总结','Summarizing'):d.finish_requested?tr('等待总结','Finishing…'):tr('结束并总结','Finish & Summarize');
-  debateBtn.title=active?d.topic+' · '+debateRoundSummary(d):tr('多轮论道：让多位 AI 先各自独立表达观点，再交叉反驳并总结结论','Multi-AI Debate: blind independent answers first, then cross-critique and final synthesis');
+  debateBtn.title=active?d.topic+' · '+debateRoundSummary(d):tr('多 AI 论道','Multi-AI Debate');
   debateBtn.classList.toggle('is-debating',!!active);
   drawDebateBar(d);
   drawSideDebate(d);
@@ -611,7 +611,7 @@ function drawDebate(){
       resumeBtn.className='composer-chip debate-resume-chip';resumeBtn.onclick=openDebateResume;
     }
     resumeBtn.textContent=tr('从断点恢复','Resume from Checkpoint');
-    resumeBtn.title=tr('从中断位置继续「','Resume "')+d.topic+tr('」，无需重新填写反馈','" from checkpoint without re-entering feedback');
+    resumeBtn.title=tr('从断点继续','Resume from checkpoint');
     if(resumeBtn.parentElement!==anchor)anchor.appendChild(resumeBtn);
   }else{
     resumeBtn?.remove();
@@ -632,7 +632,7 @@ debateBtn.onclick=async()=>{
   const label=id=>(agentMeta(id)||{}).label||id;
   if(!ids.length){meetAlert(tr('请先邀请能读消息和发言的 Agent。','Invite at least one Agent with read and post permissions first.'),{title:tr('无法开始论道','Cannot Start Debate')});return;}
   const debateCanBack=typeof hasModalBack==='function'&&hasModalBack();
-  showModal((debateCanBack?'<div class="connection-heading"><button type="button" class="modal-back" id="debateBack">'+tr('← 返回','← Back')+'</button><h3>'+tr('开始论道','Start Multi-AI Debate')+'</h3></div>':'<h3>'+tr('开始论道','Start Multi-AI Debate')+'</h3>')+'<form id="debateForm"><label>'+tr('议题','Topic')+'<textarea name="topic" required placeholder="'+esc(tr('要讨论什么？','What should the agents debate?'))+'"></textarea></label><div class="debate-rounds has-effective"><label>'+tr('最少轮数','Min Rounds')+'<input name="minimum" type="number" min="0" step="1" value="0" required></label><label>'+tr('最少有效轮数','Min Effective Rounds')+'<input name="min_effective_rounds" type="number" min="0" step="1" value="" placeholder="'+esc(tr('留空不需要','Optional'))+'"></label><label>'+tr('最多轮数','Max Rounds')+'<input name="maximum" type="number" min="0" step="1" value="3" placeholder="'+esc(tr('留空不限','Unlimited'))+'"></label></div><label class="contact-pick debate-blind-opt"><input type="checkbox" name="blind_first" checked>'+tr('首轮独立盲发（互不可见，全员完成后一并公开）','Blind Round 1 (independent answers, revealed together once all finish)')+'</label><p class="hint">'+tr('开启首轮盲发时，第 1 轮各参辩 Agent 并行独立表态，全员完成后一并公开；第 2 轮起交叉反驳。「最少轮数」只是最低进行次数，「最少有效轮数」用于防止过早拟合后集体跳过，至少一人有实质发言才计 1 轮有效；两项门槛数值都不会告知 Agent，达标前系统会要求继续提出新反驳或边界点。两项门槛达成后才开放共识收尾，此后全员跳过会视为无异议。最多填 0 时直接总结，留空不限。','With Blind Round 1 enabled, all agents answer in parallel without seeing each other, then cross-critique from Round 2. Min effective rounds count rounds with substantive new points; consensus wrap-up unlocks after thresholds are met. Set max rounds to 0 for immediate summary, or leave blank for unlimited.')+'</p><fieldset class="debate-agents"><legend>'+tr('参辩成员','Participants')+'</legend>'+ids.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'" checked>'+esc(label(id))+'</label>').join('')+'</fieldset><label>'+tr('总结由谁负责','Summarizer (Chair)')+'<select name="moderator" required></select></label><p class="form-error" role="alert"></p><div class="btns"><button type="button" id="debateCancel">'+tr('取消','Cancel')+'</button><button class="pri" type="submit">'+tr('开始论道','Start Debate')+'</button></div></form>');
+  showModal((debateCanBack?'<div class="connection-heading"><button type="button" class="modal-back" id="debateBack">'+tr('← 返回','← Back')+'</button><h3>'+tr('开始论道','Start Multi-AI Debate')+(typeof helpTip==='function'?helpTip('debate'):'')+'</h3></div>':'<h3>'+tr('开始论道','Start Multi-AI Debate')+(typeof helpTip==='function'?helpTip('debate'):'')+'</h3>')+'<form id="debateForm"><label>'+tr('议题','Topic')+'<textarea name="topic" required placeholder="'+esc(tr('要讨论什么？','What should the agents debate?'))+'"></textarea></label><div class="debate-rounds has-effective"><label>'+tr('最少轮数','Min Rounds')+'<input name="minimum" type="number" min="0" step="1" value="0" required></label><label>'+tr('最少有效轮数','Min Effective Rounds')+'<input name="min_effective_rounds" type="number" min="0" step="1" value="" placeholder="'+esc(tr('可选','Optional'))+'"></label><label>'+tr('最多轮数','Max Rounds')+'<input name="maximum" type="number" min="0" step="1" value="3" placeholder="'+esc(tr('留空不限','Unlimited'))+'"></label></div><label class="contact-pick debate-blind-opt"><input type="checkbox" name="blind_first" checked>'+tr('首轮独立盲发','Blind Round 1')+'</label><p class="hint">'+tr('首轮并行盲答，后续交叉反驳；达标后由主持人总结。','Blind Round 1, then cross-critique and chair synthesis.')+'</p><fieldset class="debate-agents"><legend>'+tr('参辩成员','Participants')+'</legend>'+ids.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'" checked>'+esc(label(id))+'</label>').join('')+'</fieldset><label>'+tr('总结由谁负责','Summarizer (Chair)')+'<select name="moderator" required></select></label><p class="form-error" role="alert"></p><div class="btns"><button type="button" id="debateCancel">'+tr('取消','Cancel')+'</button><button class="pri" type="submit">'+tr('开始论道','Start Debate')+'</button></div></form>');
   const debateBack=document.getElementById('debateBack');
   if(debateBack&&typeof popModalBack==='function')debateBack.onclick=popModalBack;
   const form=document.getElementById('debateForm'),moderator=form.elements.namedItem('moderator'),submit=form.querySelector('[type=submit]');
@@ -691,12 +691,12 @@ function openDebateResume(){
     +(cpText||errText?'<div class="side-debate-checkpoint">'+(cpText?'<div>'+esc(cpText)+'</div>':'')+(errText?'<div class="side-debate-error">'+tr('上次失败：','Last error: ')+esc(errText)+'</div>':'')+'</div>':'')
     +'<form id="debateResumeForm">'
     +(d.candidates||[]).map(c=>'<label class="contact-pick"><input type="checkbox" name="adopt" value="'+Number(c.id)+'">'+tr('采用 ','Adopt ')+esc(label(c.agent))+tr(' 已公开的补交发言 #','’s posted reply #')+Number(c.id)+tr('，跳过本轮重跑',' and skip re-running this round')+'</label>').join('')
-    +'<fieldset class="debate-agents"><legend>'+tr('参辩成员（可取消勾选离线成员）','Participants (uncheck offline members)')+'</legend>'
+    +'<fieldset class="debate-agents"><legend>'+tr('参辩成员','Participants')+'</legend>'
     +ids.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'"'+(checked(id)?' checked':'')+'>'+esc(label(id))+(failedSet.has(id)?'<span class="debate-agent-tag">'+tr('上次失败','Failed')+'</span>':'')+'</label>').join('')
     +'</fieldset>'
     +'<label>'+tr('总结由谁负责','Summarizer (Chair)')+'<select name="moderator" required></select></label>'
-    +(isSummaryStage?'':'<label class="contact-pick debate-blind-opt"><input type="checkbox" name="finish_now">'+tr('跳过剩余轮次，直接由主持人总结','Skip remaining rounds and summarize now')+'</label>')
-    +'<p class="hint">'+tr('已完成的本轮发言会自动保留，不会重复调用；如需剔除掉线成员，取消勾选即可。若仅剩 1 位在线成员，请勾选“直接由主持人总结”。','Completed replies in this round are preserved without re-running. Uncheck offline members, or check "summarize now" if only one member remains.')+'</p>'
+    +(isSummaryStage?'':'<label class="contact-pick debate-blind-opt"><input type="checkbox" name="finish_now">'+tr('跳过剩余轮次，直接总结','Skip remaining rounds and summarize now')+'</label>')
+    +'<p class="hint">'+tr('本轮已完成发言会自动保留。','Completed replies in this round are preserved.')+'</p>'
     +'<p class="form-error" role="alert"></p>'
     +'<div class="btns"><button type="button" id="debateResumeCancel">'+tr('取消','Cancel')+'</button><button class="pri" type="submit">'+tr('立即恢复','Resume Now')+'</button></div>'
     +'</form>');
@@ -731,7 +731,7 @@ function openDebateContinue(){
   if(!ids.length){meetAlert(tr('请先邀请能读消息和发言的 Agent。','Invite at least one Agent with read and post permissions first.'),{title:tr('无法继续论道','Cannot Continue Debate')});return;}
   const prevSet=new Set((d.participants||[]).filter(id=>ids.includes(id)));
   const checked=id=>prevSet.size?prevSet.has(id):true;
-  showModal('<h3>'+tr('继续论道','Continue Debate')+'</h3><p class="hint">'+tr('原议题：','Topic: ')+esc(d.topic)+tr('（已辩 ',' (Completed: ')+esc(d.completed_rounds)+tr(' 轮','')+(d.effective_rounds?(tr('，有效 ',', Effective: ')+esc(d.effective_rounds)+tr(' 轮','')):'')+tr('）',')')+'</p><form id="debateContinueForm"><label>'+tr('你的反馈或新回答','Your Feedback or Follow-Up')+'<textarea name="feedback" required placeholder="'+esc(tr('对刚才的结论哪里不满意？写下你的新回答、补充条件或追问方向…','What needs deeper discussion? Share constraints, disagreements, or follow-up questions…'))+'"></textarea></label><div class="debate-rounds has-effective"><label>'+tr('再辩最少轮数','Min New Rounds')+'<input name="minimum" type="number" min="0" step="1" value="1" required></label><label>'+tr('再辩最少有效轮数','Min Effective Rounds')+'<input name="min_effective_rounds" type="number" min="0" step="1" value="" placeholder="'+esc(tr('留空不需要','Optional'))+'"></label><label>'+tr('再辩最多轮数','Max New Rounds')+'<input name="maximum" type="number" min="0" step="1" value="3" placeholder="'+esc(tr('留空不限','Unlimited'))+'"></label></div><label class="contact-pick debate-blind-opt"><input type="checkbox" name="blind_first" checked>'+tr('再辩首轮独立盲发（全员完成后一并公开）','Blind first follow-up round (revealed once all finish)')+'</label><p class="hint">'+tr('填写「再辩最少有效轮数」后，达标前禁止跳过，即使没有异议也须找反例或边界点补充；留空则按常规跳过。','Setting Min Effective Rounds prevents early skipping until substantive new counterpoints or edge cases are raised.')+'</p><fieldset class="debate-agents"><legend>'+tr('参辩成员','Participants')+'</legend>'+ids.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'"'+(checked(id)?' checked':'')+'>'+esc(label(id))+'</label>').join('')+'</fieldset><label>'+tr('总结由谁负责','Summarizer (Chair)')+'<select name="moderator" required></select></label><p class="form-error" role="alert"></p><div class="btns"><button type="button" id="debateContinueCancel">'+tr('取消','Cancel')+'</button><button class="pri" type="submit">'+tr('继续论道','Continue Debate')+'</button></div></form>');
+  showModal('<h3>'+tr('继续论道','Continue Debate')+(typeof helpTip==='function'?helpTip('debate'):'')+'</h3><p class="hint">'+tr('原议题：','Topic: ')+esc(d.topic)+tr('（已辩 ',' (Completed: ')+esc(d.completed_rounds)+tr(' 轮','')+(d.effective_rounds?(tr('，有效 ',', Effective: ')+esc(d.effective_rounds)+tr(' 轮','')):'')+tr('）',')')+'</p><form id="debateContinueForm"><label>'+tr('补充反馈或追问','Feedback or Follow-Up')+'<textarea name="feedback" required placeholder="'+esc(tr('输入补充条件或追问…','Add constraints or follow-up questions…'))+'"></textarea></label><div class="debate-rounds has-effective"><label>'+tr('再辩最少轮数','Min New Rounds')+'<input name="minimum" type="number" min="0" step="1" value="1" required></label><label>'+tr('再辩最少有效轮数','Min Effective Rounds')+'<input name="min_effective_rounds" type="number" min="0" step="1" value="" placeholder="'+esc(tr('可选','Optional'))+'"></label><label>'+tr('再辩最多轮数','Max New Rounds')+'<input name="maximum" type="number" min="0" step="1" value="3" placeholder="'+esc(tr('留空不限','Unlimited'))+'"></label></div><label class="contact-pick debate-blind-opt"><input type="checkbox" name="blind_first" checked>'+tr('再辩首轮独立盲发','Blind first follow-up round')+'</label><fieldset class="debate-agents"><legend>'+tr('参辩成员','Participants')+'</legend>'+ids.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'"'+(checked(id)?' checked':'')+'>'+esc(label(id))+'</label>').join('')+'</fieldset><label>'+tr('总结由谁负责','Summarizer (Chair)')+'<select name="moderator" required></select></label><p class="form-error" role="alert"></p><div class="btns"><button type="button" id="debateContinueCancel">'+tr('取消','Cancel')+'</button><button class="pri" type="submit">'+tr('继续论道','Continue Debate')+'</button></div></form>');
   const form=document.getElementById('debateContinueForm'),moderator=form.elements.namedItem('moderator'),submit=form.querySelector('[type=submit]');
   const selected=()=>[...form.querySelectorAll('input[name=participant]:checked')].map(i=>i.value);
   const sync=(prefer='')=>{
@@ -797,7 +797,7 @@ async function toggleMode(to=(S&&S.mode==='work')?'discuss':'work'){
 function openMoveRoom(room,projects){
   const destinations=projects.filter(p=>p.id!==room.project);
   const goBack=()=>typeof hasModalBack==='function'&&hasModalBack()?popModalBack():openList();
-  showModal('<div class="connection-heading"><button type="button" class="modal-back" id="moveTopBack">'+tr('← 返回','← Back')+'</button><h3>'+tr('移动会话','Move Session')+'</h3><button type="button" id="moveClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div><p class="hint">'+tr('「','"')+esc(room.title)+tr('」的聊天记录、附件和工作目录会保留。','" — chat history, attachments, and working folder will be preserved.')+'</p><label>'+tr('目标项目','Target Project')+'<select id="moveProject">'+destinations.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('')+'</select></label><p id="moveError" role="alert"></p><div class="btns"><button type="button" id="moveBack">'+tr('返回','Back')+'</button><button type="button" id="moveSave" class="pri">'+tr('移动会话','Move Session')+'</button></div>');
+  showModal('<div class="connection-heading"><button type="button" class="modal-back" id="moveTopBack">'+tr('← 返回','← Back')+'</button><h3>'+tr('移动会话','Move Session')+'</h3><button type="button" id="moveClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div><label>'+tr('目标项目','Target Project')+'<select id="moveProject">'+destinations.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('')+'</select></label><p id="moveError" role="alert"></p><div class="btns"><button type="button" id="moveBack">'+tr('返回','Back')+'</button><button type="button" id="moveSave" class="pri">'+tr('移动会话','Move Session')+'</button></div>');
   document.getElementById('moveClose').onclick=hideModal;
   document.getElementById('moveTopBack').onclick=goBack;
   document.getElementById('moveBack').onclick=goBack;
@@ -834,14 +834,12 @@ async function openList(showTrash){
   const canBack=typeof hasModalBack==='function'&&hasModalBack();
   const isTrashOpen=()=>document.getElementById('trashBox')?.style.display==='block';
   const pushListBack=()=>{if(typeof pushModalBack==='function'){const trash=isTrashOpen();pushModalBack(()=>openList(trash));}};
-  showModal((canBack?'<div class="connection-heading"><button type="button" class="modal-back" id="lBack">'+tr('← 返回','← Back')+'</button><h3>'+tr('项目与会话管理','Projects & Sessions')+'</h3><button type="button" id="lHeaderClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>':'<h3>'+tr('项目与会话管理','Projects & Sessions')+'</h3>')+'<h4>'+tr('项目','Projects')+'</h4>'+(projectRows||'<p class="hint">'+tr('还没有项目','No projects yet')+'</p>')+
-    (projectRows?'<p class="hint">'+tr('删除项目会将该项目下的会话（含已归档）移入回收站，磁盘上的工作文件夹会保留。','Deleting a project moves its sessions (including archived) to Trash. Your local folder on disk is not touched.')+'</p>':'')+
-    '<h4>'+tr('会话','Sessions')+'</h4>'+(rows||'<div class="hint">'+tr('还没有会话','No sessions yet')+'</div>')+
+  showModal((canBack?'<div class="connection-heading"><button type="button" class="modal-back" id="lBack">'+tr('← 返回','← Back')+'</button><h3>'+tr('项目与会话管理','Projects & Sessions')+'</h3><button type="button" id="lHeaderClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>':'<h3>'+tr('项目与会话管理','Projects & Sessions')+'</h3>')+'<h4>'+tr('项目','Projects')+'</h4>'+(projectRows||'<p class="hint">'+tr('暂无项目','No projects')+'</p>')+
+    '<h4>'+tr('会话','Sessions')+'</h4>'+(rows||'<div class="hint">'+tr('暂无会话','No sessions')+'</div>')+
     '<div class="btns" style="margin-top:10px"><button type="button" id="lTrash">'+tr('回收站（','Trash (')+tj.trash.length+tr('）',')')+'</button><button type="button" id="lClose">'+tr('关闭','Close')+'</button></div>'+
-    '<div id="trashBox" style="display:'+(showTrash?'block':'none')+'"><h3 style="margin-top:14px">'+tr('回收站','Trash')+'</h3>'+(trows||'<div class="hint">'+tr('空的','Empty')+'</div>')+
+    '<div id="trashBox" style="display:'+(showTrash?'block':'none')+'"><h3 style="margin-top:14px">'+tr('回收站','Trash')+'</h3>'+(trows||'<div class="hint">'+tr('空','Empty')+'</div>')+
     (tj.trash.length?'<div class="btns" style="margin-top:8px"><button type="button" id="lPurge">'+tr('清空回收站','Empty Trash')+'</button></div>':'')+
-    '<div class="hint">'+tr('彻底删除会尝试清理各 Agent 的对应会话，仍被其他会议使用的会话会保留。','Purging attempts to remove corresponding Agent sessions; sessions still referenced elsewhere are kept.')+'</div></div>'+
-    '<div class="hint" style="margin-top:12px">'+tr('几场会议可以同时跑。想并排看：在会议上按 Ctrl 点（或鼠标中键）在新标签页打开。','Multiple sessions can run simultaneously. Ctrl-click (or middle-click) a session to open it in a new tab.')+'</div>');
+    '</div>');
   if(canBack&&document.getElementById('lBack'))document.getElementById('lBack').onclick=()=>popModalBack();
   if(document.getElementById('lHeaderClose'))document.getElementById('lHeaderClose').onclick=hideModal;
   document.getElementById('lClose').onclick=hideModal;
@@ -922,12 +920,12 @@ function openAi(a){
   const hasTerminal=['claude','codex'].includes(spec.driver)||x.handoff;
   if(hasTerminal){
     h+='<h3 style="margin-top:14px">'+tr('会话与终端','Session & Terminal')+'</h3>';
-    if(!x.session)h+='<div class="hint">'+tr('还没叫过它，先在会议里 @ 它一次。','Not called yet — @mention it in the session first.')+'</div>';
-    else h+='<div class="hint">'+(x.handed_off?tr('现在在终端里，网页里不会叫它。','Currently handed off to terminal; paused in web chat.'):tr('在会议里。','Active in this session.'))+'</div><code>'+esc(x.cmd||'')+'</code>';
+    if(!x.session)h+='<div class="hint">'+tr('尚未建立会话','No session yet')+'</div>';
+    else h+='<div class="hint">'+(x.handed_off?tr('已交接给终端','Handed off to terminal'):tr('在当前会话中','Active in room'))+'</div><code>'+esc(x.cmd||'')+'</code>';
     h+='<div class="btns"><button type="button" id="aClose">'+tr('关闭','Close')+'</button>';
     if(x.session)h+='<button type="button" id="aCopy">'+tr('复制命令','Copy Command')+'</button>';
     h+='<button type="button" class="pri" id="aToggle"'+((!x.session||(!x.handed_off&&x.busy)||(!x.handoff&&!x.handed_off))?' disabled':'')+'>'+(x.handed_off?tr('收回','Return to Room'):tr('交给终端','Hand Off to Terminal'))+'</button></div>';
-    if(x.session&&!x.handed_off&&x.busy)h+='<div class="hint">'+tr('它正在跑或排着队，说完才能交。','Wait until it finishes replying before handing off.')+'</div>';
+    if(x.session&&!x.handed_off&&x.busy)h+='<div class="hint">'+tr('运行中，结束后可交接','Busy — wait to hand off')+'</div>';
   }
   if(x.session)h+='<div class="btns"><button type="button" id="aReset"'+((aiBusy||x.handed_off)?' disabled':'')+'>'+tr('重开 Agent 会话','Reset Agent Session')+'</button></div>';
   if(!hasTerminal)h+='<div class="btns" style="margin-top:14px"><button type="button" id="aClose">'+tr('关闭','Close')+'</button></div>';
@@ -963,7 +961,7 @@ function drawStops(){
   const want=tr('zh','en')+':'+(each?busy.map(a=>stopPrefix+a):[]).concat(busy.length>1||(!each&&busy.length)?[stopAll]:[]).join('|');
   if(stopsEl.dataset.k===want)return;stopsEl.dataset.k=want;
   stopsEl.innerHTML='';
-  if(each)busy.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=stopPrefix+a;b.title=tr('只打断 ','Stop only ')+a+tr('，另一个不受影响',' without affecting others');b.onclick=()=>stopAi(a);stopsEl.appendChild(b)});
+  if(each)busy.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=stopPrefix+a;b.title=stopPrefix+a;b.onclick=()=>stopAi(a);stopsEl.appendChild(b)});
   if(busy.length>1||(!each&&busy.length)){const b=document.createElement('button');b.type='button';b.textContent=each?stopAll:tr('停','Stop');b.onclick=()=>stopAi('');stopsEl.appendChild(b)}
 }
 async function stopAi(a){
@@ -988,8 +986,8 @@ function drawClaims(){
   claimList.innerHTML=cs.length?cs.map(c=>{
     const nm=c.shown.replace(/[\\/]+$/,'').split(/[\\/]/).pop()||c.shown;
     const how=c.kind==='auto'?tr('这一轮在改','Editing this turn'):tr('占着','Locked')+(c.mins_left!=null?(tr('，还剩约 ',', ~')+c.mins_left+tr(' 分钟','m left')):'')+(c.reason?(tr('：',': ')+c.reason):'');
-    return '<li class="ai-'+esc(c.ai)+'"><span class="cf"><b>'+esc(nm)+(c.dir?'/':'')+'</b> · '+esc(c.who)+'<small>'+esc(how)+' · '+esc(c.shown)+'</small></span><button type="button" data-key="'+esc(c.key)+'" title="'+esc(tr('强行放开（AI 下次改它就不会被挡）','Force release lock'))+'">'+tr('放开','Release')+'</button></li>';
-  }).join(''):'<li style="color:var(--faint)">'+tr('（没人占着文件。AI 改文件时会自动占住，说完就放开）','(No active file locks. AIs lock files automatically while editing and release when done.)')+'</li>';
+    return '<li class="ai-'+esc(c.ai)+'"><span class="cf"><b>'+esc(nm)+(c.dir?'/':'')+'</b> · '+esc(c.who)+'<small>'+esc(how)+' · '+esc(c.shown)+'</small></span><button type="button" data-key="'+esc(c.key)+'" title="'+esc(tr('放开锁','Release lock'))+'">'+tr('放开','Release')+'</button></li>';
+  }).join(''):'<li style="color:var(--faint)">'+tr('暂无文件占用','No active locks')+'</li>';
 }
 claimList.onclick=async e=>{
   const b=e.target.closest('button[data-key]');if(!b)return;
@@ -998,11 +996,10 @@ claimList.onclick=async e=>{
 };
 document.getElementById('cMine').onclick=()=>{
   const wd=(S&&S.workdir)||'';
-  showModal('<h3>'+tr('标记我正在改的文件','Lock Files I’m Editing')+'</h3>'
-    +'<p class="hint">'+tr('占住后，AI 修改这些文件或目录会被自动挡下。每行填一个路径（支持相对当前工作目录或完整路径）。','Locked files or folders cannot be modified by AIs. Enter one relative or full path per line.')+'</p>'
+  showModal('<h3>'+tr('标记我正在改的文件','Lock Files I’m Editing')+(typeof helpTip==='function'?helpTip('file-guard'):'')+'</h3>'
     +'<form id="claimMineForm">'
-    +'<label>'+tr('文件或目录路径','File or Folder Paths')+'<textarea id="claimMinePaths" rows="4" required placeholder="'+(wd?tr('例如：src/app.py 或 ','e.g. src/app.py or ')+esc(wd)+'/README.md':tr('填完整路径，多个用换行或分号隔开','Full paths separated by newlines or semicolons'))+'"></textarea></label>'
-    +'<label>'+tr('占用时长（分钟，最多 240）','Lock Duration (minutes, max 240)')+'<input id="claimMineMins" type="number" min="1" max="240" value="60" required></label>'
+    +'<label>'+tr('文件或目录路径','File or Folder Paths')+'<textarea id="claimMinePaths" rows="4" required placeholder="'+(wd?tr('每行一个路径，如 src/app.py','One path per line, e.g. src/app.py'):tr('每行一个完整路径','One full path per line'))+'"></textarea></label>'
+    +'<label>'+tr('占用时长（分钟）','Lock Duration (minutes)')+'<input id="claimMineMins" type="number" min="1" max="240" value="60" required></label>'
     +'<p class="form-error" id="claimMineError" role="alert"></p>'
     +'<div class="btns"><button type="button" id="claimMineCancel">'+tr('取消','Cancel')+'</button><button type="submit" class="pri">'+tr('占住文件','Lock Files')+'</button></div>'
     +'</form>');
@@ -1042,12 +1039,12 @@ async function loadTools(a,x){
   const empty='<li class="empty">'+tr('（没有）','(None)')+'</li>';
   const pName=id=>id.replace(/@.*$/,'');
   box.innerHTML=
-    '<div class="hint">'+tr('只管这场会议的 ','Applies only to ')+a+tr('。会议室自己的 bridge（看目标、占文件、中途发进度）一直接着。',' in this session. AnY’s built-in room bridge always stays connected.')+'</div>'+
-    '<h4>'+tr('MCP 服务（只在干活模式加载）','MCP Servers (loaded in Work mode only)')+'</h4><ul class="tl" id="tMcp">'+(t.mcp.map(m=>li(m.name,m.on,m.name,m.source)).join('')||empty)+'</ul>'+
+    '<div class="hint">'+tr('仅作用于本会话的 ','Session scope: ')+esc(a)+(typeof helpTip==='function'?helpTip('models-skills'):'')+'</div>'+
+    '<h4>'+tr('MCP 服务','MCP Servers')+' <small style="font-weight:400;color:var(--mut)">'+tr('干活模式加载','Work mode')+'</small></h4><ul class="tl" id="tMcp">'+(t.mcp.map(m=>li(m.name,m.on,m.name,m.source)).join('')||empty)+'</ul>'+
     '<h4>'+tr('插件','Plugins')+'</h4><ul class="tl" id="tPlug">'+(t.plugins.map(p=>li(p.id,p.on,p.label||pName(p.id),p.label?'':p.id,[p.hooks?tr('带钩子','hooks'):'',p.synced?tr('claude.ai 同步','synced'):'',p.global?'':tr('平时关着','off globally')].filter(Boolean))).join('')||empty)+'</ul>'+
-    '<h4>'+tr('技能','Skills')+'</h4><ul class="tl" id="tSkill">'+(t.skills.map(k=>li(k.name,k.on,k.name,(k.locked?tr('插件带的，跟着插件开关 · ','Bundled with plugin · '):k.source+' · ')+(k.desc||''),[],k.locked)).join('')||empty)+'</ul>'+
+    '<h4>'+tr('技能','Skills')+'</h4><ul class="tl" id="tSkill">'+(t.skills.map(k=>li(k.name,k.on,k.name,(k.locked?tr('随插件 · ','Bundled · '):k.source+' · ')+(k.desc||''),[],k.locked)).join('')||empty)+'</ul>'+
     '<div class="btns"><button type="button" id="tSave"'+(x.busy?' disabled':'')+'>'+tr('保存工具设置','Save Tool Settings')+'</button></div>'+
-    '<div class="hint">'+(x.busy?tr('它正在跑或排着队，说完才能改。','Wait until it finishes replying to change tools.'):tr('带钩子的插件（比如 superpowers 开场会往会话里塞一大段说明）、从 claude.ai 同步来的插件，会议室里默认关。改了下一轮生效','Plugins with hooks or synced from claude.ai are off by default in sessions. Changes take effect on the next turn')+(a==='codex'?tr('（codex 的后台会重起一次）',' (Codex restarts its daemon)'):'')+tr('。','.'))+'</div>';
+    (x.busy?'<div class="hint">'+tr('运行中，结束后可修改','Busy — wait to modify')+'</div>':'<div class="hint">'+tr('保存后下轮生效','Applies next turn')+'</div>');
   const defOn=p=>(p.hooks||p.synced)?false:p.global;
   document.getElementById('tSave').onclick=async()=>{
     if(!current())return;

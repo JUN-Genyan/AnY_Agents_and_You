@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const read = file => fs.readFileSync('static/' + file, 'utf8');
 const parts = {
   'connections.js': ['device-pairing', 'host-connections', 'contacts'],
-  'harness-ui.js': ['theme-i18n', 'harness-models', 'inspector-tabs', 'composer-bar', 'settings-center'],
+  'harness-ui.js': ['help-popover', 'theme-i18n', 'harness-models', 'inspector-tabs', 'composer-bar', 'settings-center'],
   'guide-center.js': ['guide-content', 'guide-steps']
 };
 module.exports = file => {

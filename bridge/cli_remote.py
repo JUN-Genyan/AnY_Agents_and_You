@@ -389,10 +389,8 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
             pretty = f"{check[:3]} {check[3:]}" if len(check) == 6 else check
             code_id = parsed["code"].partition(".")[0]
             report(tr(
-                f"请在 {base} 的「我的设备」核对 {pretty}，等待主机批准…\n"
-                f"或在主机运行 any device approve {code_id} {check}",
-                f"Verify code {pretty} under \"My Devices\" on {base}, waiting for host approval…\n"
-                f"Or run on the host: any device approve {code_id} {check}",
+                f"验证码 {pretty}，等待 {base} 批准（或运行 any device approve {code_id} {check}）",
+                f"Code {pretty}, waiting for {base} (or run: any device approve {code_id} {check})",
             ))
             deadline = min(time.time() + max_wait, float(body.get("expires") or (time.time() + max_wait)))
             device_info = _wait_for_approval(base, token, deadline, poll_interval, cancelled)
@@ -407,10 +405,8 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
         check = str(body.get("check") or "")
         pretty = f"{check[:3]} {check[3:]}" if len(check) == 6 else check
         report(tr(
-            f"请在 {base} 的「我的设备」核对 {pretty}，等待主机批准…\n"
-            f"或在主机运行 any device approve {check}",
-            f"Verify code {pretty} under \"My Devices\" on {base}, waiting for host approval…\n"
-            f"Or run on the host: any device approve {check}",
+            f"验证码 {pretty}，等待 {base} 批准（或运行 any device approve {check}）",
+            f"Code {pretty}, waiting for {base} (or run: any device approve {check})",
         ))
         deadline = min(time.time() + max_wait, float(body.get("expires") or (time.time() + max_wait)))
         device_info = _wait_for_approval(base, token, deadline, poll_interval, cancelled)

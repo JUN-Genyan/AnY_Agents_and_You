@@ -48,7 +48,7 @@ def connection_problem(error):
         return "连接会议室超时，请检查网络、防火墙及服务地址是否可达"
     if isinstance(reason, ConnectionRefusedError):
         return "会议室拒绝连接，请确认主机已启动且地址和端口正确"
-    return "无法连接会议室，请检查网络和服务地址（127.0.0.1 只代表当前设备）"
+    return "无法连接会议室，请检查网络和服务地址"
 
 
 class Client:
@@ -393,7 +393,7 @@ def parse_mounts(values, default_agent=""):
                 enabled_local = [s["id"] for s in registry.all_specs() if s.get("enabled") and s.get("driver") != "external" and s.get("kind") != "user"]
                 agent = enabled_local[0] if enabled_local else ""
         if not member or not agent or member in mounts:
-            raise ValueError("挂载格式为 会议联系人ID=本机AgentID（省略本机AgentID需本机有已启用CLI），且联系人不能重复")
+            raise ValueError("挂载格式：联系人ID=本机AgentID，且联系人不能重复")
         mounts[member] = agent
     return mounts
 

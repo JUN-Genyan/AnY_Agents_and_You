@@ -22,7 +22,7 @@
       </button>
     </div>
     <h1 data-i18n="pair.title">AnY 账号</h1>
-    <p class="intro" id="account-intro" data-i18n="pair.introDefault">登录后可查找自己的 AnY 主机和管理账号设备。</p>
+    <p class="intro" id="account-intro" data-i18n="pair.introDefault" hidden></p>
     <p id="status" role="status" data-i18n="pair.statusLoading">正在加载账号…</p>
     <section id="cli-login" hidden>
       <form id="cli-form">
@@ -82,7 +82,7 @@
           <button type="button" id="mobile-ws-more" hidden data-i18n="pair.wsMoreBtn">加载更早消息</button>
           <ul id="mobile-ws-messages"></ul>
           <form id="mobile-ws-form" hidden>
-            <label for="mobile-ws-input" data-i18n="pair.wsInputLabel">发言（不会自动唤起 AI）</label>
+            <label for="mobile-ws-input" data-i18n="pair.wsInputLabel">发言</label>
             <input id="mobile-ws-input" required autocomplete="off" placeholder="输入消息…" data-i18n-attr="placeholder:pair.wsInputPlaceholder">
             <button type="submit" class="primary" id="mobile-ws-send" data-i18n="pair.wsSendBtn">发送</button>
           </form>
@@ -91,7 +91,7 @@
       <dialog id="trust-dialog" aria-labelledby="trust-title">
         <h2 id="trust-title" data-i18n="pair.trustTitle">验证设备信任</h2>
         <p id="trust-target"></p>
-        <p data-i18n="pair.trustDesc">首次访问这台同账号主机的会话前，需要通过账号邮箱验证码建立设备信任。</p>
+        <p data-i18n="pair.trustDesc">首次跨设备访问需通过邮箱验证码验证信任。</p>
         <form id="trust-form">
           <button type="button" id="trust-send" data-i18n="pair.sendCodeBtn">发送验证码</button>
           <label for="trust-code" data-i18n="pair.trustCodeLabel">邮箱验证码</label>
@@ -105,11 +105,10 @@
       <details id="recent-workspaces" hidden>
         <summary data-i18n="pair.recentHostsSummary">最近使用的主机</summary>
         <ul id="workspace-history"></ul>
-        <p class="intro" data-i18n="pair.recentHostsNote">移除只清除此浏览器的地址记录。撤销授权请在主机上打开「我的设备」。</p>
       </details>
       <details id="workspace-link-entry">
         <summary id="workspace-link-summary" data-i18n="pair.useLinkSummary">使用连接链接</summary>
-        <p class="intro" id="workspace-link-help" data-i18n="pair.useLinkHelp">可粘贴主机地址，或使用电脑端「设置 → 我的设备」生成的连接链接。收到会议室邀请时，直接打开邀请即可加入。</p>
+        <p class="intro" id="workspace-link-help" data-i18n="pair.useLinkHelp">粘贴主机地址、连接链接或会议邀请。</p>
         <form id="workspace-link-form">
           <label for="workspace-link" data-i18n="pair.useLinkLabel">连接链接</label>
           <input id="workspace-link" type="url" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="workspace-link-help">
@@ -129,7 +128,7 @@
     <dialog id="revoke-dialog" aria-labelledby="revoke-title">
       <h2 id="revoke-title" data-i18n="pair.revokeTitle">验证后下线设备</h2>
       <p id="revoke-target"></p>
-      <p data-i18n="pair.revokeDesc">下线后该设备需重新登录。主机访问权限另行管理。首次操作需要邮箱验证，10 分钟内可免重复验证。</p>
+      <p data-i18n="pair.revokeDesc">下线后该设备需重新登录，首次操作需邮箱验证。</p>
       <form id="revoke-form">
         <button type="button" id="revoke-send" data-i18n="pair.continueBtn">继续</button>
         <label for="revoke-code" data-i18n="pair.revokeCodeLabel">下线验证码</label>

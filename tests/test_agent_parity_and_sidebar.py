@@ -393,7 +393,7 @@ vm.runInContext(mSrc.slice(start,end),ctx);
 assert.match(ctx.ctxTitle({ctx:{used:15189,window:272000,time:'12:00'}}),/15k \/ 272k tokens（6%/);
 assert.match(ctx.ctxTitle({ctx:{used:0,window:0,ratio:0.12142,time:'12:00'}}),/12%/);
 assert.match(ctx.ctxTitle({ctx:{used:18094,window:0,time:'12:00'}}),/18k tokens/);
-assert.match(ctx.ctxTitle({ctx:null}),/还没数据/);
+assert.match(ctx.ctxTitle({ctx:null}),/暂无数据/);
 '''
             proc = subprocess.run(['node', '-e', js_check], cwd=self.root, capture_output=True, text=True, timeout=15)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)

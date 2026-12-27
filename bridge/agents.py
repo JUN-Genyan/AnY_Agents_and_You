@@ -414,15 +414,15 @@ def model_capabilities(ai):
         models = model_options(ai) if model else []
         effort_map = {value: effort_options(ai, value) for value in dict.fromkeys([default_model] + models)} if effort else {}
     if not model:
-        note = "此 CLI 未设置模型参数，可在 Agent 设置中补充模型参数。" if driver == "cli" else "当前连接端未提供模型设置接口，可继续参与会话；会议室暂不能修改其模型。"
+        note = "未配置模型参数" if driver == "cli" else "当前连接端不支持切换模型"
     elif ai == "codex":
-        note = "模型与思考强度来自这台设备上的 Codex 模型缓存；账户权限以实际调用为准。"
+        note = "来自本机 Codex 缓存"
     elif builtin:
-        note = "可选择常用模型与本机已配置模型，也可填写模型 ID；账户权限以实际调用为准。"
+        note = ""
     elif is_acp:
-        note = "通过 ACP 协议设置模型和思考强度；不接受的设置会明确报错，不会静默改用默认模型。"
+        note = "通过 ACP 协议设置"
     else:
-        note = "选项来自执行端查询或本机配置；账户权限以实际调用为准。"
+        note = ""
     return {"model_supported": bool(model), "effort_supported": bool(effort),
             "models": models, "efforts_by_model": effort_map, "note": note}
 

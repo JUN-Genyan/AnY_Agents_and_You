@@ -46,31 +46,31 @@
     const text = String(message || '');
     if (/另一份\s*AnY/.test(text)) {
       return {
-        title: '检测到端口上正在运行另一份 AnY',
-        hint: '同一个数据目录或默认端口只能由一个 AnY 核心持有。请先退出已打开的旧窗口或后台进程，再点击「重试连接」。',
+        title: '已有另一份 AnY 正在运行',
+        hint: '请先退出已打开的旧窗口或后台进程。',
       };
     }
     if (/端口|占用/.test(text)) {
       return {
         title: '本地服务端口冲突',
-        hint: '默认本地端口（通常为 8765）可能正被其他软件或残留进程占用。关闭占用程序后点击「重试连接」，或打开本机日志查看端口详情。',
+        hint: '默认本地端口可能被其他进程占用。',
       };
     }
     if (/版本/.test(text)) {
       return {
-        title: '核心版本与桌面端不一致',
-        hint: '后台可能仍驻留着旧版 AnY 核心进程。请先完全退出旧版 AnY 进程，再点击「重试连接」让桌面端重新拉起匹配核心。',
+        title: '核心版本不一致',
+        hint: '请先完全退出后台旧版 AnY 进程。',
       };
     }
     if (/超时|无法启动|找不到/.test(text)) {
       return {
-        title: '本机核心未能及时启动',
-        hint: '可能是首次初始化耗时较长、杀毒软件拦截或运行环境缺失。建议先点击「查看本机日志」定位原因，再点击「重试连接」。',
+        title: '本机核心未能启动',
+        hint: '可能受初始化耗时、杀软拦截或环境缺失影响。',
       };
     }
     return {
       title: '本机核心连接失败',
-      hint: '你可以先点击「重试连接」重新检测；若多次失败，请点击「查看本机日志」或「复制诊断信息」以便排查。',
+      hint: '可重试或查看日志排查。',
     };
   }
 
@@ -115,9 +115,7 @@
       const reconnecting = isReconnectMessage(message);
       phaseBadge.textContent = reconnecting ? '重连中' : '启动中';
       heading.textContent = reconnecting ? '正在重新连接本机核心' : '正在启动 AnY 工作台';
-      subTitle.textContent = reconnecting
-        ? '连接暂时中断，桌面端正在自动恢复会话'
-        : '正在准备本机多 AI 协作环境';
+      subTitle.textContent = reconnecting ? '正在自动恢复连接' : '';
       setStepState('env', reconnecting ? 'done' : 'active');
       setStepState('auth', reconnecting ? 'active' : 'pending');
       setStepState('ui', 'pending');
@@ -147,7 +145,7 @@
     // phase === 'error'
     phaseBadge.textContent = '连接异常';
     heading.textContent = '无法连接 AnY 本机核心';
-    subTitle.textContent = '桌面端未能建立与本地核心的安全连接';
+    subTitle.textContent = '';
     const isAuthOrVerifyError = /版本|身份|另一份/.test(message);
     setStepState('env', isAuthOrVerifyError ? 'done' : 'error');
     setStepState('auth', isAuthOrVerifyError ? 'error' : 'pending');

@@ -209,7 +209,7 @@ assert.equal(codexSlash.items[0].name, 'systematic-debugging');
 const agySlash = h.filterSlashSkills('@antigravity /', 14, state, toolsByAi, state.agents);
 assert.equal(agySlash.desktopOnly, true);
 assert.equal(agySlash.items.length, 0);
-assert.match(agySlash.notice, /技能由原软件管理/);
+assert.match(agySlash.notice, /原桌面软件管理技能/);
 
 // 7. Slash skills: broadcast / -> lists codex skill + desktop note; selecting prepends @codex
 const broadcastSlash = h.filterSlashSkills('/sys', 4, state, toolsByAi, state.agents);
@@ -635,7 +635,7 @@ assert.match(harnessCss, /\.network-private-panel\[hidden\]\{display:none\}/);
 const harnessJs = require('./tests/frontend_sources.cjs')('harness-ui.js');
 assert.match(harnessJs, /name="networkScope"/);
 assert.match(harnessJs, /name="networkPrivateKind"/);
-assert.match(harnessJs, /私有网络 \/ 自建部署（默认）/);
+assert.match(harnessJs, /私有网络 \/ 自建部署/);
 assert.ok(!/自动优先使用 Tailscale/.test(harnessJs));
 ''')
 

@@ -240,8 +240,8 @@
       }
       if (wsStatus) {
         wsStatus.textContent = activeMobileWs.scope.sharing_mode === 'view_post'
-          ? tr('可查看并发言 · 点击会话进入：', 'View & post · Tap a room to open:')
-          : tr('仅查看历史 · 点击会话进入：', 'View history only · Tap a room to open:');
+          ? tr('可查看并发言', 'View & post')
+          : tr('仅查看历史', 'View history only');
       }
       for (const r of rooms) {
         const li = document.createElement('li');
@@ -329,7 +329,7 @@
         method: 'POST', body: { text, request_id: reqId }, wsToken: activeMobileWs.wsToken,
       });
       if (!res.ok) {
-        wsStatus.textContent = res.data?.error || tr('发送结果未确认，可重试（不会重复发送）。', 'Send status unconfirmed. Retry safely without duplicates.');
+        wsStatus.textContent = res.data?.error || tr('发送未确认，可安全重试。', 'Send unconfirmed — retry safely.');
         return;
       }
       activeMobileWs.pendingReqId = '';
@@ -337,7 +337,7 @@
       wsInput.value = '';
       if (res.data.message) appendMobileMessages([res.data.message], false);
     } catch (_) {
-      wsStatus.textContent = tr('网络波动，发送结果未确认，请点击发送重试。', 'Network hiccup — send status unconfirmed. Tap Send to retry.');
+      wsStatus.textContent = tr('网络波动，请重试。', 'Network error — please retry.');
     } finally {
       wsSendBtn.disabled = false;
     }

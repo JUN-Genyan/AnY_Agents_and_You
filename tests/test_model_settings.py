@@ -57,7 +57,7 @@ assert.equal(boxes.mSave.disabled,false);assert.match(boxes.mHint.textContent,/�
  assert.doesNotMatch(markup,/id="mModel"|id="mSave"/);assert.match(markup,/Agent 自己管理/);
  const labeled=ctx.modelSettingsMarkup({model_supported:true,effort_supported:true,default_model:'gemini-4-argon',default_effort:'high',models:['gemini-4-argon','gemini-pro-orchestrator-g1-pro','plain-id'],model_labels:{'gemini-4-argon':'Gemini 4 Argon','gemini-pro-orchestrator-g1-pro':'Orchestrator (Argon)'},efforts:['low','high'],efforts_by_model:{}},false);
  assert.doesNotMatch(labeled,/跟随接入设置|由 Agent 决定/);
- assert.match(labeled,/当前设置：Gemini 4 Argon · high/);
+ assert.match(labeled,/当前：Gemini 4 Argon · high/);
  assert.doesNotMatch(labeled,/会话默认：Gemini 4 Argon/);
  assert.equal(ctx.roomModelSummary({default_model:'inherited',label:'Inherited'}),'Inherited');
  assert.equal(ctx.roomModelSummary({}),'未获取模型索引');

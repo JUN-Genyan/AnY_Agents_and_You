@@ -80,15 +80,13 @@ function desktopEvidence(config, status, member) {
   const title = status.mcp_recent ? tr('MCP 已连接', 'MCP Connected') : status.has_key ? tr('已有接入密钥', 'Access Token Ready') : tr('配置桌面 MCP', 'Configure Desktop MCP');
   if (direct) {
     const hint = config.cli_available
-      ? tr('已找到本机命令行程序。分配到会话后直接 @', 'Local CLI detected. Assign to a session and @') + config.id + tr('，无需待命命令。', ' directly — no standby command needed.')
-      : tr('本机直连需要安装并登录对应的命令行程序。', 'Local direct mode requires installing and signing in to the corresponding CLI.');
-    return ['pending', title, hint + (isAgy && config.id === 'antigravity'
-      ? tr('要由桌面应用回复，请配置独立桌面成员。原有会话仍使用 CLI。', ' To reply from the desktop app, configure a separate desktop member. Existing sessions stay on CLI.')
-      : tr('写入 MCP 不会自动接管已有的 CLI 会话。', ' Writing MCP config will not automatically take over existing CLI sessions.'))];
+      ? tr('本机 CLI 已就绪，写入 MCP 不会接管现有 CLI 会话。', 'Local CLI ready; MCP does not take over CLI sessions.')
+      : tr('需先安装并登录对应 CLI。', 'Install and sign in to the CLI first.');
+    return ['pending', title, hint];
   }
-  if (panel) return ['pending', title + (status.mcp_recent ? tr('，尚未接听', ' (not listening yet)') : ''),
-    tr('写入后刷新 MCP，在 Antigravity App 2.34+ 会话侧栏打开「AnY 自动接听」。保持侧栏加载，收到任务会新开对话并使用模型额度。仅支持讨论。', 'After writing, refresh MCP and open "AnY Auto-Listen" in the Antigravity App 2.34+ sidebar. Keep the panel open; incoming tasks start a new conversation and use model quota (Discuss mode only).')];
-  return ['pending', title, tr('写入后重启桌面软件，在目标会话发送 /any_standby，或使用成员连接端。', 'Restart the desktop app after writing, then run /any_standby in your session or use the Member Connector.')];
+  if (panel) return ['pending', title + (status.mcp_recent ? tr(' · 未接听', ' · Idle') : ''),
+    tr('写入后在 Antigravity 侧栏打开「AnY 自动接听」（仅讨论）。', 'Open "AnY Auto-Listen" in Antigravity sidebar (Discuss only).')];
+  return ['pending', title, tr('写入后重启桌面软件并运行 /any_standby。', 'Restart desktop app and run /any_standby.')];
 }
 function agentSettingsMarkup(config, options = {}) {
   const v = config.values, caps = config.capabilities || {}, desktop = v.desktop || {};
@@ -110,15 +108,15 @@ function agentSettingsMarkup(config, options = {}) {
   if (mode === 'cli') {
     if (isCliReady) {
       heroTone = 'ok';
-      heroTitle = tr('CLI 已验证，可自动回复', 'CLI Verified · Auto-Reply Ready');
-      heroDesc = status.detail || tr('已确认程序可启动；现在可以直接分配到会话或微调默认模型。', 'Binary launch confirmed. Assign it to a session or adjust its default model.');
+      heroTitle = tr('CLI 已验证', 'CLI Verified');
+      heroDesc = status.detail || tr('程序可正常启动。', 'Executable verified.');
     } else if (status.state === 'failed') {
       heroTone = 'err';
       heroTitle = status.label || tr('连接验证失败', 'Verification Failed');
-      heroDesc = status.detail || tr('请检查下方程序路径或本机 CLI 登录状态后重试。', 'Check the executable path or local CLI login status below and retry.');
+      heroDesc = status.detail || tr('请检查程序路径或登录状态。', 'Check path or CLI login.');
     } else {
-      heroTitle = config.enabled ? tr('已检测到本机程序，待验证', 'Local Program Detected · Pending Verification') : tr('未找到程序，请检查路径', 'Program Not Found — Check Path');
-      heroDesc = tr('点击右侧按钮一键检测程序能否正常启动，通过后即可立即加入会话。', 'Click the button on the right to verify the program launches, then add it to a session.');
+      heroTitle = config.enabled ? tr('已检测到本机程序', 'Local Program Detected') : tr('未找到程序', 'Program Not Found');
+      heroDesc = '';
     }
   } else if (mode === 'desktop') {
     [heroTone, heroTitle, heroDesc] = desktopEvidence(config, status, member);
@@ -126,10 +124,10 @@ function agentSettingsMarkup(config, options = {}) {
     if (status.state === 'ready') {
       heroTone = 'ok';
       heroTitle = tr('HTTP 服务已验证', 'HTTP Service Verified');
-      heroDesc = status.detail || tr('服务已成功返回验证回复。', 'The endpoint returned a valid verification reply.');
+      heroDesc = status.detail || '';
     } else {
-      heroTitle = status.label || tr('等待测试 HTTP 服务', 'Ready to Test HTTP Service');
-      heroDesc = status.detail || tr('填写服务地址后点击测试连接与回复。', 'Enter the service URL and click Test Connection.');
+      heroTitle = status.label || tr('待测试 HTTP 服务', 'HTTP Service Pending');
+      heroDesc = status.detail || '';
     }
   }
 
@@ -160,7 +158,6 @@ function agentSettingsMarkup(config, options = {}) {
     ? '<div class="hc-field-row" data-hc-basic="cli"'+(mode==='cli'?'':' hidden')+'>'
       + '<label for="agentPrimaryBin">'+tr('程序位置', 'Executable Path')+'</label>'
       + '<div class="hc-input-inline"><input id="agentPrimaryBin" value="'+esc(primaryBin)+'" placeholder="'+esc(tr('命令名或完整可执行文件路径', 'Command name or full executable path'))+'"><button type="button" id="agentBrowsePrimaryCli" data-agent-file="cli" hidden>'+tr('选择程序…', 'Browse…')+'</button></div>'
-      + '<p class="hint">'+tr('修改后会自动同步到备用命令列表首位，下一次调用立即生效。', 'Syncs with the top entry of the fallback command list and takes effect on the next call.')+'</p>'
       + '</div>'
     : '';
 
@@ -178,10 +175,9 @@ function agentSettingsMarkup(config, options = {}) {
 
   const cliAdvancedBlock = local
     ? '<div class="hc-adv-group"><h4>'+tr('CLI 备用命令与启动参数', 'CLI Fallback Commands & Launch Args')+'</h4>'
-      + '<p class="hint">'+tr('按顺序查找可执行程序；完整路径无需加引号。', 'Searched in order; full paths do not need quotes.')+'</p>'
-      + agentListEditor('bin', v.bin || [], tr('程序完整路径或命令名称', 'Full executable path or command name'))
+      + agentListEditor('bin', v.bin || [], tr('程序路径或命令名', 'Executable path or command'))
       + '<button type="button" id="agentBrowseCli" data-agent-file="cli" hidden>'+tr('选择 CLI 程序…', 'Browse CLI Program…')+'</button>'
-      + '<div class="hc-adv-sub"><h5>'+tr('启动参数', 'Launch Arguments')+'</h5><p class="hint">'+tr('每项单独输入，不需要引号或 JSON。支持 {prompt}、{session}、{model}、{effort}、{cwd} 占位符。', 'One argument per row — no quotes or JSON. Supports {prompt}, {session}, {model}, {effort}, and {cwd} placeholders.')+'</p>'
+      + '<div class="hc-adv-sub"><h5>'+tr('启动参数', 'Launch Arguments')+'</h5><p class="hint">'+tr('支持 {prompt} / {session} / {model} / {effort} / {cwd}', 'Placeholders: {prompt} {session} {model} {effort} {cwd}')+'</p>'
       + Object.entries(AGENT_ARG_LABELS).filter(([key])=>!builtin || key==='base').map(([key])=>'<h6>'+agentArgLabel(key)+'</h6>'+agentListEditor('arg-'+key,(v.args || {})[key] || [])).join('')
       + '</div>'
       + (!builtin
@@ -191,16 +187,12 @@ function agentSettingsMarkup(config, options = {}) {
       + '</div>'
     : '';
 
-  const desktopAdvancedBlock = '<div class="hc-adv-group"><h4>'+tr('桌面程序路径', 'Desktop App Path')+(mode!=='desktop' ? tr('与 MCP 接入', ' & MCP Setup') : '')+'</h4>'
+  const desktopAdvancedBlock = '<div class="hc-adv-group"><h4>'+tr('桌面程序路径', 'Desktop App Path')+'</h4>'
     + '<label for="agentDesktopPath">'+tr('桌面程序位置', 'Desktop Executable Path')+'</label>'
-    + '<div class="hc-input-inline"><input id="agentDesktopPath" value="'+esc(desktop.path || '')+'" placeholder="'+esc(tr('桌面软件完整路径（可选）', 'Full path to desktop app (optional)'))+'"><button type="button" data-agent-file="desktop" hidden>'+tr('选择桌面程序…', 'Browse…')+'</button></div>'
-    + (mode !== 'desktop'
-      ? '<p class="hint">'+tr('如需改用桌面软件 MCP 待命接入，可点顶部切换至「桌面 / MCP」一键写入配置。', 'To connect via desktop MCP standby instead, switch to the "Desktop / MCP" tab above.')+'</p>'
-      : '')
+    + '<div class="hc-input-inline"><input id="agentDesktopPath" value="'+esc(desktop.path || '')+'" placeholder="'+esc(tr('桌面软件路径（可选）', 'Desktop app path (optional)'))+'"><button type="button" data-agent-file="desktop" hidden>'+tr('选择桌面程序…', 'Browse…')+'</button></div>'
     + '</div>';
 
-  const modelAdvancedBlock = '<div class="hc-adv-group"><h4>'+tr('自定义模型目录、思考强度与模型级上下文窗口', 'Custom Models, Effort Levels & Context Windows')+'</h4>'
-    + '<p class="hint">'+tr('可补充此接入支持的模型、可用 effort 及单模型上下文窗口上限（如 200k / 1M，留空则沿用上方默认窗口或实测/参考值）。', 'Add supported model IDs, effort levels, and per-model context windows (e.g. 200k / 1M; leave blank to inherit default/reference limits).')+'</p>'
+  const modelAdvancedBlock = '<div class="hc-adv-group"><h4>'+tr('自定义模型目录', 'Custom Models')+'</h4>'
     + '<div id="agentModelRows">'
     + (v.models || []).map(m=>agentModelRow(m, modelMap[m] || v.efforts || [], modelCtxMap[m] || '')).join('')
     + '</div><button type="button" id="agentAddModel">'+tr('＋ 添加模型', '+ Add Model')+'</button>'
@@ -209,9 +201,8 @@ function agentSettingsMarkup(config, options = {}) {
 
   const joiningAdvancedBlock = '<div class="hc-adv-group"><h4>'+tr('加入会话规则与默认权限', 'Session Joining & Default Permissions')+'</h4>'
     + '<label for="agentDefaultJoin">'+tr('新建会话时默认邀请', 'Default invite for new sessions')+'</label>'
-    + '<select id="agentDefaultJoin"><option value="auto"'+(v.default_join==null?' selected':'')+'>'+tr('沿用当前推荐规则', 'Follow recommended rule')+'</option><option value="yes"'+(v.default_join===true?' selected':'')+'>'+tr('默认勾选此 Agent', 'Pre-selected by default')+'</option><option value="no"'+(v.default_join===false?' selected':'')+'>'+tr('默认不勾选', 'Unchecked by default')+'</option></select>'
-    + '<h5>'+tr('新加入会话的默认权限', 'Default Permissions for New Sessions')+'</h5>'+agentPermissionFields(v.default_permissions || {},'data-agent-default-permission')
-    + '<p class="hint">'+tr('修改默认值不会覆盖已有会话权限；干活仍需会话处于干活模式。', 'Changing defaults does not overwrite existing sessions; editing files also requires Work mode.')+'</p>'
+    + '<select id="agentDefaultJoin"><option value="auto"'+(v.default_join==null?' selected':'')+'>'+tr('沿用推荐规则', 'Recommended')+'</option><option value="yes"'+(v.default_join===true?' selected':'')+'>'+tr('默认勾选', 'Checked')+'</option><option value="no"'+(v.default_join===false?' selected':'')+'>'+tr('默认不勾选', 'Unchecked')+'</option></select>'
+    + '<h5>'+tr('新会话默认权限', 'Default Permissions')+'</h5>'+agentPermissionFields(v.default_permissions || {},'data-agent-default-permission')
     + '<h5>'+tr('已有会话', 'Existing Sessions')+'</h5><div id="agentJoinedRooms">'+tr('正在读取…', 'Loading…')+'</div>'
     + '<div class="btns" style="justify-content:flex-start;margin-top:12px">'
     + '<button type="button" id="agentConnectionGuide">'+tr('打开完整连接向导', 'Open Full Connection Wizard')+'</button>'
@@ -244,13 +235,12 @@ function agentSettingsMarkup(config, options = {}) {
     + '<div><label for="agentDefaultEffort">'+tr('思考强度', 'Reasoning Effort')+'</label><select id="agentDefaultEffort"></select><p class="hint" id="agentEffortHint" style="margin:4px 0 0"></p></div>'
     + '</div>'
     + '<div class="hc-field-block">'
-    + '<label for="agentContextWindow">'+tr('上下文窗口上限（tokens，可选）', 'Context Window Limit (tokens, optional)')+'</label>'
-    + '<input id="agentContextWindow" value="'+esc(formatContextWindowInput(v.context_window))+'" placeholder="'+esc(tr('留空自动识别，或填写如 200000 / 1M', 'Auto-detected if blank, or enter e.g. 200000 / 1M'))+'">'
-    + '<p class="hint">'+tr('优先使用 CLI 实测值与本地元数据；留空时主流已知模型会自动采用带「参考上限」标注的窗口大小。', 'Prefers CLI-reported values and local metadata; known models fall back to reference limits automatically.')+'</p>'
+    + '<label for="agentContextWindow">'+tr('上下文窗口上限（可选）', 'Context Window (optional)')+'</label>'
+    + '<input id="agentContextWindow" value="'+esc(formatContextWindowInput(v.context_window))+'" placeholder="'+esc(tr('留空自动识别，如 200k / 1M', 'Auto if blank, e.g. 200k / 1M'))+'">'
     + '</div>'
     + '</div>'
     + '<details id="agentAdvancedDetails" class="hc-advanced"'+(openAdvanced?' open':'')+'>'
-    + '<summary>'+tr('详细高级参数（启动参数、备用命令、模型目录、默认权限与已有会话）', 'Advanced Settings (Launch args, fallback binaries, model catalog, default permissions & rooms)')+'</summary>'
+    + '<summary>'+tr('高级参数', 'Advanced Settings')+'</summary>'
     + '<div class="hc-advanced-body">'
     + cliAdvancedBlock
     + desktopAdvancedBlock
@@ -454,7 +444,7 @@ function bindAgentSettings(config, opts = {}) {
       select.value='';
     }
     select.dataset.initialized='true';
-    get('agentEffortHint').textContent=options.length?tr('可选 effort 随模型变化。', 'Available effort levels vary by model.'):tr('当前索引无 effort 选项，可在下方高级参数补充。', 'No effort options in catalog; you can add custom ones under Advanced Settings below.');
+    get('agentEffortHint').textContent=options.length?'':tr('当前索引无 effort 选项。', 'No effort options in catalog.');
   };
   const modelChoice=get('agentDefaultModelChoice'),modelInput=get('agentDefaultModel'),customModel=get('agentCustomModel');
   const refreshModelChoices=()=>{
@@ -479,7 +469,7 @@ function bindAgentSettings(config, opts = {}) {
     const host=(config.hosts||[]).find(h=>h.id===get('agentDesktopHost').value);
     get('agentMcpPath').disabled=!!host && host.kind==='claude';
     if(get('agentDesktopMember')) get('agentDesktopMember').hidden = host?.id !== 'antigravity';
-    if(get('agentMcpPathHint')) get('agentMcpPathHint').textContent=host && host.kind==='claude'?tr('此宿主通过 Claude 命令管理 MCP，无需指定保存位置。', 'This host manages MCP via the Claude CLI; no config file path needed.'):tr('应用会保留其他 MCP 项目，并自动备份原文件。', 'Existing MCP entries are preserved and the original file is backed up automatically.');
+    if(get('agentMcpPathHint')) get('agentMcpPathHint').textContent=host && host.kind==='claude'?tr('通过 Claude CLI 管理 MCP，无需指定路径。', 'Managed via Claude CLI.'):'';
   };
   if(get('agentDesktopHost')) {
     get('agentDesktopHost').onchange=()=>{const host=(config.hosts||[]).find(h=>h.id===get('agentDesktopHost').value);if(get('agentMcpPath'))get('agentMcpPath').value=host?host.path:'';hostChanged();};
@@ -704,8 +694,7 @@ async function openAgentManager() {
   const local=agCat.local_workspace!==false;
   const {active,presets}=groupAgentSettings(CONTACTS,agCat);
   const agentRows=agents=>agents.map(a=>'<div class="agent-room-row"><span><b>'+esc(a.label)+'</b><small>'+esc(a.enabled?contactStatusLabel(a):tr('未找到程序，可修改路径', 'Program not found — edit path'))+'</small></span><button type="button" data-agent-settings="'+esc(a.id)+'">'+tr('配置', 'Configure')+'</button></div>').join('');
-  showModal('<div id="agentManager"><div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="agentManagerBack">'+tr('← 返回', '← Back')+'</button>':'')+'<div><span class="eyebrow">'+tr('应用设置', 'Settings')+'</span><h3>'+tr('Agent 与连接', 'Agents & Connections')+'</h3></div><button id="agentManagerClose" aria-label="'+esc(tr('关闭设置', 'Close settings'))+'">×</button></div>'
-    +'<p class="hint">'+tr('选择联系人修改配置，或扫描并接入新的 Harness。', 'Select a contact to configure, or scan to connect a new Harness.')+'</p>'
+  showModal('<div id="agentManager"><div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="agentManagerBack">'+tr('← 返回', '← Back')+'</button>':'')+'<div><span class="eyebrow">'+tr('应用设置', 'Settings')+'</span><h3>'+tr('Agent 与连接', 'Agents & Connections')+(typeof helpTip==='function'?helpTip('harness-connect'):'')+'</h3></div><button id="agentManagerClose" aria-label="'+esc(tr('关闭设置', 'Close settings'))+'">×</button></div>'
     +'<div class="agent-manager-tools">'+(local?'<button id="contactsScan" class="pri">'+tr('扫描与接入 Harness', 'Scan & Connect Harness')+'</button>':'')+'<button id="connSettingsBtn">'+tr('连接与心跳', 'Connection & Heartbeat')+'</button></div>'
     +'<h4>'+tr('我的 Agent ', 'My Agents ')+'<span class="badge">'+active.length+'</span></h4>'
     +(agentRows(active)||'<p class="nav-empty">'+tr('还没有接入 Agent。', 'No agents connected yet.')+'</p>')
@@ -725,7 +714,7 @@ async function openAgentMembership(id, roomId) {
   if(!ok){showModal('<h3>'+tr('无法读取会话', 'Failed to Load Session')+'</h3><p role="alert">'+esc(state.error || tr('读取失败', 'Load failed'))+'</p><div class="btns">'+(canBack?'<button type="button" id="amErrBack">'+tr('返回', 'Back')+'</button>':'')+'<button data-modal-close>'+tr('关闭', 'Close')+'</button></div>');const eb=canBack&&document.getElementById('amErrBack');if(eb)eb.onclick=()=>popModalBack();return;}
   const contact=CONTACTS.find(a=>a.id===id) || {label:id},joined=(state.participants || []).includes(id);
   const perms=(state.permissions || {})[id] || contact.default_permissions || {};
-  showModal('<div id="agentMembership"><div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="amBack">'+tr('← 返回', '← Back')+'</button>':'')+'<span class="eyebrow">'+tr('会话成员与权限', 'Members & Permissions')+'</span><button id="amClose" aria-label="'+esc(tr('关闭', 'Close'))+'">×</button></div><h3>'+esc(contact.label)+' · '+esc(state.title)+'</h3><p class="hint">'+tr('权限只作用于这个会话；干活还需要会话切换到干活模式。', 'Permissions apply to this session only; file edits also require Work mode.')+'</p>'+agentPermissionFields(perms,'data-member-permission')+'<p id="amMsg" class="hint" role="alert"></p><div class="btns">'+(joined?'<button type="button" id="amRemove">'+tr('移出此会话', 'Remove from Session')+'</button>':'')+'<button type="button" id="amSave" class="pri">'+(joined?tr('保存权限', 'Save Permissions'):tr('加入此会话', 'Add to Session'))+'</button></div></div>');
+  showModal('<div id="agentMembership"><div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="amBack">'+tr('← 返回', '← Back')+'</button>':'')+'<span class="eyebrow">'+tr('会话成员与权限', 'Members & Permissions')+'</span><button id="amClose" aria-label="'+esc(tr('关闭', 'Close'))+'">×</button></div><h3>'+esc(contact.label)+' · '+esc(state.title)+'</h3>'+agentPermissionFields(perms,'data-member-permission')+'<p id="amMsg" class="hint" role="alert"></p><div class="btns">'+(joined?'<button type="button" id="amRemove">'+tr('移出此会话', 'Remove from Session')+'</button>':'')+'<button type="button" id="amSave" class="pri">'+(joined?tr('保存权限', 'Save Permissions'):tr('加入此会话', 'Add to Session'))+'</button></div></div>');
   const leave=()=>{if(canBack)popModalBack();else openAgentSettings(id,'',true);};
   if(canBack&&document.getElementById('amBack'))document.getElementById('amBack').onclick=leave;
   document.getElementById('amClose').onclick=hideModal;

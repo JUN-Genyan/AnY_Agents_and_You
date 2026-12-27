@@ -64,8 +64,7 @@
     await refreshContactStatuses();
     const agents = [...statusMap.values()].filter(c => c.identity_kind === 'external_agent');
     window.showModal(
-      '<h3>' + tr('外部 Agent 接入向导', 'External Agent Connection Wizard') + '</h3>'
-      + '<p class="hint">' + tr('分阶段真实检测：已保存 → 等待对方接入 → 已连接 → 自动接收已启动 → 测试回复成功。', 'Real staged verification: Saved → Waiting for connection → Connected → Auto-receive active → Test reply verified.') + '</p>'
+      '<h3>' + tr('外部 Agent 接入向导', 'External Agent Connection Wizard') + (typeof helpTip === 'function' ? helpTip('harness-connect') : '') + '</h3>'
       + '<div class="field-row"><label for="extWizName">' + tr('Agent 名称或已有 ID', 'Agent Name or Existing ID') + '</label>'
       + '<input id="extWizName" value="' + escHtml(prefillId) + '" placeholder="' + escHtml(tr('例如：办公室 Codex', 'e.g. Office Codex')) + '"></div>'
       + '<div class="btns" style="justify-content:flex-start">'
@@ -99,7 +98,7 @@
       if (!ok) { stEl.textContent = res?.error || tr('生成失败', 'Generation failed'); return; }
       if (nameEl) nameEl.value = res.id;
       if (cmdEl) { cmdEl.hidden = false; cmdEl.textContent = res.command || ''; }
-      stEl.textContent = tr('当前阶段：', 'Stage: ') + trStage(res.stage_label || '等待对方接入') + tr('。请在对方设备运行上方命令后点击「发送环回探针测试」。', '. Run the command above on the remote device, then click "Run Loopback Probe".');
+      stEl.textContent = tr('阶段：', 'Stage: ') + trStage(res.stage_label || '等待对方接入');
       void refreshContactStatuses();
     };
     document.getElementById('extWizProbe').onclick = async () => {

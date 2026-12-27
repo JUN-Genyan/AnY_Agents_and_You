@@ -1,4 +1,5 @@
 // Bootstrap in dependency order. The pre-paint theme script stays in the document head.
+import './help-popover.js';
 import '../workspace.js';
 import '../qrcode.min.js';
 import '../connections.js';

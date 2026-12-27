@@ -375,7 +375,7 @@ class DeviceHTTP(unittest.TestCase):
         self.assertIn('type="module" src="/static/app/main.js"', owner)
         self.assertNotIn('workspace-bootstrap.js', owner)
         remote = page({"Host": "192.168.1.9"})
-        self.assertIn("联系人接入密钥", remote)
+        self.assertIn("接入密钥", remote)
         self.assertEqual(injected_token(remote), "")
         token, device, _ = self.make_device("手机")
         with_cookie = page({"Host": "192.168.1.9", "Cookie": "any_device=" + token})
@@ -389,7 +389,7 @@ class DeviceHTTP(unittest.TestCase):
         revoked = call("/api/devices/revoke", {"id": device["id"]}, token=web.RT_TOKEN)
         self.assertEqual(revoked[0], 200)
         after = page({"Host": "192.168.1.9", "Cookie": "any_device=" + token})
-        self.assertIn("联系人接入密钥", after)
+        self.assertIn("接入密钥", after)
 
     def test_cookie_is_only_for_pages_and_files(self):
         token, _, _ = self.make_device("手机")
@@ -426,7 +426,7 @@ class DeviceHTTP(unittest.TestCase):
         with urllib.request.urlopen(request, timeout=5) as response:
             html = response.read().decode("utf-8")
         self.assertIn("设备用户登录", html)
-        self.assertIn("目标主机", html)
+        self.assertIn("主机", html)
         self.assertIn("/api/devices/enroll", html)
         self.assertIn("location.replace('/')", html)
         self.assertIn("any_owner_device_token", html)

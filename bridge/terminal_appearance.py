@@ -70,8 +70,8 @@ PRESETS: dict[str, PresetSpec] = {
         id="any",
         zh_label="暖糖轻盈 (默认)",
         en_label="Cozy Sugar (default)",
-        zh_desc="蜜桃橙与薄荷柔色，圆润轻盈（支持透明背景）",
-        en_desc="Peach and soft mint, rounded and airy (supports transparent bg)",
+        zh_desc="暖色深底",
+        en_desc="Warm dark",
         dark=True,
         ansi_native=False,
         background="#1a1721",
@@ -97,8 +97,8 @@ PRESETS: dict[str, PresetSpec] = {
         id="any-light",
         zh_label="奶油浅色 (light)",
         en_label="Cream Light (light)",
-        zh_desc="暖米纸白与陶土绿意，适合亮色终端",
-        en_desc="Warm cream paper and terracotta green, for light terminals",
+        zh_desc="暖白浅底",
+        en_desc="Warm light",
         dark=False,
         ansi_native=False,
         background="#fbf7f0",
@@ -124,8 +124,8 @@ PRESETS: dict[str, PresetSpec] = {
         id="any-sky",
         zh_label="晴空马卡龙 (sky)",
         en_label="Sky Macaron (sky)",
-        zh_desc="晴空蓝、樱花粉与青柠薄荷，活泼轻快",
-        en_desc="Sky blue, sakura pink, and lime mint, lively and bright",
+        zh_desc="冷蓝高亮",
+        en_desc="Cool sky dark",
         dark=True,
         ansi_native=False,
         background="#151929",
@@ -151,8 +151,8 @@ PRESETS: dict[str, PresetSpec] = {
         id="any-clay",
         zh_label="陶土暖阳 (clay)",
         en_label="Warm Clay (clay)",
-        zh_desc="温润赤陶橙与暖石炭，柔和耐看",
-        en_desc="Soft terracotta orange and warm charcoal, easy on the eyes",
+        zh_desc="陶土暖灰",
+        en_desc="Warm clay",
         dark=True,
         ansi_native=False,
         background="#1c1917",
@@ -178,8 +178,8 @@ PRESETS: dict[str, PresetSpec] = {
         id="any-midnight",
         zh_label="经典暗夜 (midnight)",
         en_label="Classic Midnight (midnight)",
-        zh_desc="原版深蓝黑极客配色，冷峻克制",
-        en_desc="Original deep navy-black palette, crisp and understated",
+        zh_desc="深蓝暗色",
+        en_desc="Deep midnight",
         dark=True,
         ansi_native=False,
         background="#0b0e13",
@@ -205,8 +205,8 @@ PRESETS: dict[str, PresetSpec] = {
         id="any-ansi",
         zh_label="终端原生 ANSI (ansi)",
         en_label="Native ANSI (ansi)",
-        zh_desc="16色高对比安全方案，专治 Linux/SSH 偏色",
-        en_desc="High-contrast 16-color fallback, ideal for Linux/SSH terminals",
+        zh_desc="16 色原生",
+        en_desc="16-color ANSI",
         dark=True,
         ansi_native=True,
         background="ansi_default",
@@ -266,66 +266,66 @@ ACCENT_SWATCHES: list[tuple[str, str, str]] = [
 _ACCENT_HEX_MAP = {key: hx for key, _, hx in ACCENT_SWATCHES if hx}
 
 BG_MODES: list[tuple[str, str]] = [
-    ("transparent", "透明跟随终端（默认）"),
-    ("solid", "主题自带底色"),
-    ("full_transparent", "全透明（含浅色与卡片）"),
+    ("transparent", "透明"),
+    ("solid", "纯色"),
+    ("full_transparent", "全透明"),
 ]
 
 BORDER_STYLES: list[tuple[str, str]] = [
-    ("round", "圆角轻盈 ╭─╮"),
-    ("solid", "细直线 ┌─┐"),
-    ("double", "复古双线 ╔═╗"),
-    ("heavy", "粗线条 ┏━┓"),
-    ("none", "极简无框"),
+    ("round", "圆角 ╭─╮"),
+    ("solid", "直线 ┌─┐"),
+    ("double", "双线 ╔═╗"),
+    ("heavy", "粗线 ┏━┓"),
+    ("none", "无框"),
 ]
 
 INPUT_STYLES: list[tuple[str, str]] = [
-    ("round", "圆角轻框"),
-    ("underline", "顶底轻线"),
-    ("bar", "经典左竖杠"),
+    ("round", "圆角"),
+    ("underline", "顶底线"),
+    ("bar", "左竖杠"),
 ]
 
 SELECT_STYLES: list[tuple[str, str]] = [
-    ("soft", "柔光微底（推荐）"),
-    ("accent", "暖色高亮条"),
-    ("reverse", "高对比反白（Linux 安全）"),
+    ("soft", "柔底"),
+    ("accent", "强调条"),
+    ("reverse", "反白"),
 ]
 
 BUTTON_STYLES: list[tuple[str, str]] = [
-    ("ghost", "轻盈文字徽章（默认）"),
-    ("soft", "柔和浅底块"),
-    ("solid", "实心按钮"),
+    ("ghost", "文字"),
+    ("soft", "浅底"),
+    ("solid", "实心"),
 ]
 
 ICON_PACKS: list[tuple[str, str]] = [
-    ("soft", "柔和几何（默认）"),
-    ("playful", "星光活泼"),
-    ("emoji", "Emoji 表情"),
-    ("ascii", "纯 ASCII（老终端安全）"),
+    ("soft", "几何"),
+    ("playful", "星光"),
+    ("emoji", "Emoji"),
+    ("ascii", "ASCII"),
 ]
 
 MESSAGE_STYLES: list[tuple[str, str]] = [
-    ("airy", "轻盈细线（默认）"),
-    ("bubble", "圆角卡片"),
-    ("classic", "经典粗条"),
+    ("airy", "细线"),
+    ("bubble", "卡片"),
+    ("classic", "粗条"),
 ]
 
 DENSITIES: list[tuple[str, str]] = [
-    ("airy", "轻盈宽松"),
-    ("balanced", "均衡标准"),
-    ("compact", "紧凑信息密"),
+    ("airy", "宽松"),
+    ("balanced", "标准"),
+    ("compact", "紧凑"),
 ]
 
 COLOR_MODES: list[tuple[str, str]] = [
-    ("auto", "自动适配终端"),
-    ("truecolor", "真彩 TrueColor"),
-    ("ansi", "16色 ANSI 高对比"),
+    ("auto", "自动"),
+    ("truecolor", "TrueColor"),
+    ("ansi", "ANSI 16色"),
 ]
 
 MOTION_MODES: list[tuple[str, str]] = [
-    ("lively", "活泼跳动"),
-    ("subtle", "柔和微动"),
-    ("none", "关闭动效"),
+    ("lively", "活泼"),
+    ("subtle", "柔和"),
+    ("none", "关闭"),
 ]
 
 CODE_THEMES: list[tuple[str, str]] = [

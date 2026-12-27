@@ -312,8 +312,8 @@ def install_update(release: dict[str, Any], package_file: str | Path | None = No
     install_info = detect_installation(package_file)
     if not install_info["can_install"]:
         raise ValueError(tr(
-            "当前不是通过 AnY CLI 安装脚本部署的环境，请在源码目录执行 git pull 更新。",
-            "This CLI is not managed by the AnY CLI installer. Run `git pull` in the source directory to update.",
+            "源码环境请运行 git pull 更新。",
+            "Source install: run `git pull` to update.",
         ))
 
     root: Path = install_info["root"]

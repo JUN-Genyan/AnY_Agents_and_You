@@ -300,7 +300,7 @@ def action_interrupt(self: "AnYTerminal"):
     if now > self._esc_stop_until:
         self._esc_stop_until = now + 2.5
         self.notify(
-            tr("再次按 Esc（2.5 秒内）确认停止当前全部进行中的回复", "Press Esc again (within 2.5s) to stop all active replies"),
+            tr("再按一次 Esc 停止回复", "Press Esc again to stop"),
             severity="warning",
             timeout=3,
         )
@@ -443,10 +443,7 @@ def send_message(self: "AnYTerminal", event):
         argument = parts[1] if len(parts) == 2 else ""
         if command not in COMMANDS:
             self.notify(
-                tr(
-                    "没有这个命令。输入 / 查看候选，发送以 / 开头的文字时用 //。",
-                    "Unknown command. Type / to list commands, or prefix with // to send literal text starting with /.",
-                ),
+                tr("未知命令（/ 查看命令，// 发送原文）", "Unknown command (/ for commands, // for literal text)"),
                 severity="warning",
             )
             return
@@ -637,10 +634,7 @@ def send_message(self: "AnYTerminal", event):
     if self.remote_host is not None:
         if command:
             self.notify(
-                tr(
-                    "远程跨设备会话当前仅支持浏览历史与直接发言（可用 /more 加载更早消息，按 F2 返回目录）。",
-                    "Remote cross-device rooms currently only support reading history and posting messages (use /more for older messages, F2 for directory).",
-                ),
+                tr("远程会话仅支持浏览与发言", "Remote rooms only support reading and posting"),
                 severity="warning",
             )
             return
@@ -1457,11 +1451,8 @@ async def _poll_pending_devices(self: "AnYTerminal"):
         self._seen_pending_devices.add(rid)
         label = plain(req.get("label") or tr("新设备", "New device"))
         self.notify(
-            tr(
-                f"设备「{label}」正在请求登录，输入 /device pending 即可弹窗审批。",
-                f"Device '{label}' is requesting login. Run /device pending to approve.",
-            ),
-            title=tr("设备用户登录请求", "Device Login Request"),
+            tr(f"设备「{label}」请求登录（/device pending）", f"Device '{label}' requesting login (/device pending)"),
+            title=tr("设备登录请求", "Device Login"),
             markup=False,
             timeout=15,
         )
@@ -1637,12 +1628,6 @@ async def _run_friends_command(self: "AnYTerminal", argument: str):
                     )
             if outgoing:
                 lines.append(tr(f"\n已发出申请（{len(outgoing)} 条）", f"\nSent requests ({len(outgoing)})"))
-            lines.append(
-                tr(
-                    "\n示例：/friends request <用户名或账号ID> | /friends accept <申请ID> | /friends invite <会话ID> <用户名>",
-                    "\nExamples: /friends request <handle_or_id> | /friends accept <request_id> | /friends invite <room_id> <handle>",
-                )
-            )
             self.show_result(tr("云账号好友", "Cloud Friends"), "\n".join(lines))
             return
         if sub in ("request", "add", "申请") and len(parts) >= 2:
@@ -1725,16 +1710,11 @@ async def _run_workspace_command(self: "AnYTerminal", argument: str):
         )
         lines = [
             tr(f"共享模式：{mode_labels.get(mode, mode)} ({mode})", f"Sharing mode: {mode_labels.get(mode, mode)} ({mode})"),
-            tr(f"允许跨设备发言唤起 AI：{'是' if pol.get('allow_ai') else '否'}", f"Allow cross-device AI triggers: {'Yes' if pol.get('allow_ai') else 'No'}"),
-            tr(f"允许跨设备新建会话：{'是' if pol.get('allow_create') else '否'}", f"Allow cross-device room creation: {'Yes' if pol.get('allow_create') else 'No'}"),
-            tr(f"活跃跨设备会话数：{active_n}", f"Active cross-device sessions: {active_n}"),
-            "",
-            tr(
-                "示例：/workspace view_post  |  /workspace view_only  |  /workspace local_only  |  /workspace revoke",
-                "Examples: /workspace view_post  |  /workspace view_only  |  /workspace local_only  |  /workspace revoke",
-            ),
+            tr(f"允许唤起 AI：{'是' if pol.get('allow_ai') else '否'}", f"AI trigger: {'Yes' if pol.get('allow_ai') else 'No'}"),
+            tr(f"允许新建会话：{'是' if pol.get('allow_create') else '否'}", f"Create room: {'Yes' if pol.get('allow_create') else 'No'}"),
+            tr(f"活跃会话：{active_n}", f"Active sessions: {active_n}"),
         ]
-        self.show_result(tr("跨设备共享策略", "Cross-Device Sharing Policy"), "\n".join(lines))
+        self.show_result(tr("跨设备共享", "Cross-Device Sharing"), "\n".join(lines))
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)
 
@@ -1825,7 +1805,7 @@ async def _run_trash(self: "AnYTerminal", argument: str):
         if not trash:
             self.show_result(tr("回收站", "Trash"), tr("回收站为空。", "Trash is empty."))
             return
-        lines = [tr("回收站会话（输入 /trash restore <ID> 恢复）：", "Deleted rooms (run /trash restore <id> to restore):")]
+        lines = [tr("回收站：", "Trash:")]
         for row in trash[:20]:
             lines.append(f"  · {row.get('id')}  ·  {row.get('title') or tr('未命名', 'Untitled')}")
         self.show_result(tr("回收站", "Trash"), "\n".join(lines))
@@ -1979,12 +1959,7 @@ def _show_permissions(self: "AnYTerminal", target: str = ""):
     if not targets:
         self.write(tr("当前会话暂无成员。", "No members in this room."), MUTED_TEXT)
         return
-    lines = [
-        tr(
-            "当前会话成员权限（修改用法：/perm 成员 work|files|board|trigger on|off）：",
-            "Room member permissions (usage: /perm <member> work|files|board|trigger on|off):",
-        )
-    ]
+    lines = [tr("成员权限：", "Permissions:")]
     for pid in targets:
         p = perms.get(pid) or {}
         flags = " ".join(f"{k}:{'✓' if p.get(k) else '✗'}" for k in ("read", "post", "trigger", "board", "files", "work"))
@@ -2029,19 +2004,13 @@ def _sync_quote_bar(self: "AnYTerminal"):
             rec = next((r for r in reversed(self._transcript_records) if r and r.get("id") == self._pending_reply), None)
             snippet = plain((rec or {}).get("text") or "").replace("\n", " ")[:48]
             bits.append(
-                tr(
-                    f"引用 #{self._pending_reply}（{snippet}）  [/reply clear 取消]",
-                    f"Quoting #{self._pending_reply} ({snippet})  [/reply clear to cancel]",
-                )
+                tr(f"引用 #{self._pending_reply}（{snippet}）", f"Quoting #{self._pending_reply} ({snippet})")
             )
         if self._pending_attachments:
             names_zh = "、".join(a.get("name") or "附件" for a in self._pending_attachments)
             names_en = ", ".join(a.get("name") or "attachment" for a in self._pending_attachments)
             bits.append(
-                tr(
-                    f"附件({len(self._pending_attachments)})：{names_zh}  [/attach clear 清空]",
-                    f"Attachments ({len(self._pending_attachments)}): {names_en}  [/attach clear to remove]",
-                )
+                tr(f"附件({len(self._pending_attachments)})：{names_zh}", f"Attachments ({len(self._pending_attachments)}): {names_en}")
             )
         bar.update("  ·  ".join(bits))
         bar.display = bool(bits)
@@ -2752,10 +2721,7 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
             label = data["spec"]["label"]
             self.show_result(
                 tr("联系人", "Contacts"),
-                tr(
-                    f"已添加联系人「{label}」\n\n进入会话，输入 /invite 后按空格，选择「{label}」并确认。\n也可直接输入 /invite {contact}",
-                    f"Added contact '{label}'\n\nOpen a room, type /invite and press Space, then select '{label}'.\nOr run /invite {contact} directly.",
-                ),
+                tr(f"已添加联系人「{label}」（/invite {contact}）", f"Added contact '{label}' (/invite {contact})"),
             )
             if self.room:
                 selected = self.room
@@ -2836,25 +2802,16 @@ async def run_cli_update(self: "AnYTerminal", *, install: bool):
             self.notify(plain(msg), severity="error", markup=False)
             return
         if state != "available":
-            msg = tr(
-                f"AnY CLI 当前已是最新版本（v{result.get('current')}，独立于桌面端更新）。",
-                f"AnY CLI is already up to date (v{result.get('current')}, updated independently from desktop).",
-            )
+            msg = tr(f"AnY CLI 已是最新版本（v{result.get('current')}）", f"AnY CLI is up to date (v{result.get('current')})")
             self.show_result(tr("AnY CLI 更新", "AnY CLI Update"), msg)
             return
 
         notes = f"\n{result['notes']}" if result.get("notes") else ""
         if not install:
             hint = (
-                tr(
-                    "\n按 Enter 立即下载并安装新版 CLI（不影响桌面端），或输入 /update install。",
-                    "\nPress Enter to download and install the new CLI (desktop is unaffected), or run /update install.",
-                )
+                tr("\nEnter 立即更新", "\nPress Enter to update")
                 if result.get("can_install")
-                else tr(
-                    "\n当前为源码运行模式，请在源码目录执行 git pull 更新。",
-                    "\nRunning from source. Run git pull in the source directory to update.",
-                )
+                else tr("\n源码模式，请运行 git pull", "\nSource mode: run git pull")
             )
             summary = tr(
                 f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）{notes}{hint}",
@@ -2872,10 +2829,8 @@ async def run_cli_update(self: "AnYTerminal", *, install: bool):
 
         if not result.get("can_install") or not result.get("release"):
             msg = tr(
-                f"发现 AnY CLI 新版本 v{result['latest']}（当前 v{result['current']}）。\n"
-                "当前不是通过官方终端安装脚本部署的环境，请在源码目录执行 git pull 更新。",
-                f"New AnY CLI version available: v{result['latest']} (current v{result['current']}).\n"
-                "This environment was not installed via the official CLI installer; run git pull in the source directory to update.",
+                f"发现新版本 v{result['latest']}（当前 v{result['current']}），源码模式请运行 git pull。",
+                f"v{result['latest']} available (current v{result['current']}). Run git pull to update.",
             )
             self.show_result(tr("AnY CLI 更新", "AnY CLI Update"), msg)
             return
@@ -2883,13 +2838,11 @@ async def run_cli_update(self: "AnYTerminal", *, install: bool):
         self.notify(tr(f"正在下载并安装 AnY CLI v{result['latest']}…", f"Downloading and installing AnY CLI v{result['latest']}…"))
         installed = await asyncio.to_thread(cli_updater.install_update, result["release"])
         msg = tr(
-            f"AnY CLI 已更新至 v{installed['installed']}（{installed['commit'][:7]}），桌面端未受影响。\n"
-            "退出后重新运行 any 即可启用新版（可输入 /quit 退出）。",
-            f"AnY CLI updated to v{installed['installed']} ({installed['commit'][:7]}). Desktop is unaffected.\n"
-            "Restart `any` to use the new version (run /quit to exit).",
+            f"AnY CLI 已更新至 v{installed['installed']}（{installed['commit'][:7]}），重启 any 生效。",
+            f"AnY CLI updated to v{installed['installed']} ({installed['commit'][:7]}). Restart `any` to apply.",
         )
         self.show_result(tr("AnY CLI 更新", "AnY CLI Update"), msg)
-        self.notify(tr("AnY CLI 更新完成，重新运行 any 即可生效。", "AnY CLI update complete. Restart `any` to apply."), timeout=6)
+        self.notify(tr("更新完成，重启 any 生效", "Update complete; restart `any`"), timeout=6)
     except Exception as error:
         msg = tr(f"AnY CLI 更新失败：{error}", f"AnY CLI update failed: {error}")
         self.show_result(tr("AnY CLI 更新", "AnY CLI Update"), msg)

@@ -180,7 +180,7 @@ def hostname_privacy_hint(url: str | None) -> dict | None:
         return {
             "hostname": host,
             "machine_label": label,
-            "message": f"当前地址包含默认设备名「{label}」。如需隐藏设备型号，可在组网控制台把机器改名为中性名称（如 node-a），或在「设置 → 网络与访问」填写自定义域名。",
+            "message": f"地址含默认设备名「{label}」，可改名或填写自定义域名隐藏。",
         }
     return None
 
@@ -229,25 +229,25 @@ def snapshot(
             {
                 "id": "local_only",
                 "label": "仅本机",
-                "desc": "只允许当前电脑访问（127.0.0.1），关闭局域网与远程入口。",
+                "desc": "仅 127.0.0.1 本机访问",
                 "available": True,
             },
             {
                 "id": "direct",
-                "label": "私有网络 / 自建部署 · 自动地址（默认）",
-                "desc": "无需域名，自动选用可用的局域网或私有网络地址，全端统一同一主入口。",
+                "label": "私有网络 / 自建部署 · 自动地址",
+                "desc": "自动选用局域网或私有网络地址",
                 "available": True,
             },
             {
                 "id": "custom_domain",
-                "label": "私有网络 / 自建部署 · 自定义域名 / 反向代理",
-                "desc": "填入你自己的域名或反代地址（Nginx / Caddy / Cloudflare Tunnel / frp），所有二维码与邀请均走此地址，不暴露设备名和内网 IP。",
+                "label": "私有网络 / 自建部署 · 自定义域名",
+                "desc": "使用自定义域名或反代穿透地址",
                 "available": True,
             },
             {
                 "id": "cloud_relay",
                 "label": "AnY 加密云中继",
-                "desc": "免配置公网直连：登录云账号自动获得专属 HTTPS 入口，全程 TLS 加密转发且云端不保存任何会话与文件，不暴露设备名与内网 IP。",
+                "desc": "免配置公网直连，全程 TLS 加密中转",
                 "available": True,
             },
         ],

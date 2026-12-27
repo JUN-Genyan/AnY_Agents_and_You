@@ -22,8 +22,7 @@ def main():
     root.minsize(500, 530)
     frame = ttk.Frame(root, padding=24)
     frame.pack(fill="both", expand=True)
-    ttk.Label(frame, text="把这台设备的 AI 助手加入 AnY 会话", font=("", 16, "bold")).pack(anchor="w")
-    ttk.Label(frame, text="收到 @ 后自动执行并回复，同一会话的成员无需运行在同一台电脑。", wraplength=580).pack(anchor="w", pady=(8, 16))
+    ttk.Label(frame, text="AnY 成员连接端", font=("", 16, "bold")).pack(anchor="w", pady=(0, 10))
     server = tk.StringVar(value=os.environ.get("ANY_SERVER") or os.environ.get("AI_BRIDGE_SERVER", ""))
     key = tk.StringVar(value=os.environ.get("ANY_TOKEN") or os.environ.get("AI_BRIDGE_TOKEN", ""))
     default_ws = Path.home() / "AnY-Workspace"
@@ -44,9 +43,9 @@ def main():
         controls.append(entry)
         return entry
 
-    field("AnY 服务地址（使用可达的 HTTPS 或私有网络地址）", server)
-    field("此成员的接入密钥（在 AnY 桌面端「接入」中生成）", key, "•")
-    field("执行设备挂载（仅设备凭证使用，格式 联系人ID=本机AgentID，用逗号分隔）", mounts)
+    field("AnY 服务地址", server)
+    field("成员接入密钥", key, "•")
+    field("执行设备挂载（联系人ID=本机AgentID，逗号分隔）", mounts)
     def import_connection():
         path = filedialog.askopenfilename(title="导入 AnY 连接配置", filetypes=[("JSON", "*.json")])
         if path:
@@ -60,11 +59,11 @@ def main():
     import_button = ttk.Button(frame, text="导入 AnY 连接配置", command=import_connection)
     import_button.pack(anchor="e", pady=4)
     controls.append(import_button)
-    field("本机工作文件夹（建议选择独立项目目录，不会同步另一台电脑的文件）", directory)
+    field("本机工作文件夹", directory)
     browse = ttk.Button(frame, text="选择工作文件夹", command=lambda: directory.set(filedialog.askdirectory() or directory.get()))
     browse.pack(anchor="e", pady=4)
     controls.append(browse)
-    ttk.Label(frame, text="本机 AI 工具（CLI / ACP）").pack(anchor="w", pady=(8, 4))
+    ttk.Label(frame, text="本机 AI 工具").pack(anchor="w", pady=(8, 4))
     combo = ttk.Combobox(frame, textvariable=agent, state="readonly")
     combo.pack(fill="x")
     controls.append(combo)
@@ -99,7 +98,7 @@ def main():
     imp = ttk.Button(row, text="导入自定义 CLI / HTTP 配置", command=import_config)
     imp.pack(side="left", padx=8)
     controls += [detect, imp]
-    permission = ttk.Checkbutton(frame, text="允许在本机干活（仍需会话授予权限；默认只讨论）", variable=allow_work)
+    permission = ttk.Checkbutton(frame, text="允许在本机干活", variable=allow_work)
     permission.pack(anchor="w", pady=10)
     controls.append(permission)
     state_label = tk.StringVar(value="尚未连接")
@@ -153,7 +152,7 @@ def main():
                 client.stop()
             state_label.set("正在停止成员连接和当前任务…")
 
-    connect = ttk.Button(buttons, text="连接并开启自动响应", command=start)
+    connect = ttk.Button(buttons, text="连接", command=start)
     connect.pack(side="right")
     stop = ttk.Button(buttons, text="停止连接", command=halt, state="disabled")
     stop.pack(side="right", padx=8)

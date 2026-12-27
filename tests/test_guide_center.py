@@ -365,6 +365,115 @@ assert.equal(debateClicked, 1, 'Must open debate modal');
 inst.destroy();
 ''')
 
+    def test_inline_help_popover_topics_demo_and_toggle(self):
+        css = (ROOT / 'static' / 'guide-center.css').read_text(encoding='utf-8')
+        settings_src = (ROOT / 'static' / 'app' / 'settings-center.js').read_text(encoding='utf-8')
+        self.assertIn('.any-help-tip-btn', css)
+        self.assertIn('.any-help-popover', css)
+        self.assertIn('body.ui-hide-help-tips .any-help-tip-btn', css)
+        self.assertIn('showHelpTips', settings_src)
+        self.assertIn('prefShowHelpTips', settings_src)
+        self.run_node(r'''
+const assert = require('assert/strict');
+const vm = require('vm');
+const guideSrc = require('./tests/frontend_sources.cjs')('guide-center.js');
+const fs = require('fs');
+const popSrc = fs.readFileSync('./static/app/help-popover.js', 'utf8')
+  .replace(/^\s*export\s+(?:default\s+)?.*$/gm, '');
+
+function makeClassList(initial = []) {
+  const s = new Set(initial);
+  return {
+    add: c => s.add(c),
+    remove: c => s.delete(c),
+    contains: c => s.has(c),
+    toggle: (c, v) => (v === undefined ? (s.has(c) ? s.delete(c) : s.add(c)) : (v ? s.add(c) : s.delete(c))),
+  };
+}
+
+const appended = [];
+const bodyEl = {
+  classList: makeClassList(),
+  appendChild: el => { appended.push(el); el.parentNode = { removeChild: () => { const i = appended.indexOf(el); if (i >= 0) appended.splice(i, 1); } }; return el; },
+};
+const mem = new Map();
+const localStorage = {
+  getItem: k => (mem.has(k) ? mem.get(k) : null),
+  setItem: (k, v) => mem.set(k, String(v)),
+  removeItem: k => mem.delete(k),
+};
+const ctx = vm.createContext({
+  window: null,
+  localStorage,
+  innerWidth: 1280,
+  innerHeight: 800,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  setTimeout: () => 1,
+  clearTimeout: () => {},
+  setInterval: () => 42,
+  clearInterval: () => {},
+  matchMedia: () => ({ matches: false }),
+  document: {
+    body: bodyEl,
+    getElementById: () => null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: () => ({
+      className: '',
+      innerHTML: '',
+      dataset: {},
+      style: {},
+      offsetWidth: 320,
+      offsetHeight: 280,
+      getBoundingClientRect: () => ({ left: 200, top: 150, right: 520, bottom: 430, width: 320, height: 280 }),
+      setAttribute: () => {},
+      addEventListener: () => {},
+      querySelector: () => ({ innerHTML: '', textContent: '', style: {}, classList: makeClassList() }),
+      querySelectorAll: () => [],
+      contains: () => false,
+      remove() { const i = appended.indexOf(this); if (i >= 0) appended.splice(i, 1); },
+    }),
+  },
+});
+ctx.window = ctx;
+vm.runInContext(guideSrc, ctx);
+vm.runInContext(popSrc, ctx);
+
+const tipApi = ctx.anyHelpTip;
+assert.ok(tipApi && typeof ctx.helpTip === 'function', 'helpTip global helper must exist');
+assert.ok(Object.keys(tipApi.TOPICS).length >= 16, 'Expected at least 16 inline help topics');
+
+const btnHtml = ctx.helpTip('members-permissions');
+assert.ok(btnHtml.includes('data-help-tip="members-permissions"') && btnHtml.includes('any-help-tip-btn'));
+assert.equal(ctx.helpTip('nonexistent-topic'), '', 'Unknown topic returns empty string');
+
+const anchor = {
+  setAttribute: () => {},
+  getBoundingClientRect: () => ({ left: 200, top: 120, right: 220, bottom: 140, width: 20, height: 20 }),
+};
+for (const topicId of ['members-permissions', 'network-access', 'task-branch', 'privacy-data', 'agent-shares', 'debate']) {
+  assert.equal(tipApi.open(topicId, anchor), true, `Topic ${topicId} must open`);
+  assert.equal(appended.length, 1, 'Only one popover should be mounted at a time');
+  assert.ok(appended[0].innerHTML.includes('any-help-pop-stage'), `${topicId} must render animated demo stage`);
+  assert.ok(appended[0].innerHTML.includes('data-help-disable'), `${topicId} must offer hide toggle`);
+  tipApi.close();
+  assert.equal(appended.length, 0);
+}
+
+// Disabling globally closes open popover, adds body class, and blocks opening
+assert.equal(tipApi.open('network-access', anchor), true);
+tipApi.setEnabled(false);
+assert.equal(appended.length, 0, 'Disabling must close active popover');
+assert.equal(bodyEl.classList.contains('ui-hide-help-tips'), true);
+assert.equal(tipApi.open('network-access', anchor), false, 'Disabled help tips must not open');
+
+tipApi.setEnabled(true);
+assert.equal(bodyEl.classList.contains('ui-hide-help-tips'), false);
+assert.equal(tipApi.open('network-access', anchor), true);
+tipApi.close();
+''')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -56,16 +56,16 @@
       pill.dataset.core = corePhase;
       if (corePhase === 'error') {
         labelEl.textContent = tr('核心异常', 'Core error');
-        pill.title = `${coreMessage}${tr('（点击查看核心状态）', ' (View core status)')}`;
+        pill.title = coreMessage;
       } else if (corePhase === 'starting') {
         labelEl.textContent = tr('重连核心…', 'Reconnecting…');
-        pill.title = `${coreMessage}${tr('（点击查看核心状态）', ' (View core status)')}`;
+        pill.title = coreMessage;
       } else if (!online) {
         labelEl.textContent = tr('网络离线 · 本机可用', 'Offline · Local available');
-        pill.title = tr('系统报告网络离线，本机核心与本地会话仍可用（点击查看核心状态）', 'Offline. Local sessions are available. View core status.');
+        pill.title = tr('网络离线，本地会话仍可用', 'Offline — local sessions available');
       } else {
         labelEl.textContent = tr('本机核心', 'Local Core');
-        pill.title = tr('本机核心运行正常（点击查看核心状态）', 'Local core running. View core status.');
+        pill.title = tr('本机核心运行正常', 'Local core running');
       }
     }
 
@@ -161,7 +161,7 @@
     });
     window.addEventListener('offline', () => {
       syncPill();
-      if (corePhase === 'ready') showToast(tr('系统网络离线，本机核心与本地会话仍可用', 'Offline. Local sessions are still available.'), 'warn', 3600);
+      if (corePhase === 'ready') showToast(tr('网络离线，本地仍可用', 'Offline — local available'), 'warn', 3000);
     });
 
     const unsubStatus = window.anyDesktop?.onStatus?.(status => {
@@ -189,7 +189,7 @@
     const overlay = document.createElement('div');
     overlay.id = 'anyDesktopDropOverlay';
     overlay.setAttribute('aria-hidden', 'true');
-    const translateOverlay = () => { overlay.innerHTML = `<div class="any-drop-card"><div class="any-drop-title">${tr('松开鼠标，将文件添加到当前会话', 'Drop files into this session')}</div><div class="any-drop-sub">${tr('支持拖拽多份文件或图片直接上传', 'Drag one or more files or images here')}</div></div>`; };
+    const translateOverlay = () => { overlay.innerHTML = `<div class="any-drop-card"><div class="any-drop-title">${tr('松开以添加附件', 'Drop files to attach')}</div></div>`; };
     translateOverlay();
     window.addEventListener('any:lang-changed', translateOverlay);
     document.body.appendChild(overlay);

@@ -55,15 +55,15 @@ function renderPendingLoginRequests(box, requests, options) {
   }
   box.hidden = false;
   box.innerHTML = '<div class="pending-login-section"><h4>' + esc(tr('待确认的设备登录请求（' + list.length + '）', 'Pending Device Sign-in Requests (' + list.length + ')')) + '</h4>'
-    + '<p class="hint">' + esc(tr('请核对新设备屏幕上显示的 6 位验证码。陌生设备的请求直接点「拒绝」即可。', 'Verify the 6-digit code shown on the new device. Click "Decline" for any unrecognized request.')) + '</p>'
+    + '<p class="hint">' + esc(tr('核对新设备上的 6 位验证码。', 'Verify the 6-digit code shown on the new device.')) + '</p>'
     + list.map(req => {
       const dup = req.duplicate_device;
       const source = (req.kind === 'pair' ? tr('配对链接', 'Pairing link') : tr('地址登录', 'URL sign-in') + (req.source ? ' · ' + req.source : ''))
         + (req.expires ? tr(' · ' + new Date(req.expires * 1000).toLocaleTimeString() + ' 到期', ' · Expires ' + new Date(req.expires * 1000).toLocaleTimeString()) : '');
       const dupHtml = dup
         ? '<div class="pending-dup-choices" data-pending-dup="' + esc(req.id) + '">'
-          + '<label><input type="radio" name="dup_' + esc(req.id) + '" value="replace"><span>' + esc(tr('替换并重连已有的「' + dup.label + '」（' + dup.id + '，保留原权限，旧凭证失效）', 'Replace and reconnect "' + dup.label + '" (' + dup.id + ', keeps permissions, revokes old credentials)')) + '</span></label>'
-          + '<label><input type="radio" name="dup_' + esc(req.id) + '" value="new" checked><span>' + esc(tr('作为新设备添加（自动命名为「' + (req.suggested_label || (req.label + ' (2)')) + '」）', 'Add as a new device (named "' + (req.suggested_label || (req.label + ' (2)')) + '")')) + '</span></label>'
+          + '<label><input type="radio" name="dup_' + esc(req.id) + '" value="replace"><span>' + esc(tr('替换已有「' + dup.label + '」（保留权限）', 'Replace "' + dup.label + '" (keep permissions)')) + '</span></label>'
+          + '<label><input type="radio" name="dup_' + esc(req.id) + '" value="new" checked><span>' + esc(tr('作为新设备「' + (req.suggested_label || (req.label + ' (2)')) + '」', 'Add as "' + (req.suggested_label || (req.label + ' (2)')) + '"')) + '</span></label>'
           + '</div>'
         : '';
       return '<div class="pending-login-card" data-pending-card="' + esc(req.id) + '">'
@@ -126,26 +126,26 @@ async function renderDeviceSetup(w) {
   const hint = document.getElementById('connDeviceBaseHint');
   const options = [];
   if (w.info && w.info.preferred_public_base && w.info.network_mode === 'cloud_relay') {
-    options.push([w.info.preferred_public_base, tr('AnY 加密云中继（当前首选主入口）', 'AnY Encrypted Cloud Relay (preferred)')]);
+    options.push([w.info.preferred_public_base, tr('AnY 加密云中继', 'AnY Encrypted Cloud Relay')]);
   }
   if (w.info && w.info.custom_base_url && w.info.network_mode === 'custom_domain') {
-    options.push([w.info.custom_base_url, tr('自定义域名（当前首选主入口）', 'Custom domain (preferred)')]);
+    options.push([w.info.custom_base_url, tr('自定义域名', 'Custom domain')]);
   }
-  if (w.info && w.info.tailscale_serve_url) options.push([w.info.tailscale_serve_url, tr('Tailscale HTTPS（推荐，免端口加密直连）', 'Tailscale HTTPS (recommended, encrypted direct access)')]);
+  if (w.info && w.info.tailscale_serve_url) options.push([w.info.tailscale_serve_url, tr('Tailscale HTTPS', 'Tailscale HTTPS')]);
   if (w.info && w.info.lan_url) {
     const label = w.info.lan_url.startsWith('https://')
-      ? tr('局域网 HTTPS（同一个 WiFi）', 'LAN HTTPS (same Wi-Fi)')
-      : tr('局域网 HTTP（同一个 WiFi，未加密）', 'LAN HTTP (same Wi-Fi, unencrypted)');
+      ? tr('局域网 HTTPS', 'LAN HTTPS')
+      : tr('局域网 HTTP（未加密）', 'LAN HTTP (unencrypted)');
     options.push([w.info.lan_url, label]);
   }
   if (w.info && w.info.tailscale_url) {
     const label = w.info.tailscale_url.startsWith('https://')
-      ? tr('Tailscale HTTPS（加密访问）', 'Tailscale HTTPS (encrypted)')
-      : tr('Tailscale（对方也登录同一 Tailscale）', 'Tailscale (same tailnet)');
+      ? tr('Tailscale HTTPS', 'Tailscale HTTPS')
+      : tr('Tailscale', 'Tailscale');
     options.push([w.info.tailscale_url, label]);
   }
   options.sort((a, b) => (b[0].startsWith('https://') ? 1 : 0) - (a[0].startsWith('https://') ? 1 : 0));
-  options.push([connectionBrowserOrigin(), tr('当前地址（仅这台电脑）', 'Current address (this computer only)')]);
+  options.push([connectionBrowserOrigin(), tr('当前地址', 'Current address')]);
   const deduped = [];
   const seenBase = new Set();
   for (const item of options) {
@@ -164,10 +164,10 @@ async function renderDeviceSetup(w) {
     const hostHint = (w.info && w.info.hostname_hint && w.base && w.base.includes(w.info.hostname_hint.hostname))
       ? ' ' + w.info.hostname_hint.message : '';
     hint.textContent = (issue || (httpNonLoopback && hasHttps
-      ? tr('当前选的是明文 HTTP 地址；建议改用上方的 HTTPS 地址，可避免浏览器提示「不安全」并保护凭证。', 'Plain HTTP is selected. Prefer an HTTPS address above to avoid browser warnings and protect credentials.')
+      ? tr('建议优先使用 HTTPS 地址。', 'Prefer an HTTPS address above.')
       : (localOpen
-        ? tr('本机界面用的 ' + new URL(connectionBrowserOrigin()).host + ' 只有这台电脑能打开；手机 / 其他设备请尽量固定用同一个 HTTPS 或局域网地址打开，混用端口或 HTTP/HTTPS 会导致手机要求重新登录。', 'The local URL ' + new URL(connectionBrowserOrigin()).host + ' only works on this computer. Stick to one HTTPS or LAN address on phones and other devices so you are not asked to sign in again.')
-        : tr('用要接入的设备扫描二维码或打开链接；以后尽量固定用同一个地址访问。', 'Scan the QR code or open the link on the device you want to connect, and keep using the same URL afterward.')))) + hostHint;
+        ? tr('移动设备请固定使用同一个远程或局域网地址。', 'Stick to one remote or LAN URL on mobile devices.')
+        : ''))) + hostHint;
     hint.classList.toggle('warn', !!issue);
   };
   select.onchange = () => {
@@ -432,14 +432,13 @@ function openOwnerDeviceConfig(device, rooms, options) {
     + (local ? '' : '<p class="hint connection-base-warning">' + esc(tr('请在运行 AnY 的电脑上修改设备名称、有效期与派活权限。', 'Edit device name, expiration, and dispatch permissions from the computer running AnY.')) + '</p>')
     + '<div class="device-config-section"><label>' + esc(tr('设备名称', 'Device Name')) + '<input id="devCfgLabel" maxlength="40" value="' + esc(device.label) + '"' + (local ? '' : ' disabled') + '></label>'
     + '<label>' + esc(tr('连接有效期', 'Authorization Duration')) + '<select id="devCfgTtl"' + (local ? '' : ' disabled') + '>' + ttlOptions + '</select></label>'
-    + '<p class="hint">' + esc(tr('修改后从保存时重新计时，到期后该设备需重新连接。', 'Changing this resets the timer upon saving; the device must reconnect after expiration.')) + '</p>'
-    + '<label class="contact-pick"><input type="checkbox" id="devCfgDefaultDispatch"' + (device.default_dispatch ? ' checked' : '') + (local ? '' : ' disabled') + '><span>' + esc(device.personal ? tr('允许在所有会话派活和审批（取消勾选可指定会话）', 'Allow dispatching and approvals in all sessions (uncheck to select specific sessions)') : tr('新建会话时默认允许这台设备派活和审批', 'Allow dispatching and approvals in new sessions by default')) + '</span></label>'
+    + '<label class="contact-pick"><input type="checkbox" id="devCfgDefaultDispatch"' + (device.default_dispatch ? ' checked' : '') + (local ? '' : ' disabled') + '><span>' + esc(device.personal ? tr('允许在所有会话派活与审批', 'Allow dispatching & approvals in all sessions') : tr('新会话默认允许派活与审批', 'Allow dispatching in new sessions by default')) + '</span></label>'
     + (device.personal ? '<label class="contact-pick"><input type="checkbox" id="devCfgRestrict"' + (local ? '' : ' disabled') + '><span>' + esc(tr('取消此设备的管理权限', 'Remove management permissions from this device')) + '</span></label>' : '')
     + '<label class="contact-pick"><input type="checkbox" id="devCfgReadOnly"' + (device.read_only ? ' checked' : '') + (local ? '' : ' disabled') + '><span>' + esc(tr('只允许查看', 'Read-only access')) + '</span></label></div>'
     + '<div class="device-config-section" id="devCfgScope"><div class="device-rooms-head"><h4>' + esc(tr('指定会话的派活权限', 'Per-Session Dispatch Permissions')) + '</h4>'
     + (availableRooms.length && local ? '<button type="button" class="perm-bulk-btn" id="devCfgRoomsToggle"></button>' : '')
-    + '</div><p class="hint">' + esc(tr('勾选这台设备可直接派活和审批的已有会话；未勾选的会话只可查看和发普通消息。', 'Select existing sessions where this device can dispatch tasks and approve actions. Unchecked sessions only allow viewing and posting regular messages.')) + '</p>'
-    + '<div class="perm-grid" id="devCfgRooms">' + (roomRows || '<p class="hint">' + esc(tr('当前没有可配置的会话。', 'No sessions available to configure.')) + '</p>') + '</div></div>'
+    + '</div>'
+    + '<div class="perm-grid" id="devCfgRooms">' + (roomRows || '<p class="hint">' + esc(tr('暂无可配置会话', 'No sessions available')) + '</p>') + '</div></div>'
     + '<p id="devCfgError" class="ext-error" role="alert"></p>'
     + '<div class="btns"><button type="button" id="devCfgCancel">' + esc(local ? tr('取消', 'Cancel') : tr('关闭', 'Close')) + '</button>'
     + (local ? '<button type="button" class="pri" id="devCfgSave">' + esc(tr('保存配置', 'Save Settings')) + '</button>' : '') + '</div>'
@@ -469,8 +468,8 @@ function openOwnerDeviceConfig(device, rooms, options) {
     toggleBtn.classList.toggle('on', allOn);
     toggleBtn.setAttribute('aria-pressed', String(allOn));
     toggleBtn.textContent = allOn
-      ? tr('✓ 已全选（点击全取消）', '✓ All selected (click to clear)')
-      : tr('一键全选（' + inputs.filter(i => i.checked).length + '/' + inputs.length + '）', 'Select all (' + inputs.filter(i => i.checked).length + '/' + inputs.length + ')');
+      ? tr('✓ 已全选', '✓ All selected')
+      : tr('全选 ' + inputs.filter(i => i.checked).length + '/' + inputs.length, 'Select all ' + inputs.filter(i => i.checked).length + '/' + inputs.length);
   };
   if (toggleBtn) {
     syncToggle();
@@ -586,12 +585,9 @@ async function generateDeviceCode(w) {
       + '<div class="connection-link-row"><input id="connDeviceUrl" readonly aria-label="' + esc(tr('设备接入链接', 'Device connection link')) + '"><button id="connDeviceCopy">' + esc(tr('复制接入链接', 'Copy Link')) + '</button></div>'
       + (issue ? '<p class="hint connection-base-warning">' + esc(issue) + '</p>' : '<div id="connQr" class="connection-qr" aria-label="' + esc(tr('设备接入二维码', 'Device connection QR code')) + '"></div>')
       : '<div class="connection-evidence success"><b>' + esc(tr('✓ 受限直连链接已生成', '✓ Restricted Direct Link Created')) + '</b>'
-      + (data.expires_at === null ? '<p>' + esc(tr('此链接永不过期，可重复使用，也可随时撤销。', 'This link never expires, can be reused, and can be revoked anytime.')) + '</p>'
-        : '<p>' + esc(tr('有效期至 ' + new Date(data.expires_at * 1000).toLocaleString() + '。到期前可重复使用，也可随时撤销。', 'Valid until ' + new Date(data.expires_at * 1000).toLocaleString() + '. Reusable until expiry and revocable anytime.')) + '</p>')
-      + '<p id="connDeviceLinkStatus">' + esc(tr('请复制并妥善保存。持有链接的人可使用你的身份。', 'Copy and store this link safely. Anyone with it can access AnY as you.')) + '</p></div>'
-      + (isLoopbackHost(hostFromUrl(connectionBrowserOrigin()))
-        ? '<p class="hint">' + esc(tr('链接里的地址和你在本机用的 ' + new URL(connectionBrowserOrigin()).host + ' 不同是正常的：本机入口只给这台电脑用，其他设备走局域网或 Tailscale 入口。', 'It is normal that this URL differs from ' + new URL(connectionBrowserOrigin()).host + ': localhost only works on this computer, while other devices connect via LAN or Tailscale.')) + '</p>'
-        : '')
+      + (data.expires_at === null ? '<p>' + esc(tr('永久有效，随时可撤销。', 'Never expires; revocable anytime.')) + '</p>'
+        : '<p>' + esc(tr('有效期至 ' + new Date(data.expires_at * 1000).toLocaleString(), 'Valid until ' + new Date(data.expires_at * 1000).toLocaleString())) + '</p>')
+      + '<p id="connDeviceLinkStatus">' + esc(tr('请妥善保管此链接。', 'Store this link safely.')) + '</p></div>'
       + '<div class="connection-link-row"><input id="connDeviceUrl" readonly aria-label="' + esc(tr('设备接入链接', 'Device connection link')) + '"><button id="connDeviceCopy">' + esc(tr('复制接入链接', 'Copy Link')) + '</button></div>'
       + (issue ? '<p class="hint connection-base-warning">' + esc(issue) + tr(' 先换一个设备能打开的地址。', ' Switch to an address the device can reach first.') + '</p>'
                : '<div id="connQr" class="connection-qr" aria-label="' + esc(tr('设备接入二维码', 'Device connection QR code')) + '"></div>');
@@ -667,8 +663,8 @@ async function pollPersonalEnrollment(w, id) {
       if (dup && w.pendingPairDupId !== dup.id) {
         w.pendingPairDupId = dup.id;
         dupBox.innerHTML = '<div class="pending-dup-choices">'
-          + '<label><input type="radio" name="pair_dup_' + esc(id) + '" value="replace"><span>' + esc(tr('替换并重连已有的「' + dup.label + '」（' + dup.id + '，保留原权限，旧凭证失效）', 'Replace and reconnect "' + dup.label + '" (' + dup.id + ', keeps permissions, revokes old credentials)')) + '</span></label>'
-          + '<label><input type="radio" name="pair_dup_' + esc(id) + '" value="new" checked><span>' + esc(tr('作为新设备添加（自动命名为「' + (status.pending.suggested_label || (status.pending.label + ' (2)')) + '」）', 'Add as a new device (named "' + (status.pending.suggested_label || (status.pending.label + ' (2)')) + '")')) + '</span></label>'
+          + '<label><input type="radio" name="pair_dup_' + esc(id) + '" value="replace"><span>' + esc(tr('替换已有「' + dup.label + '」（保留权限）', 'Replace "' + dup.label + '" (keep permissions)')) + '</span></label>'
+          + '<label><input type="radio" name="pair_dup_' + esc(id) + '" value="new" checked><span>' + esc(tr('作为新设备「' + (status.pending.suggested_label || (status.pending.label + ' (2)')) + '」', 'Add as "' + (status.pending.suggested_label || (status.pending.label + ' (2)')) + '"')) + '</span></label>'
           + '</div>';
       } else if (!dup) {
         w.pendingPairDupId = '';

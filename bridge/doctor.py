@@ -41,7 +41,7 @@ def main(argv):
             print("\n有配置读不了（不影响别的）：")
             for e in registry.ERRORS:
                 print("  " + e)
-        print("\n验一个：python -m bridge.doctor <id>")
+        print("\n检测单个：python -m bridge.doctor <id>")
         return 0
     pid = args[0].lower()
     spec = registry.get(pid)
@@ -51,10 +51,10 @@ def main(argv):
     print("验 %s：\n" % pid)
     _show(spec)
     if not spec["enabled"]:
-        print("\n它现在是关的（命令找不到，或者配置里写了 enabled=false），不跑。")
+        print("\n未启用，已跳过。")
         return 1
     if spec["driver"] in ("claude", "codex"):
-        print("\n这是内置驱动，会议室里直接用；这里不单独跑（它要会议室给钥匙、要会话目录）。")
+        print("\n内置驱动请在会话中直接使用。")
         return 0
     prompt = args[1] if len(args) > 1 else "用一句话说你好，并说明你是哪个模型。"
     print("\n发出去的问题：%s" % prompt)
@@ -66,7 +66,7 @@ def main(argv):
         print("会话 id：%s" % sid)
     print("回复：\n%s" % (text or "（空）"))
     if not ok:
-        print("\n看看 docs/PROVIDERS.md 里 args / parse 那一节，把 %s 调一下。" % os.path.basename(spec["source"] or "配置"))
+        print("\n请检查 %s 中的 args / parse 配置（参考 docs/PROVIDERS.md）。" % os.path.basename(spec["source"] or "配置"))
         return 1
     return 0
 

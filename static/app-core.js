@@ -46,7 +46,7 @@ function ownerInstance(){
     const [ok,j]=await post('/api/server/exit',{});
     if(!ok){await uiAlert(j.error||tr('退出失败','Failed to quit'),{title:tr('退出失败','Quit Failed')});return}
     exiting=true;if(timer)clearInterval(timer);
-    document.body.innerHTML='<main class="closed-screen"><img src="/static/logo-collaboration.svg" width="60" height="60" alt=""><h1>'+tr('AnY 已退出','AnY has exited')+'</h1><p>'+tr('本机服务已停止。需要时重新打开 AnY 即可。','The local service has stopped. Reopen AnY anytime you need it.')+'</p><button id="closeExitedPage">'+tr('关闭页面','Close Page')+'</button></main>';
+    document.body.innerHTML='<main class="closed-screen"><img src="/static/logo-collaboration.svg" width="60" height="60" alt=""><h1>'+tr('AnY 已退出','AnY has exited')+'</h1><p>'+tr('本机服务已停止。','Local service stopped.')+'</p><button id="closeExitedPage">'+tr('关闭页面','Close Page')+'</button></main>';
     document.getElementById('closeExitedPage').onclick=()=>window.close();
   };
 })();

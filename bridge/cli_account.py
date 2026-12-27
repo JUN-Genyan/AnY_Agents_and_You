@@ -191,7 +191,7 @@ def login(client: LocalClient, provider: str | None) -> int:
     if not provider:
         for number, label in enumerate(available.values(), 1):
             print(f"{number}. {label}")
-        choice = input(tr("选择登录方式（输入编号）：", "Choose a sign-in method (enter number): ")).strip()
+        choice = input(tr("选择登录方式：", "Sign-in method: ")).strip()
         choices = {str(number): key for number, key in enumerate(available, 1)}
         provider = choices.get(choice)
         if not provider:
@@ -257,8 +257,8 @@ def run_account(client: LocalClient, args: Namespace) -> int:
                     "Signing out a device requires email verification in an interactive terminal.",
                 ))
             if input(tr(
-                f"退出设备 {args.id} 的账号登录？主机访问权限另行管理。[y/N] ",
-                f"Sign out device {args.id} from your account? Host access permissions are managed separately. [y/N] ",
+                f"退出设备 {args.id}？[y/N] ",
+                f"Sign out device {args.id}? [y/N] ",
             )).strip().lower() != "y":
                 print(tr("已取消下线。", "Device sign-out cancelled."))
                 return 0
@@ -267,10 +267,7 @@ def run_account(client: LocalClient, args: Namespace) -> int:
                 raise CliError(ERRORS.get(sent.get("error"), tr("暂时无法发送验证邮件。", "Unable to send the verification email right now.")))
             code = ""
             if not sent.get("verified"):
-                code = getpass(tr(
-                    "输入邮箱验证码，10 分钟内免重复验证。回车取消：",
-                    "Enter the email verification code (valid for 10 min; press Enter to cancel): ",
-                )).strip()
+                code = getpass(tr("邮箱验证码（回车取消）：", "Verification code (Enter to cancel): ")).strip()
                 if not code:
                     print(tr("已取消下线。", "Device sign-out cancelled."))
                     return 0

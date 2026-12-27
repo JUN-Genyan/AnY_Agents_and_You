@@ -143,7 +143,7 @@ function add(m,existing){
   const tag=(m.branch_name?'<span class="tag">'+esc(m.branch_name)+'</span>':'')+
     (m.origin==='debate-summary'?'<span class="tag debate-summary">'+tr('论道总结','Debate Summary')+'</span>':m.to_user?'<span class="tag">'+tr('→ 用户','→ You')+'</span>':'');
   const share=canShareRoomResult(m)?'<button type="button" class="share-result">'+tr('确认分享','Share')+'</button>':'';
-  const actions=m.recalled?'':'<span class="message-actions"><button type="button" class="mc" title="'+esc(tr('复制消息文字','Copy message'))+'">'+tr('复制','Copy')+'</button><button type="button" class="rp" title="'+esc(tr('选中文字可引用片段','Select text to quote a snippet'))+'">'+tr('引用','Quote')+'</button>'+(cls==='me'?'<button type="button" class="recall">'+tr('撤回','Recall')+'</button>':'')+share+'</span>';
+  const actions=m.recalled?'':'<span class="message-actions"><button type="button" class="mc" title="'+esc(tr('复制','Copy'))+'">'+tr('复制','Copy')+'</button><button type="button" class="rp" title="'+esc(tr('引用','Quote'))+'">'+tr('引用','Quote')+'</button>'+(cls==='me'?'<button type="button" class="recall">'+tr('撤回','Recall')+'</button>':'')+share+'</span>';
   const srcTag=m.source_device&&m.source_device.label?'<span class="speaker-kind">'+tr('来自 ','From ')+esc(m.source_device.label)+'</span>':'';
   const displaySpeaker=speaker?.label||(m.speaker==='你'?tr('你','You'):m.speaker);
   const who=cls==='sys'?'':'<div class="who"><span class="nm">'+esc(displaySpeaker)+'</span>'+(cls==='ai'?'<span class="speaker-kind">AI</span>':cls==='human'?'<span class="speaker-kind">'+tr('成员','Member')+'</span>':'')+srcTag+'<span class="tm">'+esc(m.time)+'</span>'+tag+actions+'</div>';
@@ -210,7 +210,7 @@ function openRoomResultShare(m){
   const recipients=roomShareRecipients().map(a=>'<label><input type="checkbox" data-share-user="'+esc(a.id)+'">'+esc(a.label||a.id)+'</label>').join('');
   const files=(m.attachments||[]).map((a,i)=>'<label><input type="checkbox" data-share-file="'+i+'">'+esc(a.name)+'</label>').join('');
   const text=m.text?'<label><input type="checkbox" id="shareResultText">'+tr('分享下方正文','Share message text below')+'</label><details><summary>'+tr('查看正文','Preview text')+'</summary><pre class="message-text">'+esc(m.text)+'</pre></details>':'';
-  showModal('<h3>'+tr('确认分享给外部成员','Share with External Members')+'</h3><p class="hint">'+tr('请选择接收人和要发出的内容。','Select recipients and content to share.')+'</p><div class="perm-grid">'+recipients+'</div>'+text+'<div class="perm-grid">'+files+'</div><div class="btns"><button id="cancelResultShare">'+tr('取消','Cancel')+'</button><button class="pri" id="submitResultShare">'+tr('确认分享','Share')+'</button></div>');
+  showModal('<h3>'+tr('确认分享给外部成员','Share with External Members')+'</h3><div class="perm-grid">'+recipients+'</div>'+text+'<div class="perm-grid">'+files+'</div><div class="btns"><button id="cancelResultShare">'+tr('取消','Cancel')+'</button><button class="pri" id="submitResultShare">'+tr('确认分享','Share')+'</button></div>');
   document.getElementById('cancelResultShare').onclick=hideModal;
   document.getElementById('submitResultShare').onclick=async e=>{
     if(rid!==RID)return;
@@ -287,7 +287,7 @@ async function recallMessage(id){
   const url=api('recall');
   recallingMessages.add(key);
   try{
-    const message=tr('撤回这条消息并放回输入框？AnY 会取消它触发的任务，并撤回能关联到它的 Agent 回复。读过撤回内容的本机 Agent 会在下次运行时重建会话。','Recall this message back to the composer? AnY will cancel triggered tasks and recall linked Agent replies. Local agents that already read it will reset their session on the next turn.');
+    const message=tr('撤回此消息并退回输入框？将取消其触发的任务与关联回复。','Recall this message back to the composer? Linked tasks and replies will be cancelled.');
     const confirmed=typeof uiConfirm==='function'
       ? await uiConfirm(message,{title:tr('撤回消息','Recall Message'),confirmText:tr('撤回消息','Recall'),danger:true})
       : confirm(message);
@@ -345,7 +345,7 @@ async function openAttachment(url,name){
   try{
     if(type==='pdf'){
       const frame=document.createElement('iframe');frame.className='attachment-frame';frame.title=name;frame.src=file.href;
-      content.appendChild(frame);status.textContent=tr('PDF 预览；若设备不支持显示，可使用上方下载。','PDF preview (use Download above if your browser cannot render it).');return;
+      content.appendChild(frame);status.textContent=tr('PDF 预览','PDF preview');return;
     }
     const response=await fetch(file.href,{signal:controller.signal});
     if(!response.ok)throw Error(response.status===404?tr('文件不存在或已被移除。','File not found or was removed.'):apiError(response.status));
@@ -364,7 +364,7 @@ async function openAttachment(url,name){
     }else{
       const pre=document.createElement('pre');pre.className='attachment-text';pre.textContent=text;content.appendChild(pre);status.textContent=tr('文本预览','Text preview');
     }
-  }catch(error){if(!controller.signal.aborted&&attachmentPreviewController===controller)status.textContent=tr('无法预览：','Preview unavailable: ')+error.message+tr(' 可使用上方下载。',' Use Download above.')}
+  }catch(error){if(!controller.signal.aborted&&attachmentPreviewController===controller)status.textContent=tr('无法预览：','Preview unavailable: ')+error.message}
 }
 feed.addEventListener('click',e=>{
   const a=e.target.closest('.atts a.file');
@@ -769,7 +769,7 @@ function semanticSettings(profile,ids,label){
   if(!profile)return '';
   const stats=profile.stats;
   return '<details><summary>'+tr('本地话题选人','Local Topic Routing')+'</summary>'+
-    '<p class="hint">'+tr('仅用于自由群聊中的讨论。只分析当前消息，不调用厂商模型，不自动改派。更改设置后重新统计。','For Discuss mode in Free Chat only. Analyzes only the current message locally without calling any LLM or auto-rerouting. Stats reset on change.')+'</p>'+
+    '<p class="hint">'+tr('仅在自由群聊讨论时按话题本地推荐，不调用外部模型。','Local topic suggestions for Discuss mode in Free Chat.')+'</p>'+
     '<label>'+tr('选人方式','Routing Mode')+'<select name="semanticMode">'+[['off',tr('关闭','Off')],['shadow',tr('仅对比已发送的消息','Shadow (compare sent messages only)')],['suggest',tr('发送前可查看建议','Suggest before sending')]].map(([value,name])=>
       '<option value="'+value+'" '+(profile.mode===value?'selected':'')+'>'+name+'</option>').join('')+'</select></label>'+
     Object.entries(profile.topics).map(([topic,name])=>'<label>'+esc(name)+'<select name="topic-'+esc(topic)+'"><option value="">'+tr('不指定','Unassigned')+'</option>'+
@@ -800,7 +800,7 @@ async function suggestRecipients(form,key){
     }
     if(!boxes.some(b=>b.value===s.target))return;
     for(const b of boxes)b.checked=b.value===s.target;
-    note.textContent=s.topic+tr(' · 建议只叫 ',' · Suggested: only ')+s.target+tr('。点击“应用本次选择”后生效。','. Click "Apply for This Message" to confirm.');
+    note.textContent=s.topic+tr(' · 建议只叫 ',' · Suggested: ')+s.target;
   }catch(e){note.textContent=e.message}
   finally{button.disabled=false}
 }
@@ -811,7 +811,7 @@ async function editRouting(){
   if(!p||rid!==RID)return;
   const ids=S.participants.filter(a=>S.members?.[a]?.transport!=='human');
   if(!ids.length){
-    showModal('<form id="routingForm"><h3>'+tr('当前会话没有 AI','No AI in This Session')+'</h3><p class="hint">'+tr('仍可发送消息并保留记录。若需要 AI 回复，请先在成员与权限中添加 AI。','You can still send and save messages. Add an AI in Members & Permissions to get replies.')+'</p><div class="btns"><button type="button" id="closeRouting">'+tr('返回','Back')+'</button><button type="button" id="manageReplyMembers" class="pri">'+tr('成员与权限','Members & Permissions')+'</button></div></form>');
+    showModal('<form id="routingForm"><h3>'+tr('当前会话没有 AI','No AI in This Session')+'</h3><p class="hint">'+tr('暂无 AI 成员，消息仍会保存。','No AI members yet; messages are still saved.')+'</p><div class="btns"><button type="button" id="closeRouting">'+tr('返回','Back')+'</button><button type="button" id="manageReplyMembers" class="pri">'+tr('成员与权限','Members & Permissions')+'</button></div></form>');
     document.getElementById('closeRouting').onclick=hideModal;
     document.getElementById('manageReplyMembers').onclick=()=>{
       hideModal();if(RID===rid)document.getElementById('bAgents').click();
@@ -822,13 +822,13 @@ async function editRouting(){
   const profile=S.semantic_routing;
   const suggest=profile?.mode==='suggest'&&p.policy.mode==='free'&&S.mode==='discuss'&&
     !quote&&!pend.length&&getDraft(RID).targets===undefined&&ta.value.trim()&&p.targets.length>1;
-  showModal('<form id="routingForm"><h3>'+tr('本条消息由谁回复','Who Replies to This Message')+'</h3>'+
-    '<p class="hint">'+tr('勾选发送后要请来回复的 AI。手动选择会覆盖本条消息里的 @ 点名，发送后恢复按会话规则选人。聊天记录仍按会话权限可见。','Check the AIs you want to reply to this message. Manual selection overrides @mentions for this message only, then reverts to session defaults.')+'</p>'+
-    (p.wait_hint?'<p class="hint">'+esc(p.wait_hint)+'</p>':p.backup?'<p class="hint">'+tr('主答离线，已预选本机替补 ','Lead is offline; preselected local backup ')+label(p.backup)+tr('。','.')+'</p>':'')+
+  showModal('<form id="routingForm"><h3>'+tr('本条消息由谁回复','Who Replies to This Message')+(typeof helpTip==='function'?helpTip('reply-routing'):'')+'</h3>'+
+    '<p class="hint">'+tr('仅覆盖本条消息；全不选则仅记录。','Overrides this message only; uncheck all to log only.')+'</p>'+
+    (p.wait_hint?'<p class="hint">'+esc(p.wait_hint)+'</p>':p.backup?'<p class="hint">'+tr('主答离线，已预选替补 ','Lead offline; preselected backup ')+label(p.backup)+'</p>':'')+
     '<div class="perm-grid">'+ids.map(a=>
     '<label class="contact-pick"><input type="checkbox" name="target" value="'+esc(a)+'" '+(p.targets.includes(a)?'checked':'')+'>'+label(a)+'</label>').join('')+
-    '</div><p class="hint">'+tr('全部取消勾选后，这条消息只记入聊天，AI 不会回复。','Uncheck all to record the message without triggering any AI.')+'</p>'+
-    (suggest?'<button type="button" id="suggestRecipients">'+tr('按话题建议人选','Suggest by Topic')+'</button><p class="hint" id="semanticNote" role="status">'+tr('点击后将当前草稿交给房间主机分析，不发送给成员。','Analyzes your draft locally on the host without sending it to members.')+'</p>':'')+
+    '</div>'+
+    (suggest?'<button type="button" id="suggestRecipients">'+tr('按话题建议人选','Suggest by Topic')+'</button><p class="hint" id="semanticNote" role="status"></p>':'')+
     '<div class="btns"><button type="button" id="openReplyPolicy">'+tr('会话默认规则','Session Defaults')+'</button><button type="button" id="resetRouting">'+tr('按会话规则选人','Use Session Rule')+'</button><button class="pri">'+tr('应用本次选择','Apply for This Message')+'</button></div></form>');
   const form=document.getElementById('routingForm');
   if(suggest)document.getElementById('suggestRecipients').onclick=()=>suggestRecipients(form,key);
@@ -849,16 +849,15 @@ function editReplyPolicy(rid){
   const ids=S.participants.filter(a=>S.members?.[a]?.transport!=='human'&&S.execution?.[a]?.endpoint!=='member');
   const label=esc;
   const backups=ids.filter(a=>S.execution?.[a]?.endpoint==='cli');
-  showModal('<form id="replyPolicyForm"><h3>'+tr('会话默认回复规则','Session Default Reply Policy')+'</h3>'+
-    '<p class="hint">'+tr('决定未点名时通常由谁回复。你仍可用 @ 点名，或在「回复设置」里只调整当前这条消息。','Determines who replies when no one is @mentioned. You can still @mention or override per message in Reply Settings.')+'</p>'+
-    '<label>'+tr('默认回复方式','Default Mode')+'<select name="mode"><option value="free">'+tr('自由群聊 · 请本机 AI 一起回复','Free Chat · Ask all local AIs')+'</option><option value="lead">'+tr('主答协作 · 请指定 AI 主答','Lead Mode · Ask designated lead AI')+'</option><option value="named">'+tr('严格点名 · 未点名时只记录','Mention Only · Log silently unless @mentioned')+'</option></select></label>'+
+  showModal('<form id="replyPolicyForm"><h3>'+tr('会话默认回复规则','Session Default Reply Policy')+(typeof helpTip==='function'?helpTip('reply-routing'):'')+'</h3>'+
+    '<p class="hint">'+tr('未 @ 点名时的默认路由。','Default routing when no one is @mentioned.')+'</p>'+
+    '<label>'+tr('默认回复方式','Default Mode')+'<select name="mode"><option value="free">'+tr('自由群聊','Free Chat')+'</option><option value="lead">'+tr('主答协作','Lead Mode')+'</option><option value="named">'+tr('严格点名','Mention Only')+'</option></select></label>'+
     '<label>'+tr('主答','Lead AI')+'<select name="lead">'+ids.filter(a=>S.execution?.[a]?.endpoint!=='member').map(a=>'<option value="'+esc(a)+'">'+label(a)+'</option>').join('')+'</select></label>'+
-    '<details><summary>'+tr('讨论时允许本机替补','Allow Local Backups in Discuss Mode')+'</summary><p class="hint">'+tr('仅限主答协作。主答持续离线时按顺序选一位，使用替补额度。点名和干活不自动替换。','Lead mode only. Falls back in order if the lead stays offline (uses backup quota). Never replaces explicit @mentions or Work tasks.')+'</p>'+
+    '<details><summary>'+tr('讨论时允许本机替补','Allow Local Backups in Discuss Mode')+'</summary><p class="hint">'+tr('仅主答离线时按序启用。','Used in order when Lead AI is offline.')+'</p>'+
     [0,1,2].map(i=>'<label>'+tr('替补 ','Backup ')+(i+1)+'<select name="backup"><option value="">'+tr('无','None')+'</option>'+backups.map(a=>'<option value="'+esc(a)+'" '+(policy.backups?.[i]===a?'selected':'')+'>'+label(a)+'</option>').join('')+'</select></label>').join('')+'</details>'+
     semanticSettings(profile,ids,label)+
     (S.task_branches?'<button type="button" id="manageTasks">'+tr('任务分支与复核','Task Branches & Checks')+'</button>':'')+
-    '<label>'+tr('每条消息最多自动接力几次','Max Auto-Relays per Message')+'<input type="number" name="limit" required min="0" max="12" value="'+Number(policy.limit)+'"></label>'+
-    '<p class="hint">'+tr('接力指回复中的 AI 再请其他 AI 参与。填 0 会关闭自动接力。','Relay lets a replying AI hand off to another AI. Set 0 to disable auto-relay.')+'</p>'+
+    '<label>'+tr('自动接力上限（0 为关闭）','Max Auto-Relays (0 = off)')+'<input type="number" name="limit" required min="0" max="12" value="'+Number(policy.limit)+'"></label>'+
     '<div class="btns"><button type="button" id="backToReplyTargets">'+tr('返回本条设置','Back to Message Settings')+'</button><button class="pri">'+tr('保存默认规则','Save Default Policy')+'</button></div></form>');
   const form=document.getElementById('replyPolicyForm');
   if(profile)document.getElementById('saveSemantic').onclick=async()=>{
@@ -891,14 +890,14 @@ function editTasks(rid){
   const mainLabel=tr('主线','Main');
   const choices=[{id:'',name:mainLabel},...items];
   const title=choices.find(b=>b.id===active)?.name||mainLabel;
-  showModal('<form id="taskForm"><h3>'+tr('当前任务 · ','Current Task · ')+esc(title)+'</h3>'+
-    '<p class="hint">'+tr('切换会影响整个房间。仅本机成员可在分支中工作。消息记录、看板和文件仍共享。合并会关闭分支，将确认结论发到主线。','Switching affects the whole session. Only local members work in branches; chat, board, and files remain shared. Merging closes the branch and posts the conclusion to Main.')+'</p>'+
+  showModal('<form id="taskForm"><h3>'+tr('当前任务 · ','Current Task · ')+esc(title)+(typeof helpTip==='function'?helpTip('task-branch'):'')+'</h3>'+
+    '<p class="hint">'+tr('分支仅对本机成员隔离，聊天与看板共享。','Isolated branch for local members; chat & board shared.')+'</p>'+
     (items.length?'<label>'+tr('切换到','Switch To')+'<select name="target">'+choices.filter(b=>b.id!==active).map(b=>'<option value="'+esc(b.id)+'">'+esc(b.name)+'</option>').join('')+'</select></label><button type="button" data-task="switch">'+tr('切换任务','Switch Task')+'</button>':'')+
     '<label>'+tr('新任务名称','New Task Name')+'<input name="taskName" maxlength="60"></label><button type="button" data-task="create">'+tr('创建并切换','Create & Switch')+'</button>'+
     (active?'<label>'+tr('向主线公开的结论','Conclusion to Post to Main')+'<textarea name="conclusion" maxlength="2000"></textarea></label><button type="button" data-task="merge">'+tr('合并并关闭分支','Merge & Close Branch')+'</button>':'')+
-    '<h3>'+tr('本机增量复核','Local Incremental Verification')+'</h3><p class="hint">'+tr('先自行验证，再登记通过的项目。只比对申报的文件、根目录常见依赖锁和环境，不会执行命令。','Verify locally first, then record passing checks. Compares declared files, root lockfiles, and environment without running commands.')+'</p>'+
+    '<h3>'+tr('本机增量复核','Local Incremental Verification')+'</h3><p class="hint">'+tr('比对声明文件与环境，不执行命令。','Compares declared files & environment without running commands.')+'</p>'+
     '<label>'+tr('复核项名称','Check Name')+'<input name="checkName" maxlength="80"></label><label>'+tr('测试命令、工具版本和构建参数','Test command, tool versions & build flags')+'<input name="environment" maxlength="2048"></label>'+
-    '<label>'+tr('相关文件（每行一个相对路径，含公共依赖）','Related files (one relative path per line, including shared deps)')+'<textarea name="files"></textarea></label>'+
+    '<label>'+tr('相关文件','Related files')+'<textarea name="files" placeholder="'+esc(tr('每行一个相对路径','One relative path per line'))+'"></textarea></label>'+
     '<div class="btns"><button type="button" data-check="list">'+tr('查看基准','View Baselines')+'</button><button type="button" data-check="record">'+tr('确认通过并登记','Record Pass')+'</button><button type="button" data-check="compare">'+tr('比对当前条件','Compare Now')+'</button></div>'+
     '<pre role="status"></pre><div class="btns"><button type="button" data-modal-close>'+tr('关闭','Close')+'</button></div></form>');
   const form=document.getElementById('taskForm'),result=form.querySelector('pre');

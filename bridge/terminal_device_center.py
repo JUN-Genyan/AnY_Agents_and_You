@@ -93,7 +93,7 @@ class DeviceCenterModal(ModalScreen):
                 with Vertical(id="dc-pane-host"):
                     yield Static("", id="dc-host-summary", markup=False)
                     yield OptionList(id="dc-list", compact=True)
-                    yield Input(placeholder=tr("新设备名称（留空则不改名）", "New device name (leave blank to keep)"), id="dc-rename-input")
+                    yield Input(placeholder=tr("新设备名称", "New device name"), id="dc-rename-input")
                     yield Select(
                         [
                             (tr("不调整有效期", "Keep expiration"), ""),
@@ -111,7 +111,6 @@ class DeviceCenterModal(ModalScreen):
                         yield Button(tr("刷新", "Refresh"), id="dc-refresh-host", compact=True)
                 # Tab 2: add device
                 with Vertical(id="dc-pane-add"):
-                    yield Static(tr("生成同账号添加链接，或生成一次性手工配对码/链接。", "Generate a same-account link or a one-time manual pairing code/link."), markup=False)
                     yield Input(tr("我的新设备", "My new device"), placeholder=tr("新设备备注名", "Device label"), id="dc-add-label")
                     yield Select(
                         [
@@ -147,17 +146,16 @@ class DeviceCenterModal(ModalScreen):
                         yield Button(tr("刷新", "Refresh"), id="dc-refresh-workers", compact=True)
                 # Tab 5: workspace sharing policy
                 with Vertical(id="dc-pane-sharing"):
-                    yield Static(tr("控制同账号其他电脑、终端和手机是否能直接查看或回复本机会话（默认仅本机）。", "Control whether other devices on your account can view or post to this host's sessions (local only by default)."), markup=False)
                     yield Select(
                         [
-                            (tr("仅本机（不共享）", "Local only (no sharing)"), "local_only"),
-                            (tr("仅查看历史（只读）", "View history only (read-only)"), "view_only"),
-                            (tr("查看并发言（默认不自动唤起 AI）", "View & post (AI wake disabled by default)"), "view_post"),
+                            (tr("仅本机", "Local only"), "local_only"),
+                            (tr("仅查看历史", "View history only"), "view_only"),
+                            (tr("查看并发言", "View & post"), "view_post"),
                         ],
                         value="local_only",
                         id="dc-share-mode",
                     )
-                    yield Checkbox(tr("允许跨设备发言唤起 AI（单独授权）", "Allow cross-device posts to wake AI"), value=False, id="dc-share-ai")
+                    yield Checkbox(tr("允许跨设备发言唤起 AI", "Allow cross-device posts to wake AI"), value=False, id="dc-share-ai")
                     yield Checkbox(tr("允许跨设备在已有项目下新建会话", "Allow cross-device room creation in existing projects"), value=False, id="dc-share-create")
                     yield Static("", id="dc-share-info", markup=False)
                     with Horizontal(classes="dc-row"):
@@ -165,7 +163,7 @@ class DeviceCenterModal(ModalScreen):
                         yield Button(tr("立即断开所有跨设备访问", "Disconnect all"), id="dc-share-revoke", variant="error", compact=True)
             yield Static("", id="dc-status", markup=False)
             with Horizontal(classes="dc-row"):
-                yield Button(tr("关闭 (Esc)", "Close (Esc)"), id="dc-close", compact=True)
+                yield Button(tr("关闭", "Close"), id="dc-close", compact=True)
 
     def on_mount(self):
         self._sync_tabs()
@@ -644,13 +642,9 @@ class ExternalAgentWizardModal(ModalScreen):
 
     def compose(self):
         with Vertical(id="ew-box"):
-            yield Label(tr("联系人与外部 Agent 接入向导", "Contacts & External Agent Onboarding"), classes="heading")
-            yield Static(tr(
-                "真实 5 阶段验证：已保存 → 等待对方接入 → 已连接 → 自动接收已启动 → 测试回复成功（严格区分「账号联系人」与「访客」）",
-                "5-stage verification: Saved → Awaiting join → Connected → Auto-receive active → Probe reply OK (strictly separates Account Contacts from Guests)",
-            ), markup=False)
+            yield Label(tr("外部 Agent 接入向导", "External Agent Onboarding"), classes="heading")
             yield OptionList(id="ew-list", compact=True)
-            yield Input(self.prefill, placeholder=tr("外部 Agent 名称或已有 ID（例如：办公室 Codex）", "External Agent name or existing ID (e.g. Office Codex)"), id="ew-target")
+            yield Input(self.prefill, placeholder=tr("名称或已有 ID", "Name or existing ID"), id="ew-target")
             with Horizontal(classes="ew-row"):
                 yield Button(tr("生成接入命令", "Generate join cmd"), id="ew-onboard", variant="primary", compact=True)
                 yield Button(tr("环回探针测试", "Run probe test"), id="ew-probe", compact=True)
@@ -659,7 +653,7 @@ class ExternalAgentWizardModal(ModalScreen):
             yield Static("", id="ew-cmd", markup=False)
             yield Static("", id="ew-status", markup=False)
             with Horizontal(classes="ew-row"):
-                yield Button(tr("关闭 (Esc)", "Close (Esc)"), id="ew-close", compact=True)
+                yield Button(tr("关闭", "Close"), id="ew-close", compact=True)
 
     def on_mount(self):
         self.reload_contacts()
@@ -687,7 +681,7 @@ class ExternalAgentWizardModal(ModalScreen):
             label = plain(row.get("label") or row.get("id") or "")
             ol.add_option(Option(Text(f"{label}  ({row.get('id', '')})  [{badge}]  ·  {stage}"), id=str(row.get("id") or "")))
         if not self.contacts_rows:
-            ol.add_option(Option(tr("暂无外部联系人，可在下方输入名称点击「生成接入命令」。", 'No external contacts yet. Enter a name below and click "Generate join cmd".'), disabled=True))
+            ol.add_option(Option(tr("暂无外部联系人", "No external contacts"), disabled=True))
             self.query_one("#ew-target", Input).focus()
         else:
             ol.highlighted = 0
@@ -715,9 +709,9 @@ class ExternalAgentWizardModal(ModalScreen):
             ChoicePickerModal(
                 tr(f"管理外部联系人 · {cid}", f"Manage external contact · {cid}"),
                 [
-                    ("onboard", tr("生成接入命令", "Generate join command"), tr("在对方设备执行一键接入", "Run on the remote machine to connect")),
-                    ("probe", tr("环回探针测试", "Run loopback probe"), tr("发送真实测试消息并验证自动回复", "Send a real test message and verify reply")),
-                    ("revoke", tr("撤销凭据", "Revoke credentials"), tr("重置接入凭据并断开旧连接", "Reset token and disconnect existing link")),
+                    ("onboard", tr("生成接入命令", "Generate join command"), ""),
+                    ("probe", tr("环回探针测试", "Run loopback probe"), ""),
+                    ("revoke", tr("撤销凭据", "Revoke credentials"), ""),
                 ],
             ),
             on_act,
@@ -747,10 +741,7 @@ class ExternalAgentWizardModal(ModalScreen):
             self.query_one("#ew-target", Input).value = str(res.get("id") or target)
             self.query_one("#ew-cmd", Static).update(tr("在对方设备运行：\n", "Run on the remote machine:\n") + str(res.get("command") or ""))
             stage_label = res.get("stage_label") or tr("等待对方接入", "Awaiting join")
-            self._set_status(tr(
-                f"当前阶段：{stage_label}。对方接入后点击「环回探针测试」。",
-                f'Current stage: {stage_label}. Once connected, click "Run probe test".',
-            ))
+            self._set_status(tr(f"阶段：{stage_label}", f"Stage: {stage_label}"))
             self.reload_contacts()
         except CliError as error:
             self._set_status(str(error))

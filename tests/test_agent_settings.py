@@ -280,10 +280,10 @@ const html=ctx.agentSettingsMarkup(config);
 const agy={...config,id:'antigravity',cli_available:true,hosts:[{id:'antigravity'}],values:{...v,desktop:{host:'antigravity'}}};
 const desktop=ctx.agentSettingsMarkup(agy,{mode:'desktop'});
 assert.match(desktop,/配置独立桌面成员/);
-assert.match(desktop,/直接 @antigravity/);
+assert.match(desktop,/本机 CLI 已就绪/);
 assert.doesNotMatch(desktop,/等待待命心跳/);
 const panel={...agy,id:'antigravity_desktop',driver:'external'};
-assert.match(ctx.desktopEvidence(panel,{mcp_recent:true},{})[1],/尚未接听/);
+assert.match(ctx.desktopEvidence(panel,{mcp_recent:true},{})[1],/未接听/);
 assert.match(ctx.desktopEvidence(panel,{},{standby:true})[1],/正在接听/);
 assert.match(html,/id="agentQuickVerify"/);assert.match(html,/id="agentContextWindow"/);assert.match(html,/id="agentAdvancedDetails"/);assert.match(html,/data-agent-list="bin"/);assert.doesNotMatch(html,/<textarea|调用参数（JSON/);
 '''

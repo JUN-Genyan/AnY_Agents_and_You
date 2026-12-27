@@ -68,7 +68,7 @@ class ChoicePickerModal(ModalScreen[str | None]):
             if not opts:
                 opts.append(Option(plain(self.empty_text), disabled=True))
             yield OptionList(*opts, id="cp-list", compact=True)
-            yield Static(tr("↑↓ 选择    Enter 确认    Esc 取消", "↑↓ Select    Enter Confirm    Esc Cancel"), id="cp-hint")
+            yield Static("", id="cp-hint")
 
     def on_mount(self):
         ol = self.query_one("#cp-list", OptionList)
@@ -119,10 +119,7 @@ class MultiSelectPickerModal(ModalScreen[list[str] | None]):
             if self.subtitle_text:
                 yield Static(plain(self.subtitle_text), id="ms-sub", markup=False)
             yield SelectionList[str](*[(plain(label), key, checked) for key, label, checked in self.items], id="ms-list")
-            yield Static(
-                tr("↑↓ 移动    空格 勾选/取消    Enter 确认    Esc 取消", "↑↓ Move    Space Toggle    Enter Confirm    Esc Cancel"),
-                id="ms-hint",
-            )
+            yield Static(tr("Space 勾选 · Enter 确认", "Space toggle · Enter confirm"), id="ms-hint")
 
     def on_mount(self):
         self.query_one("#ms-list", SelectionList).focus()
@@ -160,13 +157,9 @@ class TrashModal(ModalScreen[bool]):
     def compose(self):
         with Vertical(id="tr-box"):
             yield Label(tr("回收站", "Trash"), classes="heading")
-            yield Static(
-                tr("选择已删除的会话并按 Enter 立即恢复。", "Select a deleted room and press Enter to restore it immediately."),
-                markup=False,
-            )
             yield OptionList(id="tr-list", compact=True)
             yield Static("", id="tr-status", markup=False)
-            yield Static(tr("↑↓ 选择    Enter 恢复会话    Esc 返回", "↑↓ Select    Enter Restore    Esc Back"), id="tr-hint")
+            yield Static(tr("Enter 恢复", "Enter restore"), id="tr-hint")
 
     def on_mount(self):
         self.query_one("#tr-list", OptionList).focus()
@@ -260,17 +253,10 @@ class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
 
     def compose(self):
         with Vertical(id="scn-box"):
-            yield Label(tr("本机接入 · CLI / ACP Harness", "Local Connect · CLI / ACP Harness"), classes="heading")
-            yield Static(
-                tr(
-                    "按 ↑↓ 选择检测到的本机程序，按 Enter 立即接入并检查。",
-                    "Use ↑↓ to select a detected local tool and press Enter to connect and check.",
-                ),
-                markup=False,
-            )
+            yield Label(tr("本机接入 · CLI / ACP", "Local Connect · CLI / ACP"), classes="heading")
             yield OptionList(id="scn-list", compact=True)
             yield Static("", id="scn-status", markup=False)
-            yield Static(tr("↑↓ 选择    Enter 接入    r 重新扫描    Esc 返回", "↑↓ Select    Enter Connect    r Rescan    Esc Back"), id="scn-hint")
+            yield Static(tr("Enter 接入 · r 重扫", "Enter connect · r rescan"), id="scn-hint")
 
     def on_mount(self):
         self._render_list()
@@ -365,14 +351,7 @@ class AgentsModal(ModalScreen[dict[str, str] | None]):
 
     def compose(self):
         with Vertical(id="ag-box"):
-            yield Label(tr("联系人列表", "Contacts"), classes="heading")
-            yield Static(
-                tr(
-                    "按 ↑↓ 选择联系人，按 Enter 邀请进会话或管理外部接入。",
-                    "Use ↑↓ to select a contact and press Enter to invite or manage external connection.",
-                ),
-                markup=False,
-            )
+            yield Label(tr("联系人", "Contacts"), classes="heading")
             opts: list[Option] = []
             for a in self.agents:
                 aid = str(a.get("id") or "")
@@ -387,7 +366,7 @@ class AgentsModal(ModalScreen[dict[str, str] | None]):
             opts.append(Option(Text(tr("+ 添加新联系人 (/contact-add)", "+ Add new contact (/contact-add)"), style="bold cyan"), id="act:add"))
             opts.append(Option(Text(tr("⚙ 打开外部 Agent 接入向导 (/contacts)", "⚙ Open external Agent setup wizard (/contacts)"), style="bold cyan"), id="act:wizard"))
             yield OptionList(*opts, id="ag-list", compact=True)
-            yield Static(tr("↑↓ 选择    Enter 操作    Esc 返回", "↑↓ Select    Enter Actions    Esc Back"), id="ag-hint")
+            yield Static("", id="ag-hint")
 
     def on_mount(self):
         ol = self.query_one("#ag-list", OptionList)
@@ -477,7 +456,7 @@ class BoardTodoModal(ModalScreen):
             yield OptionList(id="bt-list", compact=True)
             yield Static("", id="bt-status", markup=False)
             yield Static(
-                tr("↑↓ 选择    Enter/空格 执行    d 删除    a 新增待办    Esc 返回", "↑↓ Select    Enter/Space Apply    d Delete    a Add To-Do    Esc Back"),
+                tr("Space 切换 · a 新增 · d 删除", "Space toggle · a add · d delete"),
                 id="bt-hint",
             )
 
@@ -583,37 +562,37 @@ class BoardTodoModal(ModalScreen):
 
 
 _PERM_DEFS: list[tuple[str, str, str]] = [
-    ("read", "阅读消息 (read)", "查看本会话消息与上下文"),
-    ("post", "公开发言 (post)", "在会话中发送回复"),
-    ("trigger", "转派/唤起其他 AI", "回复中 @ 其他成员时继续触发接力"),
-    ("board", "修改看板 (board)", "新增或更新看板待办与公告"),
-    ("files", "分享本机附件 (files)", "把工作区文件作为附件发到会话"),
-    ("work", "允许干活 (work)", "干活模式下改文件/跑命令（按 p 可切预设）"),
+    ("read", "阅读 (read)", "查看消息"),
+    ("post", "发言 (post)", "发送回复"),
+    ("trigger", "唤起 AI", "@ 触发接力"),
+    ("board", "看板 (board)", "编辑待办与公告"),
+    ("files", "附件 (files)", "发送工作区文件"),
+    ("work", "干活 (work)", "改文件/跑命令"),
 ]
 
 _HUMAN_PERM_DEFS: list[tuple[str, str, str]] = [
-    ("read", "阅读消息 (read)", "查看获准范围的会话消息"),
-    ("post", "公开发言 (post)", "在会话中发消息"),
-    ("trigger", "点名调用开放 AI", "允许 @ 获准开放的 Agent"),
+    ("read", "阅读 (read)", "查看消息"),
+    ("post", "发言 (post)", "发送消息"),
+    ("trigger", "调用 AI", "@ 开放的 Agent"),
 ]
 
 
 def _perm_defs() -> list[tuple[str, str, str]]:
     return [
-        ("read", tr("阅读消息 (read)", "Read messages (read)"), tr("查看本会话消息与上下文", "View messages and context in this room")),
-        ("post", tr("公开发言 (post)", "Post replies (post)"), tr("在会话中发送回复", "Send replies in this room")),
-        ("trigger", tr("转派/唤起其他 AI", "Relay / trigger AIs"), tr("回复中 @ 其他成员时继续触发接力", "Trigger other members when mentioning @them")),
-        ("board", tr("修改看板 (board)", "Edit board (board)"), tr("新增或更新看板待办与公告", "Add or update board to-dos and notes")),
-        ("files", tr("分享本机附件 (files)", "Share files (files)"), tr("把工作区文件作为附件发到会话", "Attach workspace files to messages")),
-        ("work", tr("允许干活 (work)", "Allow work (work)"), tr("干活模式下改文件/跑命令（按 p 可切预设）", "Edit files/run commands in work mode (press p for presets)")),
+        ("read", tr("阅读 (read)", "Read (read)"), tr("查看消息", "View messages")),
+        ("post", tr("发言 (post)", "Post (post)"), tr("发送回复", "Send replies")),
+        ("trigger", tr("唤起 AI", "Trigger AIs"), tr("@ 触发接力", "Relay @mentions")),
+        ("board", tr("看板 (board)", "Board (board)"), tr("编辑待办与公告", "Edit board items")),
+        ("files", tr("附件 (files)", "Files (files)"), tr("发送工作区文件", "Share workspace files")),
+        ("work", tr("干活 (work)", "Work (work)"), tr("改文件/跑命令", "Edit files & run commands")),
     ]
 
 
 def _human_perm_defs() -> list[tuple[str, str, str]]:
     return [
-        ("read", tr("阅读消息 (read)", "Read messages (read)"), tr("查看获准范围的会话消息", "View permitted room messages")),
-        ("post", tr("公开发言 (post)", "Post messages (post)"), tr("在会话中发消息", "Send messages in this room")),
-        ("trigger", tr("点名调用开放 AI", "Mention allowed AIs"), tr("允许 @ 获准开放的 Agent", "Allow @mentioning permitted agents")),
+        ("read", tr("阅读 (read)", "Read (read)"), tr("查看消息", "View messages")),
+        ("post", tr("发言 (post)", "Post (post)"), tr("发送消息", "Send messages")),
+        ("trigger", tr("调用 AI", "Mention AIs"), tr("@ 开放的 Agent", "@mention allowed AIs")),
     ]
 
 
@@ -684,7 +663,7 @@ class PermissionsModal(ModalScreen):
 
     def compose(self):
         with Vertical(id="pm-box"):
-            yield Label(tr("会话成员与权限（预设 + 细项）", "Room Members & Permissions (Presets + Fine-Grained)"), classes="heading")
+            yield Label(tr("成员与权限", "Members & Permissions"), classes="heading")
             with Horizontal(id="pm-tabs"):
                 for i, pid in enumerate(self.participants):
                     yield Button(f"@{pid}", id=f"pm-tab-{i}", compact=True)
@@ -692,10 +671,7 @@ class PermissionsModal(ModalScreen):
             yield OptionList(id="pm-list", compact=True)
             yield Static("", id="pm-status", markup=False)
             yield Static(
-                tr(
-                    "← → 切成员   p 切角色预设   ↑↓ 选细项   Space/Enter 即时开关   Esc 返回",
-                    "← → Switch Member   p Cycle Preset   ↑↓ Select   Space/Enter Toggle   Esc Back",
-                ),
+                tr("← → 切成员 · p 切预设 · Space 开关", "← → member · p preset · Space toggle"),
                 id="pm-hint",
             )
 
@@ -927,10 +903,7 @@ class ShareApprovalsModal(ModalScreen):
             yield Static(tr("正在加载共享与审批记录…", "Loading sharing & approval records…"), id="sa-summary", markup=False)
             yield OptionList(id="sa-list", compact=True)
             yield Static("", id="sa-status", markup=False)
-            yield Static(
-                tr("← → 切分页    ↑↓ 选条目    Enter 审批/外发/撤权    Esc 返回", "← → Switch Tab    ↑↓ Select    Enter Approve/Send/Revoke    Esc Back"),
-                id="sa-hint",
-            )
+            yield Static(tr("← → 切分页", "← → tabs"), id="sa-hint")
 
     def on_mount(self):
         self._sync_tabs()
@@ -1178,7 +1151,7 @@ class FriendsModal(ModalScreen):
                 yield Input(placeholder=tr("附言（可选）", "Message (optional)"), id="fr-msg")
                 yield Button(tr("发送好友申请", "Send Friend Request"), id="fr-send-req", variant="primary", compact=True)
             yield Static("", id="fr-status", markup=False)
-            yield Static(tr("← → 切分页    ↑↓ 选条目    Enter 操作    Esc 返回", "← → Switch Tab    ↑↓ Select    Enter Actions    Esc Back"), id="fr-hint")
+            yield Static(tr("← → 切分页", "← → tabs"), id="fr-hint")
 
     def on_mount(self):
         self._sync_tabs()
@@ -1248,10 +1221,7 @@ class FriendsModal(ModalScreen):
             )
         else:
             self.query_one("#fr-summary", Static).update(
-                tr(
-                    f"待处理好友申请 {len(self.incoming)} 条 · 选中后按 Enter 同意或拒绝",
-                    f"Pending friend requests: {len(self.incoming)} · Press Enter to accept or reject",
-                )
+                tr(f"待处理申请：{len(self.incoming)}", f"Pending requests: {len(self.incoming)}")
             )
             for req in self.incoming:
                 rid = str(req.get("id") or "")
@@ -1398,13 +1368,7 @@ class RoutingModal(ModalScreen[dict[str, Any] | None]):
                 id="rt-list",
                 compact=True,
             )
-            yield Static(
-                tr(
-                    "↑↓ 选择模式    Enter 确认（选 lead 将继续选主答与替补）    Esc 取消",
-                    "↑↓ Select mode    Enter Confirm (lead prompts for lead & backups)    Esc Cancel",
-                ),
-                id="rt-hint",
-            )
+            yield Static("", id="rt-hint")
 
     def on_mount(self):
         ol = self.query_one("#rt-list", OptionList)
@@ -1441,7 +1405,7 @@ class RoutingModal(ModalScreen[dict[str, Any] | None]):
                     MultiSelectPickerModal(
                         tr(f"选择本机讨论替补（主答：@{lead}）", f"Select Local Discussion Backups (Lead: @{lead})"),
                         [(p, f"@{p}  {self.labels.get(p, '')}".strip(), p in cur_backups) for p in others],
-                        subtitle=tr("可选 0 位或多位替补，按空格勾选、Enter 保存。", "Choose 0 or more backups. Space to toggle, Enter to save."),
+                        subtitle="",
                         allow_empty=True,
                     ),
                     _on_bks,
@@ -1487,7 +1451,7 @@ class SemanticModal(ModalScreen):
             yield Static(tr("正在读取话题选人配置…", "Loading topic routing settings…"), id="sm-summary", markup=False)
             yield OptionList(id="sm-list", compact=True)
             yield Static("", id="sm-status", markup=False)
-            yield Static(tr("↑↓ 选择模式或话题    Enter 切换/指派成员    Esc 返回", "↑↓ Select mode or topic    Enter Toggle / Assign    Esc Back"), id="sm-hint")
+            yield Static("", id="sm-hint")
 
     def on_mount(self):
         self.query_one("#sm-list", OptionList).focus()
@@ -1619,7 +1583,7 @@ class BranchModal(ModalScreen):
             yield Static("", id="br-summary", markup=False)
             yield OptionList(id="br-list", compact=True)
             yield Static("", id="br-status", markup=False)
-            yield Static(tr("↑↓ 选择分支或操作    Enter 切换/执行    Esc 返回", "↑↓ Select branch or action    Enter Switch / Run    Esc Back"), id="br-hint")
+            yield Static("", id="br-hint")
 
     def on_mount(self):
         self.query_one("#br-list", OptionList).focus()
@@ -1745,17 +1709,10 @@ class CheckModal(ModalScreen):
 
     def compose(self):
         with Vertical(id="ck-box"):
-            yield Label(tr("增量复核与验证基准 (/check)", "Verification Baselines (/check)"), classes="heading")
-            yield Static(
-                tr(
-                    "按 ↑↓ 选择已有基准按 Enter 比对当前条件，或选择底部登记新基准。",
-                    "Use ↑↓ to compare an existing baseline on Enter, or select the bottom item to record a new one.",
-                ),
-                markup=False,
-            )
+            yield Label(tr("验证基准 (/check)", "Verification Baselines (/check)"), classes="heading")
             yield OptionList(id="ck-list", compact=True)
             yield Static("", id="ck-status", markup=False)
-            yield Static(tr("↑↓ 选择    Enter 比对 / 登记    Esc 返回", "↑↓ Select    Enter Compare / Record    Esc Back"), id="ck-hint")
+            yield Static("", id="ck-hint")
 
     def on_mount(self):
         self.query_one("#ck-list", OptionList).focus()

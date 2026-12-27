@@ -87,7 +87,7 @@ vm.runInContext(source,ctx);
   await run();assert.equal(sent.length,2);
   boxes[1].checked=true;await run();
   assert.deepEqual(sent[2],['dispatch/preview','侧栏按钮歪了',true]);
-  assert.ok(!boxes[0].checked&&boxes[1].checked);assert.match(note.textContent,/应用本次选择/);
+  assert.ok(!boxes[0].checked&&boxes[1].checked);assert.match(note.textContent,/建议只叫 claude/);
   assert.deepEqual(draft,{});assert.equal(button.disabled,false);
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
@@ -934,7 +934,7 @@ vm.runInContext(require('./tests/frontend_sources.cjs')('connections.js'), conte
   assert.match(rendered, /自定义 HTTPS 地址/);
   assert.match(rendered, /http:\/\/127\.0\.0\.1:8765/);
   assert.ok(rendered.indexOf('192.168.1.5:8766') < rendered.indexOf('100.64.0.5:8767'));
-  assert.match(node('connDeviceBaseHint').textContent, /只有这台电脑能打开/);
+  assert.match(node('connDeviceBaseHint').textContent, /远程或局域网地址/);
   select.value='__custom__'; select.onchange();
   assert.equal(custom.hidden,false);
   custom.value='https://host.example.ts.net/'; custom.oninput();
@@ -1373,13 +1373,13 @@ vm.runInContext(js, context);
 (async () => {
   assert.equal(modalHtml, "", "startup must not open Agent onboarding");
   await context.openDiscoveryModal();
-  assert.match(modalHtml, /发现 2 个 Agent/);
+  assert.match(modalHtml, /已发现 2 个/);
   assert.match(modalHtml, /MCP 待命中/);
-  assert.match(modalHtml, /\/any_standby/);
+  assert.match(modalHtml, /接听心跳/);
   assert.match(modalHtml, /any-harness-bridge\/1/);
   assert.match(modalHtml, /查看并信任/);
   await context.openConnectionSettingsModal('antigravity');
-  assert.match(modalHtml, /联系人心跳与超时设置（@antigravity）/);
+  assert.match(modalHtml, /联系人心跳与超时（@antigravity）/);
   await node('hbSave').onclick({currentTarget: node('hbSave')});
   assert.equal(posted[0][0], '/api/settings/connection');
   assert.equal(posted[0][1].id, 'antigravity');

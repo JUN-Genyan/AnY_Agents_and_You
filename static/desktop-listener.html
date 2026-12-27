@@ -14,7 +14,7 @@ button{font:inherit;border-radius:8px;background:transparent;color:inherit;paddi
 </style>
 <h1 data-i18n-en="AnY Auto-Listen">AnY 自动接听</h1>
 <strong id="state" role="status" data-i18n-en="Connecting…">正在连接…</strong>
-<p data-i18n-en="Keep this sidebar panel open. Incoming tasks from invited sessions start a new conversation in the current project and may use model quota. Discuss tasks only.">保持侧栏加载。收到受邀会话的任务时，会在当前项目新开对话并请求模型回复，可能消耗模型额度。仅接收讨论任务。</p>
+<p data-i18n-en="Keep open to receive discussion tasks from invited sessions.">保持侧栏打开以接收讨论任务（仅讨论）。</p>
 <button type="button" id="stop" hidden data-i18n-en="Stop Listening">停止接听</button>
 <script>
 'use strict';
@@ -63,8 +63,8 @@ function finish(text) {
   stop.hidden = true;
 }
 stop.onclick = () => {
-  finish(tr('已停止接听。重新打开侧栏可再次连接。', 'Stopped listening. Reopen the sidebar panel to reconnect.'));
-  listen(true).catch(() => finish(tr('已停止轮询，连接将在心跳超时后释放。', 'Polling stopped; the connection will expire after heartbeat timeout.')));
+  finish(tr('已停止接听', 'Stopped listening'));
+  listen(true).catch(() => finish(tr('已停止接听', 'Stopped listening')));
 };
 window.addEventListener('message', event => {
   const msg = event.data;

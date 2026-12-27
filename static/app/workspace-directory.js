@@ -97,7 +97,7 @@
     document.body.classList.add('is-remote-workspace');
     const mode = activeRemote.scope?.sharing_mode || 'view_only';
     const modeLabel = mode === 'view_post'
-      ? (activeRemote.scope?.allow_ai ? tr('可发言 · 允许唤起 AI', 'Can post · AI mentions enabled') : tr('可发言（不自动触发 AI）', 'Can post (no auto AI trigger)'))
+      ? (activeRemote.scope?.allow_ai ? tr('可发言 · 可唤起 AI', 'Can post · AI enabled') : tr('可发言 · 仅人工', 'Can post · No AI trigger'))
       : tr('仅查看历史', 'View history only');
     banner.hidden = false;
     banner.innerHTML =
@@ -120,8 +120,8 @@
     if (typeof window.showModal !== 'function') return;
     window.showModal(
       '<h3>' + escHtml(tr('验证设备信任 · ', 'Verify Device Trust · ') + (host.label || host.host_id)) + '</h3>'
-      + '<p class="hint">' + escHtml(tr('首次跨设备访问这台同账号主机的会话前，需要通过账号邮箱验证码建立设备信任（与下线设备的 10 分钟校验独立）。', 'Before accessing sessions on this host across devices for the first time, verify device trust with an email verification code (separate from the 10-minute device revocation check).')) + '</p>'
-      + '<div class="field-row"><label for="wsTrustCode">' + escHtml(tr('邮箱验证码', 'Email Verification Code')) + '</label><input id="wsTrustCode" inputmode="numeric" autocomplete="one-time-code" placeholder="' + escHtml(tr('点击发送后输入验证码', 'Click Send, then enter the code')) + '"></div>'
+      + '<p class="hint">' + escHtml(tr('首次跨设备访问需通过邮箱验证码确认设备信任。', 'Verify device trust via email code for first-time access.')) + '</p>'
+      + '<div class="field-row"><label for="wsTrustCode">' + escHtml(tr('邮箱验证码', 'Email Verification Code')) + '</label><input id="wsTrustCode" inputmode="numeric" autocomplete="one-time-code" placeholder="' + escHtml(tr('输入验证码', 'Verification code')) + '"></div>'
       + '<p id="wsTrustStatus" class="hint" role="status"></p>'
       + '<div class="btns">'
       + '<button type="button" id="wsTrustCancel">' + escHtml(tr('取消', 'Cancel')) + '</button>'
@@ -189,7 +189,7 @@
       if (hintEl) hintEl.hidden = true;
       if (listEl) {
         listEl.innerHTML = '<li class="remote-host-empty hint">'
-          + escHtml(cloudError || tr('暂无其他同账号在线设备，点右上角「刷新」重新检查。', 'No other online devices on this account. Click "Refresh" to check again.'))
+          + escHtml(cloudError || tr('暂无其他在线设备', 'No other online devices'))
           + '</li>';
       }
       return;
@@ -459,8 +459,8 @@
     const canPost = activeRemote.scope?.sharing_mode === 'view_post';
     taEl.disabled = !canPost;
     taEl.placeholder = canPost
-      ? tr('向 ' + activeRemote.hostLabel + ' 的会话发言（默认不自动唤起 AI）…', 'Post to session on ' + activeRemote.hostLabel + ' (AIs are not triggered automatically)…')
-      : tr('此远程主机当前设为「仅查看」，无法发言', 'This remote host is set to view-only; posting is disabled');
+      ? tr('向 ' + activeRemote.hostLabel + ' 发言…', 'Post to ' + activeRemote.hostLabel + '…')
+      : tr('当前仅查看，无法发言', 'View-only mode');
     if (sendBtn) sendBtn.disabled = !canPost;
   }
 

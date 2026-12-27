@@ -204,7 +204,7 @@ addEventListener('pageshow',event=>{if(event.persisted)restoreDraft()});
 let goneShown=false;
 function roomGone(){
   if(goneShown)return;goneShown=true;
-  showModal('<h3>'+tr('这场会议不在了','This session is gone')+'</h3><div class="hint">'+tr('它被删了（移进了回收站），或者会议号不对。','It was deleted (moved to trash), or the session ID is invalid.')+'</div><div class="btns"><button type="button" id="gList" class="pri">'+tr('去会话管理','Back to Sessions')+'</button></div>');
+  showModal('<h3>'+tr('这场会议不在了','This session is gone')+'</h3><div class="hint">'+tr('已被删除或会议号无效。','Deleted or invalid session ID.')+'</div><div class="btns"><button type="button" id="gList" class="pri">'+tr('去会话管理','Back to Sessions')+'</button></div>');
   document.getElementById('gList').onclick=()=>{goneShown=false;hideModal();RID=null;resetRoomView();pickRoom()};
 }
 let initialRoomLoadFailed=false;

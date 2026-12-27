@@ -172,11 +172,10 @@ def transcript_entry(message, agents, colors, members, *,
             )
             first_line = (text.split("：", 1)[1].strip().splitlines() or [""])[0].strip()
             snippet = (first_line[:24] + "…") if len(first_line) > 24 else first_line
-            summary = f"{lead} · {snippet}" if snippet else tr(f"{lead}（议题见上方论道栏）", f"{lead} (see debate bar above)")
+            summary = f"{lead} · {snippet}" if snippet else lead
             return Padding(Rule(f" {gl.system} {sys_label} · {summary} ", style=f"dim {pal.muted}", characters="─"), (0, 2, 1, 2))
         if message.get("approval"):
             body_items = _message_body_items(message, markdown=False, palette=pal, glyphs=gl)
-            body_items.append(Text(tr("→ 输入 /approve 批准（F7）或 /reject 拒绝（F8）", "→ Type /approve (F7) to approve or /reject (F8) to reject"), style=f"bold {pal.coral}"))
             header = Text.assemble((tr(f"{gl.system} 系统 · 等待确认", f"{gl.system} System · Approval needed"), f"bold {pal.coral}"), (f"  {time_str}" if time_str else "", f"dim {pal.muted}"))
             return Padding(Group(header, *(Padding(item, (0, 0, 0, 2)) for item in body_items)), (0, 2, 1, 2))
         if "\n" not in text and len(text) <= 44 and not message.get("attachments") and not message.get("reply_to"):
@@ -443,14 +442,14 @@ def render_rooms(self: "AnYTerminal", payload, *, force=False):
     raw = self.query_one("#home-search", Input).value.lstrip()
     query = raw.strip()
     commands = query.startswith("/")
-    self.query_one("#home-tools").set_class(bool(query), "hidden")
+    self.query_one("#home-tools").set_class(True, "hidden")
     self.query_one("#projects-heading", Label).update(
         tr("快捷命令", "Commands") if commands else tr("搜索结果", "Search Results") if query else tr("项目与会话", "Projects & Sessions")
     )
     self.query_one("#home-help", Static).update(
-        tr("↑↓ 选择    Tab 补全    Enter 执行    Esc 返回", "↑↓ Select    Tab Complete    Enter Run    Esc Back") if commands else
-        tr("↑↓ 选择    Enter 打开    Esc 返回", "↑↓ Select    Enter Open    Esc Back") if query else
-        tr("↑↓ 选择  Enter 打开  / 命令  输入文字搜索  F4 账号  F6 主机", "↑↓ Select  Enter Open  / Commands  Type to filter  F4 Account  F6 Hosts")
+        tr("Tab 补全 · Esc 返回", "Tab Complete · Esc Back") if commands else
+        tr("Esc 返回", "Esc Back") if query else
+        tr("F4 账号 · F6 主机 · F1 帮助", "F4 Account · F6 Hosts · F1 Help")
     )
     if commands:
         name, space, argument = raw[1:].partition(" ")
@@ -479,7 +478,6 @@ def render_rooms(self: "AnYTerminal", payload, *, force=False):
     pal = _app_palette(self)
     gl = _app_glyphs(self)
     remote_hosts = [h for h in getattr(self, "workspace_hosts", []) if not h.get("is_local")]
-    has_offline_or_unshared = any(h.get("status") != "online" for h in remote_hosts)
     if remote_hosts:
         options.append(Option(Text(tr("本机", "Local"), style=f"bold {pal.primary}"), disabled=True))
     for project, rows in buckets.items():
@@ -532,7 +530,7 @@ def render_rooms(self: "AnYTerminal", payload, *, force=False):
             if hstatus == "trust_required":
                 options.append(Option(Text(tr(f"{hlabel} · 需信任验证", f"{hlabel} · Trust required"), style=f"bold {pal.gold}"), disabled=True))
                 options.append(Option(
-                    Text(tr(f"  {gl.pointer} 按 Enter 验证这台设备并查看会话", f"  {gl.pointer} Press Enter to verify this device and view sessions"), style=f"bold {pal.silver}"),
+                    Text(tr(f"  {gl.pointer} 验证设备信任", f"  {gl.pointer} Verify device trust"), style=f"bold {pal.silver}"),
                     id=f"ws-trust::{hid}",
                 ))
             else:
@@ -545,15 +543,13 @@ def render_rooms(self: "AnYTerminal", payload, *, force=False):
                     "unreachable": tr("暂不可达", "Unreachable"),
                 }.get(hstatus, hstatus)
                 options.append(Option(Text(f"{hlabel} · {badge}", style=f"dim {pal.muted}"), disabled=True))
-    if query and has_offline_or_unshared:
-        options.append(Option(Text(tr("提示：部分同账号主机离线、未验证或未开启共享，搜索结果不含其会话", "Note: Some hosts on your account are offline, unverified, or not sharing; their sessions are excluded."), style=f"dim {pal.muted}"), disabled=True))
     previous = widget.highlighted_option
     rhost = getattr(self, "remote_host", None)
     active_opt_id = f"ws::{rhost['host_id']}::{self.room}" if (isinstance(rhost, dict) and self.room) else (self.room or self.last_room)
     selected = previous.id if not force and previous and previous.id else active_opt_id
     empty = (
-        tr("没有匹配的会话 · Esc 清空搜索", "No matching sessions · Esc Clear search") if query
-        else tr("Ctrl+N 创建第一场会话，或输入 /project 新建项目。", "Ctrl+N to start a session, or /project to create a project.")
+        tr("无匹配会话", "No matches") if query
+        else tr("暂无会话", "No sessions")
     )
     widget.set_options(options or [Option(empty, disabled=True)])
     widget.highlighted = next((i for i, opt in enumerate(options) if opt.id and opt.id == selected),
@@ -644,7 +640,6 @@ def render_state(self: "AnYTerminal", state):
                 f"{names.get(member, member)}{tr('：', ': ')}{approval.get('title', '')}{rem_tag}", pal.paper,
                 cont_indent="    ", total_width=wrap_w,
             )
-        details.append(tr("\n  F7 或 /approve 批准 · F8 或 /reject 拒绝", "\n  F7 or /approve to allow · F8 or /reject to deny"), style=f"bold {pal.coral}")
 
     announcement = (state.get("announcement") or "").strip()
     if announcement and "goal" in sections:
@@ -758,7 +753,6 @@ def render_state(self: "AnYTerminal", state):
                 who = names.get(err.get("ai"), err.get("ai") or "")
                 who_prefix = (who + tr("：", ": ")) if who else ""
                 details.append(tr(f"\n  失败原因：{who_prefix}{plain(err['message'])}", f"\n  Failure: {who_prefix}{plain(err['message'])}"), style=pal.coral)
-            details.append(tr("\n  输入 /恢复论道 可从断点继续", "\n  Run /debate-resume to continue from checkpoint"), style=pal.mint)
 
     # 6.5 工作区与 Git 状态
     git_info = state.get("git")
@@ -777,7 +771,7 @@ def render_state(self: "AnYTerminal", state):
 
     if "todo" in sections and not pending_todos and not done_todos:
         append_details_header(details, tr("待办", "Todos"), pal.silver)
-        details.append(tr("  /todo 添加任务", "  /todo to add a task"), style=pal.muted)
+        details.append(tr("  暂无", "  None"), style=pal.muted)
 
     if "members" in sections:
         append_details_header(details, tr("成员", "Members"), pal.mint, count=1 + len(member_rows))
@@ -796,10 +790,10 @@ def render_state(self: "AnYTerminal", state):
             if ctx_row:
                 details.append("\n    " + ctx_row[0], style=ctx_row[1])
         if not member_rows:
-            details.append(tr("\n\n  /agents 查看联系人", "\n\n  /agents to view contacts"), style=pal.muted)
+            details.append(tr("\n\n  暂无成员", "\n\n  No members"), style=pal.muted)
 
     if not details:
-        details.append(tr("暂无内容 · F5 选择显示项目", "Nothing to display · F5 to configure sections"), style=pal.muted)
+        details.append(tr("暂无内容", "Empty"), style=pal.muted)
     self.query_one("#details", Static).update(details)
     self._sync_debate_bar(debate, names)
     self._sync_approval_bar()
@@ -815,8 +809,8 @@ def render_state(self: "AnYTerminal", state):
             rem = approval.get("remaining")
             rem_tag = tr(f" · 剩 {rem}s", f" · {rem}s left") if isinstance(rem, int) else ""
             live.insert(0, tr(
-                f"等待确认 · {names.get(member, member)}：{approval.get('title', '')}{rem_tag}（F7 /approve 批准 · F8 /reject 拒绝）",
-                f"Approval needed · {names.get(member, member)}: {approval.get('title', '')}{rem_tag} (F7 /approve · F8 /reject)",
+                f"等待确认 · {names.get(member, member)}：{approval.get('title', '')}{rem_tag}",
+                f"Approval needed · {names.get(member, member)}: {approval.get('title', '')}{rem_tag}",
             ))
     if debate_state in ("running", "summarizing"):
         stage = (
@@ -965,7 +959,7 @@ def _sync_approval_bar(self: "AnYTerminal"):
                 f"! 等待确认 · {names.get(member, member)}：{plain(ap.get('title', ''))}{rem_tag}",
                 f"! Approval needed · {names.get(member, member)}: {plain(ap.get('title', ''))}{rem_tag}",
             ))
-        extra = tr(f"（共 {len(pending)} 项，用 /approve 成员ID 区分）", f" ({len(pending)} total; use /approve <member-id>)") if len(pending) > 1 else ""
+        extra = tr(f"（共 {len(pending)} 项）", f" ({len(pending)} total)") if len(pending) > 1 else ""
         text_widget.update(lines[0] + extra)
         bar.display = True
 

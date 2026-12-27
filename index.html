@@ -37,12 +37,12 @@
 </section>
 <section class="nav-pane contacts-section" id="contactsSection" aria-label="联系人" hidden data-i18n-aria-en="Contacts"><div class="rh"><span data-i18n="nav.allContacts">全部联系人</span><span class="rh-actions"><button id="agentSettingsBtn" title="修改 Agent 程序位置、模型与加入设置" aria-label="Agent 与连接管理" data-i18n="nav.manage" data-i18n-title-en="Configure agent paths, models, and join settings" data-i18n-aria-en="Agents and connection settings">管理</button><button id="contactsAdd" aria-label="接入联系人" data-i18n="nav.connect" data-i18n-aria-en="Connect contact">＋ 接入</button></span></div><ul id="contactList"></ul></section>
 <div class="nav-foot">
-<button type="button" id="navCloudLoginBtn" class="nav-cloud-login" title="登录 AnY 云账号（Google / Microsoft / GitHub），用于设备管理、偏好同步与云中继" hidden data-i18n-title-en="Sign in to AnY Cloud (Google / Microsoft / GitHub) for device management, preference sync, and cloud relay"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg><span data-i18n="nav.cloudLogin">登录云账号</span></button>
+<button type="button" id="navCloudLoginBtn" class="nav-cloud-login" title="登录 AnY 云账号" hidden data-i18n-title-en="Sign in to AnY Cloud"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg><span data-i18n="nav.cloudLogin">登录云账号</span></button>
 <button type="button" id="accountBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="accountMenu"><span class="account-avatar" id="accountAvatar" aria-hidden="true">本</span><span class="account-name" id="accountName" data-i18n="nav.localUser">本机用户</span><svg class="ui-icon account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5-5 5 5"/><path d="m7 9 5-5 5 5" opacity=".45"/></svg></button>
 <div id="accountMenu" role="menu" aria-label="账户" hidden data-i18n-aria-en="Account">
 <button type="button" id="openCloudAccountBtn" role="menuitem" hidden><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span class="account-menu-label" data-i18n="nav.cloudAccount">登录 AnY 账号</span></button>
 <button type="button" id="openSettingsBtn" role="menuitem" class="nav-settings-btn"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg><span data-i18n="nav.settings">设置</span></button>
-<button type="button" id="updateApp" role="menuitem" title="发现新版本，点击更新" hidden data-i18n="nav.update" data-i18n-title-en="New version available — click to update">更新</button><button type="button" id="quitApp" role="menuitem" title="停止本机 AnY 服务" data-i18n="nav.quit" data-i18n-title-en="Stop local AnY service">退出 AnY</button></div></div><div id="navResizer" class="nav-resizer" aria-hidden="true" title="拖动调整侧栏宽度，双击重置" data-i18n-title-en="Drag to resize sidebar, double-click to reset"></div></nav>
+<button type="button" id="updateApp" role="menuitem" hidden data-i18n="nav.update">更新</button><button type="button" id="quitApp" role="menuitem" title="停止本机 AnY 服务" data-i18n="nav.quit" data-i18n-title-en="Stop local AnY service">退出 AnY</button></div></div><div id="navResizer" class="nav-resizer" aria-hidden="true"></div></nav>
 <main id="mainCard">
 <header class="chat-toolbar">
   <button id="navToggle" aria-label="展开侧栏" title="展开侧栏 (Ctrl+B)" data-i18n-aria-en="Expand sidebar" data-i18n-title-en="Expand sidebar (Ctrl+B)"><svg class="ui-icon nav-toggle-icon-desktop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span class="nav-toggle-icon-mobile" aria-hidden="true">☰</span></button>
@@ -65,12 +65,12 @@
   <div class="composer-box">
     <div id="quote"><span class="qtx"></span><button type="button" id="quoteX" aria-label="取消引用" data-i18n-aria-en="Clear quote">&times;</button></div>
     <div id="pend"></div>
-    <div class="row composer-input-row"><input type="file" id="file" multiple class="sr-file-input"><textarea id="ta" rows="1" autocomplete="off" aria-label="会话消息" placeholder="有什么新想法？@ 指定成员，/ 命令与技能…" data-i18n-aria-en="Session message" data-i18n-placeholder-en="Type a message… @ to mention, / for commands & skills"></textarea></div>
+    <div class="row composer-input-row"><input type="file" id="file" multiple class="sr-file-input"><textarea id="ta" rows="1" autocomplete="off" aria-label="会话消息" placeholder="输入消息…（@ 成员，/ 命令）" data-i18n-aria-en="Session message" data-i18n-placeholder-en="Message… (@ mention, / commands)"></textarea></div>
     <div class="composer-bar" id="composerBar">
       <div class="composer-controls">
         <button id="clip" type="button" aria-label="添加附件" title="添加附件" data-i18n-aria-en="Attach files" data-i18n-title-en="Attach files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button><button type="button" id="composerModeBtn" class="composer-chip mode-chip" title="切换讨论 / 干活模式" data-i18n-title-en="Switch between Discuss and Work modes">讨论模式</button>
         <button type="button" id="composerExtBtn" class="composer-chip ext-chip" title="配置本会话技能、MCP 与扩展 (/skills)" data-i18n-title-en="Configure session skills, MCP, and extensions (/skills)">扩展</button>
-        <button type="button" id="debateBtn" class="composer-chip" title="多轮论道：让多位 AI 先各自独立表达观点，再交叉反驳并总结结论" data-i18n-title-en="Multi-round debate: let AIs share independent views, cross-examine each other, and summarize" data-i18n-en="AI Debate">多AI论道</button>
+        <button type="button" id="debateBtn" class="composer-chip" title="多 AI 论道" data-i18n-title-en="Multi-AI Debate" data-i18n-en="AI Debate">多AI论道</button>
       </div>
       <div class="composer-send-group">
         <button type="button" id="composerModelBtn" class="composer-chip model-chip" aria-haspopup="dialog" aria-expanded="false" title="查看或切换当前会话模型" data-i18n-title-en="View or switch models for this session">模型</button>
@@ -82,7 +82,6 @@
 </footer>
 <section id="mobileStart" aria-label="会话快捷入口" data-i18n-aria-en="Quick session actions">
   <h2 data-i18n-en="Sessions">会话</h2>
-  <p data-i18n-en="Start a new session on this host, or open a link from another computer.">在当前主机新建会话，或使用其他电脑发来的链接。</p>
   <button type="button" class="pri" id="mobileNew" data-i18n-en="New Session">新建会话</button>
   <button type="button" id="mobileConnect" data-i18n-en="Connect Host or Join Room">连接主机或加入会议室</button>
 </section>
@@ -107,15 +106,15 @@
   </div>
   <div id="sideAgentsPane" class="side-pane" data-side-group="agents"></div>
   <section class="card" data-k="goal" data-side-group="board"><h4><span class="ct" data-i18n="side.goal">目标</span><button type="button" id="annBtn" data-i18n="side.edit">编辑</button></h4>
-    <div class="cb" id="ann"><div class="top"><div id="annText">（还没写这场会话的目标）</div><button type="button" id="boardBtn" hidden data-i18n-en="Board">看板</button></div>
-      <div id="annEdit"><textarea id="annTa" placeholder="这场会话要做成什么…（会话中的 AI 每次被叫时都会看到最新目标）" data-i18n-placeholder-en="What should this session accomplish… (AIs see the latest goal whenever called)"></textarea>
+    <div class="cb" id="ann"><div class="top"><div id="annText">尚未设置目标</div><button type="button" id="boardBtn" hidden data-i18n-en="Board">看板</button></div>
+      <div id="annEdit"><textarea id="annTa" placeholder="写一句本场会话的目标…" data-i18n-placeholder-en="Describe the session goal…"></textarea>
         <div class="btns"><button type="button" id="annSave" data-i18n="composer.save">保存</button><button type="button" id="annCancel" data-i18n="side.cancel">取消</button></div></div></div></section>
   <section class="card" data-k="board" data-side-group="board"><h4><span class="ct" data-i18n="side.tabBoard">看板</span><span class="cn" id="boardN"></span></h4>
     <div class="cb" id="board"><ul id="boardList"></ul>
       <div class="badd"><select id="bKind"><option value="todo" data-i18n-en="To-do">待办</option><option value="note" data-i18n-en="Note">公告</option></select><input id="bText" maxlength="500" placeholder="加一条…" data-i18n-placeholder-en="Add an item…"><button type="button" id="bAdd" data-i18n-en="Add">加</button></div></div></section>
   <div id="sideDebateWrap" data-side-group="board"><section class="card side-debate-card shut" id="sideDebateCard" data-k="debate" hidden><h4><span class="ct" data-i18n-en="Debate Log">论道记录</span><span class="cn" id="sideDebateStatus"></span></h4><div class="cb" id="sideDebateBox"></div></section></div>
   <div id="sideChangesPane" class="side-pane" data-side-group="changes" hidden></div>
-  <section class="card" data-k="claims" data-side-group="changes"><h4><span class="ct" data-i18n="side.claims">正在改的文件</span><span class="cn" id="claimN"></span><button type="button" id="cMine" title="你自己在手动改的文件，占住它，AI 就不会去改" data-i18n="side.claimMine" data-i18n-title-en="Lock files you are editing manually so AIs won't overwrite them">我在改…</button></h4>
+  <section class="card" data-k="claims" data-side-group="changes"><h4><span class="ct" data-i18n="side.claims">正在改的文件</span><span class="cn" id="claimN"></span><button type="button" id="cMine" title="标记我正在改的文件" data-i18n="side.claimMine" data-i18n-title-en="Lock files I'm editing">我在改…</button></h4>
     <div class="cb" id="claims"><ul id="claimList"></ul></div></section>
   <section class="card" data-k="env" data-side-group="output"><h4><span class="ct" data-i18n="side.env">环境</span></h4><div class="cb" id="envBox"></div></section>
   <section class="card" data-k="ctx" data-side-group="agents"><h4><span class="ct" data-i18n="side.ctx">上下文</span></h4><div class="cb" id="ctxBox"></div></section>
@@ -136,7 +135,7 @@
   <div id="vStage"><button type="button" class="nav" id="vPrev" aria-label="上一张" data-i18n-aria-en="Previous">&#8249;</button><img id="vImg" alt=""><div id="vWrap"><canvas id="vCv"></canvas><canvas id="vOv"></canvas></div><button type="button" class="nav" id="vNext" aria-label="下一张" data-i18n-aria-en="Next">&#8250;</button></div>
   <div id="vHint"></div>
 </div>
-<div id="jump"><button type="button" id="jToc" title="我的发言目录" aria-label="我的发言目录" data-i18n-title-en="My messages outline" data-i18n-aria-en="My messages outline"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg></button><button type="button" id="jUp" title="上一条我的发言（长按：到顶）" aria-label="上一条我的发言" data-i18n-title-en="Previous message (hold: top)" data-i18n-aria-en="Previous message"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button><button type="button" id="jDn" title="下一条我的发言（长按：到底）" aria-label="下一条我的发言" data-i18n-title-en="Next message (hold: bottom)" data-i18n-aria-en="Next message"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></div>
+<div id="jump"><button type="button" id="jToc" title="我的发言目录" aria-label="我的发言目录" data-i18n-title-en="My messages outline" data-i18n-aria-en="My messages outline"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg></button><button type="button" id="jUp" title="上一条" aria-label="上一条我的发言" data-i18n-title-en="Previous" data-i18n-aria-en="Previous message"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button><button type="button" id="jDn" title="下一条" aria-label="下一条我的发言" data-i18n-title-en="Next" data-i18n-aria-en="Next message"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></div>
 <script type="module" src="/static/app/main.js"></script>
 </body>
 </html>

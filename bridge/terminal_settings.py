@@ -33,7 +33,6 @@ from .terminal_appearance import (
     PRESET_ORDER,
     SELECT_STYLES,
     AppearanceConfig,
-    appearance_path,
     build_preview_panel,
     default_appearance,
     format_accent_label,
@@ -166,17 +165,17 @@ def _format_ui_lang_pref(pref: str) -> str:
 
 def _network_modes() -> list[tuple[str, str, str]]:
     return [
-        ("local_only", tr("仅本机 (local_only)", "Local only (local_only)"), tr("只监听 127.0.0.1，不接受外部设备接入", "Listen on 127.0.0.1 only; no external connections")),
-        ("direct", tr("局域网与 Tailscale 直连 (direct)", "LAN & Tailscale direct (direct)"), tr("适合同一内网或已配置 Tailscale 的设备", "Best for same LAN or Tailscale-connected devices")),
-        ("cloud_relay", tr("AnY 加密云中继 (cloud_relay)", "AnY encrypted cloud relay (cloud_relay)"), tr("免配置穿透，登录云账号后跨网直连本机", "Zero-config traversal; connect across networks via cloud account")),
+        ("local_only", tr("仅本机 (local_only)", "Local only (local_only)"), tr("仅 127.0.0.1", "127.0.0.1 only")),
+        ("direct", tr("局域网 / 私有网络 (direct)", "LAN / Private (direct)"), tr("局域网或 Tailscale", "LAN or Tailscale")),
+        ("cloud_relay", tr("AnY 加密云中继 (cloud_relay)", "AnY encrypted cloud relay (cloud_relay)"), tr("免配置公网直连", "Zero-config HTTPS relay")),
     ]
 
 
 def _sharing_modes() -> list[tuple[str, str]]:
     return [
-        ("local_only", tr("仅本机（不共享给其他设备）", "Local only (no sharing)")),
-        ("view_only", tr("同账号只读查看历史", "Same-account read-only history")),
-        ("view_post", tr("同账号查看并发言", "Same-account view & post")),
+        ("local_only", tr("仅本机", "Local only")),
+        ("view_only", tr("仅查看历史", "View history only")),
+        ("view_post", tr("查看并发言", "View & post")),
     ]
 
 
@@ -237,7 +236,7 @@ class TextPromptModal(ModalScreen[str | None]):
             with Horizontal(id="tp-actions"):
                 yield Button(self.confirm_label, id="tp-ok", variant="primary", compact=True)
                 yield Button(tr("取消", "Cancel"), id="tp-cancel", compact=True)
-            yield Static(tr("Enter 确认    Esc 取消", "Enter Confirm    Esc Cancel"), id="tp-hint")
+            yield Static("", id="tp-hint")
 
     def on_mount(self):
         inp = self.query_one("#tp-input", Input)
@@ -324,7 +323,7 @@ class SettingsCenterModal(ModalScreen):
             for tab_id in self.TABS:
                 self.query_one(f"#sc-tab-{tab_id}", Button).label = self._tab_label(tab_id)
             self.query_one("#sc-hint", Static).update(
-                tr("← → 切分类    ↑↓ 选项目    Enter / 空格 切换或编辑    Esc 关闭", "← → Switch tab    ↑↓ Select    Enter / Space Toggle or edit    Esc Close")
+                tr("← → 切分类", "← → Tabs")
             )
 
     def compose(self):
@@ -337,7 +336,7 @@ class SettingsCenterModal(ModalScreen):
             yield Static("", id="sc-preview")
             yield OptionList(id="sc-list", compact=True)
             yield Static("", id="sc-status", markup=False)
-            yield Static(tr("← → 切分类    ↑↓ 选项目    Enter / 空格 切换或编辑    Esc 关闭", "← → Switch tab    ↑↓ Select    Enter / Space Toggle or edit    Esc Close"), id="sc-hint")
+            yield Static(tr("← → 切分类", "← → Tabs"), id="sc-hint")
 
     def on_mount(self):
         self._sync_tab_buttons()
@@ -425,7 +424,7 @@ class SettingsCenterModal(ModalScreen):
         options: list[Option] = []
 
         if self.tab == "app":
-            self._set_summary(tr("本机应用设置（与桌面端共用）· 按 Enter 或空格直接切换/修改", "Local app settings (shared with Desktop) · Press Enter or Space to edit"))
+            self._set_summary(tr("本机应用设置", "Local app settings"))
             for idx, (key, label, kind, meta) in enumerate(APP_SETTING_ITEMS):
                 loc_label = tr(label, _SETTING_LABEL_EN.get(key, label))
                 val_str = _format_setting_value(key, self.app_cfg.get(key), kind, meta)
@@ -521,8 +520,8 @@ class SettingsCenterModal(ModalScreen):
             preview.update(build_preview_panel(cfg))
             cur = str(getattr(self.app, "theme", cfg.preset) or cfg.preset)
             self._set_summary(tr(
-                f"当前：{PRESETS.get(cur, PRESETS['any']).label} · 实时保存至 {appearance_path().name}（Enter/空格 切换）",
-                f"Current: {PRESETS.get(cur, PRESETS['any']).label} · Saved live to {appearance_path().name} (Enter/Space to cycle)",
+                f"当前主题：{PRESETS.get(cur, PRESETS['any']).label}",
+                f"Theme: {PRESETS.get(cur, PRESETS['any']).label}",
             ))
             for pid in PRESET_ORDER:
                 spec = PRESETS[pid]
@@ -551,7 +550,7 @@ class SettingsCenterModal(ModalScreen):
                 Text.assemble((f"{tr('启动动画', 'Startup splash'):<18}", "bold"), f"  {tr('✓ 开启', '✓ On') if cfg.splash else tr('✗ 关闭', '✗ Off')}"),
                 id="appearance:splash",
             ))
-            options.append(Option(Text(tr("↺ 恢复默认外观（暖糖轻盈 + 透明底 + 圆角）", "↺ Reset appearance (Cozy Sugar + transparent + rounded)"), style="bold yellow"), id="appearance:__reset__"))
+            options.append(Option(Text(tr("↺ 恢复默认外观", "↺ Reset appearance"), style="bold yellow"), id="appearance:__reset__"))
 
         ol.set_options(options)
         target_idx = 0
@@ -926,10 +925,10 @@ class UpdateModal(ModalScreen[bool]):
             yield Static(self.text, id="upd-body", markup=False)
             opts = []
             if self.can_install:
-                opts.append(Option(tr("立即下载并安装新版 CLI（不影响桌面端）", "Download and install new CLI now (does not affect Desktop)"), id="install"))
+                opts.append(Option(tr("立即更新 CLI", "Update CLI now"), id="install"))
             opts.append(Option(tr("稍后再说", "Later"), id="later"))
             yield OptionList(*opts, id="upd-list", compact=True)
-            yield Static(tr("↑↓ 选择    Enter 确认    Esc 关闭", "↑↓ Select    Enter Confirm    Esc Close"), id="upd-hint")
+            yield Static("", id="upd-hint")
 
     def on_mount(self):
         ol = self.query_one("#upd-list", OptionList)

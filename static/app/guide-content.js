@@ -119,10 +119,10 @@
           captionEn: 'Group multiple sessions under one project folder without mixing chat histories.',
         },
         {
-          label: '全员广播 vs @ 定向',
-          labelEn: 'Broadcast vs @',
-          caption: '不写 @ 会发给当前会话全部 AI；输入 @ 可定向只请某一位成员作答。',
-          captionEn: 'Omit @ to ask all room AIs; type @ to route the message to one specific member.',
+          label: '默认规则 vs @ 定向',
+          labelEn: 'Default Rule vs @',
+          caption: '未写 @ 时按当前会话的默认回复规则选人；输入 @ 可定向只请指定成员作答。',
+          captionEn: 'Without @, the session uses its default reply rule; type @ to route to a specific member.',
         },
         {
           label: '并行作答互不阻塞',

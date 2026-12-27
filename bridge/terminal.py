@@ -451,20 +451,17 @@ class AnYTerminal(App):
         if not self.is_running:
             return
         with suppress(Exception):
-            self.query_one("#home-search", HomeSearch).placeholder = tr("搜索项目或会话，输入 / 查看命令", "Search projects or sessions, or type / for commands")
+            self.query_one("#home-search", HomeSearch).placeholder = tr("搜索或 / 命令", "Search or / command")
         with suppress(Exception):
             self.query_one("#home-refresh", Button).label = tr("刷新 F5", "Refresh F5")
             self.query_one("#home-new", Button).label = tr("新建会话 Ctrl+N", "New Session Ctrl+N")
             self.query_one("#home-project", Button).label = tr("新建项目", "New Project")
-            self.query_one("#home-tools", Static).update(tr(
-                "/theme 外观    /settings 设置    /contact-add 联系人    /network 网络    /update 更新",
-                "/theme Theme    /settings Settings    /contact-add Contacts    /network Network    /update Update",
-            ))
+            self.query_one("#home-tools", Static).update("")
             self.query_one("#show-members", Button).label = tr("看板 Tab", "Board Tab")
             self.query_one("#approval-allow", Button).label = tr("F7 批准", "F7 Approve")
             self.query_one("#approval-deny", Button).label = tr("F8 拒绝", "F8 Reject")
             self.query_one("#hide-members", Button).label = tr("关闭 Tab", "Close Tab")
-            self.query_one("#board-help", Static).update(tr("F5 设置    PgUp/PgDn 翻页", "F5 Configure    PgUp/PgDn Scroll"))
+            self.query_one("#board-help", Static).update(tr("F5 设置", "F5 Config"))
         with suppress(Exception):
             self.composer.refresh_locale()
         with suppress(Exception):
@@ -515,21 +512,15 @@ class AnYTerminal(App):
                 with Horizontal(id="masthead"):
                     yield WelcomeMark(id="welcome")
                     yield Static(id="masthead-info", markup=False)
-                yield HomeSearch(select_on_focus=False, placeholder=tr("搜索项目或会话，输入 / 查看命令", "Search projects or sessions, or type / for commands"), id="home-search")
+                yield HomeSearch(select_on_focus=False, placeholder=tr("搜索或 / 命令", "Search or / command"), id="home-search")
                 with Horizontal(id="project-actions"):
                     yield Label(tr("项目与会话", "Projects & Sessions"), id="projects-heading", classes="heading")
                     yield Button(tr("刷新 F5", "Refresh F5"), id="home-refresh", compact=True, classes="link-button")
                     yield Button(tr("新建会话 Ctrl+N", "New Session Ctrl+N"), id="home-new", compact=True, classes="link-button")
                     yield Button(tr("新建项目", "New Project"), id="home-project", compact=True, classes="link-button")
-                yield Static(tr(
-                    "/theme 外观    /settings 设置    /contact-add 联系人    /network 网络    /update 更新",
-                    "/theme Theme    /settings Settings    /contact-add Contacts    /network Network    /update Update",
-                ), id="home-tools")
+                yield Static("", id="home-tools", classes="hidden")
                 yield OptionList(id="rooms", compact=True)
-                yield Static(tr(
-                    "↑↓ 选择    Enter 打开    F5 刷新    / 命令    F4 账号    F6 主机    F1 帮助",
-                    "↑↓ Select    Enter Open    F5 Refresh    / Commands    F4 Account    F6 Hosts    F1 Help",
-                ), id="home-help")
+                yield Static(tr("F4 账号 · F6 主机 · F1 帮助", "F4 Account · F6 Hosts · F1 Help"), id="home-help")
             with Vertical(id="chat"):
                 with Horizontal(id="chat-heading"):
                     yield Button("‹ F2", id="back-projects", compact=True, classes="link-button")
@@ -559,7 +550,7 @@ class AnYTerminal(App):
                     yield Button(tr("关闭 Tab", "Close Tab"), id="hide-members", compact=True, classes="link-button")
                 with VerticalScroll(id="board-scroll"):
                     yield Static(id="details", markup=False)
-                yield Static(tr("F5 设置    PgUp/PgDn 翻页", "F5 Configure    PgUp/PgDn Scroll"), id="board-help")
+                yield Static(tr("F5 设置", "F5 Config"), id="board-help")
         with Horizontal(id="terminal-footer") as footer:
             footer.display = self.room is None
             yield Static(tr("正在连接 " + target_label(self.client) + "…", "Connecting to " + target_label(self.client) + "…"), id="status", markup=False)
@@ -643,7 +634,7 @@ class AnYTerminal(App):
     def show_result(self, heading, text):
         if self.room is not None or self.screen is not self.default_screen:
             self.pending_result = (heading, text)
-            self.notify(tr("操作已完成，按 F2 回首页查看结果。", "Done. Press F2 to view results on Home."))
+            self.notify(tr("已完成（F2 查看）", "Done (F2 to view)"))
             return
         self.push_screen(HomeResult(heading, text))
 
@@ -861,10 +852,7 @@ class AnYTerminal(App):
             mode_tag = tr("只读", "Read-only") if self.remote_host.get("sharing_mode") == "view_only" else tr("可发言", "Can post")
             self.query_one("#title", Static).update(Text.assemble((f"[{hlabel} · {mode_tag}] ", f"bold {MINT}"), (rtitle, f"bold {PAPER}")))
             self.query_one("#meeting-mode", Static).update(Text(f" {mode_tag} ", style=f"bold {INK} on {SILVER}"))
-            self.query_one("#roster", Static).update(tr(
-                f"远程主机：{hlabel}（Esc/F2 返回目录 · /more 加载更早消息）",
-                f"Remote host: {hlabel} (Esc/F2 Back · /more Load earlier)",
-            ))
+            self.query_one("#roster", Static).update(tr(f"远程主机：{hlabel}", f"Remote host: {hlabel}"))
         else:
             title = next((item["title"] for item in self.rooms if item["id"] == room), room)
             self.query_one("#title", Static).update(plain(title or "AnY"))

@@ -44,11 +44,11 @@ function syncComposerBar() {
     const chip = buildModelChipState(taEl ? taEl.value : '', state, contacts);
     modelBtn.disabled = chip.disabled;
     if (chip.disabled) {
-      if (!has) modelBtn.title = tr('请先新建或打开一个会话', 'Create or open a session first');
-      else if (!getRoomAiIds(state).length) modelBtn.title = tr('当前会话暂无 AI 成员，请先在「成员与权限」中邀请 AI', 'No AI members in this session yet — invite one in Members & Permissions');
-      else modelBtn.title = tr('当前仅 @ 人类成员，无需切换 AI 模型', 'Only human members are @mentioned — no AI model to switch');
+      if (!has) modelBtn.title = tr('暂无会话', 'No active session');
+      else if (!getRoomAiIds(state).length) modelBtn.title = tr('暂无 AI 成员', 'No AI members');
+      else modelBtn.title = tr('仅 @ 人类成员', 'Human members only');
     } else {
-      modelBtn.title = tr('查看或切换当前会话模型', 'View or switch session models');
+      modelBtn.title = tr('切换模型', 'Switch models');
     }
     modelBtn.classList.toggle('readonly', chip.readonly);
     modelBtn.classList.toggle('pending', chip.pending);
@@ -60,8 +60,8 @@ function syncComposerBar() {
         targetHint.innerHTML = '';
       } else if (blocked.length) {
         const bNames = blocked.map(id => agentDisplayName(state, contacts, id)).join(tr('、', ', '));
-        targetHint.innerHTML = '<button type="button" data-composer-perms style="border:0;background:none;padding:0;color:var(--work);font:inherit;cursor:pointer" title="' + esc(tr('点击打开成员与权限设置', 'Open Members & Permissions')) + '">'
-          + esc(bNames) + tr(' 仅只读（点此开启允许干活）', ' read-only (click to allow work)') + '</button>';
+        targetHint.innerHTML = '<button type="button" data-composer-perms style="border:0;background:none;padding:0;color:var(--work);font:inherit;cursor:pointer">'
+          + esc(bNames) + tr(' 仅只读 · 开启干活', ' read-only · Allow work') + '</button>';
       } else if (chip.target.explicit && !state.reply_policy) {
         const names = (chip.target.mode === 'single' ? [chip.target.aiId] : chip.target.aiIds)
           .map(id => '@' + agentDisplayName(state, contacts, id));
@@ -111,7 +111,7 @@ function renderComposerModelPopover() {
     const statusText = busy ? t('composer.busy') : (mo.apply_status === 'pending' ? t('composer.pending') : ((mo.label && mo.label !== '未获取模型索引') ? mo.label : ''));
     const modelOptions = models.length
       ? models.map(v => '<option value="' + esc(v) + '"' + (v === curModel ? ' selected' : '') + '>' + esc(modelOptionLabel(mo, v)) + '</option>').join('')
-      : '<option value="" disabled selected>' + tr('未获取到模型索引（点刷新）', 'Catalog unavailable (click Refresh)') + '</option>';
+      : '<option value="" disabled selected>' + tr('暂无模型索引', 'Catalog unavailable') + '</option>';
     const effortOptions = efforts.length
       ? '<label class="pop-agent-field"><span>' + esc(t('composer.effortField')) + '</span><select data-pop-effort="' + esc(id) + '"' + (busy ? ' disabled' : '') + '>'
         + efforts.map(e => '<option value="' + esc(e) + '"' + (e === curEffort ? ' selected' : '') + '>' + esc(typeof effortLabel === 'function' ? effortLabel(e) : (EFFORT_LABELS[e] || e)) + '</option>').join('') + '</select></label>'
@@ -156,7 +156,7 @@ function openSlashSkillsModal(preferredAi) {
   let html = '<div id="slashSkillsModal">'
     + (canBack ? '<div class="connection-heading"><button type="button" class="modal-back" id="skillsBackBtn">' + tr('← 返回', '← Back') + '</button><h3>' + tr('技能与工具配置（当前会话）', 'Skills & Tools (Current Session)') + '</h3><button type="button" id="skillsHeaderClose" aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div>' : '<h3>' + tr('技能与工具配置（当前会话）', 'Skills & Tools (Current Session)') + '</h3>');
   if (preferredAi && isDesktopManaged(S, preferredAi)) {
-    html += '<p class="hint">' + esc(agentDisplayName(S, CONTACTS, preferredAi)) + tr(' 为桌面端接入，技能与扩展由原软件管理，请在原软件中使用。', ' is connected via desktop app. Manage its skills and extensions in the host app.') + '</p>';
+    html += '<p class="hint">' + esc(agentDisplayName(S, CONTACTS, preferredAi)) + tr(' 由原桌面软件管理技能。', ' manages skills in its host app.') + '</p>';
   }
   if (configurable.length > 1) {
     html += '<div class="ext-subtabs" role="tablist" style="margin-bottom:10px">'
@@ -166,7 +166,7 @@ function openSlashSkillsModal(preferredAi) {
   if (activeAi) {
     html += '<div id="toolsBox"><div class="hint">' + tr('读取中…', 'Loading…') + '</div></div>';
   } else {
-    html += '<p class="hint">' + (desktopIds.length ? tr('当前会话的成员均为桌面端管理，请在原软件中管理技能与工具。', 'All members in this session are managed by their desktop apps. Manage skills and tools in each host app.') : tr('当前会话没有可配置的 Agent 成员。', 'No configurable agent members in this session.')) + '</p>';
+    html += '<p class="hint">' + (desktopIds.length ? tr('当前成员均由原桌面软件管理技能。', 'Skills are managed in each host desktop app.') : tr('当前会话没有可配置的 Agent。', 'No configurable agents in this session.')) + '</p>';
   }
   html += '<div class="btns" style="margin-top:14px"><button type="button" id="skillsOpenExt">' + tr('全局扩展与导入', 'Global Extensions & Import') + '</button><button type="button" id="skillsCloseBtn">' + tr('关闭', 'Close') + '</button></div></div>';
   showModal(html);
@@ -224,7 +224,7 @@ async function executeSlashCompact(targetIds, explicitTarget) {
       return !isDesktopManaged(S, id) && !x.handed_off && !x.compacting && x.can_compact !== false;
     });
     if (!compressible.length) {
-      await notifyAlert(tr('当前没有可压缩的成员（可能尚未建立会话、无可压缩新记录或由桌面端管理）。', 'No members can be compacted right now (no active session, no new turns, or desktop-managed).'), { title: tr('无法压缩', 'Cannot Compact') });
+      await notifyAlert(tr('暂无可压缩的成员。', 'No members can be compacted right now.'), { title: tr('无法压缩', 'Cannot Compact') });
       return false;
     }
     if (compressible.length === aiIds.length) {
@@ -254,7 +254,7 @@ function showSlashHelpModal() {
     '<div id="slashHelpModal">'
     + '<div class="connection-heading"><h3>' + tr('全部内置命令', 'All Built-in Commands') + '</h3><button type="button" id="slashHelpClose" aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div>'
     + '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">'
-    + '<p class="hint" style="margin:0;flex:1 1 260px">' + tr('在输入框输入 <code>/</code> 可同时检索内置命令与各 Agent 技能；发送以斜杠开头的普通文字可用 <code>//</code> 开头。', 'Type <code>/</code> in the composer to search built-in commands and agent skills; start with <code>//</code> to send plain text beginning with a slash.') + '</p>'
+    + '<p class="hint" style="margin:0;flex:1 1 260px">' + tr('<code>/</code> 呼出命令与技能；<code>//</code> 发送普通斜杠文本。', '<code>/</code> for commands & skills; <code>//</code> for literal slash text.') + '</p>'
     + '<button type="button" class="pri" id="slashHelpOpenGuide">' + tr('使用教学与动态演示', 'Interactive Guide & Demos') + '</button>'
     + '</div>'
     + '<div style="max-height:55vh;overflow:auto"><table class="slash-help-table"><tbody>' + rows + '</tbody></table></div>'

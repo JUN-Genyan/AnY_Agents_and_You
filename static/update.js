@@ -35,16 +35,16 @@
         :data.macos_dmg?tr('下载 Mac 安装包','Download Mac Installer')
         :(data.macos?tr('下载 macOS ZIP','Download macOS ZIP')
         :(data.can_install?tr('下载并更新','Download & Update'):(data.portable_exe?tr('下载便携版程序','Download Portable Build'):tr('下载安装程序','Download Installer'))));
-      const hint=isBundle?(data.hot_restart?tr('将仅下载变更组件并热重启本机核心，窗口与会话数据保持不变。','Only changed components will be downloaded and the local core will hot-restart. Your window and session data remain intact.'):tr('将仅下载变更组件并在任务结束后重启本机核心，会话数据保持不变。','Only changed components will be downloaded and the local core will restart after active tasks finish. Your session data remains intact.'))
+      const hint=isBundle?(data.hot_restart?tr('轻量更新，无需重新安装。','Delta update; no reinstall needed.'):tr('轻量更新，任务结束后重启核心。','Delta update; restarts core when idle.'))
         :data.macos_dmg?tr('退出 AnY，打开安装包，把新版拖到「应用程序」并选择替换。','Quit AnY, open the DMG, drag the new version into Applications, and choose Replace.')
-        :data.macos?tr('解压新版后运行「构建 AnY 桌面版.command」，退出 AnY 后替换 AnY.app。浏览器版可以直接从新目录启动。','Unzip the new build, run "Build AnY Desktop.command", quit AnY, and replace AnY.app. The browser edition can be launched directly from the new folder.')
-        :data.portable_exe?(data.can_install?tr('本次包含运行环境升级，将下载新版便携版并在任务结束后替换重启，会话数据会保留。','This update includes a runtime upgrade. The new portable build will be downloaded, replaced, and restarted after active tasks finish. Your session data will be preserved.'):tr('本次包含运行环境升级，下载后请关闭 AnY 并手动替换当前便携版可执行文件。','This update includes a runtime upgrade. After downloading, quit AnY and manually replace the current portable executable.'))
-        :(data.can_install?tr('更新会在任务结束后关闭并重新打开 AnY，会话数据会保留。','AnY will close and reopen once active tasks finish. Your session data will be preserved.'):tr('下载后请关闭 AnY，再手动运行安装程序。原来使用解压版时，请在安装向导中选择原来的程序文件夹，以继续使用其中的 data 数据。','After downloading, quit AnY and run the installer manually. If you previously used an unpacked archive, select the same folder in the installer to keep your data directory.'));
+        :data.macos?tr('解压后运行构建脚本替换 AnY.app。','Unzip and run the build script to replace AnY.app.')
+        :data.portable_exe?(data.can_install?tr('便携版含运行环境升级，任务结束后自动替换重启。','Portable runtime upgrade; restarts when idle.'):tr('下载后关闭 AnY 并替换便携版文件。','Quit AnY and replace the portable file.'))
+        :(data.can_install?tr('任务结束后自动重启更新。','Reopens after active tasks finish.'):tr('下载后关闭 AnY 并运行安装程序。','Quit AnY and run the installer.'));
       const summary=isBundle
-        ?(tr('发现新版本 ','New version available: ')+esc(data.latest)+tr('（轻量更新',' (delta update')+(sizeText?' · '+esc(sizeText):'')+tr('，无需重新安装）。',', no reinstall required).'))
+        ?(tr('轻量更新 v','Delta update v')+esc(data.latest)+(sizeText?' · '+esc(sizeText):''))
         :data.portable_exe
-        ?(tr('发现新版本 ','New version available: ')+esc(data.latest)+tr('（便携版完整更新',' (full portable update')+(sizeText?' · '+esc(sizeText):'')+tr('）。',').'))
-        :(tr('发现新版本 ','New version available: ')+esc(data.latest)+tr('。','.'));
+        ?(tr('便携版 v','Portable v')+esc(data.latest)+(sizeText?' · '+esc(sizeText):''))
+        :(tr('新版本 ','New version: ')+esc(data.latest));
       body+='<p>'+summary+'</p>'+(data.notes?'<p>'+esc(data.notes)+'</p>':'')+'<button id="updateDownload" class="pri">'+label+'</button><p class="hint">'+hint+'</p>';
     }
     else if(data.state==='downloading'){
@@ -75,7 +75,7 @@
     else if(data.state==='restarting')body+='<p>'+tr('正在应用轻量更新并重启核心，请稍候…','Applying delta update and restarting core, please wait…')+'</p>';
     else if(data.state==='installing')body+='<p>'+tr('正在安装更新，AnY 将关闭并在安装完成后重新打开。','Installing update. AnY will close and reopen automatically once finished.')+'</p>';
     else if(data.state==='installed')body+='<p>'+tr('安装完成。如果 AnY 没有自动重新打开，请退出后重新打开。','Installation complete. If AnY does not reopen automatically, quit and launch it again.')+'</p>';
-    else if(data.state==='cli_only')body+='<p>'+tr('当前由 AnY CLI 后台运行。CLI 更新已与桌面端分离，请在终端输入 <code>/update</code> 或运行 <code>any update</code>。','Running under the AnY CLI daemon. CLI updates are managed separately — enter <code>/update</code> in the CLI or run <code>any update</code>.')+'</p>';
+    else if(data.state==='cli_only')body+='<p>'+tr('当前由 CLI 后台运行，请用 <code>/update</code> 或 <code>any update</code> 更新。','Running under CLI daemon — update via <code>/update</code> or <code>any update</code>.')+'</p>';
     else if(data.state==='store_managed'){
       const storeUrl=typeof data.store_url==='string'&&/^https:\/\//.test(data.store_url)?data.store_url:'https://apps.microsoft.com/detail/9NZST5K4R2LT';
       body+='<p>'+esc(data.message||tr('当前版本通过 Microsoft Store 安装，更新由 Microsoft Store 自动管理。','This build was installed via Microsoft Store; updates are managed automatically by the Store.'))+'</p><p><a href="'+esc(storeUrl)+'" target="_blank" rel="noopener noreferrer">'+tr('前往 Microsoft Store 查看','View in Microsoft Store')+'</a></p>';

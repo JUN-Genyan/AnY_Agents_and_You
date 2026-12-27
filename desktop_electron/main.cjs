@@ -884,7 +884,7 @@ else {
         defaultId: 0,
         cancelId: 0,
         message: 'AnY 界面暂时无响应',
-        detail: '可以选择继续等待、重新加载界面（不会丢失后台会话），或直接退出。',
+        detail: '重新加载不会丢失后台会话。',
       }).then(({ response }) => {
         if (response === 1 && window && !window.isDestroyed()) {
           renderCrashCount = 0;

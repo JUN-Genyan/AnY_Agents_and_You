@@ -82,7 +82,7 @@ function renderSettingsShell(activeTab, bodyHtml, heading) {
 }
 
 const UI_PREF_KEY = 'any_ui_preferences';
-const UI_PREF_DEFAULTS = {textSize:'standard',transcriptWidth:'comfortable',reduceMotion:false,highContrast:false,notifyApprovals:true,notifyCompleted:true,notifyFailures:true};
+const UI_PREF_DEFAULTS = {textSize:'standard',transcriptWidth:'comfortable',reduceMotion:false,highContrast:false,showHelpTips:true,notifyApprovals:true,notifyCompleted:true,notifyFailures:true};
 function getUiPrefs(){
   try{const raw=localStorage.getItem(UI_PREF_KEY);return Object.assign({},UI_PREF_DEFAULTS,raw?JSON.parse(raw):{})}catch(e){return Object.assign({},UI_PREF_DEFAULTS)}
 }
@@ -95,6 +95,8 @@ function applyInterfacePrefs(){
   document.body.classList.toggle('ui-transcript-wide',p.transcriptWidth==='wide');
   document.body.classList.toggle('ui-reduce-motion',!!p.reduceMotion);
   document.body.classList.toggle('ui-high-contrast',!!p.highContrast);
+  document.body.classList.toggle('ui-hide-help-tips',p.showHelpTips===false);
+  if(p.showHelpTips===false&&window.anyHelpTip&&typeof window.anyHelpTip.close==='function')window.anyHelpTip.close();
 }
 function setUiPref(key,value){
   const p=getUiPrefs();p[key]=value;
@@ -109,57 +111,61 @@ function uiCheck(id,checked,label,hint){
 }
 function renderNotificationsTab(){
   const p=getUiPrefs();
-  return '<div class="settings-group"><h4>'+esc(tr('长任务与协作提醒','Long-Running Tasks & Collaboration Alerts'))+'</h4><p class="hint">'+esc(tr('AnY 面向长时间执行和多端协同；这些开关只影响当前设备，关闭后事件仍会完整留在会话记录里。','AnY is built for long-running tasks and multi-device collaboration. These toggles only apply to this device; all events remain recorded in your session history.'))+'</p>'
-    +uiCheck('notifyApprovals',p.notifyApprovals,tr('需要确认工具操作时提醒','Notify when tool approval is required'),tr('Agent 请求高风险文件或命令操作时弹出，避免无人值守时错过安全确认。','Alerts you when an agent requests a high-risk file or command action so you never miss a safety prompt.'))
+  const ht=typeof helpTip==='function'?helpTip('notifications'):'';
+  return '<div class="settings-group"><h4>'+esc(tr('长任务与协作提醒','Collaboration Alerts'))+ht+'</h4>'
+    +uiCheck('notifyApprovals',p.notifyApprovals,tr('需要确认工具操作时提醒','Notify when tool approval is required'))
     +uiCheck('notifyCompleted',p.notifyCompleted,tr('后台任务完成时提醒','Notify when background tasks complete'))
-    +uiCheck('notifyFailures',p.notifyFailures,tr('任务失败时提醒','Notify when a task fails'),tr('失败提醒建议保持开启，远程或后台执行时尤其需要及时发现。','Recommended to stay on, especially when running tasks remotely or in the background.'))
+    +uiCheck('notifyFailures',p.notifyFailures,tr('任务失败时提醒','Notify when a task fails'))
     +'</div>';
 }
 
 function renderPrivacyTab(){
-  return '<div class="settings-group"><h4>'+esc(tr('本地优先的数据','Local-First Data'))+'</h4><p class="hint">'+esc(tr('会议记录、成员连接信息、附件与本机设置默认保存在这台电脑；只有你明确邀请设备或成员后，相关内容才会按对应权限共享。','Session transcripts, member connections, attachments, and local settings stay on this computer by default. Nothing is shared unless you explicitly authorize a device or invite someone.'))+'</p>'
+  const ht=typeof helpTip==='function'?helpTip('privacy-data'):'';
+  return '<div class="settings-group"><h4>'+esc(tr('本地数据','Local Data'))+ht+'</h4><p class="hint">'+esc(tr('会话与设置默认仅存于本机。','Sessions and settings stay local by default.'))+'</p>'
     +'<div class="btns" style="justify-content:flex-start;margin-top:12px"><button type="button" id="privacyOpenDataDir">'+esc(tr('打开数据目录','Open Data Folder'))+'</button><button type="button" id="privacyOpenSessions">'+esc(tr('管理会话与回收站','Manage Sessions & Trash'))+'</button></div>'
-    +'<p class="hint" id="privacyDataHint">'+esc(tr('浏览器或受邀远程端不能直接打开主机目录；请回到运行 AnY 的电脑操作。','Browsers and remote clients cannot open host folders directly. Perform this action on the computer running AnY.'))+'</p></div>'
-    +'<div class="settings-group"><h4>'+esc(tr('导出与迁移','Export & Migration'))+'</h4><p class="hint">'+esc(tr('导出会议、回收站和协作/执行配置。为保护访问安全，设备密钥、邀请票、云账号凭据和联系人访问密钥不会包含在导出包里。','Export sessions, trash, and collaboration/execution settings. For security, device keys, invite tickets, cloud credentials, and contact access keys are excluded.'))+'</p>'
-    +'<button type="button" class="pri" id="privacyExportData">'+esc(tr('导出本地数据（不含密钥）','Export Local Data (No Secrets)'))+'</button><div class="hint" id="privacyExportState" aria-live="polite" style="margin-top:8px"></div></div>'
-    +'<div class="settings-group"><h4>'+esc(tr('回收站保留','Trash Retention'))+'</h4><p class="hint">'+esc(tr('删除的会议默认一直保留；设置天数后，超过期限的回收站内容会被彻底删除。已存在的旧条目从首次启用策略时重新计算宽限期。','Deleted sessions are kept indefinitely by default. Set a retention period to permanently purge older trash items. Existing items start their grace period when the policy is first enabled.'))+'</p>'
-    +'<div class="field-row"><label for="privacyTrashDays">'+esc(tr('保留天数（0 = 不自动清理）','Retention days (0 = keep forever)'))+'</label><input id="privacyTrashDays" type="number" min="0" max="90" step="1"></div>'
+    +'<p class="hint" id="privacyDataHint">'+esc(tr('需在运行 AnY 的本机打开目录。','Open on the host computer.'))+'</p></div>'
+    +'<div class="settings-group"><h4>'+esc(tr('导出与迁移','Export & Migration'))+'</h4><p class="hint">'+esc(tr('自动剔除设备密钥、邀请票与云凭据。','Excludes device keys, invites, and cloud credentials.'))+'</p>'
+    +'<button type="button" class="pri" id="privacyExportData">'+esc(tr('导出本地数据','Export Local Data'))+'</button><div class="hint" id="privacyExportState" aria-live="polite" style="margin-top:8px"></div></div>'
+    +'<div class="settings-group"><h4>'+esc(tr('回收站保留','Trash Retention'))+'</h4>'
+    +'<div class="field-row"><label for="privacyTrashDays">'+esc(tr('自动清理天数（0 = 永不）','Auto-purge days (0 = never)'))+'</label><input id="privacyTrashDays" type="number" min="0" max="90" step="1"></div>'
     +'<div class="btns" style="justify-content:flex-start"><button type="button" id="privacyTrashSave">'+esc(tr('保存保留策略','Save Policy'))+'</button></div><div class="hint" id="privacyTrashState" aria-live="polite" style="margin-top:8px"></div></div>'
-    +'<div class="settings-group"><h4>'+esc(tr('主机协作与执行设置','Host Collaboration & Execution Settings'))+'</h4><p class="hint">'+esc(tr('恢复全局协作约定、执行安全、邀请默认值和回收站策略为出厂默认；不会删除会议、联系人或邀请。','Restore global collaboration rules, execution safety, invite defaults, and trash retention to factory defaults. Sessions, contacts, and invites are kept.'))+'</p>'
+    +'<div class="settings-group"><h4>'+esc(tr('主机协作与执行设置','Host Collaboration & Execution Settings'))+'</h4>'
     +'<button type="button" class="danger" id="privacyResetHostSettings">'+esc(tr('重置主机协作与执行设置','Reset Host Settings'))+'</button><div class="hint" id="privacyHostResetState" aria-live="polite" style="margin-top:8px"></div></div>'
-    +'<div class="settings-group"><h4>'+esc(tr('当前客户端偏好','This Client\'s Preferences'))+'</h4><p class="hint">'+esc(tr('清除本机保存的主题、语言、通知和界面偏好，不影响会议数据、联系人或云端账号。','Clear theme, language, notification, and layout preferences stored in this client. Does not affect sessions, contacts, or your cloud account.'))+'</p>'
+    +'<div class="settings-group"><h4>'+esc(tr('当前客户端偏好','This Client\'s Preferences'))+'</h4>'
     +'<button type="button" class="danger" id="privacyResetLocalPrefs">'+esc(tr('清除当前客户端偏好','Clear Client Preferences'))+'</button><div class="hint" id="privacyResetState" aria-live="polite" style="margin-top:8px"></div></div>';
 }
 
 function renderDesktopTab(){
   const supported=Boolean(window.anyDesktop&&typeof window.anyDesktop.getPrefs==='function');
-  return '<div class="settings-group"><h4>'+esc(tr('后台常驻与远程可达','Background Service & Remote Availability'))+'</h4>'
-    +(supported?'<p class="hint">'+esc(tr('保持长任务、文件护栏和手机远程连接不中断；仅影响这台电脑上的 AnY 桌面应用。','Keep long-running tasks, file guards, and mobile remote access online. Applies only to the AnY desktop app on this computer.'))+'</p><label class="agent-check"><input type="checkbox" id="desktopLaunchAtLogin"> '+esc(tr('登录系统后自动启动 AnY','Launch AnY automatically at system login'))+'</label><label class="agent-check"><input type="checkbox" id="desktopMinimizeToTray"> '+esc(tr('关闭窗口时最小化到系统托盘','Minimize to system tray when closing the window'))+'</label><div class="hint" id="desktopPrefsHint" style="margin-top:8px"></div>':'<p class="hint">'+esc(tr('当前正在浏览器或远程端使用；安装 AnY 桌面应用后可配置开机启动与托盘常驻。','You are using a browser or remote client. Install the AnY desktop app to configure launch at login and system tray behavior.'))+'</p>')
-    +'</div><div class="settings-group"><h4>'+esc(tr('维护','Maintenance'))+'</h4><p class="hint">'+esc(tr('排查连接、Harness 启动或执行问题时，可直接查看本机核心日志与数据目录。','Open local core logs and the data folder to troubleshoot connection, harness startup, or execution issues.'))+'</p>'
+  return '<div class="settings-group"><h4>'+esc(tr('后台常驻','Background Service'))+'</h4>'
+    +(supported?'<label class="agent-check"><input type="checkbox" id="desktopLaunchAtLogin"> '+esc(tr('登录系统后自动启动 AnY','Launch AnY at login'))+'</label><label class="agent-check"><input type="checkbox" id="desktopMinimizeToTray"> '+esc(tr('关闭窗口时最小化到系统托盘','Minimize to tray on close'))+'</label><div class="hint" id="desktopPrefsHint" style="margin-top:8px"></div>':'<p class="hint">'+esc(tr('仅桌面应用支持开机启动与托盘常驻。','Available in the AnY desktop app.'))+'</p>')
+    +'</div><div class="settings-group"><h4>'+esc(tr('维护','Maintenance'))+'</h4>'
     +'<div class="btns" style="justify-content:flex-start;margin-top:12px"><button type="button" id="desktopOpenLogs"'+(supported?'':' disabled')+'>'+esc(tr('打开日志','Open Logs'))+'</button><button type="button" id="desktopOpenDataDir"'+(supported?'':' disabled')+'>'+esc(tr('打开数据目录','Open Data Folder'))+'</button><button type="button" id="desktopOpenAbout">'+esc(tr('检查更新','Check for Updates'))+'</button></div></div>';
 }
 
 function renderAppSettingsTab(kind){
   if(kind==='behavior'){
-    return '<div class="settings-group"><h4>'+esc(tr('全局协作约定','Global Collaboration Rules'))+'</h4><p class="hint">'+esc(tr('写给所有 AI 成员的长期协作规则，会注入各类 Harness 的系统上下文；适合填写表达习惯、质量要求和通用安全边界。当前会议公告与单次消息里的明确要求优先。','Long-term guidelines injected into every AI member\'s system context across harnesses. Great for tone, quality standards, and general safety boundaries. Room goals and per-message instructions take precedence.'))+'</p>'
-      +'<textarea id="appGlobalInstructions" rows="7" maxlength="4000" placeholder="'+esc(tr('例如：回复先给结论；修改代码后运行可用测试；涉及删除、覆盖或批量命令前先说明风险。','e.g. Lead with the conclusion; run available tests after code edits; explain risks before destructive or bulk commands.'))+'"></textarea><div class="hint" style="margin-top:6px"><span id="appInstructionsCount">0</span>/4000</div></div>'
-      +'<div class="settings-group"><h4>'+esc(tr('回答语言','Response Language'))+'</h4><p class="hint">'+esc(tr('作为长期协作约定注入成员上下文；用户在某条消息里另行指定时，以该消息为准。','Injected into agent context as a default preference; explicit instructions in a message take precedence.'))+'</p><select id="appResponseLanguage"><option value="auto">'+esc(tr('跟随用户输入','Match user input'))+'</option><option value="zh-CN">'+esc(tr('优先简体中文','Prefer Simplified Chinese'))+'</option><option value="en">Prefer English</option></select></div>'
-      +'<div class="settings-group"><h4>'+esc(tr('邀请默认值','Guest Invite Defaults'))+'</h4><p class="hint">'+esc(tr('控制游客邀请的初始有效期与会话权限；生成每张邀请时仍可按本次协作调整。','Default expiry and permissions for new guest invites. You can still customize each invite when creating it.'))+'</p>'
+    const ht=typeof helpTip==='function'?helpTip('collaboration-rules'):'';
+    return '<div class="settings-group"><h4>'+esc(tr('全局协作约定','Global Collaboration Rules'))+ht+'</h4><p class="hint">'+esc(tr('注入所有 AI 上下文；会议目标与单条消息优先。','Injected into all AIs; room goals & messages take precedence.'))+'</p>'
+      +'<textarea id="appGlobalInstructions" rows="7" maxlength="4000" placeholder="'+esc(tr('例如：先给结论；改完代码跑测试；高风险操作先说明。','e.g. Lead with conclusions; run tests after edits; flag risky actions.'))+'"></textarea><div class="hint" style="margin-top:6px"><span id="appInstructionsCount">0</span>/4000</div></div>'
+      +'<div class="settings-group"><h4>'+esc(tr('回答语言','Response Language'))+'</h4><select id="appResponseLanguage"><option value="auto">'+esc(tr('跟随用户输入','Match user input'))+'</option><option value="zh-CN">'+esc(tr('优先简体中文','Prefer Simplified Chinese'))+'</option><option value="en">Prefer English</option></select></div>'
+      +'<div class="settings-group"><h4>'+esc(tr('邀请默认值','Guest Invite Defaults'))+'</h4>'
       +'<div class="field-row"><label for="appInviteExpiryDays">'+esc(tr('有效期（天）','Expiry (days)'))+'</label><input id="appInviteExpiryDays" type="number" min="1" max="30" step="1"></div>'
       +'<label class="agent-check"><input type="checkbox" id="appInviteDefaultPost"> '+esc(tr('默认允许游客发言','Allow guests to post by default'))+'</label>'
-      +'<label class="agent-check"><input type="checkbox" id="appInviteDefaultTrigger"> '+esc(tr('默认允许游客调用开放的 Agent','Allow guests to trigger open agents by default'))+'</label>'
-      +'<p class="hint">'+esc(tr('“读消息”始终开启；调用 Agent 仍受会话内成员权限与干活权限约束。','Reading messages is always enabled. Triggering agents remains subject to per-room member and Work mode permissions.'))+'</p></div>'
+      +'<label class="agent-check"><input type="checkbox" id="appInviteDefaultTrigger"> '+esc(tr('默认允许游客调用开放的 Agent','Allow guests to trigger open agents by default'))+'</label></div>'
       +'<div class="settings-save-bar"><button type="button" class="pri" id="appSettingsSave" disabled>'+esc(tr('保存协作约定','Save Rules'))+'</button><button type="button" id="appSettingsDiscard" hidden>'+esc(tr('放弃修改','Discard'))+'</button><div class="hint" id="appSettingsState" aria-live="polite">'+esc(tr('主机设置 · 正在读取…','Host settings · Loading…'))+'</div></div>';
   }
-  return '<div class="settings-group"><h4>'+esc(tr('新会话默认值','New Session Defaults'))+'</h4><p class="hint">'+esc(tr('只影响之后新建的会话；已有会话仍保留自己的模式与工作目录。','Applies to newly created sessions only. Existing sessions keep their own mode and working directory.'))+'</p>'
+  const htExec=typeof helpTip==='function'?helpTip('execution-safety'):'';
+  const htGuard=typeof helpTip==='function'?helpTip('file-guard'):'';
+  return '<div class="settings-group"><h4>'+esc(tr('新会话默认值','New Session Defaults'))+'</h4>'
     +'<div class="field-row"><label for="appDefaultMode">'+esc(tr('默认模式','Default Mode'))+'</label><select id="appDefaultMode"><option value="discuss">'+esc(tr('讨论模式','Discuss Mode'))+'</option><option value="work">'+esc(tr('干活模式','Work Mode'))+'</option></select></div>'
-    +'<div class="field-row"><label for="appDefaultWorkdir">'+esc(tr('默认工作目录','Default Working Directory'))+'</label><input id="appDefaultWorkdir" type="text" placeholder="'+esc(tr('留空使用 AnY 默认工作区','Leave blank for AnY default workspace'))+'"> <button type="button" id="appChooseWorkdir" hidden>'+esc(tr('选择…','Browse…'))+'</button></div><p class="hint" id="appDefaultWorkdirHint">'+esc(tr('后端会验证目录必须真实存在。','The backend verifies that the directory exists.'))+'</p></div>'
-    +'<div class="settings-group"><h4>'+esc(tr('高风险操作确认','High-Risk Action Confirmation'))+'</h4><p class="hint">'+esc(tr('AnY 默认把高风险文件与命令操作留给用户确认；超时未处理时自动视为未批准并终止该次请求。','AnY asks for your confirmation before high-risk file or command actions. Timed-out requests are automatically denied.'))+'</p><div class="field-row"><label for="appApprovalTimeout">'+esc(tr('确认时限（秒）','Approval timeout (seconds)'))+'</label><input id="appApprovalTimeout" type="number" min="30" max="600" step="1"></div></div>'
-    +'<div class="settings-group"><h4>'+esc(tr('文件护栏','File Guard'))+'</h4><p class="hint">'+esc(tr('同一个文件同一时间只允许一个协作成员修改，防止多 Agent 互相覆盖；这些值只影响之后的占用与续期。','Only one collaborator may modify a file at a time to prevent agents from overwriting each other. Applies to future locks and renewals.'))+'</p>'
+    +'<div class="field-row"><label for="appDefaultWorkdir">'+esc(tr('默认工作目录','Default Working Directory'))+'</label><input id="appDefaultWorkdir" type="text" placeholder="'+esc(tr('留空使用默认工作区','Leave blank for default workspace'))+'"> <button type="button" id="appChooseWorkdir" hidden>'+esc(tr('选择…','Browse…'))+'</button></div><p class="hint" id="appDefaultWorkdirHint"></p></div>'
+    +'<div class="settings-group"><h4>'+esc(tr('高风险操作确认','High-Risk Action Confirmation'))+htExec+'</h4><div class="field-row"><label for="appApprovalTimeout">'+esc(tr('确认时限（秒）','Approval timeout (seconds)'))+'</label><input id="appApprovalTimeout" type="number" min="30" max="600" step="1"></div></div>'
+    +'<div class="settings-group"><h4>'+esc(tr('文件护栏','File Guard'))+htGuard+'</h4>'
     +'<div class="field-row"><label for="appGuardIdleMinutes">'+esc(tr('自动占用空闲释放（分钟）','Auto-lock idle release (minutes)'))+'</label><input id="appGuardIdleMinutes" type="number" min="5" max="240" step="1"></div>'
     +'<div class="field-row"><label for="appClaimDefaultMinutes">'+esc(tr('明着占用默认时长（分钟）','Manual lock default duration (minutes)'))+'</label><input id="appClaimDefaultMinutes" type="number" min="5" max="720" step="1"></div>'
     +'<div class="field-row"><label for="appClaimMaxMinutes">'+esc(tr('明着占用最长时长（分钟）','Manual lock max duration (minutes)'))+'</label><input id="appClaimMaxMinutes" type="number" min="30" max="720" step="1"></div></div>'
-    +'<div class="settings-group"><h4>'+esc(tr('快照与撤回','Snapshots & Undo'))+'</h4><p class="hint">'+esc(tr('Git 工作目录可以拍摄执行前快照并按步撤回；非 Git 目录缺少这层保护。','Git directories support pre-execution snapshots and step-by-step undo. Non-Git directories lack this safeguard.'))+'</p>'
+    +'<div class="settings-group"><h4>'+esc(tr('快照与撤回','Snapshots & Undo'))+'</h4>'
     +'<div class="field-row"><label for="appNonGitPolicy">'+esc(tr('非 Git 目录干活','Work mode in non-Git folders'))+'</label><select id="appNonGitPolicy"><option value="warn">'+esc(tr('提醒后允许执行','Warn and allow'))+'</option><option value="block">'+esc(tr('阻止执行','Block execution'))+'</option></select></div></div>'
     +'<div class="settings-save-bar"><button type="button" class="pri" id="appSettingsSave" disabled>'+esc(tr('保存执行设置','Save Settings'))+'</button><button type="button" id="appSettingsDiscard" hidden>'+esc(tr('放弃修改','Discard'))+'</button><div class="hint" id="appSettingsState" aria-live="polite">'+esc(tr('主机设置 · 正在读取…','Host settings · Loading…'))+'</div></div>';
 }
@@ -181,7 +187,7 @@ function renderGeneralTab() {
     + seg('lang-choice', 'zh-CN', lang, t('settings.langZh'))
     + seg('lang-choice', 'en', lang, t('settings.langEn'))
     + '</div></div>'
-    + '<div class="settings-group"><h4>' + esc(tr('阅读密度与宽度', 'Reading Density & Width')) + '</h4><p class="hint">' + esc(tr('只影响当前客户端，立即生效。', 'Applies immediately to this client only.')) + '</p>'
+    + '<div class="settings-group"><h4>' + esc(tr('阅读密度与宽度', 'Reading Density & Width')) + '</h4>'
     + '<div class="settings-field-label">' + esc(tr('文字大小', 'Text Size')) + '</div><div class="settings-segmented">'
     + uiChoice('textSize','small',prefs.textSize,tr('紧凑','Compact'))
     + uiChoice('textSize','standard',prefs.textSize,tr('标准','Standard'))
@@ -194,6 +200,7 @@ function renderGeneralTab() {
     + '<div class="settings-group"><h4>' + esc(tr('辅助功能', 'Accessibility')) + '</h4>'
     + uiCheck('prefReduceMotion',prefs.reduceMotion,tr('减少界面动效','Reduce motion'))
     + uiCheck('prefHighContrast',prefs.highContrast,tr('增强界面边界对比','Increase border contrast'))
+    + uiCheck('prefShowHelpTips',prefs.showHelpTips!==false,tr('显示界面「?」帮助与演示','Show inline "?" help & demos'))
     + '</div>';
 }
 
@@ -209,7 +216,7 @@ function renderAgentsTab() {
       + (status ? '<span class="ext-badge">' + esc(status) + '</span>' : '')
       + '<button type="button" style="margin-left:auto" data-settings-agent="' + esc(a.id) + '">' + esc(_tr('配置', 'Configure')) + '</button></div></div>';
   }).join('');
-  return '<div class="ext-toolbar"><p class="hint" style="margin:0">' + esc(_tr('一键扫描并配置本机桌面端、CLI 端或自定义 Harness。', 'Scan and configure local desktop agents, CLI tools, or custom harnesses in one click.')) + '</p>'
+  return '<div class="ext-toolbar"><p class="hint" style="margin:0">' + esc(_tr('本机与远端 Harness', 'Local & remote harnesses')) + (typeof helpTip === 'function' ? helpTip('harness-connect') : '') + '</p>'
     + '<div class="ext-actions"><button type="button" id="settingsOpenHeartbeat">' + esc(_tr('连接与心跳', 'Connections & Heartbeat')) + '</button><button type="button" class="pri" id="settingsAddAgent">' + esc(_tr('＋ 扫描与接入 Harness', '+ Scan & Connect Harness')) + '</button></div></div>'
     + '<div class="ext-list">' + (rows(active) || '<p class="hint">' + esc(_tr('尚未接入 Agent。', 'No agents connected yet.')) + '</p>') + '</div>'
     + (presets.length ? '<details class="connection-advanced"><summary>' + esc(_tr('其他预置 Agent（' + presets.length + '）', 'Other Preset Agents (' + presets.length + ')')) + '</summary><div class="ext-list">' + rows(presets) + '</div></details>' : '')
@@ -332,7 +339,7 @@ async function bindAppSettingsTab(kind){
       if(claimDefault)claimDefault.value=cfg.file_claim_default_minutes||30;
       if(claimMax)claimMax.value=cfg.file_claim_max_minutes||240;
       if(nonGit)nonGit.value=cfg.non_git_work_policy||'warn';
-      if(hint)hint.textContent=tr('留空时使用：','When blank, uses: ')+(d.effective_default_workdir||tr('AnY 默认工作区','AnY default workspace'))+tr('；后端会验证目录真实存在。','. The backend verifies that the directory exists.');
+      if(hint)hint.textContent=tr('留空默认：','Default: ')+(d.effective_default_workdir||tr('AnY 默认工作区','AnY default workspace'));
       if(choose&&window.anyDesktop?.chooseWorkdir){
         choose.hidden=false;
         choose.onclick=async()=>{const picked=await window.anyDesktop.chooseWorkdir().catch(()=>null);if(picked&&wd){wd.value=picked;wd.dispatchEvent(new Event("input",{bubbles:true}))}};
@@ -385,7 +392,7 @@ function bindPrivacySettings(body){
     openDir.disabled=!canDesktop;
     openDir.onclick=()=>window.anyDesktop?.openDataDir?.().catch(()=>{});
   }
-  if(hint&&canDesktop)hint.textContent=tr('数据目录包含会议与本地配置，请谨慎分享其中文件。','The data folder contains sessions and local settings. Share files inside with care.');
+  if(hint&&canDesktop)hint.textContent='';
   const sessions=document.getElementById('privacyOpenSessions');
   if(sessions)sessions.onclick=()=>{hideModal();document.getElementById('bList')?.click()};
 
@@ -410,7 +417,7 @@ function bindPrivacySettings(body){
       link.click();
       link.remove();
       setTimeout(()=>URL.revokeObjectURL(url),5000);
-      if(exportState)exportState.textContent=tr('已开始下载，已排除后台任务文件。消息和附件可能含敏感信息，旧版导出包可能包含任务密钥，请勿公开分享。','Download started (background task files excluded). Messages and attachments may contain sensitive data — do not share publicly.');
+      if(exportState)exportState.textContent=tr('已开始下载（不含密钥与后台任务文件）。','Download started (secrets excluded).');
     }catch(error){
       if(exportState)exportState.textContent=error.message||tr('导出失败','Export failed');
     }finally{exportBtn.disabled=false}
@@ -496,7 +503,7 @@ async function bindSettingsTab(tab) {
         openAppSettings('general');
       };
     });
-    [['prefReduceMotion','reduceMotion'],['prefHighContrast','highContrast']].forEach(([id,key])=>{
+    [['prefReduceMotion','reduceMotion'],['prefHighContrast','highContrast'],['prefShowHelpTips','showHelpTips']].forEach(([id,key])=>{
       const box=document.getElementById(id);
       if(box)box.onchange=()=>setUiPref(key,box.checked);
     });
@@ -626,8 +633,8 @@ async function bindSettingsTab(tab) {
             : tr('未检测到可用入口，请检查网络。', 'No reachable address detected. Check your network settings.');
           const ttlMins = Math.ceil((net.code_ttl_seconds || 600) / 60);
           personalQuickCard.innerHTML = '<div class="remote-qr-card">'
-            + '<div class="remote-qr-head"><h4>' + esc(tr('手机扫码直连', 'Quick Mobile QR Connect')) + '</h4><button type="button" class="link-btn" id="personalQuickQrNetwork">' + esc(tr('网络与访问', 'Network & Access')) + '</button></div>'
-            + (addresses.length ? '<p class="hint">' + esc(tr('仅供本人使用。扫码即可控制这台主机，无需再次确认。生成新码会作废上一张直连码。', 'For personal use only. Scanning grants immediate control of this host without further confirmation. Generating a new code invalidates the previous one.')) + '</p>'
+            + '<div class="remote-qr-head"><h4>' + esc(tr('手机扫码直连', 'Quick Mobile QR Connect')) + (typeof helpTip === 'function' ? helpTip('device-pairing') : '') + '</h4><button type="button" class="link-btn" id="personalQuickQrNetwork">' + esc(tr('网络与访问', 'Network & Access')) + '</button></div>'
+            + (addresses.length ? '<p class="hint">' + esc(tr('仅供本人使用，生成新码会作废旧码。', 'Personal use only; a new code replaces the previous one.')) + '</p>'
               + '<div class="remote-qr-body"><div class="remote-qr-visual">'
               + '<div id="personalQuickQrBox" class="remote-qr-box" hidden></div>'
               + '<div id="personalQuickQrStatus" class="remote-qr-status" role="status">' + esc(tr('接入码一次有效，' + ttlMins + ' 分钟后过期', 'One-time code, expires in ' + ttlMins + ' min')) + '</div></div>'
@@ -738,36 +745,32 @@ async function bindSettingsTab(tab) {
           {
             id: 'local_only',
             label: isEn() ? 'Local only' : (modeById.local_only?.label || '仅本机'),
-            desc: isEn()
-              ? 'Only allow access from this computer (127.0.0.1). Disables LAN and remote entry points.'
-              : (modeById.local_only?.desc || '只允许当前电脑访问（127.0.0.1），关闭局域网与远程入口。'),
+            desc: tr('仅 127.0.0.1 本机访问', '127.0.0.1 only'),
             available: modeById.local_only ? modeById.local_only.available : true,
           },
           {
             id: 'private',
-            label: tr('私有网络 / 自建部署（默认）', 'Private Network / Self-Hosted (Default)'),
-            desc: tr('支持局域网、异地组网、内网域名、反向代理或自建穿透，全端统一同一主入口。', 'Works over LAN, mesh VPNs, internal domains, reverse proxies, or custom tunnels using one unified entry URL.'),
+            label: tr('私有网络 / 自建部署', 'Private Network / Self-Hosted'),
+            desc: tr('局域网、异地组网或自定义反代', 'LAN, mesh VPN, or custom reverse proxy'),
             available: true,
           },
           {
             id: 'cloud_relay',
             label: isEn() ? 'AnY Encrypted Cloud Relay' : (modeById.cloud_relay?.label || 'AnY 加密云中继'),
-            desc: isEn()
-              ? 'Zero-config remote access: sign in to get a dedicated HTTPS entry point. End-to-end TLS forwarded with zero sessions or files stored in the cloud, without exposing hostnames or LAN IPs.'
-              : (modeById.cloud_relay?.desc || '免配置公网直连：登录云账号自动获得专属 HTTPS 入口，全程 TLS 加密转发且云端不保存任何会话与文件，不暴露设备名与内网 IP。'),
+            desc: tr('免配置公网 HTTPS 加密直连', 'Zero-config encrypted HTTPS relay'),
             available: modeById.cloud_relay ? modeById.cloud_relay.available : true,
           },
         ];
         const privateKinds = [
           {
             id: 'direct',
-            label: tr('自动探测局域网 / 私有网络地址（默认，无需配置）', 'Auto-detect LAN / private network address (Default, zero config)'),
-            desc: tr('无需填写域名，自动选用可用的局域网或私有网络地址。', 'No domain required; automatically picks an available LAN or private network address.'),
+            label: tr('自动探测局域网 / 私有网络', 'Auto-detect LAN / private address'),
+            desc: tr('免填域名，自动选用可用地址', 'Automatic address selection'),
           },
           {
             id: 'custom_domain',
-            label: tr('手动指定自定义域名 / 反向代理地址', 'Custom domain / reverse proxy URL'),
-            desc: tr('填入你自己的内网域名或反代穿透地址（Nginx / Caddy / Cloudflare Tunnel / frp），不暴露本机设备名与内网 IP。', 'Enter your own domain or tunnel URL (Nginx / Caddy / Cloudflare Tunnel / frp) without exposing hostnames or LAN IPs.'),
+            label: tr('自定义域名 / 反向代理', 'Custom domain / reverse proxy'),
+            desc: tr('Nginx / Caddy / Tunnel / frp 等自建入口', 'Your own domain or tunnel root URL'),
           },
         ];
         const renderCard = (name, item, selectedId, extraClass, disabled) => '<label class="network-mode-card'
@@ -782,8 +785,7 @@ async function bindSettingsTab(tab) {
           + privateKinds.map(k => renderCard('networkPrivateKind', k, curPrivateKind, 'network-subcard', !local)).join('')
           + '</div>'
           + '<div id="networkCustomUrlRow" class="network-custom-row"' + (curPrivateKind === 'custom_domain' ? '' : ' hidden') + '>'
-          + '<label>' + esc(tr('自定义对外访问根地址', 'Custom External Root URL')) + '<input id="networkCustomUrl" type="url" placeholder="https://any.example.com" value="' + esc(customUrl) + '"' + (local ? '' : ' disabled') + '></label>'
-          + '<p class="hint">' + esc(tr('填写完整根地址后，所有配对二维码和游客邀请链接都会统一走此入口，不会暴露本机设备名和内网 IP。', 'Once set, all pairing QR codes and guest invite links will use this entry URL without exposing your hostname or LAN IP.')) + '</p>'
+          + '<label>' + esc(tr('对外访问根地址', 'External Root URL')) + '<input id="networkCustomUrl" type="url" placeholder="https://any.example.com" value="' + esc(customUrl) + '"' + (local ? '' : ' disabled') + '></label>'
           + '</div></div>';
         const relayInfo = net.cloud_relay || {};
         const relayStateMap = {
@@ -812,15 +814,14 @@ async function bindSettingsTab(tab) {
           : '';
         const legacyBannerHtml = (local && net.legacy_relay_opt_in)
           ? '<div class="cloud-relay-account-bar" id="networkLegacyRelayBanner">'
-            + '<span>' + esc(tr('你已登录 AnY 云账号，现在可以一键开启「AnY 加密云中继」，无需配置内网穿透即可在手机端直连本机。', 'You are signed in to AnY Cloud. Enable "AnY Encrypted Cloud Relay" in one click to connect from mobile with zero tunnel setup.')) + '</span>'
-            + '<button type="button" class="pri" id="networkEnableRelayBtn">' + esc(tr('一键开启云中继', 'Enable Cloud Relay')) + '</button>'
+            + '<span>' + esc(tr('已登录云账号，可启用加密云中继。', 'Signed in — Cloud Relay is ready.')) + '</span>'
+            + '<button type="button" class="pri" id="networkEnableRelayBtn">' + esc(tr('启用云中继', 'Enable Cloud Relay')) + '</button>'
             + '</div>'
           : '';
         const relayAccountHostHtml = local ? '<div id="networkCloudRelayAccountHost"></div>' + relayStatusHtml : '';
-        mount.innerHTML = '<div class="settings-group"><h4>' + esc(tr('远程接入模式', 'Remote Access Mode')) + '</h4>'
-          + '<p class="hint">' + esc(tr('决定其他设备如何访问这台主机，并统一所有二维码、邀请链接与 CLI 的默认主入口。', 'Controls how other devices reach this host and unifies the default URL for QR codes, invite links, and CLI.')) + '</p>'
+        mount.innerHTML = '<div class="settings-group"><h4>' + esc(tr('远程接入模式', 'Remote Access Mode')) + (typeof helpTip === 'function' ? helpTip('network-access') : '') + '</h4>'
           + legacyBannerHtml
-          + (local ? '' : '<p class="hint connection-base-warning">' + esc(tr('切换网络模式请在运行 AnY 的电脑上进行。', 'Change network mode from the computer running AnY.')) + '</p>')
+          + (local ? '' : '<p class="hint connection-base-warning">' + esc(tr('需在运行 AnY 的本机切换网络模式。', 'Change network mode on the host computer.')) + '</p>')
           + '<div class="network-modes">'
           + scopes.map(s => renderCard('networkScope', s, curScope, '', !(local && s.available))
             + (s.id === 'private' ? privatePanelHtml : '')
@@ -832,15 +833,14 @@ async function bindSettingsTab(tab) {
           + '</div>'
           + '<div class="settings-group"><h4>' + esc(tr('当前生效主入口', 'Active Entry Point')) + '</h4>'
           + '<p class="hint">' + (preferred
-            ? tr('当前统一对外主入口：', 'Active external entry URL: ') + '<code>' + esc(preferred) + '</code>'
+            ? tr('主入口：', 'Entry URL: ') + '<code>' + esc(preferred) + '</code>'
             : esc(curMode === 'local_only'
-              ? tr('已开启「仅本机」模式，外部设备无法访问此主机。', 'Local-only mode is active; external devices cannot reach this host.')
+              ? tr('仅本机访问（127.0.0.1）', 'Local only (127.0.0.1)')
               : (curMode === 'cloud_relay'
-                ? tr('云中继尚未就绪，请先确认已登录云账号并保持网络连接。', 'Cloud relay is not ready yet. Make sure you are signed in and online.')
-                : tr('当前未检测到可用远程地址（仅本机 127.0.0.1 可访问）。', 'No reachable remote address detected (localhost 127.0.0.1 only).')))) + '</p>'
+                ? tr('云中继未就绪，请检查云账号与网络。', 'Cloud relay not ready.')
+                : tr('未检测到可用远程地址（仅 127.0.0.1）', 'No reachable remote address (127.0.0.1 only)')))) + '</p>'
           + (detected.length ? '<div class="network-detected">' + detected.map(line => '<p class="hint">' + line + '</p>').join('') + '</div>' : '')
           + (net.hostname_hint ? '<p class="hint network-privacy-tip">' + esc(tr('隐私提示：', 'Privacy note: ') + net.hostname_hint.message) + '</p>' : '')
-          + '<p class="hint">' + esc(tr('未登录外部访问者仅能看到登录页，无法通过接口获取上述内网 IP 或主机地址。', 'Unauthenticated external visitors only see the sign-in screen and cannot read your LAN IP or host addresses via API.')) + '</p>'
           + '</div>';
         const reloadNetworkSnapshot = () => fetch('/api/settings/network', { cache: 'no-store' })
           .then(r => r.json().then(d => ({ ok: r.ok, d })))
@@ -856,9 +856,9 @@ async function bindSettingsTab(tab) {
           }
           host.innerHTML = '<div class="cloud-relay-account-bar" id="networkCloudRelayAccountBar">'
             + (cloudStatus.signed_in
-              ? '<span>' + tr('已登录云账号 ', 'Signed in as ') + '<strong>' + esc(cloudStatus.label) + '</strong>' + esc(tr('，可随时切换并启用 AnY 加密云中继。', '. You can switch to AnY Encrypted Cloud Relay anytime.')) + '</span>'
-                + '<button type="button" id="networkOpenCloudAccountBtn">' + esc(tr('管理云账号', 'Manage Account')) + '</button>'
-              : '<span>' + esc(tr('启用云中继需先登录 AnY 云账号，用于识别你的设备并签发临时加密隧道凭证。', 'Sign in to AnY Cloud to identify your device and issue encrypted tunnel credentials.')) + '</span>'
+              ? '<span>' + tr('云账号：', 'Cloud account: ') + '<strong>' + esc(cloudStatus.label) + '</strong></span>'
+                + '<button type="button" id="networkOpenCloudAccountBtn">' + esc(tr('管理', 'Manage')) + '</button>'
+              : '<span>' + esc(tr('启用云中继需登录云账号', 'Sign in to use Cloud Relay')) + '</span>'
                 + '<button type="button" class="pri" id="networkOpenCloudAccountBtn">' + esc(tr('登录云账号', 'Sign In')) + '</button>')
             + '</div>';
           const openCloudFromNetwork = document.getElementById('networkOpenCloudAccountBtn');
@@ -988,18 +988,17 @@ async function bindSettingsTab(tab) {
         .then(({ ok, d }) => {
           if (!ok || !recMount.isConnected) return;
           const showCloudHost = Boolean(d.cloud_signed_in || (d.cloud_host && d.cloud_host.linked));
-          recMount.innerHTML = '<details class="settings-recovery-details"><summary>' + esc(tr('紧急恢复与审批密钥（高级）', 'Emergency Recovery & Approval Keys (Advanced)')) + '</summary>'
-            + '<p class="hint">' + esc(tr('日常手机清历史或换浏览器重连不需要密钥，直接通过 6 位验证码即可。仅当你丢失所有已授权设备、且不在主机旁需要远程一键撤销所有旧设备并冻结派活时，才会用到紧急恢复密钥。', 'You do not need these keys for routine reconnections — just use a 6-digit code. Only use emergency recovery keys if you lose all authorized devices and must remotely revoke access and freeze dispatch while away from this host.')) + '</p>'
+          recMount.innerHTML = '<details class="settings-recovery-details"><summary>' + esc(tr('紧急恢复与审批密钥（高级）', 'Emergency Recovery & Approval Keys')) + (typeof helpTip === 'function' ? helpTip('cloud-recovery') : '') + '</summary>'
+            + '<p class="hint">' + esc(tr('仅丢失所有已授权设备时用于远程撤销与冻结。', 'Only needed if all authorized devices are lost.')) + '</p>'
             + '<div class="btns" style="justify-content:flex-start"><button type="button" id="connDeviceManagementKeys">' + esc(tr('生成恢复与审批密钥', 'Generate Recovery & Approval Keys')) + '</button></div>'
             + '<div id="connDeviceKeys"></div>'
             + (showCloudHost
-              ? '<details class="connection-advanced" style="margin-top:14px"><summary>' + esc(tr('云账号跨主机登记与恢复', 'Cloud Account Multi-Host Registration & Recovery')) + '</summary>'
-                + '<p class="hint">' + esc(tr('仅适用于同一 AnY 云账号下多台主机的集中应急冻结与恢复。', 'For centralized emergency freeze and recovery across multiple hosts under the same AnY Cloud account.')) + '</p>'
+              ? '<details class="connection-advanced" style="margin-top:14px"><summary>' + esc(tr('云账号跨主机登记与恢复', 'Cloud Account Multi-Host Recovery')) + '</summary>'
                 + '<p id="connCloudHostStatus" role="status"></p>'
                 + '<label>' + esc(tr('已有主机的审批密钥', 'Existing Host Approval Key')) + '<input type="password" id="connCloudHostApproval" autocomplete="off"></label>'
                 + '<button type="button" id="connCloudHostBind">' + esc(tr('登记此主机', 'Register This Host')) + '</button>'
                 + '<label>' + esc(tr('旧云端恢复密钥', 'Previous Cloud Recovery Key')) + '<input type="password" id="connCloudHostRecovery" autocomplete="off"></label>'
-                + '<label>' + esc(tr('原账号邮箱（设备名额已用完时填写）', 'Account Email (if device limit is reached)')) + '<input type="email" id="connCloudHostEmail"></label>'
+                + '<label>' + esc(tr('原账号邮箱', 'Account Email')) + '<input type="email" id="connCloudHostEmail" placeholder="' + esc(tr('名额已满时填写', 'If device limit reached')) + '"></label>'
                 + '<label>' + esc(tr('邮箱验证码', 'Email Verification Code')) + '<input id="connCloudHostEmailCode" inputmode="numeric"></label>'
                 + '<button type="button" id="connCloudHostSendCode">' + esc(tr('发送恢复验证码', 'Send Recovery Code')) + '</button>'
                 + '<label>' + esc(tr('新恢复密钥', 'New Recovery Key')) + '<input id="connCloudHostNewRecovery" readonly></label>'
@@ -1176,7 +1175,7 @@ async function bindSettingsTab(tab) {
         const d = await r.json();
         if (verEl) verEl.textContent = tr('当前版本：', 'Current version: ') + (d.current || tr('未知', 'Unknown'));
         if (statusEl) {
-          if (d.state === 'available') statusEl.textContent = tr('发现新版本：' + d.latest + '（可点击左下角「更新」安装）', 'New version available: ' + d.latest + ' (click "Update" in the account menu to install)');
+          if (d.state === 'available') statusEl.textContent = tr('发现新版本：' + d.latest, 'New version available: ' + d.latest);
           else if (d.state === 'current') statusEl.textContent = tr('当前已是最新版本（' + (d.latest || d.current || '') + '）。', 'You are on the latest version (' + (d.latest || d.current || '') + ').');
           else if (d.error) statusEl.textContent = d.error;
           else statusEl.textContent = '';
@@ -1219,26 +1218,24 @@ function hostCenterHtml() {
     + '<p id="hostFacts" class="hint" role="status">' + esc(tr('正在读取授权和网络状态…', 'Loading authorization and network status…')) + '</p>'
     + '<div class="host-actions"><button data-host-tab="personal" id="hostDevices">' + esc(tr('我的设备', 'My Devices')) + '</button>'
     + '<button data-host-tab="network">' + esc(tr('网络与访问', 'Network & Access')) + '</button><button data-host-tab="cloud">' + esc(tr('账号与同步', 'Account & Sync')) + '</button></div></section>'
-    + '<section class="settings-group" id="workspaceSharingCard"><h4>' + esc(tr('同账号跨设备会话共享', 'Cross-Device Session Sharing')) + '</h4>'
-    + '<p class="hint">' + esc(tr('决定同账号的其他电脑、终端和手机是否能直接查看或回复本机会话。默认「仅本机」，不会自动暴露本机项目或私人会话。', 'Controls whether your other computers, terminals, and phones on the same account can view or reply to local sessions. Defaults to local-only so private projects are never exposed automatically.')) + '</p>'
+    + '<section class="settings-group" id="workspaceSharingCard"><h4>' + esc(tr('同账号跨设备会话共享', 'Cross-Device Session Sharing')) + (typeof helpTip === 'function' ? helpTip('cross-device-share') : '') + '</h4>'
+    + '<p class="hint">' + esc(tr('默认仅本机。', 'Local-only by default.')) + '</p>'
     + '<div class="field-row"><label for="wsPolicyMode">' + esc(tr('共享范围', 'Sharing Mode')) + '</label>'
-    + '<select id="wsPolicyMode"><option value="local_only">' + esc(tr('仅本机（不共享）', 'Local only (not shared)')) + '</option><option value="view_only">' + esc(tr('仅查看历史（只读）', 'View history only (read-only)')) + '</option><option value="view_post">' + esc(tr('查看并发言（默认不自动唤起 AI）', 'View & post (no auto AI trigger)')) + '</option></select></div>'
-    + '<label class="agent-check"><input type="checkbox" id="wsPolicyAllowAi"> ' + esc(tr('允许跨设备发言唤起 AI（需单独开启）', 'Allow cross-device posts to trigger AIs (opt-in)')) + '</label>'
+    + '<select id="wsPolicyMode"><option value="local_only">' + esc(tr('仅本机', 'Local only')) + '</option><option value="view_only">' + esc(tr('仅查看历史', 'View history only')) + '</option><option value="view_post">' + esc(tr('查看并发言', 'View & post')) + '</option></select></div>'
+    + '<label class="agent-check"><input type="checkbox" id="wsPolicyAllowAi"> ' + esc(tr('允许跨设备发言唤起 AI', 'Allow cross-device posts to trigger AIs')) + '</label>'
     + '<label class="agent-check"><input type="checkbox" id="wsPolicyAllowCreate"> ' + esc(tr('允许跨设备在已有项目下新建会话', 'Allow creating new sessions in existing projects remotely')) + '</label>'
     + '<p class="hint" id="wsPolicyActiveInfo">' + esc(tr('正在读取当前共享策略…', 'Loading sharing policy…')) + '</p>'
     + '<div class="host-actions"><button type="button" class="pri" id="wsPolicySave">' + esc(tr('保存共享策略', 'Save Policy')) + '</button>'
     + '<button type="button" class="danger" id="wsPolicyRevokeAll">' + esc(tr('立即断开所有跨设备访问', 'Disconnect All Remote Sessions')) + '</button></div>'
     + '<p class="hint" id="wsPolicyStatus" role="status"></p></section>'
     + '<section class="settings-group"><h4>' + esc(tr('连接其他主机', 'Connect Another Host')) + '</h4>'
-    + '<p class="hint">' + esc(tr('登录云账号后仍需主机授权。仅打开你信任的地址。切换时原工作区会保留。', 'Host authorization is still required even after signing in. Only open trusted URLs. Your current workspace stays open when switching.')) + '</p>'
     + '<form id="hostConnect"><label>' + esc(tr('主机地址、配对链接或会议邀请', 'Host URL, Pairing Link, or Room Invite')) + '<input type="url" required id="hostAddress" autocomplete="off" spellcheck="false" placeholder="https://…"></label>'
     + '<label>' + esc(tr('主机备注（可选）', 'Host Nickname (optional)')) + '<input id="hostNickname" maxlength="40" autocomplete="off" placeholder="' + esc(tr('例如 工作电脑', 'e.g. Work Laptop')) + '"></label>'
     + '<div class="host-actions"><button type="submit" class="pri">' + esc(tr('打开主机', 'Open Host')) + '</button><button type="button" id="hostJoin">' + esc(tr('加入会议室', 'Join Room')) + '</button></div>'
     + '<p id="hostError" role="alert"></p></form></section>'
     + '<section class="settings-group" id="accountHosts" hidden><div class="ext-toolbar"><h4>' + esc(tr('账号下的其他主机', 'Other Hosts on Your Account')) + '</h4>'
     + '<button type="button" id="findHosts">' + esc(tr('刷新', 'Refresh')) + '</button></div><div id="foundHosts" aria-live="polite"></div></section>'
-    + '<section class="settings-group"><h4>' + esc(tr('最近使用的主机', 'Recent Hosts')) + '</h4><div id="hostHistory"></div>'
-    + '<p class="hint">' + esc(tr('仅在当前工作台记住地址和备注。移除记录不会撤销授权，也不会退出云账号。', 'Addresses and nicknames are saved only in this workbench. Removing an entry does not revoke authorization or sign you out.')) + '</p></section>';
+    + '<section class="settings-group"><h4>' + esc(tr('最近使用的主机', 'Recent Hosts')) + '</h4><div id="hostHistory"></div></section>';
 }
 
 function bindHostCenter(body) {
@@ -1309,7 +1306,7 @@ function bindHostCenter(body) {
       button.onclick = () => launch(link, host.label);
       rows.append(button);
     }
-    if (!rows.children.length) rows.textContent = tr('没有发现其他主机。可在另一台电脑的「网络与访问」开启云中继，或直接粘贴连接链接。', 'No other hosts found. Enable Cloud Relay under "Network & Access" on another computer, or paste a connection link directly.');
+    if (!rows.children.length) rows.textContent = tr('未发现其他在线主机。', 'No other online hosts found.');
   };
   get('findHosts').onclick = findHosts;
   get('hostConnect').onsubmit = event => {
@@ -1512,7 +1509,7 @@ function openAppSettings(tab, deviceView) {
     : settingsTab === 'personal' ? (isLocalWorkspace()
       ? '<div class="settings-segmented" id="deviceViews"><button type="button" data-view="access" aria-pressed="true">' + esc(tr('本机访问', 'Local Access')) + '</button>'
         + '<button type="button" data-view="logins" aria-pressed="false">' + esc(tr('账号登录设备', 'Signed-in Devices')) + '</button></div>' : '')
-      + '<div id="settingsLoginDevices" hidden></div><div id="settingsAccessDevices">' + '<div id="personalQuickQrMount" class="settings-group"></div><div id="personalPendingRequests" hidden></div><div class="settings-group"><div class="ext-toolbar"><div><h4>' + esc(tr('获准访问本机的设备', 'Authorized Devices')) + '</h4><p class="hint" style="margin:0">' + esc(tr('撤销后该设备将无法访问本机。账号登录状态单独管理。', 'Revoked devices can no longer access this host. Cloud account sign-in is managed separately.')) + '</p></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">' + esc(tr('高级配对 / 审批', 'Advanced Pairing / Approvals')) + '</button></div></div><div id="personalDeviceList"><p class="hint">' + esc(tr('正在读取已连接设备…', 'Loading connected devices…')) + '</p></div></div>' + '</div>'
+      + '<div id="settingsLoginDevices" hidden></div><div id="settingsAccessDevices">' + '<div id="personalQuickQrMount" class="settings-group"></div><div id="personalPendingRequests" hidden></div><div class="settings-group"><div class="ext-toolbar"><div><h4>' + esc(tr('获准访问本机的设备', 'Authorized Devices')) + '</h4></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">' + esc(tr('高级配对 / 审批', 'Advanced Pairing / Approvals')) + '</button></div></div><div id="personalDeviceList"><p class="hint">' + esc(tr('正在读取已连接设备…', 'Loading connected devices…')) + '</p></div></div>' + '</div>'
     : settingsTab === 'network' ? '<div id="settingsNetworkMount"><p class="hint">' + esc(tr('正在读取网络与访问配置…', 'Loading network & access settings…')) + '</p></div>'
     : settingsTab === 'cloud' ? '<div id="settingsCloudMount"><p class="hint">' + esc(tr('正在加载云账号…', 'Loading cloud account…')) + '</p></div><div id="settingsRecoveryMount" class="settings-group"></div>'
     : settingsTab === 'agents' ? renderAgentsTab()

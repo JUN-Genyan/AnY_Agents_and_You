@@ -60,10 +60,10 @@ function modelSettingsMarkup(info, busy) {
   const models = (!custom && active && !rawModels.includes(active)) ? [active, ...rawModels] : rawModels;
   const selectOptions = models.length
     ? models.map(value => '<option value="' + esc(value) + '"' + (!custom && value === active ? ' selected' : '') + '>' + esc(modelOptionLabel(info, value)) + '</option>').join('')
-    : '<option value="" disabled' + (custom ? '' : ' selected') + '>' + tr('未获取到模型索引（请点上方刷新）','Model catalog unavailable (click Refresh above)') + '</option>';
-  return '<section id="modelSettings"><h3>' + tr('模型与思考强度','Model & Reasoning Effort') + '</h3><p class="hint" id="mCurrent">' + tr('当前设置：','Current: ')
-    + esc(roomModelSummary(info)) + tr(' · 仅此会话',' · This session only') + '</p>'
-    + '<p class="hint">' + esc(info.note || '') + '</p>'
+    : '<option value="" disabled' + (custom ? '' : ' selected') + '>' + tr('暂无模型索引','Model catalog unavailable') + '</option>';
+  return '<section id="modelSettings"><h3>' + tr('模型与思考强度','Model & Reasoning Effort') + (typeof helpTip === 'function' ? helpTip('models-skills') : '') + '</h3><p class="hint" id="mCurrent">' + tr('当前：','Current: ')
+    + esc(roomModelSummary(info)) + '</p>'
+    + (info.note ? '<p class="hint">' + esc(info.note) + '</p>' : '')
     + '<p class="hint" id="mApplyStatus">'+esc(modelApplicationLabel(info))+'</p><p class="hint" id="mCatalogStatus">'+esc(modelCatalogLabel(info))+'</p><button type="button" id="mRefreshCatalog"'+(busy?' disabled':'')+'>'+tr('刷新模型索引','Refresh Model Catalog')+'</button>'
     + (supported ? '<label>' + tr('模型','Model') + '<select id="mModelChoice"' + (busy ? ' disabled' : '') + '>'
       + selectOptions
@@ -74,7 +74,7 @@ function modelSettingsMarkup(info, busy) {
       ? '<label>' + tr('思考强度','Reasoning Effort') + '<select id="mEffort"' + (busy ? ' disabled' : '') + '></select></label><p class="hint" id="mEffortHint"></p>'
       : '<p class="hint">' + tr('当前接入未提供 effort 设置接口。','This connection does not expose a reasoning effort setting.') + '</p>')
     + (supported || info.effort_supported ? '<div class="btns"><button type="button" class="pri" id="mSave" disabled>' + tr('保存设置','Save') + '</button><button type="button" id="mReset"' + (busy ? ' disabled' : '') + '>' + tr('重置为接入配置','Reset to Default') + '</button></div>' : '')
-    + '<p class="hint" id="mHint" role="status" aria-live="polite">' + (busy ? tr('此 AI 正在回复或排队，结束后会自动解锁。','This AI is currently replying or queued; controls unlock when idle.') : tr('保存后从下一条消息生效。','Changes apply starting from the next message.')) + '</p></section>';
+    + '<p class="hint" id="mHint" role="status" aria-live="polite">' + (busy ? tr('运行中锁定，空闲后解锁。','Locked while busy.') : '') + '</p></section>';
 }
 const _autoRefreshedCatalogs = new Set();
 function bindModelSettings(ai, info, busy) {
@@ -144,7 +144,7 @@ function bindModelSettings(ai, info, busy) {
     effort.innerHTML = choices.map(item => '<option value="' + esc(item) + '"' + (item === picked ? ' selected' : '') + '>' + esc(effortLabel(item) + (effortLabel(item).toLowerCase() === item.toLowerCase() ? '' : ' · ' + item)) + '</option>').join('');
     effort.value = picked;
     effort.disabled = isBusy || saving;
-    document.getElementById('mEffortHint').textContent = tr('选项随模型变化；更高的思考强度通常需要更长时间。','Available options vary by model; higher effort typically takes longer.');
+    document.getElementById('mEffortHint').textContent = '';
     if (value && !choices.includes(value)) hint(tr('原来的思考强度不适用于此模型，已切换为 ','Previous effort level is not supported by this model; switched to ') + effortLabel(picked) + tr('；请保存设置。','. Click Save to apply.'));
   };
   renderEfforts(initEffort);
@@ -237,7 +237,7 @@ function bindModelCatalogRefresh(ai, info, busy) {
         const active=activeModelId(info);
         const raw=Array.isArray(info.models)?info.models:[];
         const models=(active && !raw.includes(active))?[active,...raw]:raw;
-        choice.innerHTML=(models.length?models.map(value=>'<option value="'+esc(value)+'">'+esc(modelOptionLabel(info, value))+'</option>').join(''):'<option value="" disabled>'+tr('未获取到模型索引（请点上方刷新）','Model catalog unavailable (click Refresh above)')+'</option>')+'<option value="__custom__">'+tr('自定义模型 ID…','Custom model ID…')+'</option>';
+        choice.innerHTML=(models.length?models.map(value=>'<option value="'+esc(value)+'">'+esc(modelOptionLabel(info, value))+'</option>').join(''):'<option value="" disabled>'+tr('暂无模型索引','Model catalog unavailable')+'</option>')+'<option value="__custom__">'+tr('自定义模型 ID…','Custom model ID…')+'</option>';
         choice.value=models.includes(active)?active:(active?'__custom__':'');
         const input=document.getElementById('mModel');if(input){input.value=active;if(input.oninput)input.oninput();}
       }
