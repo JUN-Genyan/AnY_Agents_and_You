@@ -1974,4 +1974,4 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
 - **线上验证与清理**：
   - 独立核验 `update.json`（`runtime_abi: 9`、含 `blockmap`）、`macos-update-arm64.json`、`macos-update-x86_64.json`（均含 `blockmap`）、三份 `.blockmap` 实际下载解析校验、GitHub Pages 真实 HTTP `Range: bytes=0-1023` 返回 `206 Partial Content`、CLI 归档完整 SHA-256 及全部 7 个主下载链接 `HEAD Content-Length`。
   - 已执行 `python packaging/prune_releases.py --apply`（保留 28 个 Release，删除 1 个过期标签）。
-  - 本机留包：`dist/AnY-Setup-2.10.4.exe`（替换旧版 `2.10.3`，校验 SHA-256 中）。
+  - 本机留包：`dist/AnY-Setup-2.10.4.exe`（`159331202` bytes，`sha256: a87bb93b645f44ae286d221122c89606027cfcc11b385ab77b272fea6036bc42`，已替换并移除旧版 `AnY-Setup-2.10.3.exe`）。
