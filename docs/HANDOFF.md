@@ -1936,3 +1936,7 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
   - `AnY-MCP-2.10.3.zip`: `29716` bytes, `sha256: 52fdc447514919b18942b0c3dacd88cacdc7e8c905be6d364610dddb2ecd1229`
   - `any-cli-8d34f7a3b92e04adcc9e084c5e8dbe41a08115f2.tar.gz`: `1440998` bytes, `sha256: bd1606d47371e4a744221fcc05c3b26aeec301e2b33827c103ad401601e66fed`
 - **线上验证**：已核对 `update.json`、`cli-release.json`、`cli/current.json`、`downloads/manifest.json`、CLI 归档完整 SHA-256 与各下载链接字节数，与 GitHub Release 一致。
+- **后续补记（2026-12-27 11:04，Microsoft Store MSIX 提审）**：
+  - 复用 Windows 构建 run `52045193369`（源码 `8d34f7a3b92e04adcc9e084c5e8dbe41a08115f2`）触发 `publish-store.yml` (`commit_submission=true`)：run `52047588983` — **SUBMITTED**（`Submission commit success!`）。
+  - `AnY-2.10.3-win-x64.msix`: `183195013` bytes, `sha256: 6d8c2556526e84b352383cc48106301831b0080e52cee37b465173c73f826bf3`。
+  - 重复草稿清理：已删除并发发布产生的 3 个 `draft`（`499107352`、`499108383`、`499107092`），并确认 `v2.10.3` 为 `Latest`。
