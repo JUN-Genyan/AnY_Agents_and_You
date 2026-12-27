@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 from typing import Any
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REPO = "JUN-Genyan/AnY_Agents_and_You"
@@ -135,7 +136,9 @@ def plan_release_cleanup(
             keep_list.append(rel)
             continue
         ver_str = f"{int(m.group(1))}.{int(m.group(2))}.{int(m.group(3))}"
-        if rel.get("draft") or ver_str not in kept_strs:
+        if ver_str in (protected_versions or set()):
+            keep_list.append(rel)
+        elif rel.get("draft") or ver_str not in kept_strs:
             delete_list.append(rel)
         else:
             keep_list.append(rel)
@@ -155,9 +158,6 @@ def plan_tag_cleanup(
     explicit_del = delete_non_semver_tags or set()
 
     for tag in tags:
-        if tag in explicit_del:
-            delete_tags.append(tag)
-            continue
         cm = _CLI_TAG_RE.match(tag)
         if cm:
             ver_str = f"{int(cm.group(1))}.{int(cm.group(2))}.{int(cm.group(3))}"
@@ -168,7 +168,7 @@ def plan_tag_cleanup(
             ver_str = f"{int(m.group(1))}.{int(m.group(2))}.{int(m.group(3))}"
             (keep_tags if ver_str in kept_desktop_versions else delete_tags).append(tag)
             continue
-        keep_tags.append(tag)
+        (delete_tags if tag in explicit_del else keep_tags).append(tag)
     return keep_tags, delete_tags
 
 
@@ -206,30 +206,6 @@ def _gh_delete(endpoint: str, *, retries: int = 3) -> None:
                 time.sleep(1.5 * attempt)
     if last_err is not None:
         raise last_err
-
-
-def _delete_tags_batch(tags: list[str], *, chunk_size: int = 40) -> int:
-    """Delete remote git tags in batches via git push (far faster than 1 REST call per tag)."""
-    errors = 0
-    for i in range(0, len(tags), chunk_size):
-        chunk = tags[i : i + chunk_size]
-        try:
-            subprocess.check_call(
-                ["git", "push", "origin", "--delete", *chunk],
-                cwd=ROOT,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            print(f"  Deleted tags: {min(i + chunk_size, len(tags))}/{len(tags)}", flush=True)
-        except subprocess.CalledProcessError:
-            # Fall back to single-tag deletion for this chunk (handles race/already-deleted tags).
-            for tag in chunk:
-                try:
-                    _gh_delete(f"repos/{DEFAULT_REPO}/git/refs/tags/{tag}")
-                except subprocess.CalledProcessError as exc:
-                    errors += 1
-                    print(f"  [ERR] tag {tag}: {exc}", file=sys.stderr, flush=True)
-    return errors
 
 
 def _fmt_gb(num_bytes: int) -> str:
@@ -331,14 +307,14 @@ def main(argv: list[str] | None = None) -> int:
         "releases",
         [(str(r["tag_name"]), f"repos/{args.repo}/releases/{r['id']}") for r in del_rels],
     )
-    if del_tags:
-        if args.repo == DEFAULT_REPO:
-            errors += _delete_tags_batch(del_tags)
-        else:
-            errors += _run_parallel_deletes(
-                "tags",
-                [(t, f"repos/{args.repo}/git/refs/tags/{t}") for t in del_tags],
-            )
+    # Use the same repository for planning and execution, even in forks.
+    if not errors:
+        errors += _run_parallel_deletes(
+            "tags",
+            [(t, f"repos/{args.repo}/git/refs/tags/{quote(t, safe='/')}") for t in del_tags],
+        )
+    else:
+        print("Skipping tag deletion after release errors.", file=sys.stderr)
     errors += _run_parallel_deletes(
         "artifacts",
         [(str(a["id"]), f"repos/{args.repo}/actions/artifacts/{a['id']}") for a in del_artifacts],

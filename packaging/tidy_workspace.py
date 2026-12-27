@@ -38,14 +38,14 @@ TEMP_PATTERNS = (
     ".mypy_cache",
     ".ruff_cache",
     "__pycache__",
-    "Microsoft",
+    "Microsoft/Windows/PowerShell/ModuleAnalysisCache",
     "supabase/.temp",
 )
 
 # Larger build outputs only removed with --clean-build.
 BUILD_DIRS = (
     "build",
-    "dist",
+    # dist/ includes the verified installer. release_all.keep_local_installer owns its cleanup.
     "desktop_tauri",
     "desktop_shell",
 )
@@ -63,10 +63,25 @@ CATEGORY_HINTS = {
 
 
 def _long_path(path: Path) -> str:
-    raw = str(path.resolve(strict=False))
+    raw = str(path.absolute())
     if os.name == "nt" and not raw.startswith("\\\\?\\"):
         return "\\\\?\\" + raw
     return raw
+
+
+def _safe_path(path: Path) -> bool:
+    """Skip symlinks and Windows junctions, including intermediate components."""
+    if path == ROOT or not path.is_relative_to(ROOT) or ".." in path.parts:
+        return False
+    while path != ROOT:
+        try:
+            info = os.lstat(_long_path(path))
+        except OSError:
+            return False
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            return False
+        path = path.parent
+    return True
 
 
 def _dir_size(path: Path) -> int:
@@ -79,10 +94,13 @@ def _dir_size(path: Path) -> int:
         except OSError:
             return 0
     total = 0
-    for dirpath, _, filenames in os.walk(lp):
+    for dirpath, dirs, filenames in os.walk(path):
+        dirs[:] = [d for d in dirs if _safe_path(Path(dirpath) / d)]
         for fn in filenames:
             try:
-                total += os.path.getsize(os.path.join(dirpath, fn))
+                item = os.lstat(os.path.join(dirpath, fn))
+                if stat.S_ISREG(item.st_mode):
+                    total += item.st_size
             except OSError:
                 pass
     return total
@@ -90,6 +108,9 @@ def _dir_size(path: Path) -> int:
 
 def _rm_readonly(func, path, _exc):
     try:
+        info = os.lstat(path)
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            return
         os.chmod(path, stat.S_IWRITE)
         func(path)
     except OSError:
@@ -97,6 +118,8 @@ def _rm_readonly(func, path, _exc):
 
 
 def _remove(path: Path) -> int:
+    if not _safe_path(path) or _tracked_count(path.relative_to(ROOT).as_posix()):
+        raise ValueError(f"Cleanup target changed or unsafe: {path}")
     lp = _long_path(path)
     if not os.path.lexists(lp):
         return 0
@@ -114,7 +137,7 @@ def _remove(path: Path) -> int:
 
 def _tracked_count(rel: str) -> int:
     res = subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", rel],
+        ["git", "-C", str(ROOT), "--literal-pathspecs", "ls-files", "--", rel],
         capture_output=True,
         text=True,
         check=False,
@@ -130,7 +153,7 @@ def _find_disposable(include_build: bool) -> list[tuple[Path, str]]:
 
     def add(p: Path, reason: str) -> None:
         key = str(p).lower()
-        if key in seen:
+        if key in seen or not _safe_path(p):
             return
         lp = _long_path(p)
         if not os.path.lexists(lp):
@@ -194,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--clean-build",
         action="store_true",
-        help="Also include untracked build/, dist/, desktop_tauri/, desktop_shell/.",
+        help="Also include untracked build/, desktop_tauri/, desktop_shell/. Preserve dist/ installers.",
     )
     args = parser.parse_args(argv)
 

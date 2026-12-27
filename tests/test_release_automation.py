@@ -29,6 +29,41 @@ PRUNE_RELEASES = _load("packaging/prune_releases.py", "any_prune_releases")
 
 
 class ReleaseAutomationTests(unittest.TestCase):
+    def test_protected_tags_and_drafts_win_over_extra_removals(self):
+        draft = {"draft": True, "tag_name": "v2.1.0"}
+        kept, removed, versions = PRUNE_RELEASES.plan_release_cleanup([draft], protected_versions={"2.1.0"})
+        self.assertEqual((kept, removed), ([draft], []))
+        tags = ["v2.1.0", "cli-v2.2.0", "obsolete"]
+        self.assertEqual(PRUNE_RELEASES.plan_tag_cleanup(
+            tags, kept_desktop_versions=versions, kept_cli_versions={"2.2.0"}, delete_non_semver_tags=set(tags)
+        ), (tags[:2], ["obsolete"]))
+
+    def test_cleanup_only_touches_known_cache_and_never_follows_links(self):
+        from unittest.mock import patch
+        tidy = _load("packaging/tidy_workspace.py", "any_tidy")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tidy, "_tracked_count", return_value=0):
+            root = tidy.ROOT = Path(tmp)
+            cache = root / "Microsoft/Windows/PowerShell/ModuleAnalysisCache"
+            cache.parent.mkdir(parents=True)
+            cache.write_text("cache")
+            other = root / "Microsoft/notes.txt"
+            other.write_text("personal")
+            installer = root / "dist/AnY-Setup-2.10.2.exe"
+            installer.parent.mkdir()
+            installer.write_bytes(b"test")
+            self.assertEqual([p for p, _ in tidy._find_disposable(True)], [cache])
+            tidy._remove(cache)
+            self.assertTrue(other.exists() and installer.exists())
+            link = root / ".test-tmp"
+            try:
+                link.symlink_to(other.parent, target_is_directory=True)
+            except OSError:
+                self.skipTest("symlink support required")
+            self.assertFalse(tidy._find_disposable(True))
+            with self.assertRaises(ValueError):
+                tidy._remove(link)
+            self.assertTrue(other.exists())
+
     def test_next_version_kinds(self):
         self.assertEqual(RELEASE_ALL.next_patch_version("2.8.98"), "2.8.99")
         self.assertEqual(RELEASE_ALL.next_patch_version("2.8.99"), "2.8.100")
