@@ -83,7 +83,7 @@ assert.equal(shared.saved().ws_read_approved,false);assert.equal(shared.saved().
 const fs=require('fs'), vm=require('vm'), assert=require('assert/strict');
 const source=fs.readFileSync('static/workspace.js','utf8');
 const part=source.slice(source.indexOf('async function openNew('), source.indexOf('function syncMemberPermissionRow('));
-const nodes={};
+const nodes={}, template={dataset:{roomTpl:'1'}};
 let markup='';
 const ctx=vm.createContext({
   PROJECTS:[{id:'p1',name:'Project 1'}],
@@ -99,6 +99,7 @@ const ctx=vm.createContext({
   document:{
     body:{classList:{remove(){}}},
     getElementById:id=>nodes[id]||={querySelectorAll:()=>[],focus(){}},
+    querySelectorAll:sel=>sel==='[data-room-tpl]'?[template]:[],
   },
   async pollRooms(){throw Error('should not fetch')},
   async pollContacts(){throw Error('should not fetch')},
@@ -107,6 +108,20 @@ const ctx=vm.createContext({
 });
 vm.runInContext(part, ctx);
 ctx.openNew().then(()=>{
+  nodes.nTitle.value='手写标题';
+  nodes.nAnn={value:'手写要求'};
+  template.onclick();
+  assert.equal(nodes.nTitle.value,'手写标题');
+  assert.equal(nodes.nAnn.value,'手写要求');
+  assert.equal(nodes.templateNotice.hidden,false);
+  nodes.replaceTemplate.onclick();
+  assert.equal(nodes.nTitle.value,'Bug 定位与修复');
+  assert.notEqual(nodes.nAnn.value,'手写要求');
+  nodes.nAnn.value='后来补充的目标';
+  template.dataset.roomTpl='0';
+  template.onclick();
+  assert.equal(nodes.nTitle.value,'代码评审与重构');
+  assert.equal(nodes.nAnn.value,'后来补充的目标');
   assert.match(markup, /data-member="claude"[\s\S]*?data-member-check checked/, 'explicit default_join:true must be preselected');
   assert.doesNotMatch(markup, /data-member="codex"[\s\S]*?data-member-check checked/, 'null default_join must stay unchecked');
   assert.doesNotMatch(markup, /data-member="gemini"[\s\S]*?data-member-check checked/, 'false default_join must stay unchecked');

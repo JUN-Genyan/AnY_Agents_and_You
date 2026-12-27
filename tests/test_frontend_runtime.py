@@ -46,6 +46,17 @@ vm.runInContext(source,ctx);
   assert.deepEqual(sent,['dispatch/settings']);
   assert.deepEqual(draft.targets,['antigravity']);
   assert.equal(S.reply_policy.mode,'named');
+  S.participants=['observer']; S.members={observer:{transport:'human'}};
+  await ctx.editRouting();
+  assert.match(modal,/当前会话没有 AI/);
+  assert.doesNotMatch(modal,/勾选|name="target"/);
+  let opened=false;
+  nodes.bAgents={click:()=>{opened=true}};
+  nodes.manageReplyMembers.onclick();
+  assert.equal(opened,true);
+  ctx.S=null;
+  vm.runInContext(chat.slice(chat.indexOf('function routingKey(){'),chat.indexOf('function previewMentions(){')),ctx);
+  assert.equal(ctx.routingKey(),null);
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
         subprocess.run(["node", "-e", script], cwd=Path(__file__).resolve().parents[1], check=True, timeout=15)
@@ -241,6 +252,14 @@ ctx.draftUploadTransaction=()=>new Promise(()=>{});
   const ok2=await ctx.upload({name:'fail.png',type:'image/png',size:2,arrayBuffer:async()=>new Uint8Array([5,6]).buffer},'room-mobile');
   assert.equal(ok2,false);
   assert.match(alerts[0],/HTTP 502/);
+  const draft=ctx.getDraft(ctx.RID);
+  assert.equal(draft.attachments.length,1);
+  const over=await ctx.uploadFiles(Array(10).fill(ctx.fileEl.files[0]),ctx.RID);
+  assert.equal(over.length,10);
+  assert.ok(over.every(v=>!v));
+  assert.equal(requests.length,2);
+  assert.equal(draft.attachments.length,1);
+  assert.match(alerts[1],/最多 10 个附件/);
 })().catch(e=>{console.error(e);process.exitCode=1});
 '''
         result = subprocess.run(['node', '-e', script], cwd=root, capture_output=True, text=True, timeout=15)
