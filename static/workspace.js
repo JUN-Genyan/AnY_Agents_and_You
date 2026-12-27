@@ -477,6 +477,7 @@ function attachWorkspaceFolderPicker(inputId){
   const macBrowserPicker=catalog&&catalog.macos_workspace_picker===true;
   const button=document.createElement('button');button.type='button';button.textContent=append?tr('添加文件夹','Add Folder'):tr('选择文件夹','Choose Folder');button.hidden=true;
   button.setAttribute('aria-label',tr('选择文件夹','Choose folder'));
+  button.className='workspace-folder-picker';
   input.parentElement.after(button);
   const bridge=(typeof window!=='undefined'&&(window.anyDesktop||window.cojamDesktop))||null;
   const legacy=()=>typeof window!=='undefined'&&window.pywebview&&window.pywebview.api&&typeof window.pywebview.api.choose_workdir==='function'?window.pywebview.api:null;
@@ -552,14 +553,23 @@ async function openNew(first,projectId){
     {label:tr('方案对比','Design Trade-off'),title:tr('架构与方案对比','Architecture & Design Trade-offs'),goal:tr('围绕需求约束先各自提出方案，再交叉质疑利弊，最终输出可执行落地方案。','Propose independent approaches against requirements, cross-critique trade-offs, and produce an actionable plan.')},
   ];
   const tplHtml='<div class="room-templates" aria-label="'+esc(tr('快捷场景模板','Quick templates'))+'"><span>'+tr('场景模板：','Templates:')+'</span>'+ROOM_TEMPLATES.map((t,i)=>'<button type="button" data-room-tpl="'+i+'">'+esc(t.label)+'</button>').join('')+'</div>';
-  showModal('<h3>'+tr('新建会话','New Session')+'</h3>'+tplHtml+'<label>'+tr('所属项目','Project')+'<select id="nProject"><option value=""'+(selected===''?' selected':'')+'>'+tr('独立会话（不绑定项目）','Standalone session (no project)')+'</option>'+PROJECTS.map(p=>'<option value="'+esc(p.id)+'"'+(selected===p.id?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label><label>'+tr('会话标题','Session Title')+'<input id="nTitle" maxlength="60" placeholder="'+esc(tr('这次想做什么？','What are we working on?'))+'"></label><label>'+tr('目标','Goal')+'<textarea id="nAnn" placeholder="'+esc(tr('描述目标，可稍后修改','Describe the session goal (editable anytime)'))+'"></textarea></label><h4>'+tr('邀请联系人和设置权限','Invite Contacts & Set Permissions')+'</h4><div id="nContacts">'+(members||'<p class="hint">'+tr('可以先创建空会话。','You can create an empty session first.')+'</p>')+'</div><div class="btns"><button type="button" id="nCancel">'+tr('取消','Cancel')+'</button><button type="button" id="nOk" class="pri">'+tr('创建会话','Create Session')+'</button></div>');
+  showModal('<h3>'+tr('新建会话','New Session')+'</h3>'+tplHtml+'<div id="templateNotice" class="hint" role="status" hidden>'+tr('保留了你填写的内容。','Your edits were kept.')+' <button type="button" id="replaceTemplate">'+tr('用模板替换标题和目标','Replace both with template')+'</button></div><label>'+tr('所属项目','Project')+'<select id="nProject"><option value=""'+(selected===''?' selected':'')+'>'+tr('独立会话（不绑定项目）','Standalone session (no project)')+'</option>'+PROJECTS.map(p=>'<option value="'+esc(p.id)+'"'+(selected===p.id?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label><label>'+tr('会话标题','Session Title')+'<input id="nTitle" maxlength="60" placeholder="'+esc(tr('这次想做什么？','What are we working on?'))+'"></label><label>'+tr('目标','Goal')+'<textarea id="nAnn" placeholder="'+esc(tr('描述目标，可稍后修改','Describe the session goal (editable anytime)'))+'"></textarea></label><h4>'+tr('邀请联系人和设置权限','Invite Contacts & Set Permissions')+'</h4><div id="nContacts">'+(members||'<p class="hint">'+tr('可以先创建空会话。','You can create an empty session first.')+'</p>')+'</div><div class="btns"><button type="button" id="nCancel">'+tr('取消','Cancel')+'</button><button type="button" id="nOk" class="pri">'+tr('创建会话','Create Session')+'</button></div>');
+  let previousTemplate;
   document.querySelectorAll?.('[data-room-tpl]').forEach(btn=>{
     btn.onclick=()=>{
       const tpl=ROOM_TEMPLATES[Number(btn.dataset.roomTpl)];
       if(!tpl)return;
       const tEl=document.getElementById('nTitle'),aEl=document.getElementById('nAnn');
-      if(tEl)tEl.value=tpl.title;
-      if(aEl)aEl.value=tpl.goal;
+      const keepTitle=tEl.value.trim()&&tEl.value!==previousTemplate?.title;
+      const keepGoal=aEl.value.trim()&&aEl.value!==previousTemplate?.goal;
+      if(!keepTitle)tEl.value=tpl.title;
+      if(!keepGoal)aEl.value=tpl.goal;
+      previousTemplate=tpl;
+      const notice=document.getElementById('templateNotice');
+      notice.hidden=!keepTitle&&!keepGoal;
+      document.getElementById('replaceTemplate').onclick=()=>{
+        tEl.value=tpl.title;aEl.value=tpl.goal;notice.hidden=true;tEl.focus();
+      };
     };
   });
   const rows=[...document.getElementById('nContacts').querySelectorAll('[data-member]')];
@@ -605,7 +615,7 @@ async function openNew(first,projectId){
     const body={title:document.getElementById('nTitle').value,announcement:document.getElementById('nAnn').value,project:pid,...(pid?{workspace:workspaceChoice?.value}:(wd?{workdir:wd}:{})),...readMemberPermissions(rows)};
     projectChoice.disabled=true;if(workspaceChoice)workspaceChoice.disabled=true;if(workdirInput)workdirInput.disabled=true;
     button.disabled=true;button.textContent=tr('正在创建…','Creating…');
-    try{const [ok,j]=await postWithDeviceApproval('/api/rooms/new',body);if(!ok)return await wsAlert(j.error||tr('创建失败','Failed to create session'),{title:tr('创建失败','Create Failed')});if(document.getElementById('nOk')===button){hideModal();switchRoom(j.id)}pollRooms()}
+    try{const [ok,j]=await postWithDeviceApproval('/api/rooms/new',body);if(!ok)return await wsAlert(j.error||tr('创建失败','Failed to create session'),{title:tr('创建失败','Create Failed')});if(document.getElementById('nOk')===button){hideModal();switchRoom(j.id,false,true)}pollRooms()}
     finally{projectChoice.disabled=false;if(workspaceChoice&&pid)workspaceChoice.disabled=false;if(workdirInput)workdirInput.disabled=false;button.disabled=false;button.textContent=tr('创建会话','Create Session')}
   };
   document.getElementById('nTitle').focus();

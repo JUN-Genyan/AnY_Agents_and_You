@@ -59,6 +59,7 @@ async function poll(){
   if(needStateSync)await loadState(polledMessages);
   drawStatus();
 }
+let pendingComposerFocus=null;
 let stateRequestSeq=0, stateAppliedSeq=0;   // 并发的 /state 晚到的旧响应不能盖掉新状态
 function discardPendingStates(){stateAppliedSeq=Math.max(stateAppliedSeq,stateRequestSeq)}
 const notifiedApprovalIds=new Set();
@@ -136,7 +137,14 @@ async function loadState(newMessages){
     }
     lastStateSyncAt=Date.now();
     if(typeof syncConnectionBanner==='function')syncConnectionBanner(false);
+    // The empty feed may not mutate, so reveal the composer before focusing it.
+    if(j.meeting===RID)document.body?.classList.remove('no-room');
     S=j;drawState();
+    if(pendingComposerFocus&&pendingComposerFocus.id===j.meeting){
+      const previous=pendingComposerFocus.previous;
+      pendingComposerFocus=null;
+      if(document.activeElement===previous&&!ta.disabled)ta.focus({preventScroll:true});
+    }
     checkDesktopAlerts(j,newMessages);
   }catch(e){if(typeof syncConnectionBanner==='function')syncConnectionBanner(true);}
 }
@@ -171,8 +179,9 @@ function resetRoomView(){
   if(vw.classList.contains('on')){if(ed?.dirty)saveImageEdit(ed);endEdit();vw.classList.remove('on')}
   document.getElementById('stops').dataset.k='';
 }
-function switchRoom(id,replace){
+function switchRoom(id,replace,focusComposer=false){
   if(!id)return;
+  pendingComposerFocus=focusComposer?{id,previous:document.activeElement}:null;
   if(id!==RID){
     ta.blur();roomViewGeneration++;RID=id;resetRoomView();resumeDraftUploads(id);
   }else if(!S){restoreDraft();resumeDraftUploads(id)}
@@ -182,7 +191,10 @@ function switchRoom(id,replace){
   if(location.search!==u)(replace?history.replaceState:history.pushState).call(history,{r:id},'',u);
   post(api('open'),{});
   drawRooms();
-  poll().then(()=>{feed.scrollTop=feed.scrollHeight;queueJump()});
+  poll().then(()=>{
+    if(RID!==id)return;
+    feed.scrollTop=feed.scrollHeight;queueJump();
+  });
 }
 addEventListener('popstate',()=>{
   const id=new URLSearchParams(location.search).get('r');

@@ -1131,7 +1131,7 @@ vm.runInContext(coreJs.slice(nativeBegin, nativeEnd), nativeCtx);
 assert.equal(nativeCalls.length, 0);
 assert.equal(nativeListeners.length, 0);
 
-const roomMatch = runtimeJs.match(/function switchRoom\(id,replace\)\{[\s\S]*?\n\}/);
+const roomMatch = runtimeJs.match(/function switchRoom\(id,replace,focusComposer=false\)\{[\s\S]*?\n\}/);
 assert.ok(roomMatch, 'switchRoom missing');
 const resetMatch = runtimeJs.match(/function resetRoomView\(\)\{[\s\S]*?\n\}/);
 assert.ok(resetMatch, 'resetRoomView missing');

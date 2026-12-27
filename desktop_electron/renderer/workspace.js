@@ -1,6 +1,9 @@
 (() => {
   document.documentElement.classList.add('any-desktop-electron');
 
+  const tr = (zh, en) => typeof window.anyTr === 'function' ? window.anyTr(zh, en)
+    : document.documentElement.lang?.startsWith('en') ? en : zh;
+
   const NAV_COLLAPSE_KEY = 'any_desktop_nav_collapsed';
   const LEGACY_NAV_KEY = 'any_nav_collapsed';
   const isDesktopWidth = () => typeof matchMedia === 'function' && matchMedia('(min-width: 850px)').matches;
@@ -41,28 +44,28 @@
     pill.type = 'button';
     pill.id = 'anyDesktopConnPill';
     pill.className = 'any-desktop-conn-pill';
-    pill.innerHTML = '<span class="any-desktop-conn-dot" aria-hidden="true"></span><span class="any-desktop-conn-label">本机核心</span>';
+    pill.innerHTML = '<span class="any-desktop-conn-dot" aria-hidden="true"></span><span class="any-desktop-conn-label"></span>';
     const labelEl = pill.querySelector('.any-desktop-conn-label');
 
     let corePhase = 'ready';
-    let coreMessage = '本机核心已连接';
+    let coreMessage = tr('本机核心已连接', 'Local core connected');
 
     function syncPill() {
       const online = navigator.onLine !== false;
       pill.dataset.net = online ? 'online' : 'offline';
       pill.dataset.core = corePhase;
       if (corePhase === 'error') {
-        labelEl.textContent = '核心异常';
-        pill.title = `${coreMessage}（点击查看核心状态）`;
+        labelEl.textContent = tr('核心异常', 'Core error');
+        pill.title = `${coreMessage}${tr('（点击查看核心状态）', ' (View core status)')}`;
       } else if (corePhase === 'starting') {
-        labelEl.textContent = '重连核心…';
-        pill.title = `${coreMessage}（点击查看核心状态）`;
+        labelEl.textContent = tr('重连核心…', 'Reconnecting…');
+        pill.title = `${coreMessage}${tr('（点击查看核心状态）', ' (View core status)')}`;
       } else if (!online) {
-        labelEl.textContent = '网络离线 · 本机可用';
-        pill.title = '系统报告网络离线，本机核心与本地会话仍可用（点击查看核心状态）';
+        labelEl.textContent = tr('网络离线 · 本机可用', 'Offline · Local available');
+        pill.title = tr('系统报告网络离线，本机核心与本地会话仍可用（点击查看核心状态）', 'Offline. Local sessions are available. View core status.');
       } else {
-        labelEl.textContent = '本机核心';
-        pill.title = '本机核心运行正常（点击查看核心状态）';
+        labelEl.textContent = tr('本机核心', 'Local Core');
+        pill.title = tr('本机核心运行正常（点击查看核心状态）', 'Local core running. View core status.');
       }
     }
 
@@ -90,16 +93,16 @@
       box.id = 'anyDesktopCorePopover';
       box.className = 'any-core-popover';
       box.setAttribute('role', 'dialog');
-      box.setAttribute('aria-label', '本机核心状态');
-      const portText = info.port ? `127.0.0.1:${info.port}` : '连接中';
-      box.innerHTML = `<div class="any-core-pop-head"><b>AnY 本机核心</b><span>${version ? 'v' + version : ''}</span></div>`
-        + `<div class="any-core-pop-meta"><div>状态：${corePhase === 'ready' ? '运行正常' : corePhase === 'error' ? '异常' : '连接中'}</div>`
-        + `<div>地址：${portText}</div>`
-        + `<div>网络：${online ? '在线' : '离线（本地可用）'} · 运行中任务：${runningCount}</div></div>`
+      box.setAttribute('aria-label', tr('本机核心状态', 'Local core status'));
+      const portText = info.port ? `127.0.0.1:${info.port}` : tr('连接中', 'Connecting');
+      box.innerHTML = `<div class="any-core-pop-head"><b>${tr('AnY 本机核心', 'AnY Local Core')}</b><span>${version ? 'v' + version : ''}</span></div>`
+        + `<div class="any-core-pop-meta"><div>${tr('状态：', 'Status: ')}${corePhase === 'ready' ? tr('运行正常', 'Running') : corePhase === 'error' ? tr('异常', 'Error') : tr('连接中', 'Connecting')}</div>`
+        + `<div>${tr('地址：', 'Address: ')}${portText}</div>`
+        + `<div>${tr('网络：', 'Network: ')}${online ? tr('在线', 'Online') : tr('离线（本地可用）', 'Offline (local available)')} · ${tr('运行中任务：', 'Running tasks: ')}${runningCount}</div></div>`
         + `<div class="any-core-pop-actions">`
-        + `<button type="button" data-core-act="logs">打开日志</button>`
-        + `<button type="button" data-core-act="datadir">数据目录</button>`
-        + `<button type="button" data-core-act="copy">复制诊断</button>`
+        + `<button type="button" data-core-act="logs">${tr('打开日志', 'Open Logs')}</button>`
+        + `<button type="button" data-core-act="datadir">${tr('数据目录', 'Data Folder')}</button>`
+        + `<button type="button" data-core-act="copy">${tr('复制诊断', 'Copy Diagnostics')}</button>`
         + `</div>`;
       box.addEventListener('click', async ev => {
         const btn = ev.target.closest('[data-core-act]');
@@ -115,9 +118,9 @@
           const diag = `AnY Desktop ${version}\nPhase: ${corePhase}\nAddress: ${portText}\nOnline: ${online}\nRunning: ${runningCount}\nData: ${info.dataDir || ''}\nLog: ${info.logPath || ''}`;
           try {
             await navigator.clipboard.writeText(diag);
-            showToast('已复制诊断信息', 'ok', 1800);
+            showToast(tr('已复制诊断信息', 'Diagnostics copied'), 'ok', 1800);
           } catch {
-            showToast('复制诊断信息失败', 'warn');
+            showToast(tr('复制诊断信息失败', 'Could not copy diagnostics'), 'warn');
           }
           closePopover();
         }
@@ -151,13 +154,14 @@
       actions.prepend(pill);
     }
 
+    window.addEventListener('any:lang-changed', () => { closePopover(); syncPill(); });
     window.addEventListener('online', () => {
       syncPill();
-      showToast('系统网络已连接', 'ok');
+      showToast(tr('系统网络已连接', 'Back online'), 'ok');
     });
     window.addEventListener('offline', () => {
       syncPill();
-      if (corePhase === 'ready') showToast('系统网络离线，本机核心与本地会话仍可用', 'warn', 3600);
+      if (corePhase === 'ready') showToast(tr('系统网络离线，本机核心与本地会话仍可用', 'Offline. Local sessions are still available.'), 'warn', 3600);
     });
 
     const unsubStatus = window.anyDesktop?.onStatus?.(status => {
@@ -185,7 +189,9 @@
     const overlay = document.createElement('div');
     overlay.id = 'anyDesktopDropOverlay';
     overlay.setAttribute('aria-hidden', 'true');
-    overlay.innerHTML = '<div class="any-drop-card"><div class="any-drop-title">松开鼠标，将文件添加到当前会话</div><div class="any-drop-sub">支持拖拽多份文件或图片直接上传</div></div>';
+    const translateOverlay = () => { overlay.innerHTML = `<div class="any-drop-card"><div class="any-drop-title">${tr('松开鼠标，将文件添加到当前会话', 'Drop files into this session')}</div><div class="any-drop-sub">${tr('支持拖拽多份文件或图片直接上传', 'Drag one or more files or images here')}</div></div>`; };
+    translateOverlay();
+    window.addEventListener('any:lang-changed', translateOverlay);
     document.body.appendChild(overlay);
 
     window.addEventListener('drop', () => {
@@ -195,15 +201,15 @@
     window.addEventListener('any:upload-result', event => {
       const detail = event?.detail || {};
       if (detail.noRoom) {
-        showToast('请先进入一个会话后再拖入附件', 'warn', 3200);
+        showToast(tr('请先进入一个会话后再拖入附件', 'Open a session before dropping files.'), 'warn', 3200);
         return;
       }
       const ok = Number(detail.succeeded || 0);
       const fail = Number(detail.failed || 0);
       if (ok > 0 && fail === 0) {
-        showToast(`已添加 ${ok} 个附件`, 'ok');
+        showToast(tr(`已添加 ${ok} 个附件`, `Added attachments: ${ok}`), 'ok');
       } else if (ok > 0 && fail > 0) {
-        showToast(`已添加 ${ok} 个附件，${fail} 个上传失败`, 'warn', 3400);
+        showToast(tr(`已添加 ${ok} 个附件，${fail} 个上传失败`, `Added attachments: ${ok}, failed: ${fail}`), 'warn', 3400);
       }
     });
   }
@@ -277,8 +283,8 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'any-code-copy-btn';
-      btn.textContent = '复制';
-      btn.setAttribute('aria-label', '复制代码');
+      btn.textContent = tr('复制', 'Copy');
+      btn.setAttribute('aria-label', tr('复制代码', 'Copy code'));
       btn.addEventListener('click', async event => {
         event.stopPropagation();
         const codeEl = pre.querySelector('code');
@@ -288,15 +294,15 @@
           .join('');
         try {
           await navigator.clipboard.writeText(text || '');
-          btn.textContent = '已复制';
+          btn.textContent = tr('已复制', 'Copied');
           btn.classList.add('copied');
-          showToast('代码已复制到剪贴板', 'ok', 1600);
+          showToast(tr('代码已复制到剪贴板', 'Code copied to clipboard'), 'ok', 1600);
           setTimeout(() => {
-            btn.textContent = '复制';
+            btn.textContent = tr('复制', 'Copy');
             btn.classList.remove('copied');
           }, 1500);
         } catch {
-          showToast('复制失败，请手动选中代码复制', 'warn');
+          showToast(tr('复制失败，请手动选中代码复制', 'Copy failed. Select and copy the code manually.'), 'warn');
         }
       });
       pre.appendChild(btn);

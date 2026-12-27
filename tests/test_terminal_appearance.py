@@ -96,17 +96,17 @@ class AppearanceConfigUnitTests(unittest.TestCase):
     def test_transparent_bg_default_and_light_safety(self):
         from bridge.terminal_appearance import AppearanceConfig, build_theme_variables
 
-        cozy = build_theme_variables(AppearanceConfig(preset="any", bg_mode="transparent"))
+        cozy = build_theme_variables(AppearanceConfig(color_mode="truecolor", preset="any", bg_mode="transparent"))
         self.assertEqual(cozy["any-screen-bg"], "ansi_default")
         self.assertEqual(cozy["any-border"], "round")
 
         # Light theme stays readable warm cream under default "transparent" unless user picks full_transparent
-        light_safe = build_theme_variables(AppearanceConfig(preset="any-light", bg_mode="transparent"))
+        light_safe = build_theme_variables(AppearanceConfig(color_mode="truecolor", preset="any-light", bg_mode="transparent"))
         self.assertEqual(light_safe["any-screen-bg"], "#fbf7f0")
-        light_full = build_theme_variables(AppearanceConfig(preset="any-light", bg_mode="full_transparent"))
+        light_full = build_theme_variables(AppearanceConfig(color_mode="truecolor", preset="any-light", bg_mode="full_transparent"))
         self.assertEqual(light_full["any-screen-bg"], "ansi_default")
 
-        solid = build_theme_variables(AppearanceConfig(preset="any", bg_mode="solid"))
+        solid = build_theme_variables(AppearanceConfig(color_mode="truecolor", preset="any", bg_mode="solid"))
         self.assertEqual(solid["any-screen-bg"], "#1a1721")
 
 

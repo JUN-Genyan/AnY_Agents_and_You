@@ -426,3 +426,8 @@ body.work .chat-toolbar{box-shadow:none}
 .sig-g1{stop-color:var(--sig-g1)}.sig-g2{stop-color:var(--sig-g2)}.sig-g3{stop-color:var(--sig-g3)}
 .sig-wordmark{display:block;height:auto}
 .sig-brand{width:62px;flex:none}
+
+/* Keep the new-session actions visible while the fields scroll. */
+#mbox:has(> .btns #nOk){padding-bottom:0;scroll-padding-bottom:84px}
+#mbox > .btns:has(#nOk){position:sticky;bottom:0;z-index:2;background:var(--bg);padding:14px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+#mbox label[hidden]+button.workspace-folder-picker{display:none}

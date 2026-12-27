@@ -1537,7 +1537,7 @@ function openAppSettings(tab, deviceView) {
       cloud: '登录 同步 恢复 cloud account sync login recovery oauth',
       execution: '默认目录 工作目录 审批 文件保护 确认 execution safety workdir approval guard snapshot git',
       behavior: '邀请 语言 rules behavior instructions language invite',
-      general: '语言 主题 appearance theme language font width contrast motion',
+      general: '语言 主题 字体 字号 文字大小 阅读密度与宽度 会话内容宽度 减少动态效果 减少界面动效 高对比度 增强界面边界对比 appearance theme language font text size reading density & width transcript width high contrast increase border contrast reduce motion',
       desktop: '托盘 启动 desktop tray login logs',
       agents: '成员 模型 心跳 agents models heartbeat harness worker',
       extensions: '技能 插件 mcp extensions skills plugins',
