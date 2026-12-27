@@ -24,7 +24,7 @@ def _signature(path: str) -> tuple[int, int]:
     return (info.st_size, info.st_mtime_ns) if stat.S_ISREG(info.st_mode) and info.st_size else (0, 0)
 
 
-def scan(base):
+def scan(base, *, creation_index=None):
     out: list[dict[str, Any]] = []
     if not os.path.isdir(base):
         return out
@@ -61,11 +61,15 @@ def scan(base):
                          "project": m.get("project", ""),
                          "standalone": bool(m.get("standalone")) and not (m.get("project") or ""),
                          "participants": m.get("participants", ["claude", "codex"]),
-                         "mode": m.get("mode", "discuss")}
+                         "mode": m.get("mode", "discuss"), "_creation": m.get("_creation")}
             with _scan_lock:
                 _scan_cache[ckey] = (sig, entry)
         if entry is not None:
             item = dict(entry)
+            receipt = item.pop("_creation", None)
+            if (creation_index is not None and isinstance(receipt, list) and len(receipt) == 2
+                    and all(isinstance(part, str) for part in receipt)):
+                creation_index[receipt[0]] = (name, receipt[1])
             if isinstance(item.get("participants"), list):
                 item["participants"] = list(item["participants"])
             out.append(item)

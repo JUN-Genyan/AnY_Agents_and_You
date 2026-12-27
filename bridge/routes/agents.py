@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from .. import (
     access,
     agent_settings,
+    app_settings,
     common,
     conn_settings,
     connections,
@@ -70,6 +71,7 @@ def get_agents(self: "Handler", path, q):
         if st["automatic"] or s["driver"] == "external":
             member_rows[s["id"]] = st
     return self._json(200, dict(registry.catalog(), default_dir=common.default_workspace_dir(),
+                                default_room_mode=app_settings.get("default_room_mode") if self._is_host_owner() else "discuss",
                                 local_workspace=self._is_host_owner(),
                                 manage_collaboration=self._can_manage_collaboration(),
                                 guest_runners={pid: devices.discussion_image(pid) if self._is_host_owner() else True

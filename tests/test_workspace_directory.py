@@ -178,7 +178,7 @@ class WorkspaceDirectoryBatch1BTests(unittest.TestCase):
                 "route_url": self.host_a.base,
                 "sharing_mode": sharing_mode,
                 "allow_ai": allow_ai,
-                "allow_create": False,
+                "allow_create": bool(pol.get("allow_create")),
                 "policy_revision": int(pol.get("policy_revision") or 1),
                 "account_epoch": int(pol.get("account_epoch") or 1),
                 "online_until": time.time() + 180,
@@ -320,6 +320,30 @@ class WorkspaceDirectoryBatch1BTests(unittest.TestCase):
         st, _, local_rooms = self.host_b.api("/api/rooms")
         self.assertEqual(st, 200, local_rooms)
         self.assertIn("rooms", local_rooms)
+
+    def test_remote_creation_recovery_checks_origin_and_visibility(self):
+        status, _, _ = self.host_a.api("/api/workspace/policy", {"sharing_mode": "view_post", "allow_create": True})
+        self.assertEqual(status, 200)
+        host = self._register_host_a_in_cloud("view_post")
+        self.host_b.api("/api/workspace/directory?refresh=1")
+        self.host_b.api("/api/workspace/trust/send", {"host_id": host})
+        self.host_b.api("/api/workspace/trust/verify", {"host_id": host, "code": self.cloud.otp_codes[self.inst_b]})
+        _, _, directory = self.host_b.api("/api/workspace/directory?refresh=1")
+        path = f"/api/workspace/remote/{host}/rooms/new"
+        body = {"request_id": "remote-creation", "account_scope": directory["account_scope"], "title": "异地讨论"}
+        self.assertEqual(self.host_b.api(path, dict(body, account_scope="other"))[0], 403)
+        self.assertEqual(self.host_b.api(path, dict(body, workdir="/tmp"))[0], 403)
+        status, _, created = self.host_b.api(path, body)
+        self.assertEqual(status, 200, created)
+        rid = created["room_id"]
+        self.assertEqual(self.host_b.api(path, body)[2]["room_id"], rid)
+        lookup = dict(request_id=body["request_id"], account_scope=body["account_scope"], lookup_only=True)
+        self.assertEqual(self.host_b.api(path, lookup)[2]["room_id"], rid)
+        self.assertEqual(self.host_b.api(path, dict(body, title="另一个标题"))[0], 409)
+        self.assertEqual(len(self.host_a.api("/api/rooms")[2]["rooms"]), 1)
+        self.assertEqual(self.host_b.api("/api/rooms")[2]["rooms"], [])
+        self.host_a.api(f"/api/workspace/rooms/{quote(rid, safe='')}/private", {"private": True})
+        self.assertEqual(self.host_b.api(path, lookup)[0], 403)
 
     def test_host_service_start_status_stop_lifecycle(self):
         from bridge import common, host_service

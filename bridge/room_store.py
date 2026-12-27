@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -90,6 +92,23 @@ def meeting_sessions(m):
 MAX_LOADED_ROOMS = 24
 
 
+class CreationConflict(ValueError):
+    """The client must not reuse an in-flight request for different settings."""
+
+
+def creation_receipt(actor: str, data: dict) -> tuple[str, str] | None:
+    if "request_id" not in data:
+        return None
+    request = data["request_id"]
+    if not isinstance(request, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", request):
+        raise ValueError("无效的创建编号")
+    # Deliberately exclude approval secrets and transport fields.
+    settings = {key: data[key] for key in ("title", "project", "project_id", "workspace", "workdir",
+                "announcement", "mode", "permissions", "participants") if key in data}
+    key = hashlib.sha256(json.dumps([actor, request]).encode()).hexdigest()
+    return key, hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
+
+
 class Rooms:
     """读进内存的会议（打开过的、外部发过言的）。会议在这里才会跑 AI；没读进来的只是磁盘上的目录。"""
 
@@ -98,6 +117,7 @@ class Rooms:
         self.loaded = {}
         self._requests = threading.local()
         self.max_loaded = MAX_LOADED_ROOMS
+        self._creations: dict[str, tuple[str, str]] | None = None
 
     @contextmanager
     def request_scope(self):
@@ -220,13 +240,42 @@ class Rooms:
                     room.set_device_dispatch(device_id, rid in want)
         return sorted(rid for rid in known_ids if rid in want)
 
-    def create(self, title, ann="", wd=None, project="", participants=None, permissions=None, standalone=False):
+    def creation_result(self, receipt: tuple[str, str] | None, *, lookup=False) -> str | None:
+        if receipt is None:
+            return None
+        key, digest = receipt
+        with self.lock:
+            if self._creations is None:
+                index: dict[str, tuple[str, str]] = {}
+                # A delayed retry must not recreate a room the user trashed.
+                # Active entries win if a restored room was renamed.
+                scan(common.TRASH_DIR, creation_index=index)
+                scan(common.MEET_DIR, creation_index=index)
+                self._creations = index
+            hit = self._creations.get(key)
+            if not hit:
+                return None
+            name, original = hit
+            if not lookup and digest != original:
+                raise CreationConflict("该创建编号已用于其他配置，请先核对已创建的会话")
+            directory = os.path.join(common.MEET_DIR, name)
+            if (not os.path.isdir(directory) or os.path.islink(directory)
+                    or (read_metadata(directory) or {}).get("_creation") != [key, original]):
+                raise CreationConflict("原会话已移除，请核对会话列表和回收站")
+            return name
+
+    def create(self, title, ann="", wd=None, project="", participants=None, permissions=None, standalone=False,
+               *, mode=None, receipt: tuple[str, str] | None = None):
         """建一场新的。别的会议照常跑，不受影响。返回 Room。"""
         from . import room as api
         now = datetime.now()
         title = (title or "").strip() or "会议"
         meta = api.default_meta(title, ann, wd)
-        initial_mode = app_settings.get("default_room_mode")
+        if mode is not None and (not isinstance(mode, str) or mode not in MODES):
+            raise ValueError("请选择仅讨论或干活模式")
+        initial_mode = mode or app_settings.get("default_room_mode")
+        if receipt:
+            meta["_creation"] = list(receipt)
         if initial_mode in MODES:
             meta["mode"] = initial_mode
             meta["mode_seen"] = {a: initial_mode for a in meta.get("mode_seen", {})}
@@ -253,13 +302,28 @@ class Rooms:
             meta["files_perm_v2"] = True   # 新房按新默认/显式选择落定，不走存量迁移
         evicted = []
         with self.lock:
+            existing = self.creation_result(receipt)
+            if existing:
+                prior = self.get(existing)
+                if prior is None:
+                    raise CreationConflict("无法读取原会话，请先核对会话列表")
+                return prior
             os.makedirs(common.MEET_DIR, exist_ok=True)
             name = unique_name(common.MEET_DIR, "%s_%s" % (now.strftime("%Y-%m-%d_%H%M"), safe_title(title)))
             d = os.path.join(common.MEET_DIR, name)
-            os.makedirs(os.path.join(d, "files"))
-            store = repository(d)
-            store.save(meta)
-            r = api.Room(name, d, meta, [], store=store)
+            os.mkdir(d)
+            try:
+                os.mkdir(os.path.join(d, "files"))
+                store = repository(d)
+                # One initial SQL transaction for the receipt, roster and room.
+                store.save(meta)
+                r = api.Room(name, d, meta, [], store=store)
+            except Exception:
+                # Only the new directory we just reserved, before publication.
+                shutil.rmtree(d, ignore_errors=True)
+                raise
+            if receipt and self._creations is not None:
+                self._creations[receipt[0]] = (name, receipt[1])
             changed()
             self._pin(r)
             self.loaded[name] = r
@@ -642,6 +706,7 @@ def restore_meeting(name):
     with _rooms().lock:
         try:
             new = _move_meeting(common.TRASH_DIR, common.MEET_DIR, name)
+            _rooms()._creations = None
         except Exception as e:
             return False, str(e), None
     return True, "", new

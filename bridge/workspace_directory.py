@@ -612,7 +612,11 @@ def send_remote_message(
 
 def create_remote_room(host_id: str, data: dict[str, Any]) -> dict[str, Any]:
     scope, resolved_id, meta = _resolve_remote_host(host_id)
-    entry, res = _call_remote_with_retry(scope, resolved_id, meta, "/api/workspace/rooms/new", method="POST", payload=data, timeout=REMOTE_IO_TIMEOUT)
+    if "account_scope" in data and (data["account_scope"] != scope or resolved_id != host_id):
+        raise WorkspaceAccessError(403, "ACCESS_REVOKED")
+    payload: dict[str, Any] = {k: data[k] for k in ("title", "project_id", "request_id", "lookup_only", "workdir") if k in data}
+    entry, res = _call_remote_with_retry(scope, resolved_id, meta, "/api/workspace/rooms/new",
+                                       method="POST", payload=payload, timeout=REMOTE_IO_TIMEOUT)
     res["host_id"] = resolved_id
     res["host_label"] = entry.get("label") or meta.get("label") or resolved_id
     return res

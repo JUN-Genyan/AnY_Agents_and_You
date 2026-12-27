@@ -189,6 +189,8 @@ def _add_collaboration_commands(commands):
     location.add_argument("--project", help=tr("已有项目 ID", "Existing project ID"))
     location.add_argument("--workdir", help=tr("独立会话的工作文件夹", "Working directory for a standalone room"))
     new.add_argument("--agent", action="append", default=[], help=tr("加入已启用的联系人 ID，可重复", "Enabled contact ID to add (repeatable)"))
+    new.add_argument("--mode", choices=["discuss", "work"], help=tr("本机会话模式", "Local room mode"))
+    new.add_argument("--request-id", help=tr("重试同一次创建时复用该编号", "Reuse this ID when retrying room creation"))
     new.add_argument("--share", action="store_true", help=tr("建好后生成访客邀请链接", "Generate a guest invite link after creating"))
     share = room_actions.add_parser("share", help=tr("为已有会话生成访客邀请链接", "Generate a guest invite link for an existing room"))
     share.add_argument("room", help=tr("会话 ID", "Room ID"))
@@ -214,12 +216,29 @@ def _run_room_command(call, args):
     if sharing_existing:
         return share_room(call, args.room, options)
 
-    data = {"title": args.title, "participants": args.agent}
+    data = {"title": args.title, "participants": args.agent, "request_id": args.request_id or token_hex(16)}
+    if args.mode:
+        data["mode"] = args.mode
     if args.project:
         data["project"] = args.project
     if args.workdir:
         data["workdir"] = os.path.abspath(os.path.expanduser(args.workdir))
-    created = call("/api/rooms/new", data)
+    try:
+        created = call("/api/rooms/new", data)
+    except CliError as exc:
+        if exc.status and exc.status < 500:
+            raise
+        try:
+            status = call("/api/rooms/new/status", {"request_id": data["request_id"]})
+        except CliError:
+            status = {}
+        if status.get("state") != "created":
+            key = data["request_id"]
+            raise CliError(tr(
+                f"创建结果尚未确认，请核对列表。重试同一次创建时加 --request-id {key}",
+                f"Creation unconfirmed. Check the room list. Retry with --request-id {key}",
+            )) from exc
+        created = {"ok": True, "id": status["id"]}
     if options is None:
         return created
     room = created["id"]

@@ -2,12 +2,14 @@
 var tr=(zh,en)=>(typeof window!=='undefined'&&typeof window.anyTr==='function'?window.anyTr(zh,en):(typeof globalThis!=='undefined'&&typeof globalThis.anyTr==='function'?globalThis.anyTr(zh,en):zh));
 const wsAlert=(m,o)=>typeof uiAlert==='function'?uiAlert(m,o):(alert(m),Promise.resolve());
 const wsConfirm=(m,o)=>typeof uiConfirm==='function'?uiConfirm(m,o):Promise.resolve(confirm(m));
-async function postWithDeviceApproval(path,body){
-  const result=await post(path,body);
+async function postWithDeviceApproval(path,body,signal){
+  const result=await post(path,body,signal);
+  if(signal?.aborted)return result;
   if(!result[1]?.approval_required||typeof uiPrompt!=='function')return result;
   const approval=await uiPrompt(tr('输入在主机设备设置中生成的审批密钥。','Enter the approval key generated in Host Device Settings.'),{title:tr('确认隔离干活权限','Confirm Isolated Work Permission'),inputType:'password'});
   if(!approval)return [false,{error:tr('未提交审批密钥','Approval key not provided')}];
-  return post(path,{...body,approval_key:approval.trim()});
+  if(signal?.aborted)return result;
+  return post(path,{...body,approval_key:approval.trim()},signal);
 }
 function createAnYDesktop(win){
   const target=win||(typeof window!=='undefined'?window:globalThis);
@@ -546,15 +548,23 @@ async function openNew(first,projectId){
     if(!await loadContactPanel(tr('新建会话','New Session'),ready,()=>openNew(first,projectId)))return;
   }
   const hasExplicit=projectId!==undefined;
-  const selected=hasExplicit?(projectId||''):(S?(S.project||(S.standalone?'':legacyProject(S.workdir))):(PROJECTS[0]?.id||''));
-  const members=CONTACTS.filter(a=>a.enabled).map(a=>memberPermissionRow(a,a.default_join===true,a.default_permissions||{})).join('');
+  const previous=pendingCreation();
+  const restore=previous?.body&&(!hasExplicit||previous.body.project===projectId)?previous.body:null;
+  const selected=restore?restore.project:hasExplicit?(projectId||''):(S?(S.project||(S.standalone?'':legacyProject(S.workdir))):(PROJECTS[0]?.id||''));
+  const members=CONTACTS.filter(a=>a.enabled).map(a=>memberPermissionRow(a,restore?restore.participants.includes(a.id):a.default_join===true,restore?.permissions?.[a.id]||a.default_permissions||{})).join('');
+  const defaultMode=restore?.mode||agCat?.default_room_mode||'discuss';
+  const modeChoice=agCat?.local_workspace===false?'':'<label>'+tr('工作模式','Session mode')+'<select id="nMode"><option value="discuss">'+tr('仅讨论','Discuss')+'</option><option value="work"'+(defaultMode==='work'?' selected':'')+'>'+tr('干活 · 按成员权限执行','Work · Respect member permissions')+'</option></select></label>';
   const ROOM_TEMPLATES=[
     {label:tr('代码评审','Code Review'),title:tr('代码评审与重构','Code Review & Refactor'),goal:tr('请各位 AI 分别审阅当前改动，指出潜在 bug、性能隐患和可维护性改进，再给出统一修改建议。','Review the current changes independently, call out potential bugs, performance issues, and maintainability improvements, then align on a unified action plan.')},
     {label:tr('Bug 排查','Bug Triage'),title:tr('Bug 定位与修复','Bug Investigation & Fix'),goal:tr('先复现并定位根因，列出候选方案与风险，确认后再进入干活模式编写最小修复与回归测试。','Reproduce and identify the root cause first, compare candidate fixes and risks, then switch to Work mode for a minimal fix with regression tests.')},
     {label:tr('方案对比','Design Trade-off'),title:tr('架构与方案对比','Architecture & Design Trade-offs'),goal:tr('围绕需求约束先各自提出方案，再交叉质疑利弊，最终输出可执行落地方案。','Propose independent approaches against requirements, cross-critique trade-offs, and produce an actionable plan.')},
   ];
   const tplHtml='<div class="room-templates" aria-label="'+esc(tr('快捷场景模板','Quick templates'))+'"><span>'+tr('场景模板：','Templates:')+'</span>'+ROOM_TEMPLATES.map((t,i)=>'<button type="button" data-room-tpl="'+i+'">'+esc(t.label)+'</button>').join('')+'</div>';
-  showModal('<h3>'+tr('新建会话','New Session')+'</h3>'+tplHtml+'<div id="templateNotice" class="hint" role="status" hidden>'+tr('保留了你填写的内容。','Your edits were kept.')+' <button type="button" id="replaceTemplate">'+tr('用模板替换','Use template')+'</button></div><label>'+tr('所属项目','Project')+'<select id="nProject"><option value=""'+(selected===''?' selected':'')+'>'+tr('独立会话','Standalone')+'</option>'+PROJECTS.map(p=>'<option value="'+esc(p.id)+'"'+(selected===p.id?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label><label>'+tr('会话标题','Session Title')+'<input id="nTitle" maxlength="60" placeholder="'+esc(tr('这次想做什么？','Session title'))+'"></label><label>'+tr('目标','Goal')+'<textarea id="nAnn" placeholder="'+esc(tr('会话目标（可选）','Session goal (optional)'))+'"></textarea></label><h4>'+tr('邀请成员与权限','Members & Permissions')+(typeof helpTip==='function'?helpTip('members-permissions'):'')+'</h4><div id="nContacts">'+(members||'<p class="hint">'+tr('暂无联系人','No contacts yet')+'</p>')+'</div><div class="btns"><button type="button" id="nCancel">'+tr('取消','Cancel')+'</button><button type="button" id="nOk" class="pri">'+tr('创建会话','Create Session')+'</button></div>');
+  showModal('<h3>'+tr('新建会话','New Session')+'</h3>'+tplHtml+'<div id="templateNotice" class="hint" role="status" hidden>'+tr('保留了你填写的内容。','Your edits were kept.')+' <button type="button" id="replaceTemplate">'+tr('用模板替换','Use template')+'</button></div><label>'+tr('所属项目','Project')+'<select id="nProject"><option value=""'+(selected===''?' selected':'')+'>'+tr('独立会话','Standalone')+'</option>'+PROJECTS.map(p=>'<option value="'+esc(p.id)+'"'+(selected===p.id?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label>'+modeChoice+'<label>'+tr('会话标题','Session Title')+'<input id="nTitle" maxlength="60" placeholder="'+esc(tr('这次想做什么？','Session title'))+'"></label><label>'+tr('目标','Goal')+'<textarea id="nAnn" placeholder="'+esc(tr('会话目标（可选）','Session goal (optional)'))+'"></textarea></label><h4>'+tr('邀请成员与权限','Members & Permissions')+(typeof helpTip==='function'?helpTip('members-permissions'):'')+'</h4><div id="nContacts">'+(members||'<p class="hint">'+tr('暂无联系人','No contacts yet')+'</p>')+'</div>'+creationFooter(tr));
+  if(restore){
+    document.getElementById('nTitle').value=restore.title;
+    document.getElementById('nAnn').value=restore.announcement;
+  }
   let previousTemplate;
   document.querySelectorAll?.('[data-room-tpl]').forEach(btn=>{
     btn.onclick=()=>{
@@ -581,7 +591,7 @@ async function openNew(first,projectId){
     const label=document.createElement('label');label.textContent=tr('工作目录与分支','Workspace Folder & Branch');
     workspaceChoice=document.createElement('select');workspaceChoice.id='nWorkspace';label.appendChild(workspaceChoice);
     const wdLabel=document.createElement('label');wdLabel.innerHTML=esc(tr('工作文件夹','Working Folder'))+(typeof helpTip==='function'?helpTip('execution-safety'):'');
-    workdirInput=document.createElement('input');workdirInput.id='nWorkdir';workdirInput.value='';workdirInput.placeholder=tr('留空使用默认工作区','Leave blank for default workspace');
+    workdirInput=document.createElement('input');workdirInput.id='nWorkdir';workdirInput.value=restore?.workdir||'';workdirInput.placeholder=tr('留空使用默认工作区','Leave blank for default workspace');
     wdLabel.appendChild(workdirInput);
     const wdTip=document.createElement('p');wdTip.className='hint';wdTip.textContent=tr('推荐选择 Git 项目目录以支持按步撤回。','Use a Git folder for step-by-step undo.');
     projectChoice.parentElement.after(label,wdLabel,wdTip);
@@ -597,30 +607,161 @@ async function openNew(first,projectId){
       label.hidden=false;wdLabel.hidden=true;wdTip.hidden=true;
       const project=PROJECTS.find(p=>p.id===id);
       const folders=(project?.workdirs||[project?.workdir]).filter(Boolean);
-      workspaceChoice.innerHTML='<option value="">'+tr('正在读取工作目录…','Loading workspaces…')+'</option>';
-      workspaceChoice.disabled=true;createButton.disabled=true;
+      // Known folders are usable immediately. Branch discovery runs in parallel.
+      const fill=(options,selection)=>{
+        workspaceChoice.innerHTML=options.map(w=>'<option value="'+esc(w.path)+'">'+esc(w.branch?w.branch+' · '+w.path:w.path)+'</option>').join('')||'<option value="">'+tr('项目没有可用的工作目录','No available folders in this project')+'</option>';
+        if(options.some(w=>w.path===selection))workspaceChoice.value=selection;
+        workspaceChoice.disabled=!options.length;createButton.disabled=!options.length;
+      };
+      const preferred=id===restore?.project?restore.workspace:null;
+      fill(folders.map(path=>({path})),preferred);
+      if(preferred&&!folders.includes(preferred)){
+        workspaceChoice.add(new Option(preferred,preferred,true,true));
+        createButton.disabled=false;
+      }
       const [ok,j]=await post('/api/projects/workspaces',{id});
-      if(current!==request||!workspaceChoice.isConnected)return;
-      const options=ok?j.workspaces:folders.map(path=>({path,branch:''}));
-      workspaceChoice.innerHTML=options.map(w=>'<option value="'+esc(w.path)+'">'+esc(w.branch?w.branch+' · '+w.path:w.path)+'</option>').join('')||'<option value="">'+tr('项目没有可用的工作目录','No available folders in this project')+'</option>';
-      workspaceChoice.disabled=!options.length;createButton.disabled=!options.length;
+      if(!ok||current!==request||!workspaceChoice.isConnected||projectChoice.disabled)return;
+      const value=workspaceChoice.value;
+      if(value&&!j.workspaces?.some(w=>w.path===value))return;
+      fill(j.workspaces||[],value);
     };
     projectChoice.onchange();
   }
   rows.forEach(row=>bindMemberPermissionRow(row));
-  document.getElementById('nCancel').onclick=hideModal;
-  document.getElementById('nOk').onclick=async e=>{
-    const button=e.currentTarget;if(button.disabled)return;
-    const pid=projectChoice.value;
-    const wd=workdirInput?workdirInput.value.trim():'';
-    const body={title:document.getElementById('nTitle').value,announcement:document.getElementById('nAnn').value,project:pid,...(pid?{workspace:workspaceChoice?.value}:(wd?{workdir:wd}:{})),...readMemberPermissions(rows)};
-    projectChoice.disabled=true;if(workspaceChoice)workspaceChoice.disabled=true;if(workdirInput)workdirInput.disabled=true;
-    button.disabled=true;button.textContent=tr('正在创建…','Creating…');
-    try{const [ok,j]=await postWithDeviceApproval('/api/rooms/new',body);if(!ok)return await wsAlert(j.error||tr('创建失败','Failed to create session'),{title:tr('创建失败','Create Failed')});if(document.getElementById('nOk')===button){hideModal();switchRoom(j.id,false,true)}pollRooms()}
-    finally{projectChoice.disabled=false;if(workspaceChoice&&pid)workspaceChoice.disabled=false;if(workdirInput)workdirInput.disabled=false;button.disabled=false;button.textContent=tr('创建会话','Create Session')}
-  };
+  bindCreationForm({
+    body:()=>{
+      const pid=projectChoice.value,wd=workdirInput?.value.trim();
+      const mode=document.getElementById('nMode')?.value;
+      return {title:document.getElementById('nTitle').value,announcement:document.getElementById('nAnn').value,project:pid,
+        ...(mode?{mode}:{}),...(pid?{workspace:workspaceChoice?.value}:(wd?{workdir:wd}:{})),...readMemberPermissions(rows)};
+    },
+    opened:id=>{hideModal();switchRoom(id,false,true);pollRooms()},
+  });
   document.getElementById('nTitle').focus();
 }
+
+function creationFooter(translate=tr){
+  return '<div class="creation-actions"><p id="nStatus" role="status" class="hint" hidden></p><div class="btns">'
+    +'<button type="button" id="nCancel">'+translate('取消','Cancel')+'</button>'
+    +'<button type="button" id="nCheck" hidden>'+translate('核对创建结果','Check result')+'</button>'
+    +'<button type="button" id="nOk" class="pri">'+translate('创建会话','Create Session')+'</button></div></div>';
+}
+function pendingCreation(key='any.pending.local'){
+  try{return JSON.parse(sessionStorage.getItem(key))}catch{return null}
+}
+function bindCreationForm({body,opened,key='any.pending.local',path='/api/rooms/new',remote=false}){
+  const button=document.getElementById('nOk'),cancel=document.getElementById('nCancel');
+  const check=document.getElementById('nCheck'),status=document.getElementById('nStatus');
+  let pending=pendingCreation(key),active;
+  const current=()=>button.isConnected&&modal.classList.contains('show');
+  const report=message=>{status.hidden=false;status.textContent=message};
+  const remember=value=>{
+    pending=value;
+    try{
+      if(value)sessionStorage.setItem(key,JSON.stringify(value));
+      else sessionStorage.removeItem(key);
+    }catch{}
+  };
+  const restore=op=>{
+    if(op!==active)return;
+    clearInterval(op.timer);
+    op.controller.abort();
+    active=null;
+    for(const control of op.controls)control.disabled=false;
+    cancel.textContent=tr('取消','Cancel');
+    button.textContent=tr('创建会话','Create Session');
+    check.hidden=!pending;
+  };
+  const stopWaiting=()=>{
+    if(!active)return true;
+    restore(active);
+    report(tr('已停止等待。后台可能仍在创建，重试会先核对原结果。','Stopped waiting. Creation may continue. A retry will check the original result first.'));
+    return false;
+  };
+  cancel.onclick=()=>{if(stopWaiting())hideModal()};
+  globalThis.setModalBeforeClose?.(stopWaiting);
+  const complete=(op,id)=>{
+    if(!id||active!==op||!current())return;
+    remember(null);
+    restore(op);
+    report(tr('正在打开会话…','Opening session…'));
+    opened(id);
+  };
+  async function lookup(op){
+    const {request_id}=op.record;
+    const route=remote?path:'/api/rooms/new/status';
+    const data=remote?{request_id,lookup_only:true,account_scope:op.record.body.account_scope}:{request_id};
+    const [ok,res]=await post(route,data,AbortSignal.timeout(5000));
+    if(op!==active||!current())return false;
+    if(ok&&res.state==='created'){
+      complete(op,res.id||res.room_id);
+      return false;
+    }
+    return ok&&res.state==='unknown';
+  }
+  async function submit(onlyCheck=false){
+    if(active||(!onlyCheck&&button.disabled)||!current())return;
+    const values=body();
+    const prior=pending&&JSON.stringify(pending.body)===JSON.stringify(values);
+    const record=prior||onlyCheck?pending:{body:values,request_id:crypto.randomUUID?.()||crypto.getRandomValues(new Uint32Array(4)).join('-')};
+    if(!record)return;
+    const op=active={record,started:Date.now(),controller:new AbortController(),timer:null,
+      controls:[...mbox.querySelectorAll('input,textarea,select,button')].filter(el=>el!==cancel&&el!==check&&!el.disabled)};
+    for(const control of op.controls)control.disabled=true;
+    cancel.textContent=tr('停止等待','Stop waiting');
+    button.textContent=tr('正在创建…','Creating…');
+    check.hidden=true;
+    const waiting=tr('创建结果待确认，表单已保留。请核对列表或原样重试。','Creation unconfirmed. Your form is saved. Check the list or retry unchanged.');
+    const inspecting=tr('正在核对原创建结果…','Checking the original result…');
+    const inspect=async()=>{
+      if(active!==op||op.checking)return;
+      op.checking=true;
+      report(inspecting);
+      await lookup(op);
+      if(op===active){restore(op);report(waiting)}
+    };
+    op.inspect=inspect;
+    try{
+      if(onlyCheck||prior){
+        report(inspecting);
+        if(!await lookup(op)||onlyCheck){
+          if(active===op)report(waiting);
+          return;
+        }
+      }
+      if(!current()||op!==active)return;
+      remember(record);
+      report(tr('正在创建会话…','Creating session…'));
+      op.timer=setInterval(()=>{
+        if(!current()){restore(op);return}
+        const seconds=Math.floor((Date.now()-op.started)/1000);
+        if(seconds>=30){void inspect();return}
+        if(op.checking)return;
+        if(seconds>=10){
+          check.hidden=false;
+          report(tr('等待主机确认已 '+seconds+' 秒。可停止等待，后台仍可能完成。','Waiting for host confirmation for '+seconds+' seconds. Creation may finish if you stop waiting.'));
+        }else if(seconds>=3)report(tr('正在等待主机保存会话和成员配置…','Waiting for the host to save the room and its members…'));
+      },500);
+      const [ok,result]=await postWithDeviceApproval(path,{...values,request_id:record.request_id},op.controller.signal);
+      if(op!==active||!current())return;
+      if(ok&&(result.id||result.room_id))complete(op,result.id||result.room_id);
+      else if(result.unconfirmed||ok)await inspect();
+      else{
+        remember(null);
+        report(result.error||tr('创建失败，请检查设置后重试。','Check your settings and retry.'));
+      }
+    }finally{
+      if(active===op&&!op.checking)restore(op);
+    }
+  }
+  if(pending){
+    check.hidden=false;
+    report(tr('上次创建结果尚未确认，可先核对结果。','Your last creation is unconfirmed. Check the result first.'));
+  }
+  button.onclick=()=>submit();
+  check.onclick=()=>active?active.inspect():submit(true);
+}
+
 function memberPermissionRow(a,selected,p,shared,editable=false){
   const tr=(zh,en)=>(typeof window!=='undefined'&&typeof window.anyTr==='function'?window.anyTr(zh,en):zh);
   const human=a.kind==='user',external=a.driver==='external',isShared=a.identity_kind==='shared_agent'||!!a.share_id;
@@ -1328,7 +1469,7 @@ initSidebarResize();
 // Compatibility for workspace actions and shared state used by the other modules.
 if (typeof window !== 'undefined' && globalThis === window) {
   Object.assign(window, {
-    postWithDeviceApproval, uiIcon, PERM_LABELS, permLabel, PERM_GROUPS, getPermGroups, HUMAN_ROOM_PERM_GROUPS, getHumanRoomPermGroups, groupPermValue, expandGroupedPerms, refreshContacts, pollContacts, loadContactPanel, isLegacyDirectContact, contactStatusLabel, contactChannelLabel, drawRoomIdentity, applyRoomFilters, drawRooms, pollRooms, attachWorkspaceFolderPicker, openProject, openNew, openAgents, showContactsNav
+    creationFooter, pendingCreation, bindCreationForm, postWithDeviceApproval, uiIcon, PERM_LABELS, permLabel, PERM_GROUPS, getPermGroups, HUMAN_ROOM_PERM_GROUPS, getHumanRoomPermGroups, groupPermValue, expandGroupedPerms, refreshContacts, pollContacts, loadContactPanel, isLegacyDirectContact, contactStatusLabel, contactChannelLabel, drawRoomIdentity, applyRoomFilters, drawRooms, pollRooms, attachWorkspaceFolderPicker, openProject, openNew, openAgents, showContactsNav
   });
   Object.defineProperties(window, {
     PROJECTS: { configurable: true, get: () => PROJECTS, set: value => { PROJECTS = value; } },

@@ -110,6 +110,138 @@ class Workbench(unittest.TestCase):
     def local(self, rid):
         self.page.wait_for_function("id => RID===id && roomNavigation.localReady(id)", arg=rid)
 
+    def test_creation_recovery(self):
+        p = self.page
+        p.evaluate("""() => {
+          window.createCalls=[];
+          window.lookups=[];
+          window.strategy='delayed';
+          const original=window.fetch;
+          window.fetch=async(url, options)=>{
+            if(url==='/api/rooms/new/status') lookups.push(JSON.parse(options.body).request_id);
+            if(url!=='/api/rooms/new') return original(url,options);
+            const kind=window.strategy;
+            createCalls.push(JSON.parse(options.body));
+            if(kind==='offline') throw new TypeError('interrupted');
+            const response=await original(url,options);
+            if(!response.ok)return response;
+            if(kind==='lost')throw new TypeError('response lost');
+            if(kind==='delayed'){
+              window.persisted=(await response.clone().json()).id;
+              await new Promise(resolve=>{window.deliver=resolve;});
+            }
+            return response;
+          };
+        }""")
+        p.click("#rNew")
+        p.fill("#nTitle", "双成员讨论")
+        p.fill("#nAnn", "等待主机保存")
+        p.select_option("#nMode", "discuss")
+        for agent in ("claude", "codex"):
+            p.check(f'[data-member="{agent}"] [data-member-check]')
+        p.evaluate("() => { const button=document.getElementById('nOk'); button.click(); button.click(); }")
+        p.wait_for_function("()=>!!window.persisted")
+        self.assertTrue(p.is_disabled("#nOk"))
+        self.assertEqual(p.evaluate("createCalls.length"), 1)
+        p.wait_for_function("()=>document.getElementById('nStatus').innerText.includes('秒')", timeout=15000)
+        self.assertEqual(p.evaluate("lookups.length"), 0)
+        self.shot("creation-wait")
+        p.wait_for_function("()=>RID===window.persisted && roomNavigation.localReady(RID)", timeout=27000)
+        self.assertEqual(p.evaluate("lookups[0]"), p.evaluate("createCalls[0].request_id"))
+        self.assertEqual(p.evaluate("S.mode"), "discuss")
+        self.assertCountEqual(p.evaluate("S.participants"), ["claude", "codex"])
+        self.assertEqual(p.evaluate("S.announcement"), "等待主机保存")
+        p.evaluate("() => {deliver();window.persisted=null}")
+        p.fill("#ta", "尚未发送的草稿")
+        p.click("#rNew")
+        p.fill("#nTitle", "停止等待再试")
+        p.select_option("#nMode", "work")
+        p.click("#nOk")
+        p.wait_for_function("()=>!!window.persisted")
+        p.click("#nCancel")
+        self.assertIn("后台", p.inner_text("#nStatus"))
+        self.assertEqual(p.input_value("#nTitle"), "停止等待再试")
+        p.click("#nOk")
+        p.wait_for_function("()=>RID===window.persisted && roomNavigation.localReady(RID)")
+        self.assertEqual(p.evaluate("S.mode"), "work")
+        self.assertEqual(p.evaluate("createCalls.length"), 2)
+        p.evaluate("() => {deliver();window.strategy='lost'}")
+        p.click("#rNew")
+        p.fill("#nTitle", "已落盘但响应丢失")
+        p.click("#nOk")
+        p.wait_for_function("()=>S?.title==='已落盘但响应丢失' && roomNavigation.localReady(RID)")
+        self.assertEqual(p.evaluate("createCalls.length"), 3)
+        p.evaluate("window.strategy='offline'")
+        p.click("#rNew")
+        p.fill("#nTitle", "网络中断")
+        p.fill("#nAnn", "目标与成员未丢失")
+        p.check('[data-member="codex"] [data-member-check]')
+        p.click("#nOk")
+        p.wait_for_selector("#nCheck")
+        self.assertEqual(p.input_value("#nTitle"), "网络中断")
+        p.click("#nCancel")
+        p.click("#rNew")
+        self.assertEqual(p.input_value("#nAnn"), "目标与成员未丢失")
+        self.assertTrue(p.is_checked('[data-member="codex"] [data-member-check]'))
+        p.evaluate("window.strategy='pass'")
+        p.click("#nOk")
+        p.wait_for_function("()=>S?.title==='网络中断' && roomNavigation.localReady(RID)")
+        self.assertEqual(p.evaluate("createCalls[4].request_id"), p.evaluate("createCalls[3].request_id"))
+        self.assertEqual(p.evaluate("S.participants"), ["codex"])
+        p.click("#rNew")
+        p.fill("#nTitle", "配置有误")
+        p.fill("#nWorkdir", str(self.home / "missing"))
+        p.click("#nOk")
+        p.wait_for_function("()=>!document.getElementById('nOk').disabled")
+        self.assertEqual(p.input_value("#nTitle"), "配置有误")
+        self.assertIn("不存在", p.inner_text("#nStatus"))
+        p.click("#nCancel")
+        listing = p.evaluate("pollRooms()")
+        self.assertCountEqual([row["title"] for row in listing["rooms"]], ["双成员讨论", "停止等待再试", "已落盘但响应丢失", "网络中断"])
+        p.fill("#navSearch", "双成员")
+        p.locator("#roomList a", has_text="双成员讨论").click()
+        p.wait_for_function("()=>S?.title==='双成员讨论' && roomNavigation.localReady(RID)")
+        self.assertEqual(p.input_value("#ta"), "尚未发送的草稿")
+
+
+    def test_remote_creation_recovery(self):
+        p = self.page
+        host = dict(host_id="other", label="测试主机", status="online", sharing_mode="view_post",
+                    scope=dict(allow_create=True), projects=[dict(id="p1", name="远程项目")], rooms=[])
+        directory = dict(signed_in=True, account_scope="userA", hosts=[host])
+        p.route("**/api/workspace/directory*", lambda route: route.fulfill(json=directory))
+        calls = []
+
+        def create(route):
+            body = route.request.post_data_json
+            calls.append(body)
+            if body.get("lookup_only"):
+                route.fulfill(json=dict(state="created", room_id="new"))
+                return
+            host["rooms"].append(dict(id="new", project="p1", title=body["title"]))
+            route.abort()
+
+        p.route("**/api/workspace/remote/other/rooms/new", create)
+        p.route("**/api/workspace/remote/other/rooms/new/messages*", lambda r: r.fulfill(json=dict(
+            room_id="new", title="远程新建", host_id="other", account_scope="userA", messages=[], next=0,
+            mode="discuss", scope=dict(can_post=True, sharing_mode="view_post"))))
+        p.evaluate("() => anyWorkspaceDir.refresh()")
+        p.click('[data-remote-create="other"]')
+        p.fill("#nTitle", "远程新建")
+        p.select_option("#nProject", "p1")
+        p.click("#nOk")
+        p.wait_for_function("()=>anyWorkspaceDir.isRemoteActive() && roomNavigation.current.ready")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0]["request_id"], calls[1]["request_id"])
+        self.assertEqual(calls[0]["project_id"], "p1")
+        self.assertEqual(calls[0]["account_scope"], "userA")
+        self.assertTrue(calls[1]["lookup_only"])
+        self.assertEqual(p.inner_text("#title"), "远程新建")
+        self.assertEqual(p.evaluate("pollRooms().then(x=>x.rooms.length)"), 0)
+        host["scope"]["allow_create"] = False
+        p.evaluate("() => anyWorkspaceDir.refresh()")
+        self.assertFalse(p.locator('[data-remote-create="other"]').count())
+
     def test_navigation(self):
         p = self.page
         a = self.post("/api/rooms/new", title="本机讨论", participants=[])["id"]

@@ -60,6 +60,66 @@ class MultiRoom(unittest.TestCase):
         gate.clear()
         started.clear()
 
+    def test_one_creation_receipt_per_actor_and_config_including_restart(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from bridge import room_store, projects
+        project = projects.create("项目创建", WD)
+        body = {"title": "并发建房", "project": project["id"], "workspace": WD, "mode": "work",
+                "participants": ["codex", "claude"], "request_id": "create-once-1234"}
+        path = "/api/rooms/new"
+        with patch.object(projects, "workspaces", side_effect=AssertionError("Unexpected git probe")), \
+                ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(lambda _: call("POST", path, body), range(12)))
+        self.assertEqual({s for s, _ in results}, {200})
+        ids = {r["id"] for _, r in results}
+        self.assertEqual(len(ids), 1)
+        rid = ids.pop()
+        room = R.rooms.get(rid)
+        self.assertEqual(room.ais, body["participants"])
+        self.assertEqual(room.mode(), "work")
+        self.assertEqual(call("POST", path + "/status", {"request_id": body["request_id"]}),
+                         (200, {"state": "created", "id": rid}))
+        self.assertEqual(call("POST", path, dict(body, mode="discuss"))[0], 409)
+        self.assertEqual(call("POST", path, dict(body, title="不同标题"))[0], 409)
+        self.assertEqual(call("POST", path, dict(body, request_id="bad / id"))[0], 400)
+        self.assertEqual(call("POST", path + "/status", {}, auth=False)[0], 403)
+        listings = call("GET", "/api/rooms")[1]
+        self.assertEqual(sum(row["title"] == body["title"] for row in listings["rooms"]), 1)
+        self.assertNotIn("_creation", json.dumps(listings))
+        self.assertNotIn(body["request_id"], json.dumps(room.meta))
+        R.rooms.unload(rid)
+        cold = room_store.Rooms()
+        self.assertEqual(cold.creation_result(room_store.creation_receipt("owner", body)), rid)
+        self.assertIsNone(cold.creation_result(room_store.creation_receipt("device:other", body)))
+        self.assertNotIn("_creation", json.dumps(cold.listing()))
+        self.assertEqual(call("POST", path, body)[1]["id"], rid)
+
+    def test_delayed_creation_retry_does_not_resurrect_trashed_room(self):
+        from bridge import room_store
+        body = {"title": "移入回收站", "request_id": "trash-retry", "participants": []}
+        path = "/api/rooms/new"
+        rid = call("POST", path, body)[1]["id"]
+        self.assertTrue(R.trash_meeting(rid, cleanup=[])[0])
+        self.assertEqual(call("POST", path, body)[0], 409)
+        with self.assertRaises(room_store.CreationConflict):
+            room_store.Rooms().creation_result(room_store.creation_receipt("owner", body))
+        restored, _, new = R.restore_meeting(rid)
+        self.assertTrue(restored)
+        self.assertEqual(call("POST", path, body)[1]["id"], new)
+
+    def test_creation_failure_does_not_publish_or_block_retry(self):
+        from bridge import room_store
+        body = {"title": "可恢复", "request_id": "creation-recover", "participants": []}
+        receipt = room_store.creation_receipt("owner", body)
+        before = set(os.listdir(common.MEET_DIR)) if os.path.exists(common.MEET_DIR) else set()
+        with patch.object(room_store.SQLiteRepository, "save", side_effect=OSError("no space")):
+            with self.assertRaises(OSError):
+                R.rooms.create("可恢复", participants=[], receipt=receipt)
+        self.assertEqual(set(os.listdir(common.MEET_DIR)), before)
+        self.assertIsNone(R.rooms.creation_result(receipt))
+        self.assertEqual(call("POST", "/api/rooms/new", body)[0], 200)
+        self.assertIsNotNone(R.rooms.creation_result(receipt))
+
     def test_create_permissions_and_rename_through_owner_api(self):
         body = {"title": "改名前", "workdir": WD, "participants": ["codex"],
                 "permissions": {"codex": {"work": True}}}

@@ -93,6 +93,7 @@ POST = {
     "/api/projects/delete": projects.post_projects_delete,
     "/api/rooms/move": projects.post_projects_delete,
     "/api/rooms/new": rooms.post_rooms_new,
+    "/api/rooms/new/status": rooms.post_creation_status,
     "/api/rooms/archive": rooms.lifecycle,
     "/api/rooms/delete": rooms.lifecycle,
     "/api/trash/restore": rooms.lifecycle,

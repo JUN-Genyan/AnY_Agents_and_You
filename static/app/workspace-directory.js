@@ -175,6 +175,41 @@
     };
   }
 
+  function openRemoteCreate(host) {
+    const scope = directoryData.account_scope;
+    const key = 'any.pending.remote.' + encodeURIComponent(scope) + '/' + encodeURIComponent(host.host_id);
+    const prior = window.pendingCreation(key)?.body;
+    const options = (host.projects || []).map(project =>
+      '<option value="' + escHtml(project.id) + '"' + (project.id === prior?.project_id ? ' selected' : '') + '>'
+      + escHtml(project.name) + '</option>'
+    ).join('');
+    window.showModal(
+      '<h3>' + escHtml(tr('新建会话 · ', 'New session · ') + host.label) + '</h3>'
+      + '<p class="hint">' + escHtml(tr('在此主机创建仅讨论会话。成员和执行权限由主机管理。', 'Create a discussion on this host. The host manages members and work permissions.')) + '</p>'
+      + '<label>' + escHtml(tr('所属项目', 'Project')) + '<select id="nProject"><option value="">'
+      + escHtml(tr('独立会话', 'Standalone')) + '</option>' + options + '</select></label>'
+      + '<label>' + escHtml(tr('会话标题', 'Session title')) + '<input id="nTitle" maxlength="60" required></label>'
+      + window.creationFooter(tr)
+    );
+    const project = document.getElementById('nProject'), title = document.getElementById('nTitle');
+    title.value = prior?.title || '';
+    title.focus();
+    window.bindCreationForm({
+      remote: true, key, path: '/api/workspace/remote/' + encodeURIComponent(host.host_id) + '/rooms/new',
+      body: () => ({title: title.value.trim(), project_id: project.value, account_scope: scope}),
+      opened: async id => {
+        window.hideModal();
+        const previous = window.roomNavigation.current;
+        if (loadingDir) await directoryRequest;
+        const directory = await fetchDirectory(true);
+        if (previous !== window.roomNavigation.current || directory?.account_scope !== scope) return;
+        if (!openRemoteRoom(host.host_id, id)) {
+          window.uiAlert?.(tr('会话已创建。暂时无法打开，请刷新设备后重试。', 'Session created. Refresh the device to open it.'));
+        }
+      }
+    });
+  }
+
   function renderDirectory() {
     const section = ensureSidebarSection();
     if (!section) return;
@@ -247,7 +282,10 @@
       chunks.push(
         '<li class="remote-host-group">'
         + '<div class="remote-host-head"><strong>' + escHtml(host.label || host.host_id) + '</strong>'
-        + '<span class="remote-host-badge is-' + escHtml(host.status) + '">' + escHtml(badge + scopeTag) + '</span></div>'
+        + '<span class="remote-host-badge is-' + escHtml(host.status) + '">' + escHtml(badge + scopeTag) + '</span>'
+        + (host.status === 'online' && (host.scope?.allow_create ?? host.allow_create)
+          ? '<button type="button" data-remote-create="' + escHtml(host.host_id) + '" title="' + escHtml(tr('新建会话', 'New session')) + '" aria-label="' + escHtml(tr('新建会话', 'New session')) + '">＋</button>' : '')
+        + '</div>'
       );
       if (host.status === 'trust_required') {
         chunks.push(
@@ -291,6 +329,10 @@
       chunks.push('</li>');
     }
     listEl.innerHTML = chunks.join('');
+    listEl.querySelectorAll('button[data-remote-create]').forEach(btn => {
+      const host = visibleHosts.find(h => h.host_id === btn.dataset.remoteCreate);
+      if (host) btn.onclick = () => openRemoteCreate(host);
+    });
     listEl.querySelectorAll('button[data-trust-host]').forEach(btn => {
       const host = visibleHosts.find(h => h.host_id === btn.dataset.trustHost);
       if (host) btn.onclick = () => openTrustModal(host);

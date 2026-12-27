@@ -46,6 +46,15 @@ def listing(conversations):
         return [dict(p, workdirs=p.get("workdirs") or [p["workdir"]]) for p in result.values()]
 
 
+def find(project_id):
+    """Regular projects require no room history or git operation to resolve."""
+    project = next((p for p in listing([]) if p["id"] == project_id), None)
+    if project is not None:
+        return project
+    from .room_history import scan
+    return next((p for p in listing(scan(common.MEET_DIR)) if p["id"] == project_id), None)
+
+
 def _settings(name, workdir, workdirs, existing=()):
     name = str(name or "").strip()[:60]
     if workdirs is None:

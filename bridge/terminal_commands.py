@@ -327,7 +327,8 @@ def action_new_project(self: "AnYTerminal"):
 
 def open_room_form(self: "AnYTerminal", project):
     contacts = self.state.get("agents") or []
-    self.push_screen(CreateForm(self.projects, project, contacts=contacts), self.create_room)
+    pending = self._send_attempts.get("/api/rooms/new")
+    self.push_screen(CreateForm(self.projects, project, contacts=contacts, initial=pending[0] if pending else None), self.create_room)
 
 
 def create_room(self: "AnYTerminal", data):
@@ -2591,13 +2592,24 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
     self.sending = True
     room = self.room
     try:
-        if clear_pending_send:
+        if clear_pending_send or created:
             attempt = self._send_attempts.get(path)
             if not attempt or attempt[0] != data:
                 attempt = (data, secrets.token_hex(16))
                 self._send_attempts[path] = attempt
             data = {**data, "request_id": attempt[1]}
-        if path == "/api/discovery/connect":
+        if created:
+            self.notify(tr("正在创建会话…", "Creating session…"), timeout=2)
+            try:
+                result = await self.request(path, data)
+            except CliError as exc:
+                if exc.status and exc.status < 500:
+                    raise
+                status = await self.request("/api/rooms/new/status", {"request_id": data["request_id"]})
+                if status.get("state") != "created":
+                    raise CliError(tr("结果待确认。核对列表后按 Ctrl+N 可恢复表单并重试。", "Unconfirmed. Check the list, then press Ctrl+N to recover the form and retry.")) from exc
+                result = status
+        elif path == "/api/discovery/connect":
             result = await self.connect_harness(data)
         elif path == "/api/invites":
             options = await asyncio.to_thread(share_options, self.client.call, data["base"])
@@ -2622,7 +2634,7 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
                     MINT,
                 )
             return
-        if clear_pending_send:
+        if clear_pending_send or created:
             self._send_attempts.pop(path, None)
         if clear_pending_send and room == self.room:
             self._pending_reply = None

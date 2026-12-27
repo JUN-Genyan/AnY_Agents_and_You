@@ -10,6 +10,7 @@ from .. import group_dispatch as group
 from .. import group_semantic
 from ..common import MAX_ANN, MAX_UPLOAD
 from ..guard import USER, guard
+from ..room_store import CreationConflict, creation_receipt
 
 if TYPE_CHECKING:
     from ..web import Handler
@@ -499,12 +500,38 @@ def get_state(self: "Handler", path, q):
     return self._json(200, dict(r.messages_since(web._int(q, "since")), reload=True))
 
 
+def _creation_actor(self: "Handler"):
+    device = getattr(self, "_device_id", "")
+    return "device:" + device if device else "owner"
+
+
+def post_creation_status(self: "Handler", path, data):
+    try:
+        receipt = creation_receipt(_creation_actor(self), data)
+        if not receipt:
+            raise ValueError("缺少创建编号")
+        if not R.rooms.lock.acquire(blocking=False):
+            return self._json(200, {"state": "checking"})
+        try:
+            rid = R.rooms.creation_result(receipt, lookup=True)
+        finally:
+            R.rooms.lock.release()
+    except CreationConflict as error:
+        return self._json(409, {"error": str(error)})
+    except ValueError as error:
+        return self._json(400, {"error": str(error)})
+    return self._json(200, {"state": "created", "id": rid} if rid else {"state": "unknown"})
+
+
 def post_rooms_new(self: "Handler", path, data):
     if not self._check_external_work_grants(data):
         return self._json(403, {"approval_required": self._can_manage_collaboration() and self._secure_device_channel(),
                                 "error": "给外部 Agent 增加干活权限需要在主机确认，或通过 HTTPS 提供审批密钥"})
     if data.get("workdir") and (not self._is_local_owner() or getattr(self, "_device_id", "")):
         return self._json(403, {"error": "不能从其他设备指定这台电脑的文件夹。"})
+    mode = data.get("mode")
+    if mode == "work" and not self._is_host_owner():
+        return self._json(403, {"error": "请在主机确认会话的干活权限"})
     ann = str(data.get("announcement", ""))
     if len(ann.encode("utf-8")) > MAX_ANN:
         return self._json(413, {"error": "too large (max 16KB)"})
@@ -519,15 +546,22 @@ def post_rooms_new(self: "Handler", path, data):
     if member_ids is not None and (not isinstance(member_ids, list) or any(not isinstance(a, str) or a not in registry.enabled_ids() for a in member_ids)):
         return self._json(400, {"error": "请选择已有且启用的联系人"})
     try:
+        receipt = creation_receipt(_creation_actor(self), data)
+        if prior := R.rooms.creation_result(receipt):
+            return self._json(200, {"ok": True, "id": prior})
         if "permissions" in data and not isinstance(data["permissions"], dict):
             raise ValueError("权限必须是对象")
+        if isinstance(member_ids, list) and len(member_ids) != len(set(member_ids)):
+            raise ValueError("请勿重复选择同一成员")
         project = None
         if workspace:
-            project = next((p for p in projects.listing(R.rooms.listing()) if p["id"] == pid), None)
-            if project is None or workspace not in {w["path"] for w in projects.workspaces(project)}:
+            project = projects.find(pid)
+            # Only worktrees not already configured need git discovery.
+            if project is None or (workspace not in project["workdirs"]
+                                   and workspace not in {w["path"] for w in projects.workspaces(project)}):
                 raise ValueError("工作目录不在项目中，或已不可用")
         with R.rooms.lock:
-            current = next((p for p in projects.listing(R.rooms.listing()) if p["id"] == pid), None)
+            current = projects.find(pid) if pid else None
             if pid and current is None:
                 raise ValueError("项目不存在")
             if workspace and current != project:
@@ -536,7 +570,10 @@ def post_rooms_new(self: "Handler", path, data):
             wd = os.path.normpath(os.path.expandvars(os.path.expanduser(wd)))
             if not os.path.isabs(wd) or not os.path.isdir(wd):
                 raise ValueError("工作文件夹不存在：" + wd)
-            r = R.rooms.create(str(data.get("title", "")), ann, wd, pid, member_ids, data.get("permissions"), standalone=not pid)
+            r = R.rooms.create(str(data.get("title", "")), ann, wd, pid, member_ids, data.get("permissions"),
+                               standalone=not pid, mode=mode, receipt=receipt)
+    except CreationConflict as error:
+        return self._json(409, {"error": str(error)})
     except ValueError as error:
         return self._json(400, {"error": str(error)})
     return self._json(200, {"ok": True, "id": r.id})

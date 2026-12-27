@@ -337,6 +337,31 @@ async function updateConnectionAssignment(w) {
     w.loadingAssignment = false; document.getElementById('connPermissions').innerHTML = renderPermissionChoices(w); save.disabled = w.busy;
   } catch (e) { if (wizardCurrent(w) && w.assignmentSeq === seq) wizardError(e.message); }
 }
+// Related flows also create rooms. Keep one request per set of inputs, including
+// when the host committed the room before the connection was interrupted.
+async function createWizardRoom(w, settings) {
+  const fingerprint = JSON.stringify(settings);
+  const check = async id => post('/api/rooms/new/status', {request_id: id}, AbortSignal.timeout(5000));
+  const waiting = tr('创建结果尚未确认，请稍后原样重试。', 'Creation unconfirmed. Retry without changing the form.');
+  if (w.creation?.fingerprint === fingerprint) {
+    const [ok, status] = await check(w.creation.request_id);
+    if (ok && status.state === 'created') return status.id;
+    if (!ok || status.state !== 'unknown') throw Error(waiting);
+  } else {
+    w.creation = {fingerprint, request_id: crypto.randomUUID?.() || crypto.getRandomValues(new Uint32Array(4)).join('-')};
+  }
+  if (!wizardCurrent(w)) throw Error(waiting);
+  const {request_id} = w.creation;
+  const [ok, result] = await postWithDeviceApproval('/api/rooms/new', {...settings, request_id}, AbortSignal.timeout(30000));
+  if (ok && result.id) return result.id;
+  if (result.unconfirmed || ok) {
+    const [confirmed, status] = await check(request_id);
+    if (confirmed && status.state === 'created') return status.id;
+    throw Error(waiting);
+  }
+  w.creation = null;
+  throw Error(result.error || tr('会话创建失败', 'Failed to create session'));
+}
 async function assignConnection(w) {
   if (w.busy) return;
   const groupBoxes = [...mbox.querySelectorAll('[data-connection-permission-group]')];
@@ -355,13 +380,18 @@ async function assignConnection(w) {
         w.project = j.project.id;
         if (!wizardCurrent(w)) return;
       }
-      const [ok, j] = await post('/api/rooms/new', {project: w.project, title: roomTitle, participants: []}); if (!ok) throw Error(j.error || tr('会话创建失败', 'Failed to create session'));
-      w.target = j.id;
+      w.target = await createWizardRoom(w, {
+        project: w.project, title: roomTitle, participants: [w.id], permissions: {[w.id]: w.permissions}
+      });
       if (!wizardCurrent(w)) return;
-      if (wizardCurrent(w)) { const select = document.getElementById('connRoom'); select.add(new Option(roomTitle, j.id)); select.value = j.id; }
+      const select = document.getElementById('connRoom');
+      select.add(new Option(roomTitle, w.target));
+      select.value = w.target;
+    } else {
+      const inviteRequest=typeof postWithDeviceApproval==='function'?postWithDeviceApproval:post;
+      const [ok, j] = await inviteRequest('/api/r/' + encodeURIComponent(w.target) + '/invite', {contact: w.id, permissions: w.permissions});
+      if (!ok) throw Error(j.error || tr('邀请失败', 'Invite failed'));
     }
-    const inviteRequest=typeof postWithDeviceApproval==='function'?postWithDeviceApproval:post;
-    const [ok, j] = await inviteRequest('/api/r/' + encodeURIComponent(w.target) + '/invite', {contact: w.id, permissions: w.permissions}); if (!ok) throw Error(j.error || tr('邀请失败', 'Invite failed'));
     await pollRooms(); await refreshContacts(); if (!wizardCurrent(w)) return;
     w.assigned = true; w.status = (agCat.connections || {})[w.id] || w.status; w.step = 4; renderConnectionWizard();
   } catch (e) { if (wizardCurrent(w)) wizardError(e.message); }
@@ -393,7 +423,7 @@ function renderConnectionComplete(w) {
 }
 
 
-export { CONNECTION_TYPES, DEVICE_LINK_DURATIONS, advanceConnection, connConfirm, connectionBaseWarning, connectionBrowserOrigin, connectionChoices, connectionContact, connectionDefaultBase, connectionDeviceName, connectionGet, connectionGo, connectionLeaveModal, connectionTypeInfo, connectionWizard, deviceDurationOptions, hostFromUrl, isLoopbackHost, renderConnectionAssignment, renderConnectionComplete, renderConnectionCredentials, renderPermissionChoices, restoreConnectionWizard, snapshotConnectionWizard, startConnectionWizard, stopConnectionWizard, wizardCurrent, wizardError, wizardFrame };
+export { createWizardRoom, CONNECTION_TYPES, DEVICE_LINK_DURATIONS, advanceConnection, connConfirm, connectionBaseWarning, connectionBrowserOrigin, connectionChoices, connectionContact, connectionDefaultBase, connectionDeviceName, connectionGet, connectionGo, connectionLeaveModal, connectionTypeInfo, connectionWizard, deviceDurationOptions, hostFromUrl, isLoopbackHost, renderConnectionAssignment, renderConnectionComplete, renderConnectionCredentials, renderPermissionChoices, restoreConnectionWizard, snapshotConnectionWizard, startConnectionWizard, stopConnectionWizard, wizardCurrent, wizardError, wizardFrame };
 
 // Compatibility for workspace actions and shared state used by the other modules.
 if (typeof window !== 'undefined' && globalThis === window) {

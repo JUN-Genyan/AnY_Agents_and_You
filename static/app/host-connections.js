@@ -1,4 +1,4 @@
-import { connConfirm, connectionBaseWarning, connectionGet, wizardCurrent, wizardError } from '../connections.js';
+import { createWizardRoom, connConfirm, connectionBaseWarning, connectionGet, wizardCurrent, wizardError } from '../connections.js';
 import { renderConnectionQrUrl } from './device-pairing.js';
 import { captureConnectionForm, renderConnectionWizard, saveConnectionContact, setConnectionBusy } from './contacts.js';
 import { tr } from './theme-i18n.js';
@@ -135,12 +135,18 @@ async function generateGuestInvite(w) {
   setConnectionBusy(w, true);
   try {
     if (w.target === '__new__') {
-      const [ok, created] = await post('/api/rooms/new', {
+      w.target = await createWizardRoom(w, {
         project: (PROJECTS[0] || {}).id || '', title: (title && title.value.trim()) || tr('与朋友协作', 'Guest Collaboration'), participants: []
       });
-      if (!ok) throw Error(created.error || tr('会话创建失败', 'Failed to create session'));
-      w.target = created.id;
+      if (!wizardCurrent(w)) return;
       await pollRooms();
+      if (!wizardCurrent(w)) return;
+      const choice = document.getElementById('connGuestRoom');
+      if (choice) {
+        choice.add(new Option((ROOMS.find(room => room.id === w.target) || {}).title || w.target, w.target));
+        choice.value = w.target;
+        document.getElementById('connGuestNew').hidden = true;
+      }
     }
     const days = Number(document.getElementById('connGuestDays')?.value || w.inviteExpiryDays || 7);
     if (!Number.isInteger(days) || days < 1 || days > 30) throw Error(tr('邀请有效期必须是 1 到 30 天的整数', 'Invite expiry must be a whole number between 1 and 30 days'));

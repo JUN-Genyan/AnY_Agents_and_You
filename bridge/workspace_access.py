@@ -15,6 +15,7 @@ from . import cloud_account, common, devices, network_settings, projects
 from . import room as R
 from .common import get_logger, is_archived, read_json, write_json
 from .version import API_REVISION, VERSION
+from .room_store import CreationConflict, creation_receipt
 
 logger = get_logger(__name__)
 
@@ -927,6 +928,19 @@ def create_room(session: dict[str, Any], data: dict[str, Any]) -> tuple[int, dic
         return 400, {"error": "无效的请求", "error_code": "invalid_request"}
     if "workdir" in data and data.get("workdir"):
         raise WorkspaceAccessError(403, "ROOM_FORBIDDEN", "禁止从其他设备指定主机工作目录路径。")
+    actor = "workspace:" + str(session["source_installation"]) + ":" + str(session.get("account") or "")
+    try:
+        receipt = creation_receipt(actor, data)
+        if data.get("lookup_only") is True:
+            if receipt is None:
+                raise ValueError("缺少创建编号")
+            found = R.rooms.creation_result(receipt, lookup=True)
+            if found:
+                _get_visible_room(found)
+                return 200, {"ok": True, "state": "created", "room_id": found}
+            return 200, {"ok": True, "state": "unknown"}
+    except ValueError as exc:
+        return 400, {"error": str(exc), "error_code": "invalid_request"}
     title = str(data.get("title") or "").strip()[:60]
     if not title:
         return 400, {"error": "请填写会话标题", "error_code": "invalid_request"}
@@ -938,13 +952,22 @@ def create_room(session: dict[str, Any], data: dict[str, Any]) -> tuple[int, dic
     if project_id:
         if project_id in policy["excluded_projects"]:
             raise WorkspaceAccessError(403, "ROOM_FORBIDDEN")
-        with R.rooms.lock:
-            all_projects = projects.listing(R.rooms.listing())
-        proj = next((p for p in all_projects if str(p["id"]) == project_id), None)
+        proj = projects.find(project_id)
         if proj is None:
             raise WorkspaceAccessError(404, "ROOM_FORBIDDEN", "找不到已授权的项目。")
         workdir = proj["workdir"]
-    r = R.rooms.create(title, "", workdir, project=project_id, standalone=standalone, participants=[])
+    try:
+        with R.rooms.lock:
+            existing = R.rooms.creation_result(receipt)
+            if existing:
+                r = _get_visible_room(existing)
+            else:
+                if project_id and projects.find(project_id) != proj:
+                    raise WorkspaceAccessError(409, "ROOM_CHANGED")
+                r = R.rooms.create(title, "", workdir, project=project_id, standalone=standalone, participants=[],
+                                   receipt=receipt, mode="discuss")
+    except CreationConflict as exc:
+        raise WorkspaceAccessError(409, "ROOM_CHANGED") from exc
     return 200, {
         "ok": True,
         "host_id": host_id(),

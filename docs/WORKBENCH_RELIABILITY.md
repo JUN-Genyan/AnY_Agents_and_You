@@ -19,10 +19,10 @@
 | 3.2 | 建立统一的会话切换事务 | 已部分解决 | S1 切换用主机、账号范围、房间和导航序号，终止旧读取和 SSE，恢复独立草稿与阅读位置。实测同编号不串台 |
 | 3.3 | 输入框安全处理 | 已部分解决 | S1 等状态和消息均确认后才启用，上传、快捷键、发言预览和模式更新按当前目标复核。服务端核对房间、模式、调度权和成员 |
 | 3.4 | 验收 | 已部分解决 | S1 真实 Chromium 操作与核心，受控同号远端。42 次快速切换、旧 JSON 延迟、切换中输入与拖放、其他会话新消息、离线、重试、撤权、刷新和恢复通过。真实双核心的远程 UI 与 AI 在第 13 项续验 |
-| 4.1 | 排查创建流程 | 已部分解决 | B1 基础创建成功，默认模式来自全局设置，项目目录会在创建时再查 |
-| 4.2 | 创建进度反馈 | 已部分解决 | B1 禁用按钮但无超时处理 |
-| 4.3 | 幂等与恢复 | 尚未解决 | B1 同一请求 ID 重投会生成两个房间 |
-| 4.4 | 验收 | 尚未解决 | B1 同一请求 ID 重投会生成两个房间 |
+| 4.1 | 排查创建流程 | 已部分解决 | C1 检查必要目录、模式和权限，已配置工作区跳过 Git 枚举，表单异步补全目录。离线成员可随房间入库。联系人新会话原子写入成员与权限 |
+| 4.2 | 创建进度反馈 | 已部分解决 | C1 禁重复提交，3 秒显示等待主机、10 秒显示用时及核对入口、30 秒主动查收据。停止等待不会声称取消主机创建 |
+| 4.3 | 幂等与恢复 | 尚未解决 | C1 主机按操作人与请求编号核对配置，SQL 同事务保存。断线、并发、重启和回收站恢复通过。仅保留未确认的会话表单，不存审批密钥 |
+| 4.4 | 验收 | 尚未解决 | C1 创建、失联、重试、恢复、停止等待、真实 30 秒延迟、表单草稿和搜索、双主机权限与模拟远程应答丢失通过。多成员真实调度在 17 继续验收 |
 | 5.1 | 排查真实触发原因 | 已部分解决 | B1 核心重启后请求 403，点重试仍 403，实际通道是 SSE 和轮询 |
 | 5.2 | 分离连接状态 | 已部分解决 | 本机与云服务已有独立处理，须确认设置加载和离线提示行为 |
 | 5.3 | 重连体验 | 已部分解决 | B1 核心重启后请求 403，点重试仍 403，实际通道是 SSE 和轮询 |
@@ -89,3 +89,4 @@
 - R2 · 2026-12-27 21:55 UTC 额度恢复，原工作区与日志完整，重新 fetch 确认 main 仍为 d8d375e。cloud-e2e.txt 已通过账号、配对、OAuth、主机恢复，CLI 授权网页确认按钮不可见。下一步修复该链路，再进入 3 至 6。
 - R3 · 1f3c414 已保存中继整改。修正 tests/cloud_account_integration.mjs 的本地 Edge 测试页 CSP、语言脚本和通过真实同步选定的界面语言。cloud-e2e3.txt 已跑完隔离 PostgreSQL、Deno、两台核心、Chromium 和无桌面 CLI，包含授权、配对、邮箱、设备下线、历史访问与访客隔离。未访问生产账号。下一步处理 3.1 至 3.4。
 - S1 · 上一断点 ddbe432。修改 static/app-runtime、app-chat、app-meeting、app/workspace-directory、workspace、harness-ui、布局，index.html、website/pair-device、bridge 的 room_runner、routes 和 workspace_*。tests/workbench_browser.py 执行 Workbench.test_navigation 通过，证据 ui-nav-4.txt、switch-pending.png。修复单页断线补偿、读取游标、远端 409 错误误判和账号作用域。测试 test_workspace_directory 2、test_workspace_access 4、test_devices 46、test_frontend_runtime 46、test_group_dispatch 28、test_relay_privacy 5、test_meeting_navigation 10、test_harness_ui 11、test_ui_ux_batch1 13、test_ui_ux_batch2 9、test_simplified_frontend 3、test_connections 16 分文件通过。cloud-e2e4.txt 再次通过。访客链接由后端生成，前端验证成品，原本机链接断言补入服务端实测。下一步为 4.1 至 4.4。
+- C1 · 上一断点 1dddd24。bridge 的 room_store、room_history、projects、routes、workspace_*、cli 和 terminal_*，static 的 workspace、connections、app-core、app/host-connections 和 app/workspace-directory，及 tests/test_multiroom、test_workspace_directory、workbench_browser。Chromium ui-create-1.txt、creation-wait.png 和 ui-remotecreate-1.txt 通过，test_multiroom 23、test_workspace_directory 3、test_cli 24、test_connections 16、test_social_and_external_agent 2、test_frontend_runtime 46、test_ui_ux_batch1 13 均分文件通过。ruff 和 mypy 通过。下一步处理 5.1 至 5.4，实测核心重启和令牌更新。

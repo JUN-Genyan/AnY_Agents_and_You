@@ -142,3 +142,7 @@
 .remote-scope-pill{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(128,128,128,.16)}
 .remote-banner-err{color:#dc2626;font-weight:500}
 .remote-banner-actions{display:flex;gap:6px}
+
+.creation-actions{position:sticky;bottom:-1px;background:var(--bar);padding:10px 0 3px;z-index:1;border-top:1px solid var(--line)}
+.creation-actions #nStatus{margin:0 0 8px;overflow-wrap:anywhere}
+.creation-actions .btns{margin-top:0;flex-wrap:wrap}

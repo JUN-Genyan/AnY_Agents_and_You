@@ -585,10 +585,12 @@ class ConfirmModal(ModalScreen[bool]):
 class CreateForm(ModalScreen):
     BINDINGS = [("escape", "cancel", "取消")]
 
-    def __init__(self, projects, current_project, *, create_project=False, contacts=None):
+    def __init__(self, projects, current_project, *, create_project=False, contacts=None, initial=None):
         super().__init__()
         self.projects = projects
-        self.current_project = current_project
+        self.initial = initial or {}
+        pending = self.initial.get("project", current_project)
+        self.current_project = pending if pending in {p["id"] for p in projects} else ""
         self.create_project = create_project
         self.contacts = [c for c in (contacts or []) if isinstance(c, dict) and c.get("enabled")]
 
@@ -597,20 +599,22 @@ class CreateForm(ModalScreen):
             yield Label(tr("新建项目", "New Project") if self.create_project else tr("新建会话", "New Room"))
             yield Input(
                 placeholder=tr("项目名称", "Project name") if self.create_project else tr("会话标题", "Room title"),
-                id="new-title",
+                id="new-title", value=self.initial.get("title", ""),
             )
             if not self.create_project:
                 choices = [(tr("独立会话", "Standalone"), "")] + [(plain(p["name"]), p["id"]) for p in self.projects]
                 yield Select(choices, value=self.current_project, allow_blank=False, id="new-project")
-                yield Input(placeholder=tr("会话目标（可选）", "Room goal (optional)"), id="new-goal")
+                yield Input(self.initial.get("announcement", ""), placeholder=tr("会话目标（可选）", "Room goal (optional)"), id="new-goal")
+                yield Select([(tr("使用默认模式", "Default mode"), ""), (tr("仅讨论", "Discuss"), "discuss"),
+                              (tr("干活", "Work"), "work")], value=self.initial.get("mode", ""), allow_blank=False, id="new-mode")
                 if self.contacts:
                     items = [
-                        (f"{plain(c.get('label') or c['id'])} (@{c['id']})", c["id"], c.get("default_join") is True)
+                        (f"{plain(c.get('label') or c['id'])} (@{c['id']})", c["id"], c["id"] in self.initial["participants"] if "participants" in self.initial else c.get("default_join") is True)
                         for c in self.contacts
                     ]
                     yield Label(tr("邀请成员", "Invite members"))
                     yield SelectionList[str](*items, id="new-members")
-            yield Input(os.getcwd(), placeholder=tr("工作目录", "Working directory"), id="new-directory")
+            yield Input(self.initial.get("workdir", "" if self.initial else os.getcwd()), placeholder=tr("工作目录", "Working directory"), id="new-directory")
             with Horizontal(id="new-actions"):
                 yield Button(tr("创建", "Create"), id="create", variant="primary")
                 yield Button(tr("取消", "Cancel"), id="cancel")
@@ -645,13 +649,14 @@ class CreateForm(ModalScreen):
             return
         project = self.query_one("#new-project", Select).value
         body: dict[str, Any] = {"title": title, "project": project}
+        if mode := self.query_one("#new-mode", Select).value:
+            body["mode"] = mode
         goal = self.query_one("#new-goal", Input).value.strip()
         if goal:
             body["announcement"] = goal
         if self.contacts:
             chosen = list(self.query_one("#new-members", SelectionList).selected)
-            if chosen:
-                body["participants"] = chosen
+            body["participants"] = chosen
         if not project and folder:
             body["workdir"] = folder
         self.dismiss(body)
