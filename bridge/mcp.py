@@ -224,7 +224,10 @@ def call_room_tool(rid: str, ai: str, name: str, args: dict[str, Any]) -> str:
         return "\n\n".join(lines)
     if name == "post":
         atts, errs = [], []
-        for p in (args.get("files") or [])[:MAX_ATTACH]:
+        files = args.get("files", [])
+        if not isinstance(files, list) or len(files) > MAX_ATTACH:
+            raise ToolError(f"请使用文件列表，每条消息最多 {MAX_ATTACH} 个附件")
+        for p in files:
             try:
                 path = r.send_path(str(p))
                 if not access.workspace_path_allowed(r, ai, "read", path):

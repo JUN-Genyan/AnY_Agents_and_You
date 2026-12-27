@@ -121,6 +121,14 @@ with repo.transaction() as db:
             other.initialize()
             self.assertIn("committed", (self.folder / "log.md").read_text(encoding="utf-8"))
 
+    def test_send_rejects_partial_attachment_sets_before_recording_a_receipt(self):
+        r = room.rooms.create("files", participants=[])
+        data = {"text": "check", "request_id": "files"}
+        for invalid in ([{}] * 11, [{"path": "missing"}], "invalid"):
+            self.assertEqual(r.send_once(dict(data, attachments=invalid), "")[0], 400)
+            self.assertFalse(r.messages)
+        self.assertEqual(r.send_once(data, "")[0], 200)
+
     def test_busy_export_does_not_undo_a_committed_send(self):
         r = room.rooms.create("busy", participants=[])
         data = {"text": "first", "request_id": "send-one"}

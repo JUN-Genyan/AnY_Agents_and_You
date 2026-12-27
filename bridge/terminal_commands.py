@@ -10,7 +10,7 @@ from rich.text import Text
 from textual import on, work
 from textual.widgets import Button, OptionList, Static
 
-from . import cli_updater
+from . import cli_updater, common
 from .cli import (
     TASK_ACTIONS,
     CliError,
@@ -2206,6 +2206,10 @@ async def _run_attach(self: "AnYTerminal", argument: str):
         return
     if not argument or not self.room:
         self.notify(tr("用法 /attach <本地文件路径> 或 /attach clear", "Usage: /attach <local_file_path> or /attach clear"), severity="warning")
+        return
+    if len(self._pending_attachments) >= common.MAX_ATTACH:
+        self.notify(tr(f"每条消息最多 {common.MAX_ATTACH} 个附件，请分批发送",
+                       f"Send up to {common.MAX_ATTACH} attachments per message."), severity="warning")
         return
     raw_path = argument.strip().strip('"').strip("'")
     wd = self.state.get("workdir") or os.getcwd()

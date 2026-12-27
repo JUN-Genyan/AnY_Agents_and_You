@@ -454,6 +454,27 @@ function drawPend(){
 }
 async function upload(f,rid=RID,replace=null,edit=null,saved=null){
   if(!rid||!f)return false;
+  uploads.set(rid,(uploads.get(rid)||0)+1);
+  try{
+    if(rid===RID)drawPend();
+    return await transferUpload(f,rid,replace,edit,saved);
+  }finally{
+    const count=uploads.get(rid)-1;if(count)uploads.set(rid,count);else uploads.delete(rid);
+    if(rid===RID)drawPend();
+  }
+}
+async function uploadFiles(files,rid){
+  if(!rid)return files.map(()=>false);
+  const count=getDraft(rid).attachments.length+(uploads.get(rid)||0);
+  if(count+files.length>10){
+    const message=tr('每条消息最多 10 个附件。已有 '+count+' 个，本次选择的 '+files.length+' 个未添加。草稿已保留，请分批发送。',
+      'Up to 10 files per message. You already have '+count+'. None of the '+files.length+' new files were added. Your draft was kept. Send in batches.');
+    if(typeof uiAlert==='function')await uiAlert(message,{title:tr('附件过多','Too Many Attachments')});else alert(message);
+    return files.map(()=>false);
+  }
+  return Promise.all(files.map(f=>upload(f,rid)));
+}
+async function transferUpload(f,rid,replace,edit,saved){
   const readFileBytes=async file=>{
     if(typeof file.arrayBuffer==='function')return await file.arrayBuffer();
     if(typeof FileReader==='function'){
@@ -497,7 +518,6 @@ async function upload(f,rid=RID,replace=null,edit=null,saved=null){
   const transfer=new Promise(resolve=>{release=resolve});
   uploadTransfers.set(rid,transfer);
   activeUploads.add(record.id);
-  uploads.set(rid,(uploads.get(rid)||0)+1);if(rid===RID)drawPend();
   try{
     if(!saved)await safeUploadStoreOp('readwrite',s=>s.put(record));
     await previous;
@@ -523,8 +543,6 @@ async function upload(f,rid=RID,replace=null,edit=null,saved=null){
   finally{
     release();if(uploadTransfers.get(rid)===transfer)uploadTransfers.delete(rid);
     activeUploads.delete(record.id);
-    const count=uploads.get(rid)-1;if(count)uploads.set(rid,count);else uploads.delete(rid);
-    if(rid===RID)drawPend();
   }
 }
 document.getElementById('clip').onclick=()=>{filePickerRoom=RID;fileEl.click()};
@@ -536,9 +554,9 @@ ta.addEventListener('paste',e=>{
   if(!cd.getData('text/plain'))e.preventDefault();
   const t=new Date(),stamp=[t.getHours(),t.getMinutes(),t.getSeconds()].map(n=>String(n).padStart(2,'0')).join('');
   const rid=RID;
-  fs.forEach((file,i)=>{let f=file;
+  uploadFiles(fs.map((file,i)=>{let f=file;
     if(!f.name||/^image\.\w+$/i.test(f.name)){const ext=(f.type.split('/')[1]||'png').replace('jpeg','jpg');f=new File([f],tr('粘贴_','paste_')+stamp+(fs.length>1?'_'+(i+1):'')+'.'+ext,{type:f.type})}
-    upload(f,rid)});
+    return f}),rid);
 });
 // 拖文件到页面上也行
 let dragN=0;
@@ -556,7 +574,7 @@ document.addEventListener('drop',async e=>{
     }
     return;
   }
-  const results=await Promise.all(files.map(f=>upload(f,rid)));
+  const results=await uploadFiles(files,rid);
   const succeeded=results.filter(Boolean).length;
   const failed=results.length-succeeded;
   if(typeof dispatchEvent==='function'&&typeof CustomEvent==='function'){
@@ -674,12 +692,13 @@ document.addEventListener('keydown',e=>{
 });
 feed.addEventListener('scroll',()=>{hideMenu();updateSelectionTools()});
 addEventListener('resize',()=>{hideMenu();updateSelectionTools()});
-fileEl.onchange=()=>{const fs=[...fileEl.files],rid=filePickerRoom||RID;filePickerRoom=null;fileEl.value='';fs.forEach(f=>upload(f,rid))};
+fileEl.onchange=()=>{const fs=[...fileEl.files],rid=filePickerRoom||RID;filePickerRoom=null;fileEl.value='';uploadFiles(fs,rid)};
 let routeTimer,routeKey='',routePlan=null;
 function routingApprovals(){
   return Object.values(S.ais||{}).map(a=>a.approval?.id).filter(Boolean);
 }
 function routingKey(){
+  if(!RID||!S||(S.meeting&&S.meeting!==RID))return null;
   return JSON.stringify([RID,ta.value.trim(),quote?.id,getDraft(RID).targets,S.reply_policy,S.semantic_routing?.revision,S.preview_rev,S.task_branches,S.mode,S.task_waits,routingApprovals(),S.debate?.status,S.participants,S.execution&&Object.values(S.execution).map(e=>[e.endpoint,e.version,e.online])]);
 }
 // Send only known mentions and exact, allowlisted replies. Keep unfinished prose on this device.
@@ -693,6 +712,7 @@ function previewMentions(){
   return mentions;
 }
 async function getPlan(key){
+  if(!key||key!==routingKey())return null;
   const [ok,p]=await post(api('dispatch/preview'),{text:previewMentions(),reply_to:quote?.id,targets:getDraft(RID).targets});
   if(!RID||key!==routingKey())return null;
   if(!ok)throw new Error(p.error||tr('暂时无法预览','Preview unavailable'));
@@ -707,10 +727,11 @@ function refreshRouting(){
   if(!button||!requests||typeof S==='undefined')return;
   button.hidden=!RID||!S?.reply_policy||S.meeting!==RID;
   requests.hidden=true;
-  if(button.hidden)return;
+  if(button.hidden){clearTimeout(routeTimer);routeKey="";routePlan=null;return}
   requests.replaceChildren();
   const rid=RID,targets=getDraft(rid).targets;
-  button.textContent=targets===undefined?tr('回复设置','Reply Settings'):targets.length?tr('本条已指定回复','Custom Recipients'):tr('本条仅记录','Log Only');
+  const hasAI=S.participants?.some(a=>S.members?.[a]?.transport!=='human');
+  button.textContent=hasAI===false?tr('仅记录 · 暂无 AI 回复','Log Only · No AI'):targets===undefined?tr('回复设置','Reply Settings'):targets.length?tr('本条已指定回复','Custom Recipients'):tr('本条仅记录','Log Only');
   button.onclick=editRouting;
   for(const req of S.takeovers||[]){
     const b=document.createElement('button');
@@ -789,6 +810,14 @@ async function editRouting(){
   try{p=key===routeKey?routePlan:await getPlan(key)}catch(e){await uiAlert(e.message);return}
   if(!p||rid!==RID)return;
   const ids=S.participants.filter(a=>S.members?.[a]?.transport!=='human');
+  if(!ids.length){
+    showModal('<form id="routingForm"><h3>'+tr('当前会话没有 AI','No AI in This Session')+'</h3><p class="hint">'+tr('仍可发送消息并保留记录。若需要 AI 回复，请先在成员与权限中添加 AI。','You can still send and save messages. Add an AI in Members & Permissions to get replies.')+'</p><div class="btns"><button type="button" id="closeRouting">'+tr('返回','Back')+'</button><button type="button" id="manageReplyMembers" class="pri">'+tr('成员与权限','Members & Permissions')+'</button></div></form>');
+    document.getElementById('closeRouting').onclick=hideModal;
+    document.getElementById('manageReplyMembers').onclick=()=>{
+      hideModal();if(RID===rid)document.getElementById('bAgents').click();
+    };
+    return;
+  }
   const label=a=>esc(a)+(S.execution?.[a]?.endpoint==='member'?tr(' · 远端额度',' · Remote quota'):'');
   const profile=S.semantic_routing;
   const suggest=profile?.mode==='suggest'&&p.policy.mode==='free'&&S.mode==='discuss'&&
@@ -895,6 +924,7 @@ function editTasks(rid){
 ta.addEventListener('input',refreshRouting);
 async function send(){
   const rid=RID,original=ta.value;
+  let unconfirmed=false;
   const harness=typeof window!=='undefined'&&(window.AnYHarness||window.CojamHarness);
   let text=original.trim();
   if(!rid||sendingRooms.has(rid))return;
@@ -956,13 +986,17 @@ async function send(){
     }
     body.request_id=pending.sendAttempt.id;
     if(revision!==undefined)body.preview_rev=revision;
-    const r=await fetch(api(body.targets?'dispatch/send':'send'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const r=await fetch(api(body.targets?'dispatch/send':'send'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+      .catch(error=>{unconfirmed=error.name==='TypeError'||error.name==='AbortError';throw error});
     if(!r.ok){
       if(r.status===409){
         delete pending.sendAttempt;persistDraft(rid,pending);
         routeKey='';routePlan=null;refreshRouting();
       }
-      throw new Error((await r.json()).error||tr('发送失败','Send failed'));
+      const failure=await r.json();
+      if(failure.code==='too_many_attachments')throw new Error(tr('每条消息最多 10 个附件，请分批发送。','Send up to 10 attachments per message.'));
+      if(failure.code==='invalid_attachment')throw new Error(tr('附件已不可用，请移除后重新添加。','An attachment is unavailable. Remove it and attach it again.'));
+      throw new Error(failure.error||tr('发送失败','Send failed'));
     }
     delete pending.sendAttempt;
     delete pending.targets;
@@ -973,7 +1007,13 @@ async function send(){
     if(draft.quote===qm)draft.quote=null;
     persistDraft(rid,draft);
     if(rid===RID){restoreDraft();poll();setTimeout(()=>{if(rid===RID)feed.scrollTop=feed.scrollHeight},100)}
-  }catch(e){if(rid===RID){if(typeof uiAlert==='function')await uiAlert(e.message||tr('发送失败，草稿已保留','Send failed — your draft was kept'),{title:tr('发送失败','Send Failed')});else alert(e.message||tr('发送失败，草稿已保留','Send failed — your draft was kept'));}}
+  }catch(e){
+    if(rid===RID){
+      const title=unconfirmed?tr('发送结果未确认','Delivery Unconfirmed'):tr('发送失败','Send Failed');
+      const message=unconfirmed?tr('未收到服务器确认。草稿已保留，请先核对聊天记录，若未送达可原样重试。','No confirmation was received. Your draft was kept. Check the chat, then retry unchanged if the message is missing.'):e.message||tr('草稿已保留','Your draft was kept.');
+      if(typeof uiAlert==='function')await uiAlert(message,{title});else alert(message);
+    }
+  }
   finally{sendingRooms.delete(rid)}
 }
 document.getElementById('send').onclick=send;

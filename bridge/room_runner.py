@@ -281,7 +281,12 @@ def send_once(self: "Room", data, device, *, allow_ai_dispatch: bool | None = No
         if "preview_rev" in data and data["preview_rev"] != self.meta.get("perm_rev", 0):
             return 409, {"error": "成员、权限或执行端已变化，请重新确认接收者"}
         text = str(data.get("text", "")).strip()
-        atts = self.clean_attachments(data.get("attachments"))
+        raw = data.get("attachments", [])
+        if isinstance(raw, list) and len(raw) > common.MAX_ATTACH:
+            return 400, {"code": "too_many_attachments", "error": f"每条消息最多 {common.MAX_ATTACH} 个附件，请分批发送"}
+        atts = self.clean_attachments(raw)
+        if not isinstance(raw, list) or len(atts) != len(raw):
+            return 400, {"code": "invalid_attachment", "error": "附件无效或已不可用，请移除后重新添加"}
         if not text and not atts:
             return 400, {"error": "empty"}
         reply = self.make_reply(data.get("reply_to"), data.get("reply_part")) if data.get("reply_to") is not None else None
