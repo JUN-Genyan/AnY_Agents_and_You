@@ -94,12 +94,13 @@ try {
   gateway = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://127.0.0.1');
-      if (req.method === 'GET' && /^\/pair-device\.(html|css|js)$/.test(url.pathname)) {
+      if (req.method === 'GET' && /^\/(?:pair-device\.(?:html|css|js)|site-i18n\.js)$/.test(url.pathname)) {
         const type = url.pathname.split('.').at(-1);
         const content = await readFile('website' + url.pathname, 'utf8');
         return res.writeHead(200, { 'Content-Type': { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript' }[type] })
           .end(content.replace('https://vyqpldzqagrcmcebrlye.supabase.co/functions/v1/any-cloud', edge)
-            .replace('https://vyqpldzqagrcmcebrlye.supabase.co', new URL(edge).origin));
+            // Production permits only HTTPS. The fixture's Edge process uses an ephemeral loopback port.
+            .replace('connect-src https:;', 'connect-src https: ' + new URL(edge).origin + ';'));
       }
       if (req.method === 'GET' && url.pathname === '/auth/v1/authorize') {
         const redirect = new URL(url.searchParams.get('redirect_to'));
@@ -120,6 +121,7 @@ try {
         }
         return reply(res, { error: 'not_found' }, 404);
       }
+      if (req.method === 'GET') return reply(res, {}, 404);
       const data = await body(req);
       const name = req.url.split('/').at(-1);
       if (req.url.startsWith('/rest/v1/rpc/') && queries[name]) {
@@ -687,7 +689,7 @@ runpy.run_path('roundtable.py', run_name='__main__')
     const { chromium } = await import(pathToFileURL(resolve(modules, 'playwright-core/index.mjs')).href);
     const browser = await chromium.launch({ executablePath: process.env.ANY_CLOUD_TEST_CHROME });
     try {
-      const page = await browser.newPage();
+      const page = await browser.newPage({ locale: 'zh-CN' });
       await page.goto(pairPage + '#cli');
       await page.locator('#cli-code').fill(user_code);
       await page.getByRole('button', { name: '核对设备' }).click();
@@ -723,7 +725,13 @@ runpy.run_path('roundtable.py', run_name='__main__')
     });
     try {
       await db.exec("update any_cloud.devices set verified_until = now() - interval '1 minute'");
-      const pages = await Promise.all([browser.newPage(), browser.newPage()]);
+      // The conflict scenario above persisted English. Use the real sync path
+      // to select Chinese for the localized browser workflow below.
+      const beforeUI = await first.call('preferences');
+      assert.equal(beforeUI.preferences.language, 'en');
+      const localized = await first.call('sync', { version: beforeUI.version, preferences: { language: 'zh-CN' } });
+      assert.equal(localized.preferences.language, 'zh-CN');
+      const pages = await Promise.all([browser.newPage({ locale: 'zh-CN' }), browser.newPage({ locale: 'zh-CN' })]);
       const [pageA, pageB] = pages;
       async function verifyDeviceRevocation(page, verified = false) {
         const dialog = page.getByRole('alertdialog');
@@ -747,7 +755,7 @@ runpy.run_path('roundtable.py', run_name='__main__')
       await pageA.getByRole('button', { name: '添加登录设备' }).click();
       await pageA.locator('[aria-label="账号设备配对二维码"] canvas').waitFor({ state: 'attached' });
       const pairLink = await pageA.getByLabel('账号设备配对链接').inputValue();
-      const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+      const phoneContext = await browser.newContext({ locale: 'zh-CN', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
       const phone = await phoneContext.newPage();
       await phone.goto(pairLink);
       await phone.getByText('配对码有效，请选择登录方式。').waitFor();
