@@ -48,11 +48,19 @@
       body+='<p>'+summary+'</p>'+(data.notes?'<p>'+esc(data.notes)+'</p>':'')+'<button id="updateDownload" class="pri">'+label+'</button><p class="hint">'+hint+'</p>';
     }
     else if(data.state==='downloading'){
-      const pct=Math.floor((data.downloaded||0)*100/(data.size||1));
+      const isDelta=!!(data.delta_used&&data.delta_download_size>0);
+      const total=isDelta?data.delta_download_size:(data.size||1);
+      const pct=Math.min(100,Math.floor((data.downloaded||0)*100/(total||1)));
       const parts=[];
-      if(data.size)parts.push(((data.downloaded||0)/1048576).toFixed(1)+' / '+(data.size/1048576).toFixed(1)+' MB');
+      if(isDelta){
+        parts.push(((data.downloaded||0)/1048576).toFixed(1)+' / '+(data.delta_download_size/1048576).toFixed(1)+' MB');
+        if(data.delta_reused>0)parts.push(tr('已复用本地 ','Reused local ')+(data.delta_reused/1048576).toFixed(1)+' MB');
+      }else if(data.size){
+        parts.push(((data.downloaded||0)/1048576).toFixed(1)+' / '+(data.size/1048576).toFixed(1)+' MB');
+      }
       if(data.speed>0)parts.push(data.speed>=1048576?(data.speed/1048576).toFixed(1)+' MB/s':Math.round(data.speed/1024)+' KB/s');
-      body+='<p>'+tr('正在下载… ','Downloading… ')+pct+'%'+(parts.length?(tr('（',' (')+parts.join(' · ')+tr('）',')')):'')+'</p><p><button type="button" id="updateCancel">'+tr('取消下载','Cancel Download')+'</button></p>';
+      const label=isDelta?tr('正在差分下载… ','Downloading delta… '):tr('正在下载… ','Downloading… ');
+      body+='<p>'+label+pct+'%'+(parts.length?(tr('（',' (')+parts.join(' · ')+tr('）',')')):'')+'</p><p><button type="button" id="updateCancel">'+tr('取消下载','Cancel Download')+'</button></p>';
     }
     else if(data.state==='downloaded'){
       const isBundle=data.update_mode==='bundle';

@@ -22,6 +22,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: actions/download-artifact@v4
         with:
           pattern: any-*-windows
@@ -74,10 +77,14 @@ jobs:
           if ($LASTEXITCODE -or (Get-Item "$candidate/$previous").Length -ne $stable.size -or
               (Get-FileHash "$candidate/$previous" -Algorithm SHA256).Hash -ne $stable.sha256) { throw 'Previous installer checksum mismatch' }
           $setup = "AnY-Setup-$version.exe"
+          $setupBlockmap = "$setup.blockmap"
+          python packaging/make_blockmap.py "dist/$setup"
+          if ($LASTEXITCODE) { throw 'Blockmap generation failed' }
           node desktop_electron/tests/install-windows.cjs "dist/$setup" --production "$candidate/$previous"
           if ($LASTEXITCODE) { throw 'Unsigned production-layout upgrade test failed' }
           Copy-Item -LiteralPath "dist/$setup" -Destination $candidate
-          $report.artifacts = foreach ($name in (@($setup) + $packages)) {
+          Copy-Item -LiteralPath "dist/$setupBlockmap" -Destination $candidate
+          $report.artifacts = foreach ($name in (@($setup, $setupBlockmap) + $packages)) {
             $file = Join-Path $candidate $name
             [ordered]@{
               file = $name

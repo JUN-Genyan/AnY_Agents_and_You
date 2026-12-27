@@ -154,6 +154,12 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
+      - name: Generate blockmap for final installer
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          python packaging/make_blockmap.py "dist/AnY-Setup-$ver.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Blockmap generation failed" }
+
       - name: Verify the signed installer on the Windows runner
         if: inputs.require_signature
         env:
@@ -217,6 +223,7 @@ jobs:
           retention-days: 7
           path: |
             dist/${{ steps.meta.outputs.installer }}
+            dist/AnY-Setup-${{ steps.meta.outputs.version }}.exe.blockmap
             dist/AnY-${{ steps.meta.outputs.version }}-win-x64.msix
             dist/AnY-Desktop-${{ steps.meta.outputs.version }}-win64.zip
             dist/AnY-${{ steps.meta.outputs.version }}-win64.zip

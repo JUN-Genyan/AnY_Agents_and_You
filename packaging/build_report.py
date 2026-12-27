@@ -29,7 +29,7 @@ def main():
     installer = f'AnY-Setup-{version}{suffix}.exe'
     names = [installer, f'AnY-Desktop-{version}-win64.zip',
              f'AnY-{version}-win64.zip', f'AnY-Member-{version}.zip', f'AnY-Portable-{version}.exe']
-    for optional in (f'AnY-App-{version}.zip', f'AnY-MCP-{version}.zip'):
+    for optional in (f'{installer}.blockmap', f'AnY-App-{version}.zip', f'AnY-MCP-{version}.zip'):
         if (dist / optional).is_file():
             names.append(optional)
     artifacts = [{'file': name, 'bytes': (dist / name).stat().st_size,

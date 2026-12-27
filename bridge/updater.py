@@ -20,7 +20,7 @@ import urllib.request
 import zipfile
 
 import bridge_boot
-from . import pal
+from . import blockmap, pal
 from .common import get_logger
 from .version import API_REVISION, RUNTIME_ABI, VERSION
 
@@ -265,6 +265,23 @@ def _parse_bundle_entry(bundle_raw: Any) -> dict[str, Any]:
     }
 
 
+def _parse_blockmap_entry(blockmap_raw: Any, target_filename: str) -> dict[str, Any]:
+    if not isinstance(blockmap_raw, dict):
+        raise ValueError('差分索引信息格式无效')
+    url = str(blockmap_raw.get('url') or '')
+    if url != DOWNLOAD_ROOT + f'{target_filename}.blockmap':
+        raise ValueError('差分索引地址无效')
+    sha = str(blockmap_raw.get('sha256') or '').lower()
+    size = blockmap_raw.get('size')
+    if (
+        not re.fullmatch(r'[0-9a-f]{64}', sha)
+        or type(size) is not int
+        or not 0 < size <= blockmap.MAX_BLOCKMAP_BYTES
+    ):
+        raise ValueError('差分索引校验信息无效')
+    return {'url': url, 'sha256': sha, 'size': size}
+
+
 def _parse_portable_entry(portable_raw: Any) -> dict[str, Any]:
     if not isinstance(portable_raw, dict):
         raise ValueError('便携版更新信息格式无效')
@@ -318,6 +335,8 @@ def parse_manifest(data, *, macos=False, macos_arch=None):
         parsed['bundle'] = _parse_bundle_entry(data['bundle'])
     if data.get('portable') is not None:
         parsed['portable'] = _parse_portable_entry(data['portable'])
+    if data.get('blockmap') is not None:
+        parsed['blockmap'] = _parse_blockmap_entry(data['blockmap'], filename)
     return parsed
 
 
@@ -419,6 +438,9 @@ def check():
                 path='',
                 downloaded=0,
                 speed=0,
+                delta_used=False,
+                delta_reused=0,
+                delta_download_size=0,
                 size=release['size'],
                 macos_dmg=bool(macos_arch) and release.get('update_mode') != 'bundle',
                 update_mode=release.get('update_mode', 'full'),
@@ -477,6 +499,9 @@ def start_download(directory=None, auto_install=False, busy=None, stop_backend=N
             speed=0,
             path='',
             error='',
+            delta_used=False,
+            delta_reused=0,
+            delta_download_size=0,
             update_mode=release.get('update_mode', 'full'),
             hot_restart=bool(release.get('hot_restart')),
             portable_exe=bool(release.get('portable_exe')),
@@ -932,6 +957,217 @@ def _hash_file(path: str) -> tuple[int, str]:
     return total, digest.hexdigest()
 
 
+def _target_name_parts(release: dict[str, Any]) -> tuple[str, str]:
+    if arch := release.get('macos_arch'):
+        return f"AnY-{release['version']}-macOS-{arch}", '.dmg'
+    if release.get('macos'):
+        return f"AnY-{release['version']}-macOS-Python", '.zip'
+    if release.get('portable_exe'):
+        return 'AnY-Portable-' + release['version'], '.exe'
+    return 'AnY-Setup-' + release['version'], '.exe'
+
+
+def _find_delta_candidates(folder: Path, release: dict[str, Any]) -> list[Path]:
+    if release.get('macos_arch'):
+        arch = release['macos_arch']
+        pattern = f'AnY-*-macOS-{arch}.dmg'
+        ver_re = re.compile(rf'^AnY-(\d+\.\d+\.\d+)-macOS-{re.escape(arch)}\.dmg$')
+    elif release.get('portable_exe'):
+        pattern = 'AnY-Portable-*.exe'
+        ver_re = re.compile(r'^AnY-Portable-(\d+\.\d+\.\d+)\.exe$')
+    elif not release.get('macos'):
+        pattern = 'AnY-Setup-*.exe'
+        ver_re = re.compile(r'^AnY-Setup-(\d+\.\d+\.\d+)\.exe$')
+    else:
+        return []
+
+    current_name, current_ext = _target_name_parts(release)
+    current_full = current_name + current_ext
+    ranked: list[tuple[tuple[int, ...], float, Path]] = []
+    try:
+        entries = list(folder.glob(pattern))
+    except OSError:
+        return []
+    for item in entries:
+        if item.name == current_full or not item.is_file():
+            continue
+        try:
+            st = item.stat()
+        except OSError:
+            continue
+        if not (1024 * 1024 <= st.st_size <= MAX_INSTALLER):
+            continue
+        match = ver_re.fullmatch(item.name)
+        ver_key = version(match.group(1)) if match else (0, 0, 0)
+        ranked.append((ver_key, st.st_mtime, item))
+    ranked.sort(key=lambda row: (row[0], row[1]), reverse=True)
+    return [row[2] for row in ranked[:2]]
+
+
+def _fetch_verified_blockmap(release: dict[str, Any], cancel: threading.Event) -> dict[str, Any]:
+    bm_meta = release['blockmap']
+    limit = int(bm_meta['size'])
+    chunks: list[bytes] = []
+    total = 0
+    with _open(bm_meta['url']) as response:
+        while True:
+            if cancel.is_set():
+                raise _DownloadCancelled()
+            part = response.read(CHUNK_SIZE)
+            if not part:
+                break
+            total += len(part)
+            if total > limit:
+                raise ValueError('差分索引大小不符')
+            chunks.append(part)
+    raw = b''.join(chunks)
+    if total != limit or hashlib.sha256(raw).hexdigest() != bm_meta['sha256']:
+        raise ValueError('差分索引校验失败')
+    return blockmap.parse_blockmap(raw, expected_size=release['size'], expected_sha256=release['sha256'])
+
+
+def _fetch_delta_span(
+    url: str,
+    total_size: int,
+    span_start: int,
+    span_end: int,
+    group: list[tuple[int, int, str]],
+    out: Any,
+    file_lock: threading.Lock,
+    tracker: _ProgressTracker,
+) -> None:
+    expected = span_end - span_start + 1
+    for attempt in range(RANGE_RETRIES + 1):
+        try:
+            if tracker.abort.is_set() or tracker.cancel.is_set():
+                raise _DownloadCancelled()
+            buf = bytearray()
+            with _open(url, headers={'Range': f'bytes={span_start}-{span_end}'}) as response:
+                if not _parse_content_range(response, span_start, span_end, total_size):
+                    raise ValueError('分片响应无效')
+                while len(buf) < expected:
+                    if tracker.abort.is_set() or tracker.cancel.is_set():
+                        raise _DownloadCancelled()
+                    part = response.read(min(CHUNK_SIZE, expected - len(buf)))
+                    if not part:
+                        break
+                    buf.extend(part)
+                    tracker.add(len(part))
+            if len(buf) != expected:
+                raise ValueError('分片下载未完成')
+            view = memoryview(buf)
+            for off, length, chunk_sha in group:
+                rel = off - span_start
+                if hashlib.sha256(view[rel : rel + length]).hexdigest() != chunk_sha:
+                    raise ValueError('差分分块校验失败')
+            with file_lock:
+                out.seek(span_start)
+                out.write(buf)
+            return
+        except _DownloadCancelled:
+            raise
+        except Exception:
+            if tracker.cancel.is_set() or tracker.abort.is_set():
+                raise _DownloadCancelled() from None
+            if attempt >= RANGE_RETRIES:
+                raise
+            # Roll back bytes reported during the failed attempt so progress stays accurate.
+            with tracker.lock:
+                tracker.total = max(0, tracker.total - len(buf))
+            if tracker.abort.wait(0.3 * (attempt + 1)):
+                raise _DownloadCancelled() from None
+
+
+def _try_delta_download(
+    release: dict[str, Any],
+    folder: Path,
+    temp_file: str,
+    cancel: threading.Event,
+) -> bool:
+    if not release.get('blockmap'):
+        return False
+    candidates = _find_delta_candidates(folder, release)
+    if not candidates:
+        return False
+    parsed = _fetch_verified_blockmap(release, cancel)
+    plan = blockmap.plan_reconstruction(parsed, candidates, cancel_check=cancel.is_set)
+    if cancel.is_set():
+        raise _DownloadCancelled()
+    if plan is None:
+        return False
+
+    reused_bytes = int(plan['reused_bytes'])
+    remote_bytes = int(plan['remote_bytes'])
+    with LOCK:
+        if cancel.is_set():
+            raise _DownloadCancelled()
+        STATE.update(
+            delta_used=True,
+            delta_reused=reused_bytes,
+            delta_download_size=remote_bytes,
+            downloaded=0,
+            speed=0,
+        )
+
+    tracker = _ProgressTracker(max(remote_bytes, 1), cancel)
+    file_lock = threading.Lock()
+    with open(temp_file, 'wb+') as out:
+        out.truncate(release['size'])
+        handles = [p.open('rb') for p in plan['candidates']]
+        try:
+            for cand_idx, src_off, dst_off, length in plan['local_ops']:
+                if cancel.is_set():
+                    raise _DownloadCancelled()
+                src = handles[cand_idx]
+                src.seek(src_off)
+                data = src.read(length)
+                if len(data) != length:
+                    raise ValueError('本地缓存读取不完整')
+                out.seek(dst_off)
+                out.write(data)
+        finally:
+            for fh in handles:
+                fh.close()
+
+        spans = plan['remote_spans']
+        if spans:
+            errors: list[BaseException] = []
+            next_idx = 0
+            idx_lock = threading.Lock()
+
+            def worker() -> None:
+                nonlocal next_idx
+                while True:
+                    if tracker.abort.is_set() or tracker.cancel.is_set():
+                        return
+                    with idx_lock:
+                        if next_idx >= len(spans):
+                            return
+                        span_start, span_end, group = spans[next_idx]
+                        next_idx += 1
+                    try:
+                        _fetch_delta_span(
+                            release['url'], release['size'], span_start, span_end,
+                            group, out, file_lock, tracker,
+                        )
+                    except BaseException as exc:
+                        with file_lock:
+                            errors.append(exc)
+                            tracker.abort.set()
+                        return
+
+            worker_count = min(RANGE_WORKERS, len(spans))
+            threads = [threading.Thread(target=worker, daemon=True) for _ in range(worker_count)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            if errors:
+                raise errors[0]
+        tracker.add(0, force=True)
+    return True
+
+
 def _download(release, directory=None, auto_install=False, busy=None, stop_backend=None, cancel=None):
     cancel = cancel or threading.Event()
     temp: str | None = None
@@ -947,10 +1183,37 @@ def _download(release, directory=None, auto_install=False, busy=None, stop_backe
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd, temp_file = tempfile.mkstemp(prefix='.any-update-', suffix='.tmp', dir=folder)
         temp = temp_file
-        _download_to_temp(release['url'], release['size'], fd, cancel)
+        used_delta = False
+        if not is_bundle and release.get('blockmap'):
+            os.close(fd)
+            try:
+                used_delta = _try_delta_download(release, folder, temp_file, cancel)
+            except _DownloadCancelled:
+                raise
+            except Exception as delta_err:
+                logger.debug("Delta download unavailable, falling back to full download: %s", delta_err)
+                used_delta = False
+                with LOCK:
+                    if not cancel.is_set():
+                        STATE.update(delta_used=False, delta_reused=0, delta_download_size=0, downloaded=0, speed=0)
+            if not used_delta:
+                fd = os.open(temp_file, os.O_RDWR | os.O_TRUNC)
+                _download_to_temp(release['url'], release['size'], fd, cancel)
+        else:
+            _download_to_temp(release['url'], release['size'], fd, cancel)
         if cancel.is_set():
             raise _DownloadCancelled()
         total, digest_hex = _hash_file(temp_file)
+        if used_delta and (total != release['size'] or digest_hex != release['sha256']):
+            logger.debug("Delta reconstructed file checksum mismatch; falling back to full download")
+            with LOCK:
+                if not cancel.is_set():
+                    STATE.update(delta_used=False, delta_reused=0, delta_download_size=0, downloaded=0, speed=0)
+            fd = os.open(temp_file, os.O_RDWR | os.O_TRUNC)
+            _download_to_temp(release['url'], release['size'], fd, cancel)
+            if cancel.is_set():
+                raise _DownloadCancelled()
+            total, digest_hex = _hash_file(temp_file)
         if cancel.is_set():
             raise _DownloadCancelled()
         if total != release['size'] or digest_hex != release['sha256']:
@@ -974,14 +1237,7 @@ def _download(release, directory=None, auto_install=False, busy=None, stop_backe
             if cancel.is_set():
                 raise _DownloadCancelled()
             if not is_bundle:
-                if arch := release.get('macos_arch'):
-                    name, extension = f"AnY-{release['version']}-macOS-{arch}", '.dmg'
-                elif release.get('macos'):
-                    name, extension = f"AnY-{release['version']}-macOS-Python", '.zip'
-                elif release.get('portable_exe'):
-                    name, extension = 'AnY-Portable-' + release['version'], '.exe'
-                else:
-                    name, extension = 'AnY-Setup-' + release['version'], '.exe'
+                name, extension = _target_name_parts(release)
                 for i in range(1000):
                     path = folder / (name + (('-%d' % i) if i else '') + extension)
                     try:

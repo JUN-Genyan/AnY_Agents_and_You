@@ -143,6 +143,9 @@ jobs:
             "AnY-MCP-${ver}.zip"
             "build-report-${ver}.json"
           )
+          if [[ -f "AnY-Setup-${ver}.exe.blockmap" ]]; then
+            required+=("AnY-Setup-${ver}.exe.blockmap")
+          fi
           for file in "${required[@]}"; do
             if [[ ! -f "$file" ]]; then
               echo "Missing expected release artifact: $file" >&2
@@ -187,6 +190,9 @@ jobs:
             "SHA256SUMS-${ver}.txt"
             "build-report-${ver}.json"
           )
+          if [[ -f "AnY-Setup-${ver}.exe.blockmap" ]]; then
+            assets+=("AnY-Setup-${ver}.exe.blockmap")
+          fi
           gh release create "$tag" --repo "${{ github.repository }}" --verify-tag --draft --title "AnY ${ver}" --notes-file <(
             echo "AnY ${ver} 正式安装包与校验文件。"
             echo 'Apple 芯片版已核验架构、签名和 DMG 内容，Apple Silicon 原生启动待验收。'

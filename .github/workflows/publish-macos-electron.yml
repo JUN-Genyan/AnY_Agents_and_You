@@ -69,8 +69,8 @@ jobs:
           done
           sha256sum -c "AnY-$version-macOS-Python.zip.sha256"
           files=(
-            "AnY-$version-macOS-arm64.dmg" "AnY-$version-macOS-arm64.zip"
-            "AnY-$version-macOS-x86_64.dmg" "AnY-$version-macOS-x86_64.zip"
+            "AnY-$version-macOS-arm64.dmg" "AnY-$version-macOS-arm64.dmg.blockmap" "AnY-$version-macOS-arm64.zip"
+            "AnY-$version-macOS-x86_64.dmg" "AnY-$version-macOS-x86_64.dmg.blockmap" "AnY-$version-macOS-x86_64.zip"
             "AnY-$version-macOS-Python.zip"
           )
           sums="SHA256SUMS-$version.txt"
@@ -93,6 +93,10 @@ jobs:
                       stream.seek(-512, 2)
                       assert stream.read(4) == b'koly', name
                   assert path.stat().st_size <= 256 * 1024**2, name
+              elif path.suffix == '.blockmap':
+                  with path.open('rb') as stream:
+                      assert stream.read(2) == b'\x1f\x8b', name
+                  assert 0 < path.stat().st_size <= 4 * 1024**2, name
               else:
                   with ZipFile(path) as archive:
                       assert archive.testzip() is None, name

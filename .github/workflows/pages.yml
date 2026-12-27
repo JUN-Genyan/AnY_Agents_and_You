@@ -130,6 +130,36 @@ jobs:
           }
           $portableSize = (Get-Item $portable).Length
 
+          $setupBlockmapName = "AnY-Setup-$version.exe.blockmap"
+          $setupBlockmapObj = $null
+          if ($releaseAssets.ContainsKey($setupBlockmapName)) {
+            gh release download $windowsTag --repo "${{ github.repository }}" `
+              --pattern $setupBlockmapName --dir _site/downloads --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Failed to download $setupBlockmapName" }
+            $bmFile = "_site/downloads/$setupBlockmapName"
+            $bmHash = (Get-FileHash $bmFile -Algorithm SHA256).Hash.ToLowerInvariant()
+            $bmSize = (Get-Item $bmFile).Length
+            if ($checksumMap[$windowsTag].ContainsKey($setupBlockmapName) -and $checksumMap[$windowsTag][$setupBlockmapName] -ne $bmHash) {
+              throw "Setup blockmap does not match SHA256SUMS-$version.txt"
+            }
+            if ($manifest.blockmap) {
+              if ($manifest.blockmap.sha256 -and $manifest.blockmap.sha256.ToLowerInvariant() -ne $bmHash) {
+                throw "Setup blockmap does not match update.json blockmap.sha256"
+              }
+              if ($manifest.blockmap.size -and [long]$manifest.blockmap.size -ne $bmSize) {
+                throw "Setup blockmap does not match update.json blockmap.size"
+              }
+            }
+            $setupBlockmapObj = @{
+              version = $version
+              url = "https://$('${{ github.repository_owner }}'.ToLowerInvariant()).github.io/${{ github.event.repository.name }}/downloads/$setupBlockmapName"
+              sha256 = $bmHash
+              size = $bmSize
+            }
+          } elseif ($manifest.blockmap) {
+            throw "update.json references $setupBlockmapName but asset is missing from Release $windowsTag"
+          }
+
           $sourceVersion = (Select-String '^VERSION = "(.*)"' bridge/version.py).Matches[0].Groups[1].Value
           $sourceAbi = [int](Select-String '^RUNTIME_ABI = (\d+)' bridge/version.py).Matches[0].Groups[1].Value
           if ($manifest.version -eq $sourceVersion -and $manifest.runtime_abi -and [int]$manifest.runtime_abi -ne $sourceAbi) {
@@ -192,6 +222,9 @@ jobs:
             size = $portableSize
           } -Force
           $siteManifest | Add-Member -NotePropertyName bundle -NotePropertyValue $bundleObj -Force
+          if ($setupBlockmapObj) {
+            $siteManifest | Add-Member -NotePropertyName blockmap -NotePropertyValue $setupBlockmapObj -Force
+          }
           $siteManifest | ConvertTo-Json -Depth 6 | Set-Content _site/update.json -Encoding utf8NoBOM
 
           $installerName = Split-Path -Leaf $installer
@@ -249,6 +282,23 @@ jobs:
               runtime_abi = $macAbi
             }
             if ($bundleAbi -eq $macAbi) { $macUpdate.bundle = $bundleObj }
+            $macBmVerName = "$verName.blockmap"
+            if ($checksumMap[$macTag].ContainsKey($macBmVerName)) {
+              $macBmStable = "$stableName.blockmap"
+              gh release download $macTag --repo "${{ github.repository }}" --pattern $macBmVerName --dir _site/downloads
+              if ($LASTEXITCODE -ne 0) { throw "Failed to download $macBmVerName" }
+              $macBmDest = "_site/downloads/$macBmStable"
+              Move-Item -LiteralPath "_site/downloads/$macBmVerName" -Destination $macBmDest
+              $macBmHash = (Get-FileHash -LiteralPath $macBmDest -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($checksumMap[$macTag][$macBmVerName] -ne $macBmHash) {
+                throw "macOS blockmap checksum mismatch: $macBmVerName"
+              }
+              $macUpdate.blockmap = @{
+                url = "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/$macBmStable"
+                sha256 = $macBmHash
+                size = (Get-Item -LiteralPath $macBmDest).Length
+              }
+            }
             $macUpdate | ConvertTo-Json -Depth 5 | Set-Content "_site/macos-update-$arch.json" -Encoding utf8NoBOM
             $macDmgManifest[$arch] = @{
               filename = $stableName

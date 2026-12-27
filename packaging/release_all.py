@@ -247,6 +247,7 @@ def sync_website_metadata(
     """Update website/update.json, website/cli-release.json, and website HTML references."""
     changed: list[Path] = []
     setup = assets[f"AnY-Setup-{new_version}.exe"]
+    setup_blockmap = assets.get(f"AnY-Setup-{new_version}.exe.blockmap")
     portable = assets[f"AnY-Portable-{new_version}.exe"]
     bundle = assets[f"AnY-App-{new_version}.zip"]
     dl_root = f"{SITE_BASE}downloads/"
@@ -301,6 +302,13 @@ def sync_website_metadata(
             "notes": f"适用于 ABI {runtime_abi}。终端可通过 any update 更新到 CLI {new_cli_version}。",
         },
     }
+    if setup_blockmap:
+        update_payload["blockmap"] = {
+            "version": new_version,
+            "url": f"{dl_root}AnY-Setup-{new_version}.exe.blockmap",
+            "sha256": setup_blockmap["sha256"],
+            "size": int(setup_blockmap["size"]),
+        }
     update_path.write_text(json.dumps(update_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     changed.append(update_path)
 

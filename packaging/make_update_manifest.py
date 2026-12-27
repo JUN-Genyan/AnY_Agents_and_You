@@ -82,6 +82,9 @@ def main() -> None:
         }
         if (ROOT / 'bridge' / 'version.py').is_file():
             result['runtime_abi'] = runtime_abi
+        blockmap_path = ROOT / 'dist' / f'{installer.name}.blockmap'
+        if blockmap_path.is_file():
+            result['blockmap'] = _file_entry(blockmap_path, version)
         portable_path = ROOT / 'dist' / f'AnY-Portable-{version}.exe'
         if portable_path.is_file():
             result['portable'] = _file_entry(portable_path, version)

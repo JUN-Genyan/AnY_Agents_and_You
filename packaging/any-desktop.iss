@@ -26,7 +26,8 @@ OutputBaseFilename={#OutputName}
 SetupIconFile=..\roundtable.ico
 UninstallDisplayIcon={app}\AnY.exe
 Compression=lzma2/fast
-SolidCompression=yes
+; Compress files individually so unchanged runtimes stay byte-identical across versions for blockmap delta updates.
+SolidCompression=no
 WizardStyle=modern
 DisableProgramGroupPage=yes
 CloseApplications=yes

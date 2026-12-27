@@ -18,5 +18,6 @@ cp "$(.venv-macos-build/bin/python -m certifi)" dist/AnYCore-ca.pem
 npm --prefix desktop_electron ci
 npm --prefix desktop_electron run dist:mac -- "$arch" --release-layout
 version=$(python3 -c 'from bridge.version import VERSION; print(VERSION)')
+python3 packaging/make_blockmap.py "desktop_electron/dist/AnY-${version}-macOS-${arch}.dmg"
 cd desktop_electron/dist
-shasum -a 256 "AnY-${version}-macOS-${arch}.zip" "AnY-${version}-macOS-${arch}.dmg" > "SHA256SUMS-macOS-${arch}.txt"
+shasum -a 256 "AnY-${version}-macOS-${arch}.zip" "AnY-${version}-macOS-${arch}.dmg" "AnY-${version}-macOS-${arch}.dmg.blockmap" > "SHA256SUMS-macOS-${arch}.txt"

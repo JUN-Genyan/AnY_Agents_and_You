@@ -70,6 +70,7 @@ jobs:
           retention-days: 7
           path: |
             desktop_electron/dist/AnY-*-macOS-*.dmg
+            desktop_electron/dist/AnY-*-macOS-*.dmg.blockmap
             desktop_electron/dist/AnY-*-macOS-*.zip
             desktop_electron/dist/SHA256SUMS-macOS-*.txt
           if-no-files-found: error
