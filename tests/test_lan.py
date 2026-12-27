@@ -71,7 +71,7 @@ class LanListener(unittest.TestCase):
                 self.assertEqual(__import__('json').loads(response.read())['lan_url'], url)
             request = urllib.request.Request(url + '/', headers={'Host': '192.168.1.9:' + str(server.server_address[1])})
             with urllib.request.urlopen(request, timeout=5) as response:
-                self.assertIn('联系人接入密钥', response.read().decode('utf-8'))
+                self.assertIn('邀请链接或接入密钥', response.read().decode('utf-8'))
         finally:
             server.shutdown()
             server.server_close()
@@ -85,7 +85,7 @@ class LanListener(unittest.TestCase):
         try:
             url = 'http://127.0.0.1:%d' % server.server_address[1]
             with urllib.request.urlopen(url + '/', timeout=5) as response:
-                self.assertNotIn('联系人接入密钥', response.read().decode('utf-8'))
+                self.assertNotIn('邀请链接或接入密钥', response.read().decode('utf-8'))
         finally:
             server.shutdown()
             thread.join(4)
@@ -104,7 +104,7 @@ class TailscaleListener(unittest.TestCase):
                 self.assertEqual(__import__('json').loads(response.read())['tailscale_url'], url)
             request = urllib.request.Request(url + '/', headers={'Host': '100.64.0.5:8767'})
             with urllib.request.urlopen(request, timeout=5) as response:
-                self.assertIn('联系人接入密钥', response.read().decode('utf-8'))
+                self.assertIn('邀请链接或接入密钥', response.read().decode('utf-8'))
         finally:
             server.shutdown()
             server.server_close()
