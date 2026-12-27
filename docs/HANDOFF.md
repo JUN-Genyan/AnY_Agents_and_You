@@ -1940,3 +1940,38 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
   - 复用 Windows 构建 run `52045193369`（源码 `8d34f7a3b92e04adcc9e084c5e8dbe41a08115f2`）触发 `publish-store.yml` (`commit_submission=true`)：run `52047588983` — **SUBMITTED**（`Submission commit success!`）。
   - `AnY-2.10.3-win-x64.msix`: `183195013` bytes, `sha256: 6d8c2556526e84b352383cc48106301831b0080e52cee37b465173c73f826bf3`。
   - 重复草稿清理：已删除并发发布产生的 3 个 `draft`（`499107352`、`499108383`、`499107092`），并确认 `v2.10.3` 为 `Latest`。
+
+## AnY 2.10.4 / CLI 2.10.4（2026-12-27）
+
+- **改动概要**：新增 Blockmap 差分更新（`bridge/blockmap.py`、`packaging/make_blockmap.py`，Windows Inno 关闭 `SolidCompression` 并随包生成 `.blockmap`，macOS DMG 同步生成 `.dmg.blockmap`，`updater.py` 支持复用本机旧包分块并通过 HTTP `Range` 仅下载变更块）；精简桌面端/CLI/网页文案并新增内联动态帮助气泡（`RUNTIME_ABI` 升级至 `9`）；修复 `tests/test_lan.py` 过期文案断言、`desktop_electron/renderer/workspace.js` `rAF` 节流挂起及 `smoke.cjs` 重连竞态；提交 Microsoft Store MSIX 认证。
+- **提交与标签**：
+  - Blockmap 差分更新：`6c1cfb97ce17ce3b4dea9f028e2b83dce420285b`
+  - 文案精简与帮助气泡（`RUNTIME_ABI = 9`）：`d0f62e8`
+  - 版本号递增：`7316f4c7f08994b2337f219b4d834c1f2999fc41`（`cli-v2.10.4`）
+  - `test_lan.py` 修复：`ac9be4a711342899269b9c578618a8b7db284ea5`（`v2.10.4-bundle`、`v2.10.4`）
+  - `workspace.js` / `smoke.cjs` 修复：`4d6c7200948586b9e18d45105c77026fe0e8c1dd`（`v2.10.4-macos-electron`、Windows、Store MSIX）
+  - 官网同步提交：`0e446b1`
+- **构建与发布流水线**：
+  - CLI 4-OS 校验（`cli-v2.10.4`，`apple_runner=macos-26`）：run `52072599187` — **PASS**
+  - Bundle（`v2.10.4-bundle`）：run `52074198387` — **PUBLISHED**
+  - Windows 构建（`release-windows.yml`）：run `52077969482`；发布（`v2.10.4-unsigned-windows`）：run `52079175873` — **PUBLISHED**（未签名，`SolidCompression=no`，已通过 `2.10.3 → 2.10.4` 覆盖升级与数据保留）
+  - macOS Electron 构建（`build-macos.yml`，`macos-26` + Intel）：run `52077974479`；发布（`v2.10.4-macos-electron`）：run `52079179867` — **PUBLISHED**（ad-hoc，未公证）
+  - Companion（`v2.10.4`，已标 **`Latest`**）：run `52079959216` — **PUBLISHED**
+  - Microsoft Store MSIX 提审（`publish-store.yml`，`commit_submission=true`）：run `52079195413` — **SUBMITTED**（`AnY-2.10.4-win-x64.msix`: `183167889` bytes, `sha256: 2d67422f7cebffb33dcc40f5d26400f21de3df165698a6885d720f10b595e39e`）
+  - GitHub Pages（`pages.yml`）：run `52080069715` — **DEPLOYED**
+- **实测线上产物大小与 SHA-256**：
+  - `AnY-Setup-2.10.4.exe`: `159331202` bytes（较 `2.10.3` 仅 `+0.59 MB`）, `sha256: a87bb93b645f44ae286d221122c89606027cfcc11b385ab77b272fea6036bc42`
+  - `AnY-Setup-2.10.4.exe.blockmap`: `149194` bytes（`2432` chunks）, `sha256: 183e461df78ea863612f4e82acfb04770fdb31c13f1ae4512af394db34081f9d`
+  - `AnY-Portable-2.10.4.exe`: `16827620` bytes, `sha256: 7884da5f20e1f38002acbc9f89c28829e141ccb3d41828eed7e66810812c3853`
+  - `AnY-App-2.10.4.zip`: `2174059` bytes, `sha256: 4b3eb0abd3324902c72284c9b2b3c75fcc9e324048b3544443ce70938223c19b`
+  - `AnY-2.10.4-macOS-arm64.dmg`: `137737119` bytes, `sha256: dd4b2ea2ed152feef2025e779fab361fd2d29bfd89acc4b14d00a7d7fba22cb5`
+  - `AnY-2.10.4-macOS-arm64.dmg.blockmap`: `128776` bytes（`2102` chunks）, `sha256: 95febc5a2c228ec40defb2327ba8dfdf5a5730d364ff59053ac5e9ed05e5c714`
+  - `AnY-2.10.4-macOS-x86_64.dmg`: `145943091` bytes, `sha256: 3c60b86b34898aeab43707255eef1236a703cc9f0253cec4e0c7c6d72a1d2baa`
+  - `AnY-2.10.4-macOS-x86_64.dmg.blockmap`: `136540` bytes（`2227` chunks）, `sha256: d28be6b54ce509f45692f089cd3c9c40da1ea99e7dedbf500f2ff8ce547e2960`
+  - `AnY-2.10.4-macOS-Python.zip`（`v2.10.4` 伴生包 / 官网）: `3368652` bytes（`sha256: 1d7b1e7851e2ebbde5b4ab469d6a6919721b7efe62f360ff7269c57878d5e10b`） / `3368654` bytes（`v2.10.4-macos-electron`，仅 `SOURCE.json` 提交号不同）
+  - `AnY-MCP-2.10.4.zip`: `29716` bytes, `sha256: 52fdc447514919b18942b0c3dacd88cacdc7e8c905be6d364610dddb2ecd1229`
+  - `any-cli-7316f4c7f08994b2337f219b4d834c1f2999fc41.tar.gz`: `1424317` bytes, `sha256: 6d47e1fb05ad677d3267ff2c16072f05d6f5f4593523d5959a04964d4009ded7`
+- **线上验证与清理**：
+  - 独立核验 `update.json`（`runtime_abi: 9`、含 `blockmap`）、`macos-update-arm64.json`、`macos-update-x86_64.json`（均含 `blockmap`）、三份 `.blockmap` 实际下载解析校验、GitHub Pages 真实 HTTP `Range: bytes=0-1023` 返回 `206 Partial Content`、CLI 归档完整 SHA-256 及全部 7 个主下载链接 `HEAD Content-Length`。
+  - 已执行 `python packaging/prune_releases.py --apply`（保留 28 个 Release，删除 1 个过期标签）。
+  - 本机留包：`dist/AnY-Setup-2.10.4.exe`（替换旧版 `2.10.3`，校验 SHA-256 中）。
