@@ -480,6 +480,9 @@ vm.runInContext(debatePart+'\n'+addPart,ctx);
 
 // 1) Collapsible bar starts collapsed, displays effective rounds badge, and toggles open/closed.
 ctx.drawDebate();
+assert.match(ctx.debateRoundSummary({completed_rounds:5,phase_start_round:2,max_rounds:5}),/历史 2 轮 · 本次 3\/3 轮/);
+assert.match(ctx.debateRoundSummary({completed_rounds:5,max_rounds:3}),/5（原上限 3）/);
+assert.match(ctx.debateRoundSummary({completed_rounds:5,effective_rounds:5,min_effective_rounds:3}),/有效 5 轮 · 最低 3/);
 assert.equal(debateBar.hidden,false);
 assert.equal(debateBar.classList.contains('is-open'),false);
 assert.match(debateBar.innerHTML,/有效 1\/2 轮/);

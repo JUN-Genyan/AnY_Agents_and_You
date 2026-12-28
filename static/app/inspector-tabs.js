@@ -520,7 +520,7 @@ function drawSideAgentsPane() {
     pane.innerHTML = '<p class="hint">' + tr('暂无 AI 成员', 'No AI members yet') + '</p>';
     return;
   }
-  pane.innerHTML = aiIds.map(id => {
+  const markup = aiIds.map(id => {
     const x = (state.ais && state.ais[id]) || {};
     const mo = x.model || {};
     const desktop = isDesktopManaged(state, id);
@@ -534,6 +534,8 @@ function drawSideAgentsPane() {
         ? (mo.observed && mo.observed.model ? tr('实际回报：', 'Reported: ') + mo.observed.model : t('composer.desktopManaged'))
         : ((mo.label && mo.label !== '未获取模型索引') ? mo.label : inheritModelText(mo));
     const ctxDesc = typeof ctxTitle === 'function' ? ctxTitle(x) : '';
+    const permission = state.mode !== 'work' ? tr('仅讨论', 'Discussion')
+      : state.permissions?.[id]?.work === true ? tr('允许干活', 'Work allowed') : tr('查看权限', 'Check permissions');
     const permBlocked = state.mode === 'work' && state.permissions && state.permissions[id] && state.permissions[id].work === false;
     const [activity, activityClass] = x.approval ? [tr('等你确认', 'Awaiting approval'), 'is-approval']
       : x.busy ? [tr('运行中', 'Running'), 'is-running'] : x.failure != null ? [tr('执行失败', 'Failed'), 'is-failed'] : [];
@@ -544,11 +546,13 @@ function drawSideAgentsPane() {
       + (activity ? '<p class="side-agent-meta side-agent-activity ' + activityClass + '">' + esc(activity) + '</p>' : '')
       + (permBlocked ? '<p class="side-agent-meta" style="color:var(--work)">' + tr('未开启干活权限（只读）', 'Read-only (Work off)') + '</p>' : '')
       + '<p class="side-agent-meta">' + esc(modelDesc) + (legacyDirect ? '<br>' + tr('仅保留历史数据，不能再参与讨论', 'History preserved only; can no longer reply') : ctxDesc ? '<br>' + esc(ctxDesc) : '') + '</p>'
+      + (legacyDirect || permBlocked ? '' : '<p class="side-agent-meta">'+esc(permission)+'</p>')
       + '<div class="side-agent-actions">'
       + (permBlocked ? '<button type="button" data-open-perms="' + esc(id) + '">' + tr('开启允许干活', 'Allow Work') + '</button>' : '')
       + '<button type="button" data-open-ai="' + esc(id) + '">' + tr('模型与执行端', 'Model & Endpoint') + '</button>'
       + '</div></div>';
   }).join('');
+  if (pane.innerHTML !== markup) pane.innerHTML = markup;
 }
 
 // 具体生效的模型 / 强度文案：直接显示实际生效值，不再用「跟随接入设置」占位

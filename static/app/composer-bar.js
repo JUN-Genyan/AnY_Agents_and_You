@@ -70,6 +70,8 @@ function syncComposerBar() {
         targetHint.textContent = '';
       }
     }
+    const shortcut = document.getElementById('sideModel');
+    if (shortcut) { shortcut.disabled = modelBtn.disabled; shortcut.title = modelBtn.title; }
   }
 }
 

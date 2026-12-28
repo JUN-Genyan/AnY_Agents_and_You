@@ -480,6 +480,77 @@ class Workbench(unittest.TestCase):
         self.assertEqual(b.api("/api/rooms")[2]["rooms"], [])
 
 
+    def test_layout(self):
+        p = self.page
+        project = self.post("/api/projects/new", name="工作室设计项目", workdir=str(self.home))
+        rid = self.post("/api/rooms/new", title="产品讨论与改进计划", project=project.get("project", project)["id"],
+                        participants=["claude", "codex"], mode="discuss")["id"]
+        p.evaluate("id=>switchRoom(id)", rid)
+        self.local(rid)
+        p.click("#sideToggleBtn")
+        p.wait_for_selector(".side-agent-card")
+        self.assertEqual(p.locator(".side-agent-card").count(), 2)
+        self.assertEqual(p.locator("[data-open-ai]").count(), 2)
+        p.click("#sideMore summary")
+        self.shot("member-detail")
+        p.click("#sideX")
+        self.post("/api/r/" + quote(rid, safe="") + "/send", text="讨论记录\n\n|项目|结论|\n|--|--|\n|布局|确认|\n\n" + chr(96)*3 + "\n" + "example/"*32 + "\n" + chr(96)*3, targets=[])
+        p.locator("#feed", has_text="讨论记录").wait_for()
+        p.wait_for_function("()=>!document.body.classList.contains('chat-empty')")
+        for w,h in [(320,640),(360,800),(390,844),(430,932),(768,1024),(1024,768),(1280,720),(1366,768),
+                    (1440,900),(1920,1080),(844,390),(1093,614),(911,512)]:
+            p.set_viewport_size(dict(width=w,height=h))
+            p.wait_for_timeout(280)
+            self.assertEqual(p.input_value("#ta"), "" if w==320 else "仅保存在讨论草稿")
+            p.fill("#ta", "")
+            p.locator("#ta").blur()
+            p.wait_for_timeout(150)
+            metrics = p.evaluate("""()=>Object.fromEntries(['#title','#feed','#ta','footer','#send','#clip','#debateBtn','#composerBar','#composerModelBtn','#replyTargets','#hostSwitcher'].map(s=>{
+                const el=document.querySelector(s),r=el.getBoundingClientRect();return [s,[r.x,r.width,r.height].map(Math.round)]}))""")
+            print(w, list(metrics.values()))
+            self.assertTrue(p.locator("#feed").evaluate("e=>e.scrollWidth<=e.clientWidth+1"))
+            if w <= 849:
+                self.assertGreaterEqual(metrics["#title"][1], 150)
+                self.assertEqual(metrics["#send"][1:], [44, 44])
+                self.assertEqual(metrics["#clip"][1:], [44, 44])
+                self.assertLessEqual(metrics["#composerBar"][2], 46)
+                if w == 390:
+                    self.assertGreaterEqual(metrics["#feed"][2]/h, .65)
+                    self.assertLessEqual(metrics["footer"][2], 140)
+            if w in [320,390,1280]: self.shot("session-"+str(w))
+            p.fill("#ta", "仅保存在讨论草稿")
+            if w==390: self.shot("mobile-composer")
+            self.assertEqual(p.evaluate("()=>[RID,S.mode,document.documentElement.scrollWidth<=innerWidth]"), [rid,"discuss",True])
+
+
+        p.set_viewport_size(dict(width=320,height=640))
+        p.click("#pickMention")
+        p.click('[data-mention="claude"]')
+        self.assertIn("@claude",p.input_value("#ta"))
+        p.fill("#ta", "仅保存在讨论草稿")
+        p.evaluate("()=>{AnYHarness.applyLang('en');AnYHarness.applyTheme('dark')}")
+        p.click("#sideToggleBtn")
+        p.click("#sideMore summary")
+        self.assertTrue(p.is_visible("#sideReply"))
+        self.assertEqual(p.locator("#sideMoreItems button:visible").evaluate_all(
+            "els=>els.filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.id)"), [])
+        p.click("#sideReply")
+        p.wait_for_selector("#modal.show")
+        p.keyboard.press("Escape")
+        p.evaluate("()=>openAppSettings('personal')")
+        p.wait_for_selector("#addDevice")
+        self.shot("mobile-settings")
+        self.assertTrue(p.locator("#mbox").evaluate("e=>e.scrollWidth<=e.clientWidth+1"))
+        p.keyboard.press("Escape")
+        self.assertEqual(p.input_value("#ta"), "仅保存在讨论草稿")
+
+        session = p.context.new_cdp_session(p)
+        for factor in (1.25, 1.5):
+            session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": factor})
+            p.wait_for_function("f=>Math.abs(visualViewport.scale-f)<.02", arg=factor)
+            self.assertEqual(p.input_value("#ta"), "仅保存在讨论草稿")
+            self.assertEqual(p.evaluate("()=>[RID,S.mode]"), [rid, "discuss"])
+
     def test_navigation(self):
         p = self.page
         a = self.post("/api/rooms/new", title="本机讨论", participants=[])["id"]

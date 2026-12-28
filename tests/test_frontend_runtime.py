@@ -410,7 +410,7 @@ const response=label=>({ok:true,json:async()=>({agents:[{id:'a',label,letter:'A'
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const ws=fs.readFileSync('static/workspace.js','utf8'), meeting=fs.readFileSync('static/app-meeting.js','utf8');
 const part=ws.slice(ws.indexOf('function contactStatusLabel'),ws.indexOf('function drawRoomIdentity'));
-const quick=meeting.match(/function drawQuick\(\)\{[\s\S]*?\n\}/)[0];
+const quick=meeting.match(/const pickMention=[\s\S]*?function drawQuick\(\)\{[\s\S]*?\n\}/)[0];
 const boxes={contactList:{innerHTML:''},contactCount:{},quick:{innerHTML:'',dataset:{},querySelectorAll(){return []}}};
 const contacts=[{id:'codex',label:'我的 Codex',kind:'agent',driver:'codex',enabled:true,builtin:true,color:'#fff',letter:'C'},
  {id:'friend-codex',label:'朋友的 Codex',kind:'agent',driver:'external',enabled:true,user:true,color:'#fff',letter:'C'}];

@@ -71,6 +71,7 @@
     <div class="composer-bar" id="composerBar">
       <div class="composer-controls">
         <button id="clip" type="button" aria-label="添加附件" title="添加附件" data-i18n-aria-en="Attach files" data-i18n-title-en="Attach files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button><button type="button" id="composerModeBtn" class="composer-chip mode-chip" title="切换讨论 / 干活模式" data-i18n-title-en="Switch between Discuss and Work modes">讨论模式</button>
+        <button type="button" id="pickMention" aria-controls="quick" aria-expanded="false" aria-label="提及成员" title="提及成员" data-i18n-aria-en="Mention a member" data-i18n-title-en="Mention a member">@</button>
         <button type="button" id="composerExtBtn" class="composer-chip ext-chip" title="配置本会话技能、MCP 与扩展 (/skills)" data-i18n-title-en="Configure session skills, MCP, and extensions (/skills)">扩展</button>
         <button type="button" id="debateBtn" class="composer-chip" title="多 AI 论道" data-i18n-title-en="Multi-AI Debate" data-i18n-en="AI Debate">多AI论道</button>
       </div>
@@ -99,7 +100,16 @@
 <div id="sideBg"></div>
 <aside id="side" role="dialog" aria-modal="true" aria-label="会议详情与看板" tabindex="-1" inert data-i18n-aria-en="Session Inspector">
   <div class="sh"><span data-i18n="side.title">会议详情与看板</span><div class="side-window-actions"><button type="button" id="sidePin" aria-pressed="false" data-i18n-en="Pin">固定</button><button type="button" id="sideX" aria-label="关闭会议详情" data-i18n-aria-en="Close session inspector">&times;</button></div></div>
-  <div class="side-actions" aria-label="会话管理" data-i18n-aria-en="Session actions"><button type="button" id="bRename" data-i18n="side.rename">改名</button><button type="button" id="bAgents" data-i18n="side.members">成员与权限</button><button type="button" id="bWrap" data-i18n="side.wrapup">整理并落盘</button></div>
+  <div class="side-actions" aria-label="会话管理" data-i18n-aria-en="Session actions"><button type="button" id="bAgents" data-i18n="side.members">成员与权限</button>
+    <details id="sideMore"><summary data-i18n-en="More">更多</summary>
+      <div id="sideMoreItems">
+        <button type="button" id="sideReply" data-i18n-en="Reply settings">回复设置</button>
+        <button type="button" id="sideModel" data-i18n-en="Choose model">选择模型</button>
+        <button type="button" id="sideExt" data-i18n-en="Extensions">扩展</button>
+        <button type="button" id="bRename" data-i18n="side.rename">改名</button><button type="button" id="bWrap" data-i18n="side.wrapup">整理并落盘</button>
+      </div>
+    </details>
+  </div>
   <div class="side-tabs" id="sideTabs" role="tablist" aria-label="右侧栏视图" data-i18n-aria-en="Inspector tabs">
     <button type="button" role="tab" data-side-tab="agents" aria-selected="true" data-i18n="side.tabAgents">成员</button>
     <button type="button" role="tab" data-side-tab="board" aria-selected="false" data-i18n="side.tabBoard">看板</button>
@@ -119,7 +129,6 @@
   <section class="card" data-k="claims" data-side-group="changes"><h4><span class="ct" data-i18n="side.claims">正在改的文件</span><span class="cn" id="claimN"></span><button type="button" id="cMine" title="标记我正在改的文件" data-i18n="side.claimMine" data-i18n-title-en="Lock files I'm editing">我在改…</button></h4>
     <div class="cb" id="claims"><ul id="claimList"></ul></div></section>
   <section class="card" data-k="env" data-side-group="output"><h4><span class="ct" data-i18n="side.env">环境</span></h4><div class="cb" id="envBox"></div></section>
-  <section class="card" data-k="ctx" data-side-group="agents"><h4><span class="ct" data-i18n="side.ctx">上下文</span></h4><div class="cb" id="ctxBox"></div></section>
   <section class="card" data-k="out" data-side-group="output"><h4><span class="ct" data-i18n="side.tabOutput">产出</span><span class="cn" id="outN"></span></h4><div class="cb" id="outBox"></div></section>
 </aside>
 <div id="toc"><div class="hd"><span data-i18n-en="My messages">我的发言</span> <span class="n" id="tocN"></span><input id="tocQ" placeholder="搜一下…" aria-label="搜我的发言" data-i18n-placeholder-en="Search…" data-i18n-aria-en="Search my messages"><button type="button" id="tocX" aria-label="关闭" data-i18n-aria-en="Close">&times;</button></div><ul id="tocList"></ul></div>

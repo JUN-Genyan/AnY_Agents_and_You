@@ -541,7 +541,7 @@
   const REMOTE_HIDDEN_IDS = [
     'hostSwitcher', 'headerRosterPills', 'quick', 'replyTargets', 'modeTag',
     'sideToggleBtn', 'status', 'composerTargetHint',
-    'clip', 'composerModeBtn', 'composerExtBtn', 'debateBtn', 'composerModelBtn',
+    'clip', 'pickMention', 'composerModeBtn', 'composerExtBtn', 'debateBtn', 'composerModelBtn',
   ];
 
   function syncRemoteChrome(active) {

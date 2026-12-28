@@ -213,6 +213,8 @@ function setMeetingSide(open){
   if(open)document.body.classList.remove('nav-open');
   meetingSide.classList.toggle('on',open);syncMeetingSideLayout();
   meetingSide.inert=!open;meetingToolsButton.setAttribute('aria-expanded',String(open));
+  const more=document.getElementById('sideMore');
+  if(more)more.open=false;
   if(open){drawMeetingDetails();document.getElementById('sideX').focus();}
   else if(wasOpen)meetingToolsButton.focus();
 }
@@ -227,7 +229,6 @@ meetingSide.querySelectorAll('.card').forEach(card=>{
   button.onclick=()=>{const closed=card.classList.toggle('shut');button.setAttribute('aria-expanded',String(!closed));button.setAttribute('aria-label',(closed?tr('展开','Expand '):tr('收起','Collapse '))+getLabel())};
   heading.appendChild(button);
 });
-meetingSide.addEventListener('click',e=>{const button=e.target.closest('[data-detail-agent]');if(button){const id=button.dataset.detailAgent;setMeetingSide(false);openAi(id)}});
 document.addEventListener('keydown',e=>{
   if(document.body.classList.contains('meeting-side-docked'))return;
   if(e.key==='Escape'){
@@ -240,14 +241,14 @@ document.addEventListener('keydown',e=>{
     else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
   }
 });
-function fmtK(n){return n>=1e6?(n/1e6).toFixed(n%1e6?1:0)+'M':Math.round(n/1000)+'k'}
+function fmtK(n){return n<1000?String(n):n>=1e6?(n/1e6).toFixed(n%1e6?1:0)+'M':Math.round(n/1000)+'k'}
 function ctxTitle(x){
   const tr=(zh,en)=>(typeof window!=='undefined'&&typeof window.anyTr==='function'?window.anyTr(zh,en):zh);
   const c=x&&x.ctx;
   if(!c||(!c.used&&!(c.ratio>0)))return tr('上下文：暂无数据','Context: no data yet');
   if(c.used&&c.window){
-    const pct=Math.min(100,Math.round(c.used*100/c.window));
-    const tag=c.window_source==='reference'?tr('参考上限 · ','Reference limit · '):c.window_source==='custom'?tr('自定义上限 · ','Custom limit · '):'';
+    const pct=Math.round(c.used*100/c.window);
+    const tag=c.window_source==='reference'?tr('参考上限 · 估算占比 ','Reference limit · estimated '):c.window_source==='custom'?tr('自定义上限 · 估算占比 ','Custom limit · '):c.window_source==='reported'?tr('执行端实测 · ','Reported · '):'';
     return tr('上下文：','Context: ')+fmtK(c.used)+' / '+fmtK(c.window)+' tokens'+tr('（',' (')+tag+pct+'% · '+c.time+tr('）',')');
   }
   if(c.ratio>0){
@@ -263,14 +264,22 @@ function agentColor(id){const a=agentMeta(id);return (a&&a.color)||'#888'}
 function agentLetter(id){const a=agentMeta(id);return (a&&a.letter)||(id||'?').slice(0,1).toUpperCase()}
 
 const quickEl=document.getElementById('quick');
+const pickMention=document.getElementById('pickMention');
+function toggleMentions(show){
+  pickMention?.setAttribute?.('aria-expanded',String(show));
+  quickEl?.classList?.toggle('show-mentions',show);
+}
+if(pickMention)pickMention.onclick=()=>toggleMentions(pickMention.getAttribute('aria-expanded')!=='true');
 function drawQuick(){          // 输入框上面那排 @：跟着这场会议的参会者走
   if(!quickEl)return;
   const ids=(S&&S.participants)||[];
   const key=tr('zh','en')+':'+ids.join(',');
   if(quickEl.dataset.k===key)return;
   quickEl.dataset.k=key;
+  toggleMentions(false);
   quickEl.innerHTML=[...ids,'用户'].map(id=>{const contact=CONTACTS.find(a=>a.id===id),label=id==='用户'?tr('用户','user'):(contact&&contact.label||id);return '<button type="button" data-ins="@'+esc(id)+' " data-mention="'+esc(id)+'" aria-pressed="false" title="@'+esc(id==='用户'?tr('用户','user'):id)+'">@'+esc(label)+'</button>'}).join('');
   quickEl.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    toggleMentions(false);
     const t=document.getElementById('ta');if(!t)return;
     t.value=(window.AnYHarness||window.CojamHarness).composerMention(t.value,S,b.dataset.mention).text;
     t.dispatchEvent(new Event('input',{bubbles:true}));t.focus();
@@ -367,12 +376,11 @@ function observedFiles(state){
 }
 globalThis.observedFiles=observedFiles;
 function drawMeetingDetails(){
-  const state=S||{},ais=Object.entries(state.ais||{}),empty=text=>'<p class="hint">'+esc(text)+'</p>';
+  const state=S||{},empty=text=>'<p class="hint">'+esc(text)+'</p>';
   const label=id=>(agentMeta(id)||{}).label||id;
   const put=(id,html)=>{const el=document.getElementById(id);if(el&&el.innerHTML!==html)el.innerHTML=html};
   const git=state.git;
   put('envBox',state.workdir?'<p class="detail-path">'+esc(state.workdir)+'</p>'+pathActionsHtml(state.workdir,true)+'<p class="hint">'+(git?tr('分支 ','Branch ')+esc(git.branch)+' · '+esc(git.changed)+tr(' 处未提交改动',' uncommitted change(s)')+(git.track?' · '+esc(git.track):''):tr('此工作目录未提供 Git 状态','Git status unavailable for this folder'))+'</p>':empty(tr('尚未选择会议工作目录。','No working folder selected yet.')));
-  put('ctxBox',ais.map(([id,x])=>'<div class="detail-agent"><b>'+esc(label(id))+'</b><p class="hint">'+esc(ctxTitle(x))+'</p><button data-detail-agent="'+esc(id)+'">'+tr('模型与执行端','Model & Endpoint')+'</button></div>').join('')||empty(tr('暂无 AI 成员','No AI members')));
   const steps=(state.steps||[]).filter(step=>!step.undone&&step.files&&step.files.length);
   const files=steps.slice(-8).reverse().map(step=>'<div class="detail-agent"><b>'+esc(label(step.ai))+tr(' · 第 ',' · Step ')+esc(step.seq)+tr(' 步','')+'</b>'+step.files.map(file=>{const full=joinWorkdirPath(state.workdir,file.path);return '<div class="detail-file-row"><p class="detail-path">'+esc(file.st)+' · '+esc(file.path)+'</p>'+pathActionsHtml(full||file.path,false)+'</div>'}).join('')+'</div>').join('');
   const observations=observedFiles(state);
@@ -443,7 +451,19 @@ if(sideActionsBar&&!document.getElementById('bExportMd')){
   const expBtn=document.createElement('button');
   expBtn.type='button';expBtn.id='bExportMd';expBtn.textContent=tr('导出 MD','Export MD');expBtn.title=tr('将本场会话记录导出为 Markdown 文件','Export session transcript as Markdown');
   expBtn.onclick=exportRoomMarkdown;
-  sideActionsBar.appendChild(expBtn);
+  const items=document.getElementById('sideMoreItems');
+  (items||sideActionsBar).appendChild(expBtn);
+  if(items){
+    items.addEventListener('click',e=>{
+      if(e.target.closest('button'))document.getElementById('sideMore').open=false;
+    });
+    for(const [shortcut,target] of [['sideReply','replyTargets'],['sideExt','composerExtBtn'],['sideModel','composerModelBtn']]){
+      document.getElementById(shortcut).onclick=()=>{
+        const control=document.getElementById(target);
+        if(control&&!control.hidden&&!control.disabled){setMeetingSide(false);control.click()}
+      };
+    }
+  }
 }
 
 const debateBtn=document.getElementById('debateBtn');
@@ -513,9 +533,14 @@ async function requestDebateFinish(){
 function debateRoundSummary(d){
   if(!d)return '';
   const done=Number(d.completed_rounds)||0, eff=Number(d.effective_rounds)||0;
-  const minEff=d.min_effective_rounds, max=d.max_rounds;
-  const head=d.status==='running'?tr('第 ','Round ')+(done+1)+(max!=null?'/'+max:'')+tr(' 轮',''):(d.status==='summarizing'?tr('总结中 · ','Summarizing · ')+done+tr(' 轮',' round(s)'):done+(max!=null?'/'+max:'')+tr(' 轮',' round(s)'));
-  if(minEff!=null)return head+tr(' · 有效 ',' · Effective ')+eff+'/'+minEff+tr(' 轮','');
+  const minEff=d.min_effective_rounds, max=d.max_rounds, base=Number(d.phase_start_round)||0;
+  const current=done+(d.status==='running'?1:0);
+  const phase=base>0&&base<=done?base:0;
+  const historical=phase?tr('历史 ','Previous ')+phase+tr(' 轮 · 本次 ',' rounds · Current '):'';
+  const target=max==null?'':current<=max?'/'+(max-phase):tr('（原上限 ',' (original limit ')+(max-phase)+tr('）',')');
+  const head=historical+(d.status==='summarizing'?tr('总结中 · ','Summarizing · '):d.status==='running'?tr('第 ','Round '):'')
+    +(current-phase)+target+tr(' 轮',' round(s)');
+  if(minEff!=null)return head+tr(' · 有效 ',' · Effective ')+eff+(eff>minEff?tr(' 轮 · 最低 ',' rounds · minimum '):'/')+minEff+tr(' 轮','');
   if(eff>0&&eff!==done)return head+tr(' · 有效 ',' · Effective ')+eff+tr(' 轮','');
   return head;
 }
@@ -524,7 +549,7 @@ function debateMetaParts(d,label){
   if(Array.isArray(d.participants)&&d.participants.length)metaParts.push(tr('参辩：','Members: ')+d.participants.map(label).join(tr('、',', ')));
   if(d.moderator)metaParts.push(tr('总结：','Chair: ')+label(d.moderator));
   const roundBits=[tr('已完成 ','Completed: ')+(Number(d.completed_rounds)||0)+tr(' 轮','')];
-  if(d.min_effective_rounds!=null)roundBits.push(tr('有效 ','Effective: ')+(Number(d.effective_rounds)||0)+'/'+d.min_effective_rounds+tr(' 轮',''));
+  if(d.min_effective_rounds!=null)roundBits.push(tr('有效 ','Effective: ')+(Number(d.effective_rounds)||0)+tr(' 轮 · 最低 ',' rounds · minimum ')+d.min_effective_rounds+tr(' 轮',''));
   else if(d.effective_rounds)roundBits.push(tr('有效 ','Effective: ')+d.effective_rounds+tr(' 轮',''));
   roundBits.push(tr('最少 ','Min: ')+(Number(d.min_rounds)||0)+tr(' 轮',''));
   if(d.max_rounds!=null)roundBits.push(tr('最多 ','Max: ')+d.max_rounds+tr(' 轮',''));

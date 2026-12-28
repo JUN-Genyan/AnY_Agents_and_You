@@ -213,3 +213,65 @@ body.ui-high-contrast button,body.ui-high-contrast input,body.ui-high-contrast t
   #hostSwitcher { max-width:25vw; }
   .host-actions button, .host-row button { min-height:42px; }
 }
+
+/* Keep low-frequency inspector actions within the drawer's scrollable area. */
+#side .side-actions{flex-wrap:wrap;align-items:start}
+#side .side-actions :is(button,summary){white-space:normal;overflow-wrap:anywhere;line-height:1.4;min-height:36px}
+#sideMore{flex:0 0 auto;min-width:0}
+#sideMore[open]{flex-basis:100%}
+#sideMore summary,#addDevice{cursor:pointer;padding:8px 10px;border-radius:8px;font-weight:550}
+#sideMore summary:hover,#addDevice:hover{background:var(--hover)}
+#sideMoreItems{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#sideReply,#sideExt{display:none}
+#side .side-agent-meta{overflow-wrap:anywhere}
+#rooms :focus-visible,#mbox :focus-visible,#side :focus-visible,#mainCard button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#mbox :is(.btns,.connection-heading,.ext-toolbar){gap:8px;flex-wrap:wrap}
+#mbox :is(.connection-heading,.ext-toolbar) :is(h3,h4){margin:0;min-width:0;overflow-wrap:anywhere}
+#mbox .btns button{min-height:36px;height:auto;white-space:normal;word-break:normal;overflow-wrap:anywhere}
+#mbox button.danger:not(.pri){color:var(--danger);border-color:currentColor}
+#mainCard .chat-toolbar #modeTag{display:none}
+#mainCard .chat-toolbar #replyTargets{max-width:24%;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:849px){
+  #mainCard .chat-toolbar{gap:6px;min-height:58px;height:auto;padding-inline:8px}
+  #mainCard .chat-toolbar .room-heading{flex-direction:column-reverse;align-items:stretch;gap:1px;overflow:hidden}
+  #mainCard .chat-toolbar :is(#roomContext,#title){max-width:100%;padding:0;border:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  #mainCard .chat-toolbar :is(#hostSwitcher,#replyTargets),#composerBar #composerExtBtn{display:none}
+  #sideReply,#sideExt{display:block}
+  #side .side-actions :is(button,summary),#side .side-tabs button,#mbox .btns button{min-height:44px}
+  #mainCard .chat-toolbar :is(#sideToggleBtn,#navToggle),#composerBar :is(#clip,#send){width:44px;height:44px;min-width:44px;min-height:44px}
+  #mainCard .composer-box{padding:5px 6px;border-radius:14px}
+  #mainCard .composer-box #ta{font-size:16px;min-height:40px;max-height:min(28dvh,140px);padding:6px}
+  #composerBar,#composerBar .composer-controls,#composerBar .composer-send-group{gap:2px;flex-wrap:nowrap;padding:0;margin-top:0}
+  #composerBar .composer-chip{min-height:44px;justify-content:center;padding-inline:6px}
+  #composerBar #composerModelBtn{max-width:min(24vw,144px)}
+  #mainCard footer .quick{overflow:auto;flex-wrap:nowrap;justify-content:safe center;gap:6px}
+  #mainCard footer .quick button{flex:none;min-height:36px}
+  #mainCard footer .composer-shortcuts{display:none}
+  #mainCard footer .composer-meta:has(#composerTargetHint:empty){display:none}
+  #mainCard footer:not(:has(#greet)) {padding-inline:8px}
+  #mbox label:has(input[type=checkbox]){line-height:1.5;word-break:normal}
+  #mbox :is(input,select,textarea){min-width:0;max-width:100%}
+  #mbox .settings-group{overflow-wrap:anywhere}
+}
+@media(max-width:480px){
+  #composerBar #composerModelBtn{display:none}
+  #sideModel{display:block}
+  #mainCard .composer-controls{justify-content:space-between}
+  #composerBar .composer-chip{min-width:0;white-space:normal;line-height:1.2}
+  #mainCard .composer-box .composer-controls #debateBtn{flex:1}
+}
+@media(min-width:481px){#sideModel{display:none}}
+@media(max-width:849px) and (max-height:480px){
+  body:not(.no-room) #mainCard #mobileWorkbench{display:none}
+  body.chat-empty:not(.no-room) #mainCard > footer{bottom:0;padding-block:6px}
+}
+#pickMention{display:none}
+#feed .msg :is(.body,.atts,.qt,.tbl,pre){min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+#feed .msg :is(.tbl,pre){overflow-x:auto}
+@media(max-width:849px){
+  body:not(.is-remote-workspace):not(.room-opening) #pickMention:not([hidden]){display:block;flex:none;border:0;background:transparent;color:var(--mut);font-size:16px;width:44px;height:44px;padding:0}
+  #mainCard footer #quick:not(.show-mentions){display:none}
+  #mainCard footer #quick.show-mentions{display:flex}
+  #mainCard footer #quick.show-mentions button{min-height:44px}
+  #mainCard footer #quick::before{display:none}
+}

@@ -731,6 +731,8 @@ function refreshRouting(){
   const button=document.getElementById('replyTargets'),requests=document.getElementById('relayRequests');
   if(!button||!requests||typeof S==='undefined')return;
   button.hidden=!RID||!S?.reply_policy||S.meeting!==RID;
+  const shortcut=document.getElementById('sideReply');
+  if(shortcut)shortcut.disabled=button.hidden;
   requests.hidden=true;
   if(button.hidden){clearTimeout(routeTimer);routeKey="";routePlan=null;return}
   requests.replaceChildren();
