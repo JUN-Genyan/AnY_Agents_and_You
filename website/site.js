@@ -276,7 +276,7 @@ if (stage) {
         messages: [
           ['你', '发任务', '分头检查：Harness 1 测安装包启动，Harness 2 核对官网下载，Harness 3 整理内测反馈。'],
           ['Harness 1', '后端核查', '已装好并启动，可以创建会话，也能正常退出。'],
-          ['Harness 2', '前端核对', '安装版和便携版都能下载，校验值一致。'],
+          ['Harness 2', '前端核对', '商店版和 macOS 都能正常下载，校验值一致。'],
           ['Harness 3', '对接用户', '内测反馈整理成 3 条需求，已排进下周迭代。'],
           ['系统', '等待确认', 'Harness 1 请求替换官网首页的工作台截图。', 'approval'],
         ],
@@ -326,7 +326,7 @@ if (stage) {
         messages: [
           ['You', 'Assign work', 'Split checks: Harness 1 tests installer startup, Harness 2 verifies website downloads, Harness 3 summarizes beta feedback.'],
           ['Harness 1', 'Backend check', 'Installed and launched cleanly; creating rooms and exiting both pass.'],
-          ['Harness 2', 'Frontend check', 'Installer and portable builds both download with matching checksums.'],
+          ['Harness 2', 'Frontend check', 'Store and macOS builds both download with matching checksums.'],
           ['Harness 3', 'User liaison', 'Grouped beta feedback into 3 items and queued them for next week’s sprint.'],
           ['System', 'Approval needed', 'Harness 1 requests replacing the homepage workspace screenshot.', 'approval'],
         ],
