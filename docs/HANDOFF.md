@@ -1975,3 +1975,38 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
   - 独立核验 `update.json`（`runtime_abi: 9`、含 `blockmap`）、`macos-update-arm64.json`、`macos-update-x86_64.json`（均含 `blockmap`）、三份 `.blockmap` 实际下载解析校验、GitHub Pages 真实 HTTP `Range: bytes=0-1023` 返回 `206 Partial Content`、CLI 归档完整 SHA-256 及全部 7 个主下载链接 `HEAD Content-Length`。
   - 已执行 `python packaging/prune_releases.py --apply`（保留 28 个 Release，删除 1 个过期标签）。
   - 本机留包：`dist/AnY-Setup-2.10.4.exe`（`159331202` bytes，`sha256: a87bb93b645f44ae286d221122c89606027cfcc11b385ab77b272fea6036bc42`，已替换并移除旧版 `AnY-Setup-2.10.3.exe`）。
+
+## AnY 2.10.6 / CLI 2.10.6（2026-12-28）
+
+- **改动概要**：官网中/英文 Windows 桌面端下载入口与安装说明统一切换为 Microsoft Store MSIX（`9NZST5K4R2LT`，不再在官网展示未签名 `AnY-Setup-*.exe` / `AnY-Portable-*.exe`），同时保留 `update.json` 与 GitHub Releases 中的旧版产物兼容存量非商店版自动更新；同步发布 `origin/main` 跨设备可靠性、中继隔离、执行围栏与 UI 布局修复（`RUNTIME_ABI` 升级至 `10`）；修复阻塞发布的 `bridge/room_runner.py` 缺少 `# Expected:` 注释及 `tests/test_runtime_hardening.py` 受管子进程取消断言；更新 `pages.yml` 校验 Microsoft Store MSIX 链接并提交 `2.10.6` MSIX 认证。
+- **提交与标签**：
+  - 官网切换 MSIX：`5ff4757`
+  - 修复停止超时注释与受管子进程取消单测：`2b1c232`
+  - 版本号递增：`ff8ba447b579d5c0116b0f82645a5c4e8d64cb68`（`v2.10.6-bundle`、`cli-v2.10.6`、`v2.10.6-macos-electron`、`v2.10.6-unsigned-windows`、`v2.10.6`）
+  - 官网清单同步提交：`34839930717b9fce35852381b0d4aeb1e8c70a24`
+  - `pages.yml` MSIX 链接校验修复：`88f69afa2e07e3e8401a5ecd64917637ec0b4709`
+  - 说明：`2.10.5` 在构建阶段被两个既有单测阻塞（未发 Release），修复后直接递增至 `2.10.6` 完成全平台发布。
+- **构建与发布流水线**：
+  - CLI 4-OS 校验（`cli-v2.10.6`，`apple_runner=macos-26`）：run `52219174275` — **PASS**
+  - Bundle（`v2.10.6-bundle`）：run `52219158131` — **PUBLISHED**
+  - Windows 构建（`release-windows.yml`）：run `52219178888`；发布（`v2.10.6-unsigned-windows`）：run `52220658314` — **PUBLISHED**（未签名，兼容存量自动更新）
+  - macOS Electron 构建（`build-macos.yml`，`macos-26` + Intel）：run `52219186754`；发布（`v2.10.6-macos-electron`）：run `52220661928` — **PUBLISHED**（ad-hoc，未公证）
+  - Companion（`v2.10.6`，已取消 Pre-release 并标 **`Latest`**）：run `52220670207` — **PUBLISHED**
+  - Microsoft Store MSIX 提审（`publish-store.yml`，`commit_submission=true`）：run `52220673825` — **SUBMITTED**（`Submission commit success!`，`AnY-2.10.6-win-x64.msix`：`183255645` bytes，`sha256: c9e65a720066a0076096e3121af6d49946b56a4215ba314fe4b91dc411a74c0b`；线上版本以微软审核为准）
+  - GitHub Pages（`pages.yml`）：run `52221544318` — **DEPLOYED**
+- **实测线上产物大小与 SHA-256**：
+  - `AnY-Setup-2.10.6.exe`: `159417023` bytes, `sha256: 6e09d48121b7f6e45a3ef486cdc5c6b3a8e7e3898b50e08070a5311905eedc28`
+  - `AnY-Setup-2.10.6.exe.blockmap`: `149209` bytes, `sha256: c76cfc24e7137037143545a811a739c45ee9fc6abb731565e976408d43916624`
+  - `AnY-Portable-2.10.6.exe`: `16886217` bytes, `sha256: 0d2546dfe0fcb478bf97b4fa540cf09ebd76fc29d0c906044740d33def91534d`
+  - `AnY-App-2.10.6.zip`: `2213215` bytes, `sha256: b45bd255e585ab0a348c13743114f69c070ab54c390fc3e6cb1c5e4f415dd965`
+  - `AnY-2.10.6-macOS-arm64.dmg`: `137828320` bytes, `sha256: f9c24af77a12f3f41b7b0d694ec225dfa08f6884f2015f08c77a8b07781e22f0`
+  - `AnY-2.10.6-macOS-arm64.dmg.blockmap`: `128889` bytes, `sha256: 085993c451276252bb6c94c16329ac2ab51bba4f0c68b052d4ab731f73518c85`
+  - `AnY-2.10.6-macOS-x86_64.dmg`: `146047406` bytes, `sha256: 813ee24f6d361cc3aa72c651cd171e7f8f9e6f6885d9fab060a2b3d2fbe88fab`
+  - `AnY-2.10.6-macOS-x86_64.dmg.blockmap`: `136645` bytes, `sha256: cf09e22170f290ae922fc8893e735f67647b1aca6a3c320f26348fe48d87d7db`
+  - `AnY-2.10.6-macOS-Python.zip`: `3408110` bytes, `sha256: 3b07820e4780866d952e56f76b05a5afe06f598e8c2700db3937ada0f3199241`
+  - `AnY-MCP-2.10.6.zip`: `30429` bytes, `sha256: c1b101643e0cd85c200cd29745b228bfffc40099af685c37e4421c4eb007c686`
+  - `any-cli-ff8ba447b579d5c0116b0f82645a5c4e8d64cb68.tar.gz`: `1453099` bytes, `sha256: 53eec8df626bdf701ebf988b01788ccd0bffea82a544f0e0b7705a1ba9460b2d`
+- **线上验证与清理**：
+  - 独立核验 `update.json`、`cli-release.json`、`cli/current.json`、CLI 归档完整 SHA-256、全部 7 个主下载链接 `HEAD Content-Length`，以及线上首页与下载页均指向 `https://get.microsoft.com/installer/download/9NZST5K4R2LT` 与 `https://apps.microsoft.com/detail/9NZST5K4R2LT`（不含 `downloads/AnY-Setup-` / `downloads/AnY-Portable-`）。
+  - 已执行 `python packaging/prune_releases.py --apply`（保留 29 个 Release / 6.12 GB，删除 3 个过期 Release 与 8 个过期标签）。
+  - **本机留包（后台续传中）**：`dist/AnY-Setup-2.10.6.exe.part` 因国内直连 GitHub Pages 限速（约 110 KB/s），收尾提交时尚在断点续传（已下约 66 MB / 144.5 MB），下载完成后会自动校验 SHA-256 并替换 `dist/AnY-Setup-2.10.4.exe`；当前 `dist/AnY-Setup-2.10.4.exe` 暂未删除。
