@@ -292,7 +292,11 @@ def usage(raw):
 def finish(room, row, status, result, tokens=None):
     if not row:
         return
-    row.update(execution=status, result=result)
+    # Completion and cancellation race under the room lock. The first
+    # terminal decision wins, including after a detached worker reconnects.
+    if row.get("result") != "pending":
+        return
+    row.update(execution=status, result=result, finished_at=int(time.time()))
     if counts := usage(tokens):
         row.update(usage_status="reported", usage=counts)
     room.save_meta()

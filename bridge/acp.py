@@ -520,6 +520,7 @@ def call(pid, spec, prompt, session_id=None, images=(), mode="discuss", room=Non
 
 
 def stop(room=None, pid=None):
+    exited = False
     rid = room.id if hasattr(room, "id") else (str(room) if room else None)
     with _pool_lock:
         for (r_id, a_id), proc in list(_pool.items()):
@@ -527,3 +528,6 @@ def stop(room=None, pid=None):
                 proc.cancel()
                 _pool.pop((r_id, a_id), None)
                 proc.close()
+                child = getattr(proc, "proc", None)
+                exited = child is not None and child.poll() is not None
+    return exited

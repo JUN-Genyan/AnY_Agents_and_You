@@ -58,6 +58,15 @@ def api_state(self: "Room"):
                       "caps": dict((registry.get(a) or {}).get("caps") or {}), "handoff": self.can_handoff(a),
                       "model": self.model_info(a), "ctx": self.ctx_info(a),
                       "tools": agents.tools_summary(a, self.meta["tools"][a])}
+        stops = {}
+        for ai, row in self.meta.get("last_stop", {}).items():
+            if ai not in self.ais:
+                continue
+            confirmed = broker.stop_confirmed(self.id, ai, row.get("execution_id", ""))
+            stops[ai] = {"execution": "stopped" if confirmed else row.get("execution", "unknown"),
+                         "result": row["result"], "usage_status": row["usage_status"],
+                         "confirmed": "member" if confirmed else "local" if row.get("local_exit") else "",
+                         "requested_at": row.get("stop_at")}
         return {"meeting": self.id, "title": self.meta["title"], "status": self.meta["status"],
                 "participants": list(self.ais), "agents": registry.catalog()["agents"],
                 "execution": {a: execution.describe(self, a) for a in self.ais if (registry.get(a) or {}).get("kind") != "user"},
@@ -87,8 +96,8 @@ def api_state(self: "Room"):
                 "task_branches": task_branches.view(self),
                 "task_waits": [{k: w[k] for k in ("ai", "kind", "peer", "message_id", "source", "expires")}
                                for w in task_waits.current(self)],
-                "last_stop": {ai: {k: row[k] for k in ("execution", "result", "usage_status")}
-                              for ai, row in self.meta.get("last_stop", {}).items() if ai in self.ais},
+                "last_stop": stops,
+                "observations": self.meta.get("file_observations", [])[-5:],
                 "debate": debate.snapshot(self),
                 "steps_undone": [int(k) for k, v in self.meta["steps"].items() if v.get("undone")],
                 "steps": [self.step_info(seq) for seq in sorted(map(int, self.meta["steps"]))[-40:]],
@@ -101,6 +110,10 @@ def api_state(self: "Room"):
 def _live_snapshot(self: "Room", include_answer=False):
     return {a: {"text": v["text"], "details": v.get("details", ""), "time": v["time"],
                 "secs": int(time.time() - v["since"]),
+                "phase": ("stopping" if a in self.interrupting else "unknown" if a in self.state["stopped"]
+                          else "approval" if a in self.turn_approvals else v.get("phase", "waiting")),
+                "activity": v.get("activity"), "turn": v.get("turn", "queued"),
+                "observed": v.get("observed", []),
                 **({"answer": v.get("answer", "")} if include_answer else {})}
             for a, v in list(self.live.items()) if a not in self.state.get("debate_blind_posts", {})}
 

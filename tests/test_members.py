@@ -218,6 +218,12 @@ class Members(unittest.TestCase):
         self.assertEqual(self.reply('member-a',task,'@member-b late')[0],410)
         wait_until(lambda:not r.busy_for())
         self.assertFalse(any(m['text']=='@member-b late' for m in r.messages))
+        self.assertEqual(r.api_state()['last_stop']['member-a']['confirmed'], '')
+        lease = {'task': task['id'], 'lease': task['lease'], 'worker': 'worker'}
+        self.assertEqual(self.op('member-a', 'stop-ack', dict(lease, lease='invalid'))[0], 403)
+        for _ in range(2):
+            self.assertEqual(self.op('member-a', 'stop-ack', lease)[1]['state'], 'stopped')
+        self.assertEqual(r.api_state()['last_stop']['member-a']['confirmed'], 'member')
         self.assertIsNone(self.op('member-b','receive',{'worker':'worker','timeout':0})[1]['task'])
 
     def test_readonly_members_never_receive_tasks(self):

@@ -2,6 +2,7 @@
 import json
 import math
 import queue
+import subprocess
 import re
 import secrets
 import threading
@@ -478,7 +479,7 @@ def push_live(self: "Room", ai, res):
             if entry is not None and not self.turn_recalled(ai) and ai not in self.state["stopped"]:
                 item = res["answer_item"]
                 previous = entry.get("answer", "") if entry.get("answer_item") == item else ""
-                entry.update(answer_item=item, answer=(previous + res["answer_delta"])[-12000:])
+                entry.update(phase="executing", activity=time.time(), answer_item=item, answer=(previous + res["answer_delta"])[-12000:])
                 self.events.change(self.id, "live")
         return
     with self.lock:
@@ -488,6 +489,8 @@ def push_live(self: "Room", ai, res):
         if entry is None or self.turn_recalled(ai) or ai in self.state["stopped"]:
             return
         self.events.change(self.id, "live")
+        if tool or t:
+            entry.update(phase="executing", activity=time.time())
         if tool and (title := tool.strip()[:300]) and title != entry.get("last_tool"):
             entry["last_tool"] = title
             details = entry.get("details", "")
@@ -710,7 +713,10 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
             self.state["running"].append(ai)
             self.turn_sources[ai] = source
             self.turn_dispatch[ai] = context
-            self.live[ai] = {"text": "", "time": "", "since": time.time()}
+            self.live[ai] = {"text": "", "time": "", "since": time.time(), "phase": "starting",
+                             "turn": secrets.token_hex(12)}
+            self.meta.get("last_stop", {}).pop(ai, None)
+            observation = None
         try:
             if context.guest_work:
                 self._run_guest_work(ai, context)
@@ -719,6 +725,7 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                 self._guest_discussion(ai, source, context)
                 return
             if access.is_shared_agent(ai):
+                self.live[ai]["phase"] = "waiting"
                 from . import agent_shares
                 with self.lock:
                     question = str(self.messages[source]["text"]) if (type(source) is int and 0 <= source < len(self.messages)) else ""
@@ -740,6 +747,8 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                     )
                 except agent_shares.ShareError as err:
                     self.add_turn_failure(ai, str(err), "discuss", source)
+                    return
+                if ai in self.state["stopped"] or self.turn_recalled(ai) or self.turn_revoked(ai):
                     return
                 state = task.get("state")
                 if state == "delivered" and isinstance(task.get("delivered"), dict):
@@ -768,7 +777,7 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                     self.meta["nogit_warned"] = True
                     self.save_meta()
                 if warn:
-                    self.add_message("系统", "工作文件夹 %s 不是 git 仓库：干活模式照常改，但改了什么记不下来，也撤不回" % wd)
+                    self.add_message("系统", "这个文件夹不是 git 仓库，尚未启用版本记录。AI 可以修改文件，但部分改动可能无法自动撤回。")
             elif mode == "work" and not remote:
                 try:
                     pre = ws.snapshot_tree(wd)   # 只用来取"改前"原文件；改了哪些文件以 AI 自己的操作记录为准
@@ -799,6 +808,9 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                 if context.retry_message_id is not None:
                     kind = "retry"
                 row = group.begin(self, ai, source, kind, context)
+                self.live[ai]["phase"] = "waiting"
+            if mode == "work" and not remote:
+                observation = ws.observe_turn(self, ai, wd, row["execution_id"])
             model_revision = model_catalog.request_id(self, ai)
             if not debate_prompt and detached_jobs.should_detach(self, ai, api.ai_caller):
                 with self.lock:
@@ -853,6 +865,7 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                     self.record_step(ai, pre, edits, t0, time.time(), execution_id=row["execution_id"])
                 return
             with self.lock:
+                self.live[ai]["phase"] = "finishing"
                 was_stopped = ai in self.state["stopped"]
                 was_blind_aborted = ai in self.state.get("blind_aborted", ())
                 rejected = was_stopped or self.turn_recalled(ai) or self.turn_revoked(ai)
@@ -930,6 +943,11 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                     self.add_turn_failure(ai, out, mode, source, step)
                 return
         finally:
+            if observation:
+                try:
+                    observation()
+                except Exception:
+                    logger.warning("Could not finalize workspace observation")
             with self.turn_ready:
                 if ai in self.state["running"]:
                     self.state["running"].remove(ai)
@@ -986,21 +1004,41 @@ def _retain_queued_replies(self: "Room", keep):
 def _interrupt_turns(self: "Room", running, targets, revoked=False):
     from . import acp
     from .members import broker
+    confirmed = set()
     broker.cancel(self.id, targets, revoked=revoked)
     for ai in running:
         proc = self.procs.get(ai)
         if proc is not None and proc.poll() is None:
             kill_tree(proc)
-        if ai == "codex":
-            agents.stop_codex(self)
-        acp.stop(self, ai)
+            try:
+                proc.wait(timeout=1)
+                confirmed.add(ai)
+            except (OSError, TimeoutError, subprocess.TimeoutExpired):
+                pass
+        if ai == "codex" and agents.stop_codex(self):
+            confirmed.add(ai)
+        if acp.stop(self, ai):
+            confirmed.add(ai)
+    return confirmed
 
 
-def stop_ais(self: "Room", targets=None):
-    """用户按"停"：targets 里正在跑的 AI 连同它起的命令（git push 之类）一起杀掉，它们排着的全部作废；别的 AI、别的会议不受影响。
-    返回给人看的描述。"""
-    targets = [a for a in (self.ais if targets is None else targets) if a in self.ais]
+def stop_ais(self: "Room", targets=None, *, expected=None):
+    """Fence late results under the room lock. Only acknowledge a verified exit."""
     with self.lock:
+        targets = list(dict.fromkeys(a for a in (self.ais if targets is None else targets) if a in self.ais))
+        if expected is not None:
+            if not isinstance(expected, dict):
+                raise ValueError("请刷新任务状态")
+            targets = [a for a in targets if a in expected]
+            for a in targets:
+                if self.busy_for(a) and self.live.get(a, {}).get("turn", "queued") != expected[a]:
+                    raise ValueError("任务已切换，请确认当前任务后再停止")
+        if any(a in self.interrupting for a in targets):
+            return "正在请求停止，请稍后核对。"
+        if (targets and not self.state.get("debate_active") and not any(job[0] in targets for job in self.pending)
+                and all(a in self.meta.get("last_stop", {}) and (a in self.state["stopped"] or not self.busy_for(a)) for a in targets)):
+            return "之前已停止接收结果，请查看停止回执。"
+        queued = [job for job in self.pending if job[0] in targets]
         if self.state.get("debate_active") and set(targets).intersection(self.meta["debate"]["participants"]):
             self.cancel_debate()
         for a in targets:
@@ -1008,32 +1046,48 @@ def stop_ais(self: "Room", targets=None):
         self.pending[:] = [job for job in self.pending if job[0] not in targets]
         self._retain_queued_replies(lambda job: job[0] not in targets)
         running = [a for a in targets if a in self.state["running"] or "compact:" + a in self.state["running"]]
+        active = self.state.get("active_executions", {})
+        # Do not interrupt a completed turn while it is publishing its result.
+        running = [a for a in running if active.get(a, {}).get("result") != "accepted"]
         self.state["stopped"].update(running)
         task_waits.clear(self, targets)
         for a in targets:
             self.state.get("compact_tags", {}).pop(a, None)
             for p in self.meta.get("dispatch_plans", {}).values():
                 p["requests"] = {k: v for k, v in p["requests"].items() if a not in (k, v["caller"])}
-            for row in self.meta.get("execution_log", []):
-                if row["member_session_id"] == a and row["result"] == "pending":
-                    row.update(execution="unknown", result="rejected", stop_requested=True)
-                    self.meta.setdefault("last_stop", {})[a] = row
+            if a in running:
+                row = active.get(a) or {"usage_status": "unknown"}
+                row.update(execution="unknown", result="rejected", stop_requested=True, stop_at=time.time())
+                self.meta.setdefault("last_stop", {})[a] = row
+        self.events.change(self.id, "state")
         self.save_meta()
         for a in targets:
             self.state["force_work"].discard(a)
         self.interrupting.update(targets)
     try:
-        detached_jobs.cancel_jobs(self, targets)
-        self._interrupt_turns(running, targets)
+        confirmed: set[str] = set()
+        detached_jobs.cancel_jobs(self, targets, confirmations=confirmed)
+        confirmed.update(self._interrupt_turns(running, targets) or ())
     finally:
         with self.turn_ready:
             self.interrupting.difference_update(targets)
             self.turn_ready.notify_all()
-    who = "、".join(targets)
-    if running:
-        msg = "已请求停止 %s，排队已清除，后续结果将拒收。上游是否停止和用量待确认，已作的修改不会自动撤销。" % "、".join(running)
-    else:
-        msg = "你按了停（%s）：排着的都清掉了。" % who
+            for a in running:
+                row = self.meta["last_stop"][a]
+                row["local_exit"] = a in confirmed
+                if a in confirmed:
+                    row["execution"] = "stopped"
+            self.save_meta()
+            self.events.change(self.id, "state")
+    parts = []
+    for a in running:
+        result = "已确认本地进程退出。" if a in confirmed else "已停止接收结果，执行端是否结束尚未确认。"
+        parts.append(a + " · " + result)
+    if queued:
+        parts.append("已清除 %d 条排队任务。" % len(queued))
+    if not parts:
+        return "任务已结束或没有待停止的任务。"
+    msg = " ".join(parts) + " 已有改动不会自动撤销。"
     self.add_message("系统", msg)
     return msg
 

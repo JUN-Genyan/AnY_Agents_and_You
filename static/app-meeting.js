@@ -35,8 +35,16 @@ function settleAgentProgress(ai){
   if(card.answerNode)card.answerNode.remove();
   if(!card.text.textContent)card.node.remove();else{card.node.classList.add('is-done');card.label.textContent=card.startAt?tr('已工作 ','Worked ')+fmtElapsed((Date.now()-card.startAt)/1000):tr('过程','Steps')}
 }
+function executionLabel(entry){
+  const stages={
+    starting:tr('正在启动','Starting'),executing:tr('正在执行','Running'),
+    approval:tr('等待用户授权','Waiting for approval'),finishing:tr('正在整理结果','Finalizing'),
+    stopping:tr('正在请求停止','Requesting stop'),unknown:tr('执行端状态未知','Execution status unknown')
+  };
+  return stages[entry?.phase]||tr('等待执行端返回结果','Waiting for a result');
+}
 function tickAgentProgress(){
-  for(const card of liveCards.values())if(card.startAt)card.label.textContent=tr('工作中 ','Working ')+fmtElapsed((Date.now()-card.startAt)/1000);
+  for(const card of liveCards.values())if(card.startAt)card.label.textContent=card.stage+' · '+fmtElapsed((Date.now()-card.startAt)/1000);
   if(!liveCards.size&&progressTicker){clearInterval(progressTicker);progressTicker=0}
 }
 function renderLiveAnswer(card,answer){
@@ -76,9 +84,15 @@ function drawLiveCards(running,live){
       card.node.classList.remove('is-blind-done');card.node.classList.add('is-running');
     }
     const entry=live[id]||{};
+    card.stage=executionLabel(entry);
+    const activity=entry.activity?tr('最近活动 ','Last activity ')+new Date(entry.activity*1000).toLocaleTimeString():'';
+    const changes=(entry.observed||[]).map(item=>item.name).join(', ');
+    card.node.title=activity;
+    card.node.dataset.phase=entry.phase||'waiting';
     const startAt=Date.now()-(Number(entry.secs)||0)*1000;
     if(!card.startAt||Math.abs(card.startAt-startAt)>3000)card.startAt=startAt;
-    const text=entry.details||entry.text;if(text&&card.text.textContent!==text)card.text.textContent=text;
+    const text=[activity,entry.details||entry.text,changes?tr('已观察到改动 · ','Observed changes · ')+changes:''].filter(Boolean).join('\n');
+    if(card.text.textContent!==text)card.text.textContent=text;
     syncProgressDetail(card);
     const answer=String(entry.answer||'');
     if(answer){
@@ -109,7 +123,8 @@ function fmtDur(s){return s<60?s+tr(' 秒','s'):s<3600?Math.floor(s/60)+tr(' 分
 function drawStatus(){
   const lv=(S&&S.live)||{};
   const running=(S&&S.running)||lastRun.running;
-  const rn=running.map(x=>x.startsWith('compact:')?x.slice(8)+tr(' 正在压缩',' compacting'):x==='compact'?tr('正在压缩','Compacting'):x+tr(' 正在想',' thinking')+(lv[x]&&lv[x].secs>=60?(tr('（',' (')+fmtDur(lv[x].secs)+tr('）',')')):''));
+  const rn=running.map(x=>x.startsWith('compact:')?x.slice(8)+tr(' 正在压缩',' compacting'):x==='compact'?tr('正在压缩','Compacting'):
+    x+' · '+executionLabel(lv[x])+(lv[x]?.observed?.length?tr(' · 已检测到文件变更',' · File changes observed'):''));
   const blind=blindDebateState(running);
   const labelOf=x=>(typeof agentMeta==='function'?(agentMeta(x)||{}).label:null)||x;
   const blindNote=blind.active&&blind.done.length?(tr('已完成首轮独立表态：','Blind replies ready: ')+blind.done.map(labelOf).join(tr('、',', '))+tr('（等待全员完成后一并公开）',' (reveals once all finish)')):'';
@@ -117,7 +132,10 @@ function drawStatus(){
   if(rn.length){st.classList.add('on');stT.textContent=rn.join(tr('，',', '))+'…'+(blindNote?' · '+blindNote:'')+(lastRun.queued?(tr(' · 排队 ',' · Queued: ')+lastRun.queued+tr(' 条','')):'')}
   else if(blindNote){st.classList.add('on');stT.textContent=blindNote+(lastRun.queued?(tr(' · 排队 ',' · Queued: ')+lastRun.queued+tr(' 条','')):'')}
   else if(lastRun.queued){st.classList.add('on');stT.textContent=tr('队列还有 ','Queued messages: ')+lastRun.queued+tr(' 条','')}
-  else st.classList.remove('on');
+  else {st.classList.remove('on');stT.textContent=''}
+  if(typeof pendingStops!=='undefined'&&pendingStops.has(RID)){
+    st.classList.add('on');stT.textContent=tr('正在请求停止…','Requesting stop…');
+  }
   drawLiveCards(running.filter(id=>!id.startsWith('compact')),lv);
 }
 // 公告
@@ -305,6 +323,14 @@ function drawState(){
   loadAnn();
   drawBoard();
   drawStops();
+  const receipt=document.getElementById('stopReceipt');
+  if(receipt){
+    receipt.textContent=Object.entries(S?.last_stop||{}).map(([member,row])=>member+' · '+(
+      row.confirmed==='member'?tr('执行端已确认停止','Stop confirmed by member'):
+      row.confirmed==='local'?tr('已确认本地进程退出','Local process exited'):
+      tr('已停止接收结果，执行端是否结束尚未确认。','Results discarded. Execution may continue.'))).join(' · ');
+    receipt.hidden=!receipt.textContent;
+  }
   drawClaims();
   drawMeetingDetails();
   globalThis.roomNavigation?.controls();
@@ -325,6 +351,21 @@ function pathActionsHtml(targetPath,isDir){
     +(hasDesktop&&isDir&&typeof window.anyDesktop.openTerminal==='function'?'<button type="button" data-open-terminal="'+esc(targetPath)+'">'+tr('终端打开','Open Terminal')+'</button>':'')
     +'</div>';
 }
+function observedFiles(state){
+  const history=[...(state.observations||[])].reverse();
+  for(const [member,row] of Object.entries(state.live||{})){
+    if(row.observed?.length)history.unshift({member,items:row.observed,running:true});
+  }
+  if(!history.length)return '';
+  const actions={added:tr('新增','Added'),modified:tr('修改','Modified'),removed:tr('删除','Removed')};
+  return '<div class="observed-files"><p class="hint">'+tr('只观察目录顶层的时间和大小。未核验内容或归属，不能据此撤回。','Top-level metadata only. Content and attribution unverified. These observations cannot be undone.')+'</p>'
+    +history.map(row=>'<details'+(row===history[0]?' open':'')+'><summary>'+esc(row.member)+' · '+
+      (row.running?tr('执行中','Running'):tr('观察记录','Observed'))+' ('+row.items.length+')</summary>'+
+      row.items.map(file=>'<div class="detail-path">'+esc(actions[file.change])+' · '+esc(file.name)+
+        (file.mtime?' · '+esc(new Date(file.mtime*1000).toLocaleString()):'')+'</div>'+
+        (file.change!=='removed'&&!/[\\/]/.test(file.name)?pathActionsHtml(joinWorkdirPath(state.workdir,file.name),false):'')).join('')+'</details>').join('')+'</div>';
+}
+globalThis.observedFiles=observedFiles;
 function drawMeetingDetails(){
   const state=S||{},ais=Object.entries(state.ais||{}),empty=text=>'<p class="hint">'+esc(text)+'</p>';
   const label=id=>(agentMeta(id)||{}).label||id;
@@ -334,7 +375,8 @@ function drawMeetingDetails(){
   put('ctxBox',ais.map(([id,x])=>'<div class="detail-agent"><b>'+esc(label(id))+'</b><p class="hint">'+esc(ctxTitle(x))+'</p><button data-detail-agent="'+esc(id)+'">'+tr('模型与执行端','Model & Endpoint')+'</button></div>').join('')||empty(tr('暂无 AI 成员','No AI members')));
   const steps=(state.steps||[]).filter(step=>!step.undone&&step.files&&step.files.length);
   const files=steps.slice(-8).reverse().map(step=>'<div class="detail-agent"><b>'+esc(label(step.ai))+tr(' · 第 ',' · Step ')+esc(step.seq)+tr(' 步','')+'</b>'+step.files.map(file=>{const full=joinWorkdirPath(state.workdir,file.path);return '<div class="detail-file-row"><p class="detail-path">'+esc(file.st)+' · '+esc(file.path)+'</p>'+pathActionsHtml(full||file.path,false)+'</div>'}).join('')+'</div>').join('');
-  put('outBox',files||empty(tr('暂无文件改动','No file changes yet')));
+  const observations=observedFiles(state);
+  put('outBox',observations+files||empty(tr('暂无文件改动','No file changes yet')));
   document.getElementById('outN').textContent=steps.length?steps.length+tr(' 步',' step(s)'):'';
   document.getElementById('claimN').textContent=(state.claims||[]).length||'';
   if(typeof drawSideAgentsPane==='function')drawSideAgentsPane();
@@ -957,6 +999,7 @@ function openAi(a){
   };
 }
 document.getElementById('bList').onclick=()=>{document.body.classList.remove('nav-open');openList()};
+const pendingStops=new Set();
 const stopsEl=document.getElementById('stops');
 function drawStops(){
   // 压缩停不了（也不该停），只在它真在回话或排着回话时出"停"
@@ -964,16 +1007,38 @@ function drawStops(){
   const each=!!(S&&S.stop_each);   // 旧版后端不认按人停，只给全停
   const stopPrefix=tr('停 ','Stop ');
   const stopAll=tr('全停','Stop All');
-  const want=tr('zh','en')+':'+(each?busy.map(a=>stopPrefix+a):[]).concat(busy.length>1||(!each&&busy.length)?[stopAll]:[]).join('|');
+  const want=String(pendingStops.has(RID))+tr('zh','en')+':'+(each?busy.map(a=>stopPrefix+a):[]).concat(busy.length>1||(!each&&busy.length)?[stopAll]:[]).join('|');
   if(stopsEl.dataset.k===want)return;stopsEl.dataset.k=want;
   stopsEl.innerHTML='';
   if(each)busy.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=stopPrefix+a;b.title=stopPrefix+a;b.onclick=()=>stopAi(a);stopsEl.appendChild(b)});
   if(busy.length>1||(!each&&busy.length)){const b=document.createElement('button');b.type='button';b.textContent=each?stopAll:tr('停','Stop');b.onclick=()=>stopAi('');stopsEl.appendChild(b)}
+  if(pendingStops.has(RID))for(const button of stopsEl.querySelectorAll('button'))button.disabled=true;
 }
 async function stopAi(a){
+  const rid=RID,view=globalThis.roomNavigation?.current;
+  if(!rid||pendingStops.has(rid))return;
+  const turns=Object.fromEntries((S?.participants||[]).filter(id=>(!a||id===a)&&
+    (S.running?.includes(id)||S.ais?.[id]?.busy)).map(id=>[id,S.live?.[id]?.turn||'queued']));
   const who=a||tr('会里的 AI','running AIs');
   if(!await meetConfirm(tr('强行打断 ','Force stop ')+who+tr('？\n\n将清除排队并拒收迟到结果。执行端可能仍在运行或消耗额度。\n已经改了的文件不会自动还原，干活模式下可以按步骤撤回。','?\n\nQueued turns will be cleared and late replies discarded. The endpoint may still finish in the background.\nModified files are not reverted automatically; use Step Undo in Work mode.'),{title:tr('停止执行','Stop Execution'),confirmText:tr('强行打断','Force Stop'),danger:true}))return;
-  const [ok,j]=await post(api('stop'),a?{ai:a}:{});if(!ok)await meetAlert(j.error||tr('失败','Failed to stop'),{title:tr('停止失败','Stop Failed')});poll();
+  if(rid!==RID||view!==globalThis.roomNavigation?.current||pendingStops.has(rid))return;
+  pendingStops.add(rid);
+  for(const button of stopsEl.querySelectorAll('button'))button.disabled=true;
+  drawStatus();
+  try{
+    const [ok,j]=await post(api('stop'),{ai:a,turns},AbortSignal.timeout(9000));
+    if(rid!==RID||view!==globalThis.roomNavigation?.current)return;
+    if(!ok)await meetAlert(j.unconfirmed?tr('尚未收到停止回执，请核对任务状态后重试。','No stop receipt yet. Check status before retrying.'):j.error,
+      {title:tr('未确认停止','Stop unconfirmed')});
+  }finally{
+    pendingStops.delete(rid);
+    if(rid===RID&&view===globalThis.roomNavigation?.current){
+      stopsEl.dataset.k='';
+      await loadState();
+      await poll();
+      drawStops();drawStatus();
+    }
+  }
 }
 document.getElementById('bWrap').onclick=async()=>{
   const view=globalThis.roomNavigation?.current;

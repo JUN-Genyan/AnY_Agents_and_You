@@ -61,6 +61,7 @@ def jobs_dir(room_dir: str) -> str:
 
 pid_alive = pal.pid_alive
 _launch_lock = threading.Lock()
+_workers: dict[str, subprocess.Popen] = {}
 _collecting: set[str] = set()
 
 
@@ -225,7 +226,14 @@ def spawn_job(
             _remove_job(job_path)
             raise
         # Reap exited children even when watchers detach (kill(pid, 0) sees zombies).
-        common.context_thread(target=proc.wait, daemon=True, name="reap-" + job_id).start()
+        _workers[job_path] = proc
+
+        def reap():
+            proc.wait()
+            with _launch_lock:
+                _workers.pop(job_path, None)
+
+        common.context_thread(target=reap, daemon=True, name="reap-" + job_id).start()
         try:
             write_json(job_path + ".pid", proc.pid)
         except OSError as error:
@@ -296,7 +304,7 @@ def wait_for_job(
         time.sleep(poll_interval)
 
 
-def cancel_jobs(room: Any, targets: list[str] | None = None, *, source: int | None = None) -> int:
+def cancel_jobs(room: Any, targets: list[str] | None = None, *, source: int | None = None, confirmations=None) -> int:
     """Explicitly cancel and terminate detached jobs for targets (user clicked Stop)."""
     room_dir = getattr(room, "dir", None)
     if not room_dir:
@@ -305,10 +313,10 @@ def cancel_jobs(room: Any, targets: list[str] | None = None, *, source: int | No
     if not os.path.isdir(jdir):
         return 0
     with _launch_lock:
-        return _cancel_jobs(jdir, targets, source)
+        return _cancel_jobs(jdir, targets, source, confirmations)
 
 
-def _cancel_jobs(jdir: str, targets: list[str] | None, source: int | None) -> int:
+def _cancel_jobs(jdir: str, targets: list[str] | None, source: int | None, confirmations=None) -> int:
     wanted = set(targets) if targets is not None else None
     killed = 0
     for name in sorted(os.listdir(jdir)):
@@ -329,8 +337,17 @@ def _cancel_jobs(jdir: str, targets: list[str] | None, source: int | None) -> in
                 continue
         pid = int(data.get("pid") or 0)
         write_json(path + ".cancel", True)
-        if pid:
-            kill_pid_tree(pid)
+        # Never signal a PID read from a stale job file. After a restart the
+        # detached worker watches its own cancellation marker.
+        child = _workers.get(path)
+        if child is not None and child.pid == pid and child.poll() is None:
+            kill_pid_tree(child.pid)
+        if confirmations is not None and pid:
+            until = time.monotonic() + 1.5
+            while pid_alive(pid) and time.monotonic() < until:
+                time.sleep(.03)
+            if not pid_alive(pid):
+                confirmations.add(data.get("ai"))
         killed += 1
     return killed
 
@@ -500,6 +517,27 @@ def _apply_result(room: Any, data: dict[str, Any], was_stopped: bool) -> bool:
     return True
 
 
+def reconcile_interrupted(room: Any) -> None:
+    """Release interrupted, non-resumable runs without retrying or declaring success."""
+    outstanding = set()
+    folder = jobs_dir(room.dir)
+    if os.path.isdir(folder):
+        for name in os.listdir(folder):
+            if name.startswith("job_") and name.endswith(".json"):
+                data = read_job(os.path.join(folder, name))
+                if data and data.get("status") in {"starting", "running", "done"}:
+                    outstanding.add(data.get("execution_id"))
+    with room.lock:
+        dirty = False
+        for row in room.meta.get("execution_log", ()):
+            if (row.get("result") == "pending" and row.get("execution_id") not in outstanding
+                    and row["member_session_id"] not in room.state["running"]):
+                row.update(result="rejected", execution="unknown", interrupted=True)
+                dirty = True
+        if dirty:
+            room.save_meta()
+
+
 def collect_for_room(room: Any) -> int:
     """Collect finished detached jobs for `room` and reattach watchers for running ones."""
     jdir = jobs_dir(room.dir)
@@ -557,6 +595,11 @@ def _reattach_watcher(room: Any, job_path: str, data: dict[str, Any]) -> None:
                 with room.turn_ready:
                     room.turn_ready.wait_for(lambda: ai not in room.interrupting)
                     context = _authorized_dispatch(room, data)
+                    row = next((r for r in room.meta.get("execution_log", ())
+                                if r.get("execution_id") == data.get("execution_id")), None)
+                    if row and row.get("result") == "rejected":
+                        cancel_jobs(room, [ai], source=source)
+                        return
                     if source in room.recalled or context is None:
                         cancel_jobs(room, [ai], source=source)
                         return
@@ -577,6 +620,9 @@ def _reattach_watcher(room: Any, job_path: str, data: dict[str, Any]) -> None:
                         live_entry["answer"] = data["live_answer"]
                     if data.get("live_answer_item"):
                         live_entry["answer_item"] = data["live_answer_item"]
+                    if row:
+                        room.state.setdefault("active_executions", {})[ai] = row
+                        live_entry["turn"] = row["execution_id"]
                     room.live[ai] = live_entry
                 try:
                     state, final_data = wait_for_job(
@@ -600,6 +646,7 @@ def _reattach_watcher(room: Any, job_path: str, data: dict[str, Any]) -> None:
                         room.turn_dispatch.pop(ai, None)
                         room.state["stopped"].discard(ai)
                         room.live.pop(ai, None)
+                        room.state.get("active_executions", {}).pop(ai, None)
                         room.turn_ready.notify_all()
                     guard.guard.release_turn(guard.owner(room, ai))
         finally:
@@ -800,6 +847,14 @@ def run_worker(job_path: str) -> int:
     sid = job.get("sid") or None
     images = list(job.get("images") or ())
     mode = job.get("mode") or "discuss"
+    def observe_stop():
+        while os.path.exists(job_path):
+            if os.path.exists(job_path + ".cancel"):
+                kill_pid_tree(os.getpid())
+                return
+            time.sleep(.25)
+
+    common.context_thread(target=observe_stop, daemon=True, name="worker-stop").start()
     proxy = _DetachedRoomProxy(job, job_path)
     if job.get("session_named") and sid and proxy.session_name():
         agents.named[("claude", sid)] = proxy.session_name()

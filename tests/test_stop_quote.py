@@ -60,6 +60,50 @@ class T(unittest.TestCase):
         self.assertTrue(any("claude 被你打断了" in t for t in texts), texts)
         self.assertTrue(any("codex 跑完了" in t for t in texts), texts)
 
+    def test_stale_stop_and_non_git_observations(self):
+        from pathlib import Path
+        from bridge import workspace as ws
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "delete").touch()
+            (root / "edit").touch()
+            (root / "nested").mkdir()
+            before = ws.file_stamps(folder)
+            (root / "nested" / "other").touch()
+            (root / "delete").unlink()
+            (root / "edit").write_text("changed")
+            (root / "中文 file").touch()
+            records = ws.observed_changes(before, ws.file_stamps(folder))
+            self.assertEqual({row["name"]: row["change"] for row in records},
+                             {"delete": "removed", "edit": "modified", "中文 file": "added"})
+            self.assertIsNone(ws.file_stamps(folder, limit=1))
+            self.assertFalse(ws.observed_changes(before, None))
+        started, release = threading.Event(), threading.Event()
+
+        def slow(*args):
+            started.set()
+            release.wait(4)
+            return True, "late-answer", None, []
+
+        R.ai_caller = slow
+        ROOM.handle_message("你", "@claude 独立任务")
+        try:
+            self.assertTrue(started.wait(5))
+            with self.assertRaises(ValueError):
+                ROOM.stop_ais(["claude"], expected={"claude": "stale"})
+            turn = ROOM.api_state()["live"]["claude"]["turn"]
+            ROOM.stop_ais(["claude"], expected={"claude": turn})
+            self.assertEqual(ROOM.api_state()["last_stop"]["claude"]["confirmed"], "")
+        finally:
+            release.set()
+        wait_idle()
+        size = len(ROOM.messages)
+        ROOM.stop_ais(["claude"], expected={"claude": turn})
+        self.assertEqual(size, len(ROOM.messages))
+        self.assertNotIn("late-answer", str(ROOM.messages))
+        self.assertEqual(ROOM.meta["execution_log"][-1]["result"], "rejected")
+        self.assertEqual(ROOM.meta["execution_log"][-1]["execution"], "unknown")
+
     def test_stop_one_drops_only_its_queue(self):
         hold = threading.Lock(); hold.acquire()
         real = dict(ROOM.ai_locks)

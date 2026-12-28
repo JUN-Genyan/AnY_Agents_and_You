@@ -194,6 +194,7 @@ class Rooms:
             cand.close(release_guard=False)
         try:
             detached_jobs.collect_for_room(r)
+            detached_jobs.reconcile_interrupted(r)
             try:
                 with r.lock:
                     if not r.closed:

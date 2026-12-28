@@ -253,15 +253,16 @@ function drawChangesPane() {
   if (inspectedStep?.archived && !rows.some(row => row.seq === inspectedStep.seq)) rows.push(inspectedStep.archived);
   const step = rows.find(row => row.seq === inspectedStep?.seq) || rows[0];
   const lang = resolveLang(getLangPref());
-  const signature = JSON.stringify([lang, room, rows, step?.seq, S?.steps_undone]);
+  const observed = globalThis.observedFiles?.(S || {}) || '';
+  const signature = JSON.stringify([lang, room, rows, step?.seq, S?.steps_undone, observed]);
   if (signature === changesPaneSignature) return;
   changesPaneSignature = signature;
   if (!step) {
-    pane.innerHTML = '<p class="hint">' + tr('这场会话还没有记录到文件改动。', 'No file changes recorded in this session yet.') + '</p>';
+    pane.innerHTML = observed || '<p class="hint">' + tr('这场会话还没有记录到文件改动。', 'No file changes recorded in this session yet.') + '</p>';
     return;
   }
   const undone = (S?.steps_undone || []).includes(step.seq);
-  pane.innerHTML = '<label class="change-step-label">' + tr('改动步骤', 'Edit Step') + '<select data-change-step>' + rows.map(row =>
+  pane.innerHTML = observed + '<label class="change-step-label">' + tr('改动步骤', 'Edit Step') + '<select data-change-step>' + rows.map(row =>
     '<option value="' + esc(String(row.seq)) + '"' + (row.seq === step.seq ? ' selected' : '') + '>' + tr('第 ', 'Step ') + esc(String(row.seq)) + tr(' 步 · ', ' · ') + esc(row.ai) + ' · ' + esc(row.time || '') + '</option>').join('')
     + '</select></label><div class="change-files">' + step.files.map(file => '<button type="button" data-change-file="' + esc(file.path) + '" aria-pressed="false"><span>' + esc(file.st) + '</span>' + esc(file.path) + '</button>').join('')
     + '</div><div class="change-diff" aria-live="polite"></div>'

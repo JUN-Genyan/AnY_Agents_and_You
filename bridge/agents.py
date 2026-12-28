@@ -1535,7 +1535,10 @@ def stop_codex(room):
     with _codex_lock:
         srv, room.codex = room.codex, None
     if srv is not None:
+        proc = getattr(srv, 'p', None)
         srv.stop()
+        return proc is not None and proc.poll() is not None
+    return False
 
 
 def stop_all_codex():

@@ -523,3 +523,73 @@ def collect_snapshot_indexes(grace=7 * 86400):
                     marker.unlink(missing_ok=True)
         except (OSError, ValueError) as error:
             logger.debug("Snapshot maintenance skipped %s: %s", marker, error)
+
+
+def file_stamps(folder, limit=256):
+    """One bounded directory listing, no file reads, links or partial deletions."""
+    if not folder or norm(folder) in {norm(os.path.expanduser("~")), norm(common.LOG_DIR)}:
+        return None
+    if os.path.dirname(os.path.abspath(folder)) == os.path.abspath(folder):
+        return None
+    stamps = {}
+    try:
+        with os.scandir(folder) as entries:
+            for index, entry in enumerate(entries):
+                if index >= limit:
+                    return None
+                if entry.name.startswith(".") or not entry.is_file(follow_symlinks=False):
+                    continue
+                stat = entry.stat(follow_symlinks=False)
+                stamps[entry.name] = (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return None
+    return stamps
+
+
+def observed_changes(before, after):
+    if before is None or after is None:
+        return []
+    result = []
+    for name in sorted(before.keys() | after.keys()):
+        if before.get(name) == after.get(name):
+            continue
+        change = "added" if name not in before else "removed" if name not in after else "modified"
+        result.append({"name": name, "change": change, "mtime": after[name][0] / 1e9 if name in after else None})
+    return result
+
+
+def observe_turn(room, ai, folder, execution_id):
+    """Best effort observations, never undo evidence or permission to open a path."""
+    before = file_stamps(folder)
+    if before is None:
+        return None
+    stopped = threading.Event()
+
+    def update(final=False):
+        after = file_stamps(folder)
+        with room.lock:
+            if not final and stopped.is_set():
+                return
+            entry = room.live.get(ai)
+            if entry is None:
+                return
+            items = observed_changes(before, after) if after is not None else entry.get("observed", [])
+            if items != entry.get("observed", []):
+                entry["observed"] = items
+                room.events.change(room.id, "live")
+            if items and final:
+                history = room.meta.setdefault("file_observations", [])
+                history.append({"member": ai, "execution_id": execution_id, "time": time.time(), "items": items})
+                del history[:-20]
+                room.save_meta()
+
+    def watch():
+        while not stopped.wait(1):
+            update()
+
+    def finish():
+        stopped.set()
+        update(True)
+
+    common.context_thread(target=watch, daemon=True, name="workspace-observation").start()
+    return finish

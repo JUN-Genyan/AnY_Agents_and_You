@@ -24,7 +24,7 @@ MAX_ACTIVE_TASKS = 100
 MAX_RETAINED_TASKS = 200
 MAX_MEMBER_REPLY_BYTES = 48 * 1024
 MAX_SESSION_ID_LEN = 200
-REVOCATION_STATES = ("revoked_pending_ack", "revoked")
+REVOCATION_STATES = ("revoked_pending_ack", "revoked", "stop_pending_ack", "stopped")
 
 
 def ttl(pid: str) -> int:
@@ -131,6 +131,7 @@ class Broker:
         task.update(state=state, reason=reason, updated=time.time())
         if state in REVOCATION_STATES:
             receipt = {key: task[key] for key in ("id", "room", "member", "state", "created", "updated", "reason", "worker", "digest")}
+            receipt["execution_id"] = task.get("execution_id", "")
             receipt["lease_digest"] = fingerprint(task["lease"]) if task.get("lease") else ""
             self.revocations[task["id"]] = receipt
             if len(self.revocations) > 100:
@@ -293,6 +294,7 @@ class Broker:
             if scope:
                 task["binding_version"] = bound["version"]
                 task["payload"]["execution"].update(location="desktop", binding_version=bound["version"], worker=bound["worker"])
+            task["execution_id"] = getattr(room, "state", {}).get("active_executions", {}).get(pid, {}).get("execution_id", "")
             self.tasks[tid] = task
             self._state(task, "queued")
         end = now + timeout_for(mode, pid)[1]
@@ -315,11 +317,14 @@ class Broker:
                                 if actual.get("ctx_used"):
                                     room.note_ctx(pid, actual)
                     return result["ok"], result["text"], result.get("session") or session, []
-                if task["state"] in ("cancelled", "failed", "revoked_pending_ack", "revoked"):
+                if task["state"] in ("cancelled", "failed", *REVOCATION_STATES):
                     return False, task["reason"] or "成员任务已取消", session, []
                 if not valid or not online or time.time() >= end:
                     if revoked:
                         self._revoke(task)
+                        return False, task["reason"], session, []
+                    if not valid and task["state"] == "claimed":
+                        self._stop(task)
                         return False, task["reason"], session, []
                     reason = "成员权限或会话状态已变更" if not valid else "成员连接中断，任务已停止；不会自动重复执行" if not online else "成员任务超时"
                     if valid and task["state"] == "queued" and not task["worker"]:
@@ -341,7 +346,7 @@ class Broker:
 
     def _task(self, pid: str, key: str, data: dict[str, Any]) -> dict[str, Any]:
         task = self._leased_task(pid, key, data)
-        if task["state"] in ("revoked_pending_ack", "revoked"):
+        if task["state"] in REVOCATION_STATES:
             raise MemberError("任务已撤权，请停止执行", 410)
         if not self._valid(task):
             raise MemberError("任务已取消，禁止继续执行", 410)
@@ -494,7 +499,14 @@ class Broker:
     def cancellation_status(self, room: str) -> list[dict[str, str]]:
         with self.condition:
             return [{"member": task["member"], "state": task["state"], "reason": task["reason"]}
-                    for task in self.revocations.values() if task["room"] == room]
+                    for task in self.revocations.values() if task["room"] == room and task["state"].startswith("revoked")]
+
+    def stop_confirmed(self, room: str, member: str, execution_id: str) -> bool:
+        with self.condition:
+            return bool(execution_id) and any(
+                receipt["room"] == room and receipt["member"] == member and receipt["state"] == "stopped"
+                and receipt.get("execution_id") == execution_id for receipt in self.revocations.values()
+            )
 
     def acknowledge_stop(self, pid: str, key: str, data: dict[str, Any]) -> dict[str, Any]:
         with self.condition:
@@ -507,14 +519,20 @@ class Broker:
                     or not secrets.compare_digest(receipt.get("digest", ""), fingerprint(key))
                     or not secrets.compare_digest(receipt.get("lease_digest", ""), fingerprint(str(data.get("lease") or "")))):
                 raise MemberError("不能确认其他任务的停止回执", 403)
-            if receipt["state"] == "revoked_pending_ack":
-                reason = "已撤权，执行端已确认停止"
+            if receipt["state"] in ("revoked_pending_ack", "stop_pending_ack"):
+                state = "revoked" if receipt["state"] == "revoked_pending_ack" else "stopped"
+                reason = ("已撤权，" if state == "revoked" else "") + "执行端已确认停止"
                 if live_task := self.tasks.get(task_id):
-                    self._state(live_task, "revoked", reason)
+                    self._state(live_task, state, reason)
                 else:
-                    receipt.update(state="revoked", reason=reason, updated=time.time())
+                    receipt.update(state=state, reason=reason, updated=time.time())
                     self._journal()
             return {"ok": True, "state": self.revocations[task_id]["state"]}
+
+    def _stop(self, task: dict[str, Any]) -> None:
+        claimed = task["state"] == "claimed"
+        self._state(task, "stop_pending_ack" if claimed else "stopped",
+                    "已停止接收结果，执行端是否结束尚未确认。" if claimed else "已清除未领取任务")
 
     def _revoke(self, task: dict[str, Any]) -> None:
         claimed = task["state"] == "claimed"
@@ -528,7 +546,7 @@ class Broker:
                     if revoked:
                         self._revoke(task)
                     else:
-                        self._state(task, "cancelled", "用户已停止此成员的任务")
+                        self._stop(task)
 
     def disconnect(self, pid: str, key: str, data: dict[str, Any]) -> dict[str, Any]:
         scope = str(data.get("room") or "")

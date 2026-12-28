@@ -260,7 +260,11 @@ def _room_post(self: "Handler", r, act, qs):
         who = str(data.get("ai") or "")
         if who and who not in r.ais:
             return self._json(400, {"error": "ai 只能是这场会议里的：" + "、".join(r.ais) + "；不填 = 全停"})
-        return self._json(200, {"ok": True, "msg": r.stop_ais([who] if who else None)})
+        try:
+            msg = r.stop_ais([who] if who else None, expected=data.get("turns"))
+        except ValueError as error:
+            return self._json(409, {"error": str(error)})
+        return self._json(200, {"ok": True, "msg": msg})
     if act == "participants":
         ok, msg = r.set_participants(data.get("participants"))
         return self._json(200 if ok else 409, {"ok": ok, "error": msg, "participants": list(r.ais)})
@@ -412,13 +416,22 @@ def get_room(self: "Handler", path, q):
         if r is None:
             return self._json(404, {"error": "没有这场会议（可能删了）", "gone": True})
         act = m.group(2)
+        device = getattr(self, "_device_id", "")
         if act == "messages":
-            return self._json(200, r.messages_since(web._int(q, "since"), include_live=q.get("live") == ["1"]))
+            result = r.messages_since(web._int(q, "since"), include_live=q.get("live") == ["1"])
+            if device:
+                for item in result.get("live", {}).values():
+                    item.pop("observed", None)
+            return self._json(200, result)
         if act == "state":
             for ai in list(r.ais):
                 model_catalog.schedule_refresh(r, ai)
-            device = getattr(self, "_device_id", "")
-            return self._json(200, dict(r.api_state(), can_dispatch=not device or r.device_can_dispatch(device)))
+            state = r.api_state()
+            if device:
+                state.pop("observations", None)
+                for item in state.get("live", {}).values():
+                    item.pop("observed", None)
+            return self._json(200, dict(state, can_dispatch=not device or r.device_can_dispatch(device)))
         if act == "models/catalog":
             ai = (q.get("ai") or [""])[0]
             if ai not in r.ais:
