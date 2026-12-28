@@ -1014,7 +1014,7 @@ def _interrupt_turns(self: "Room", running, targets, revoked=False):
                 proc.wait(timeout=1)
                 confirmed.add(ai)
             except (OSError, TimeoutError, subprocess.TimeoutExpired):
-                pass
+                pass  # Expected: keep unconfirmed exit out of confirmed so stop does not over-claim.
         if ai == "codex" and agents.stop_codex(self):
             confirmed.add(ai)
         if acp.stop(self, ai):

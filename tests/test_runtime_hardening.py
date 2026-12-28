@@ -60,11 +60,23 @@ class Jobs(unittest.TestCase):
             folder.mkdir()
             path = str(folder / "job_old.json")
             common.write_json(path, {"status": "running", "ai": "agent", "pid": 123})
+            # Untracked stale PIDs from a prior run must not be signalled; cancel marker wins.
             with patch.object(jobs, "kill_pid_tree") as kill:
                 self.assertEqual(jobs.cancel_jobs(room), 1)
-                kill.assert_called_once_with(123)
+                kill.assert_not_called()
+            self.assertTrue(os.path.exists(path + ".cancel"))
+            # Live tracked worker processes matching the job PID are killed immediately.
+            live_path = str(folder / "job_live.json")
+            common.write_json(live_path, {"status": "running", "ai": "agent", "pid": 456})
+            child = Mock(pid=456)
+            child.poll.return_value = None
+            with patch.dict(jobs._workers, {live_path: child}), patch.object(jobs, "kill_pid_tree") as kill:
+                self.assertEqual(jobs.cancel_jobs(room), 1)
+                kill.assert_called_once_with(456)
             common.write_json(path, {"status": "done", "pid": 123})
             self.assertEqual(jobs.wait_for_job(path)[0], "cancelled")
+            common.write_json(live_path, {"status": "done", "pid": 456})
+            self.assertEqual(jobs.wait_for_job(live_path)[0], "cancelled")
             common.write_json(str(folder / "job_past.json"), {"status": "collected"})
             with patch.object(jobs, "pid_alive", return_value=False):
                 self.assertEqual(jobs.collect_for_room(room), 0)
