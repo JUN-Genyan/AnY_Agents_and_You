@@ -1,34 +1,34 @@
 {
   "app": "AnY",
-  "version": "2.10.7",
-  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.10.7.exe",
-  "sha256": "e4efcfce579550e3d0bad14f45d86af2804ce7d1328ece005e3991d448ad614a",
-  "size": 159432592,
-  "notes": "新增首次讨论分步引导与中断恢复；优化单文件上传恢复、文件访问复核与体验目录隔离；远端受限附件改为只读信息提示，补充桌面端与窄屏终端入口验证。",
-  "windows_release": "v2.10.7-unsigned-windows",
-  "companion_version": "2.10.7",
-  "macos_version": "2.10.7",
-  "macos_release": "v2.10.7-macos-electron",
-  "runtime_abi": 10,
+  "version": "2.10.8",
+  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.10.8.exe",
+  "sha256": "a655e404277331010ada30a8a0e75e655d068b95b68f4d34b69f7daca369819d",
+  "size": 159430201,
+  "notes": "修复 Codex 会话未及时释放导致换配置或接续原生会话时报 active writer 的问题；回复与压缩结束后退出自启 app-server 并释放会话，修复切换执行配置时的进程锁死锁；桌面端关窗改为先检查已加载会话的后台活动，确认有活动时才提示，状态查询失败时交由核心生命周期安全关闭；修复官网下载页、页脚与 CLI 页面布局，补充 GitHub 便携版备用下载链接。桌面运行时 ABI 升至 11。",
+  "windows_release": "v2.10.8-unsigned-windows",
+  "companion_version": "2.10.8",
+  "macos_version": "2.10.8",
+  "macos_release": "v2.10.8-macos-electron",
+  "runtime_abi": 11,
   "portable": {
-    "version": "2.10.7",
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.10.7.exe",
-    "sha256": "586c913a458dca538377ea6d99e08e246b8aa8a0bbff0099032084ee6989c486",
-    "size": 16890743
+    "version": "2.10.8",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.10.8.exe",
+    "sha256": "40a892610a34f86207213010e0c2da6b9f7b422a2c2ebe05427c70d13073c352",
+    "size": 16892681
   },
   "bundle": {
-    "version": "2.10.7",
+    "version": "2.10.8",
     "api_revision": 3,
-    "runtime_abi": 10,
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.10.7.zip",
-    "sha256": "dfa160b255a4b92a304da58092ce750c44dfcd77ca1c2c1f75db157f07682a1c",
-    "size": 2220101,
-    "notes": "适用于 ABI 10。终端可通过 any update 更新到 CLI 2.10.7。"
+    "runtime_abi": 11,
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.10.8.zip",
+    "sha256": "7a5d8290d55d6861ad1cee66d42d023b40ea1547a6d09d780f6fe7214046ef43",
+    "size": 2219870,
+    "notes": "适用于 ABI 11。终端可通过 any update 更新到 CLI 2.10.8。"
   },
   "blockmap": {
-    "version": "2.10.7",
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.10.7.exe.blockmap",
-    "sha256": "e8b14f92d8d8a6009bef6712f10296a078b6f17e1cd616ea6a70a1e259a33ed9",
-    "size": 149244
+    "version": "2.10.8",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.10.8.exe.blockmap",
+    "sha256": "3a6c027c756319e784a8c17b0fa22ecf56e2726d2169fda4692c5dc851da5957",
+    "size": 149224
   }
 }
