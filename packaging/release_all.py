@@ -686,8 +686,8 @@ def _collect_release_assets(version: str) -> dict[str, dict[str, Any]]:
     )
     collected: dict[str, dict[str, Any]] = {}
     for tag in tags:
-        rel = _gh_json("release", "view", tag, "--repo", REPO, "--json", "isDraft,assets")
-        if rel.get("isDraft"):
+        rel = _gh_json("api", f"repos/{REPO}/releases/tags/{tag}")
+        if rel.get("draft"):
             raise RuntimeError(f"Release {tag} 仍处于 draft 状态")
         for asset in rel.get("assets", []):
             digest = str(asset.get("digest") or "")
