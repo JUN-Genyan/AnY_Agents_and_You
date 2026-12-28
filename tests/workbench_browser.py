@@ -226,6 +226,7 @@ class Workbench(unittest.TestCase):
             room_id="new", title="远程新建", host_id="other", account_scope="userA", messages=[], next=0,
             mode="discuss", scope=dict(can_post=True, sharing_mode="view_post"))))
         p.evaluate("() => anyWorkspaceDir.refresh()")
+        p.click('[data-host-toggle="other"]')
         p.click('[data-remote-create="other"]')
         p.fill("#nTitle", "远程新建")
         p.select_option("#nProject", "p1")
@@ -329,6 +330,156 @@ class Workbench(unittest.TestCase):
         self.assertEqual(p.input_value("#ta"), "只属于原工作台")
         self.assertEqual(p.evaluate("sentAfterRestart"), 1)
 
+    def test_device_tree(self):
+        p = self.page
+        directory = dict(signed_in=True, account_scope="test", hosts=[])
+        requests = []
+
+        def catalog(route):
+            requests.append(urlsplit(route.request.url).query)
+            hosts = [dict(h, deferred=False, rooms=[dict(id="same", title="远程笔记")])
+                     if "host="+h["host_id"] in requests[-1] else h for h in directory["hosts"]]
+            route.fulfill(json=dict(directory, hosts=hosts))
+
+        p.route("**/api/workspace/directory*", catalog)
+        p.evaluate("() => anyWorkspaceDir.refresh()")
+        self.assertTrue(p.is_hidden("#remoteHostsSection"))
+        self.shot("empty")
+        for n in [1, 2, 5, 20]:
+            offline = n == 2
+            directory["hosts"] = [dict(host_id=f"d{i}", label="工作室电脑" if offline else f"工作室电脑 {i+1}",
+                                       status="offline" if offline else "online", deferred=not offline,
+                                       sharing_mode="view_post") for i in range(n)]
+            p.evaluate("() => anyWorkspaceDir.refresh()")
+            self.assertEqual(p.locator("[data-host-toggle]").count(), n)
+            self.assertNotIn("host=", requests[-1])
+            if offline:
+                self.assertEqual(len(set(p.locator("[data-host-toggle] strong").all_text_contents())), 2)
+                self.assertLess(p.locator("#remoteHostsSection").bounding_box()["height"], 155)
+                self.shot("two-offline")
+                p.click('[data-host-toggle="d0"]')
+                p.wait_for_selector("[data-host-retry]")
+                p.click('[data-host-toggle="d0"]')
+            elif n == 5:
+                self.shot("many-online")
+        p.click('[data-host-toggle="d0"]')
+        p.wait_for_selector('[data-remote-room="same"]')
+        self.assertIn("host=d0", requests[-1])
+        p.click('[data-host-menu="d0"]')
+        p.fill("#remoteAlias", "专用电脑")
+        p.click("#aliasSave")
+        p.fill("#navSearch", "专用电脑")
+        self.assertEqual(p.locator("[data-host-toggle]").count(), 1)
+        p.click("#navContactsButton")
+        self.assertIn("联系人", p.get_attribute("#navSearch", "placeholder"))
+        self.assertEqual(p.input_value("#navSearch"), "")
+        self.shot("contacts")
+        p.click("#contactsAdd")
+        p.click("#addLocal")
+        p.wait_for_selector("#addLocal", state="detached")
+        p.keyboard.press("Escape")
+        p.click("#navSessionsButton")
+        self.assertEqual(p.input_value("#navSearch"), "专用电脑")
+        p.fill("#navSearch", "")
+        p.click('[data-host-menu="d0"]')
+        p.click("#remoteManage")
+        p.wait_for_selector("#addDevice")
+        self.assertTrue(p.is_hidden("#personalQuickQrRefresh"))
+        self.shot("device-management")
+        p.click("#addDevice")
+        p.locator("#personalQuickQrMount", has_text="仅允许本机访问").wait_for()
+        self.assertEqual(p.locator("#personalQuickQrRefresh").count(), 0)
+        p.route("**/api/settings/network", lambda r: r.fulfill(json=dict(mode="private",lan_url="http://test.invalid")))
+        p.keyboard.press("Escape")
+        p.click('[data-host-menu="d0"]')
+        p.click("#remoteManage")
+        p.click("#addDevice")
+        p.wait_for_selector("#personalQuickQrRefresh")
+        p.keyboard.press("Escape")
+        projects = [dict(id=f"p{i}", name=f"设计项目 {i+1}") for i in range(30)]
+        rooms = [dict(id=f"r{i}", title=f"方案评审 {i+1}", project=f"p{i%30}", count=1) for i in range(100)]
+        p.route("**/api/rooms", lambda r: r.fulfill(json=dict(rooms=rooms, projects=projects)))
+        p.evaluate("() => pollRooms()")
+        p.fill("#navSearch", "方案评审")
+        self.assertEqual(p.locator("#roomList a[data-id]").count(), 100)
+        self.assertEqual(p.locator("[data-project-drop]").count(), 30)
+        self.assertEqual(p.evaluate("""()=>[...document.querySelectorAll('#rooms *')]
+            .filter(e=>e.clientHeight>0 && e.scrollHeight>e.clientHeight+1 && /auto|scroll/.test(getComputedStyle(e).overflowY))
+            .map(e=>e.id)"""), ["navSessions"])
+        p.locator("#navSessions").evaluate("e=>{e.scrollTop=260}")
+        p.evaluate("() => anyWorkspaceDir.refresh()")
+        self.assertEqual(p.locator("#navSessions").evaluate("e=>e.scrollTop"), 260)
+        self.shot("many-projects")
+
+    def test_two_live_hosts(self):
+        from test_workspace_directory import WorkspaceDirectoryBatch1BTests
+        dual = WorkspaceDirectoryBatch1BTests()
+        dual.setUp()
+        self.addCleanup(dual.tearDown)
+        a, b = dual.host_a, dual.host_b
+
+        def api(path, **data):
+            code, _, result = a.api(path, data)
+            self.assertEqual(code, 200, path)
+            return result
+
+        project = api("/api/projects/new", name="设计工作室", workdir=str(self.home))
+        pid = project.get("project", project)["id"]
+        rid = api("/api/rooms/new", title="设计评审", project=pid, participants=[])["id"]
+        private = api("/api/rooms/new", title="内部记录", project=pid, participants=[])["id"]
+        api(f"/api/workspace/rooms/{quote(private, safe='')}/private", private=True)
+        send = "/api/r/"+quote(rid, safe="")+"/send"
+        api(send, text="来自台式机的记录")
+        api("/api/workspace/policy", sharing_mode="view_post", allow_ai=False)
+        host = dual._register_host_a_in_cloud("view_post")
+        p = self.page
+        p.goto(b.base, wait_until="domcontentloaded")
+        p.click(f'[data-host-toggle="{host}"]')
+        p.click("[data-trust-host]")
+        with p.expect_response("**/api/workspace/trust/send"):
+            p.click("#wsTrustSend")
+        p.fill("#wsTrustCode", dual.cloud.otp_codes[dual.inst_b])
+        p.click("#wsTrustVerify")
+        p.locator("[data-remote-room]", has_text="设计评审").click()
+        self.assertNotIn("内部记录", p.inner_text("#remoteRoomList"))
+        p.locator("#feed", has_text="来自台式机的记录").wait_for()
+        p.fill("#ta", "笔记本的建议")
+        p.click("#send")
+        p.locator("#feed", has_text="笔记本的建议").wait_for()
+        api(send, text="已收到建议")
+        p.locator("#feed", has_text="已收到建议").wait_for()
+        self.shot("remote-session")
+        p.reload(wait_until="domcontentloaded")
+        p.locator("#feed", has_text="已收到建议").wait_for()
+        a.proc.terminate()
+        a.proc.wait(8)
+        a._log_fh.close()
+        p.wait_for_selector("#roomRetry", timeout=20000)
+        self.assertTrue(p.is_disabled("#send"))
+        a.start()
+        api(send, text="恢复连接")
+        p.click("#roomRetry")
+        p.locator("#feed", has_text="恢复连接").wait_for()
+        self.assertEqual(p.inner_text("#feed").count("笔记本的建议"), 1)
+        api("/api/workspace/policy", sharing_mode="view_only")
+        dual._register_host_a_in_cloud("view_only")
+        # Narrowing the policy invalidates the old device lease. Re-enter with a fresh one.
+        p.wait_for_selector("#roomRetry")
+        self.assertTrue(p.is_disabled("#send"))
+        self.assertEqual(p.inner_text("#feed"), "")
+        p.click("#roomRetry")
+        p.locator("#feed", has_text="恢复连接").wait_for()
+        p.wait_for_function("()=>document.querySelector('#send').disabled && roomNavigation.current.ready")
+        api("/api/workspace/policy", sharing_mode="local_only")
+        dual._register_host_a_in_cloud("local_only")
+        p.wait_for_selector("#roomRetry")
+        self.assertEqual(p.inner_text("#feed"), "")
+        remote = f"/api/workspace/remote/{quote(host, safe='')}/rooms/{quote(rid, safe='')}"
+        self.assertEqual(b.api(remote+"/messages")[0], 403)
+        self.assertEqual(b.api(remote+"/send", dict(text="无权发送", request_id="blocked"))[0], 403)
+        self.assertEqual(b.api("/api/rooms")[2]["rooms"], [])
+
+
     def test_navigation(self):
         p = self.page
         a = self.post("/api/rooms/new", title="本机讨论", participants=[])["id"]
@@ -384,6 +535,8 @@ class Workbench(unittest.TestCase):
         self.assertEqual(p.input_value("#ta"), "")
         self.assertEqual(p.locator("#pend .chip").count(), 0)
         p.fill("#ta", "草稿乙")
+        if not p.locator("[data-remote-room]").count():
+            p.click('[data-host-toggle="remote"]')
         p.locator("[data-remote-room]").click()
         self.assertTrue(p.is_disabled("#send"))
         self.assertTrue(p.is_disabled("#file"))
@@ -456,6 +609,8 @@ class Workbench(unittest.TestCase):
         self.post(bpath + "/send", text="其他会话的新回复")
         p.wait_for_timeout(300)
         self.assertNotIn("其他会话的新回复", p.inner_text("#feed"))
+        if not p.locator("[data-remote-room]").count():
+            p.click('[data-host-toggle="remote"]')
         p.locator("[data-remote-room]").click()
         p.wait_for_function("()=>roomNavigation.current.ready")
         self.assertEqual(p.input_value("#ta"), "草稿丙")

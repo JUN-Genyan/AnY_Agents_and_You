@@ -553,7 +553,10 @@ async function openDiscoveryModal(forceRescan = false) {
   showModal('<div id="discoveryModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="discLoadingBack">' + tr('← 返回', '← Back') + '</button>' : '') + '<h3>' + tr('正在扫描本机 Harness…', 'Scanning Local Harnesses…') + '</h3><button data-modal-close aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div><p class="hint" role="status">' + tr('正在检索本机桌面软件、MCP 配置、命令行与 ACP 程序。', 'Detecting installed desktop apps, MCP configs, CLIs, and ACP tools.') + '</p><div class="btns"><button data-modal-close>' + tr('关闭', 'Close') + '</button></div></div>');
   const loadingBack = canBack && document.getElementById('discLoadingBack');
   if (loadingBack) loadingBack.onclick = () => popModalBack();
+  const loading = document.getElementById('discoveryModal');
+  const stillOpen = () => loading === document.getElementById('discoveryModal') && document.getElementById('modal')?.classList.contains('show');
   const [ok, disc] = forceRescan ? await post('/api/discovery/scan', {}) : await connectionGet('/api/discovery');
+  if (!stillOpen()) return;
   if (!ok || !disc) {
     showModal('<div id="discoveryModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="discErrBack">' + tr('← 返回', '← Back') + '</button>' : '') + '<h3>' + tr('扫描失败', 'Scan Failed') + '</h3><button data-modal-close aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div><p role="alert">' + esc((disc && disc.error) || tr('无法读取本机扫描结果', 'Failed to load local scan results')) + '</p><div class="btns"><button id="discErrRetry" class="pri">' + tr('重试扫描', 'Retry Scan') + '</button><button data-modal-close>' + tr('关闭', 'Close') + '</button></div></div>');
     const errBack = canBack && document.getElementById('discErrBack');
@@ -563,7 +566,7 @@ async function openDiscoveryModal(forceRescan = false) {
     return;
   }
   await refreshContacts();
-  renderDiscoveryModal(disc);
+  if (stillOpen()) renderDiscoveryModal(disc);
 }
 
 function renderDiscoveryModal(disc) {

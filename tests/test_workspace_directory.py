@@ -230,6 +230,13 @@ class WorkspaceDirectoryBatch1BTests(unittest.TestCase):
         code = self.cloud.otp_codes[self.inst_b]
         st, _, ver_res = self.host_b.api("/api/workspace/trust/verify", {"host_id": host_a_id, "code": code})
         self.assertEqual(st, 200, ver_res)
+        for query, deferred in [("summary=1", True), ("summary=1&host=other", True),
+                                ("summary=1&host=" + quote(host_a_id, safe=""), False)]:
+            st, _, directory = self.host_b.api("/api/workspace/directory?" + query)
+            self.assertEqual(st, 200)
+            item = next(h for h in directory["hosts"] if h["host_id"] == host_a_id)
+            self.assertEqual(bool(item.get("deferred")), deferred)
+            self.assertEqual([r["id"] for r in item["rooms"]], [] if deferred else [pub_room["id"]])
 
         st, _, directory = self.host_b.api("/api/workspace/directory?refresh=1")
         self.assertEqual(st, 200, directory)
@@ -344,6 +351,18 @@ class WorkspaceDirectoryBatch1BTests(unittest.TestCase):
         self.assertEqual(self.host_b.api("/api/rooms")[2]["rooms"], [])
         self.host_a.api(f"/api/workspace/rooms/{quote(rid, safe='')}/private", {"private": True})
         self.assertEqual(self.host_b.api(path, lookup)[0], 403)
+
+    def test_identical_host_names_do_not_resolve_to_first_match(self):
+        host = self._register_host_a_in_cloud()
+        self.cloud.register_device(self.acct, self.email, "User Dual", "another", "Desktop-A")
+        with self.cloud.lock:
+            self.cloud.workspace_hosts["second"] = dict(
+                self.cloud.workspace_hosts[host], host_id="second", installation="another"
+            )
+        self.host_b.api("/api/workspace/directory?refresh=1&summary=1")
+        status, _, data = self.host_b.api("/api/workspace/remote/Desktop-A/rooms/r/messages")
+        self.assertEqual(status, 409)
+        self.assertEqual(data["error_code"], "AMBIGUOUS_HOST")
 
     def test_host_service_start_status_stop_lifecycle(self):
         from bridge import common, host_service

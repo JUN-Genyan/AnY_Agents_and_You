@@ -8,7 +8,41 @@
     : String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])));
 
   let directoryData = null;
-  let activeFilterHost = 'all';
+  const expanded = new Set();
+  let expandedScope = '';
+  const preference = (name, id='') => 'any.dir.' + JSON.stringify([expandedScope, name, id]);
+  function alias(host) {
+    try { return localStorage.getItem(preference('alias',host.host_id)) || host.label || tr('设备','Device'); }
+    catch { return host.label || tr('设备','Device'); }
+  }
+  function expand(id, open) {
+    if(open) expanded.add(id);
+    else expanded.delete(id);
+    try { localStorage.setItem(preference('expanded'), JSON.stringify([...expanded])); } catch {}
+  }
+  function loadHost(id) {
+    expand(id,true);
+    const request = loadingDir ? directoryRequest.then(() => fetchDirectory()) : fetchDirectory();
+    renderDirectory();
+    return request.finally(renderDirectory);
+  }
+  function hostMenu(host) {
+    const id=host.host_id;
+    const time=host.last_seen?new Date(Number(host.last_seen)*1000||host.last_seen):null;
+    const seen=time&&Number.isFinite(time.getTime())?time.toLocaleString():tr('暂无记录','Unavailable');
+    window.showModal('<h3>'+escHtml(alias(host))+'</h3><p>'+tr('最近在线 · ','Last seen · ')+escHtml(seen)+'</p>'
+      +'<p class="hint">'+escHtml(host.sharing_mode==='view_post'?tr('可在授权范围内发言','May post where authorized'):host.sharing_mode==='view_only'?tr('只读','Read only'):tr('未共享','Not sharing'))+'</p>'
+      +'<label>'+tr('本机备注','Local alias')+'<input maxlength="48" id="remoteAlias"></label>'
+      +'<div class="btns"><button id="remoteManage">'+tr('设备与权限','Devices & access')+'</button><button id="remoteRefresh">'+tr('刷新','Refresh')+'</button><button class="pri" id="aliasSave">'+tr('保存备注','Save alias')+'</button></div>');
+    const field=document.getElementById('remoteAlias');
+    field.value=alias(host)===host.label?'':alias(host);
+    document.getElementById('aliasSave').onclick=()=>{
+      try { localStorage.setItem(preference('alias',id),field.value.trim()); } catch {}
+      window.hideModal();renderDirectory();
+    };
+    document.getElementById('remoteRefresh').onclick=()=>{window.hideModal();void loadHost(id)};
+    document.getElementById('remoteManage').onclick=()=>{window.hideModal();window.openAppSettings('personal')};
+  }
   let activeRemote = null; // { hostId, hostLabel, roomId, roomTitle, scope, accountScope, cursor, earliest, hasMore, gen, pendingRequestId, pendingText }
   let lastLocalRoom = null;
   let restoreRequest = null;
@@ -64,7 +98,6 @@
     section.innerHTML =
       '<div class="rh"><span>' + escHtml(tr('其他设备上的会话', 'Sessions on Other Devices')) + '</span>'
       + '<span class="project-actions"><button type="button" id="remoteDirRefresh" title="' + escHtml(tr('刷新同账号主机', 'Refresh hosts on this account')) + '">' + escHtml(tr('刷新', 'Refresh')) + '</button></span></div>'
-      + '<div id="remoteHostFilter" class="remote-host-filter" hidden></div>'
       + '<div id="remoteSearchHint" class="hint remote-search-hint" hidden></div>'
       + '<ul class="rl" id="remoteRoomList"></ul>';
     navSessions.appendChild(section);
@@ -125,7 +158,7 @@
   function openTrustModal(host) {
     if (typeof window.showModal !== 'function') return;
     window.showModal(
-      '<h3>' + escHtml(tr('验证设备信任 · ', 'Verify Device Trust · ') + (host.label || host.host_id)) + '</h3>'
+      '<h3>' + escHtml(tr('验证设备信任 · ', 'Verify Device Trust · ') + alias(host)) + '</h3>'
       + '<p class="hint">' + escHtml(tr('首次跨设备访问需通过邮箱验证码确认设备信任。', 'Verify device trust via email code for first-time access.')) + '</p>'
       + '<div class="field-row"><label for="wsTrustCode">' + escHtml(tr('邮箱验证码', 'Email Verification Code')) + '</label><input id="wsTrustCode" inputmode="numeric" autocomplete="one-time-code" placeholder="' + escHtml(tr('输入验证码', 'Verification code')) + '"></div>'
       + '<p id="wsTrustStatus" class="hint" role="status"></p>'
@@ -214,54 +247,27 @@
     const section = ensureSidebarSection();
     if (!section) return;
     const remoteHosts = (directoryData?.hosts || []).filter(h => h && !h.is_local);
-    const signedIn = Boolean(directoryData?.signed_in);
-    const cloudError = String(directoryData?.cloud_error || '').trim();
-    if (!remoteHosts.length && !signedIn && !cloudError) {
-      section.hidden = true;
-      return;
-    }
-    section.hidden = false;
-    const filterEl = document.getElementById('remoteHostFilter');
+    const cloudError = directoryData?.cloud_error;
+    section.hidden = !remoteHosts.length && !cloudError;
     const listEl = document.getElementById('remoteRoomList');
     const hintEl = document.getElementById('remoteSearchHint');
-    const searchVal = (document.getElementById('navSearch')?.value || '').trim().toLowerCase();
-    if (!remoteHosts.length) {
-      if (filterEl) filterEl.hidden = true;
-      if (hintEl) hintEl.hidden = true;
-      if (listEl) {
-        listEl.innerHTML = '<li class="remote-host-empty hint">'
-          + escHtml(cloudError || tr('暂无其他在线设备', 'No other online devices'))
-          + '</li>';
-      }
+    if(!listEl)return;
+    if(!remoteHosts.length){
+      listEl.textContent='';delete listEl.dataset.rendered;
+      hintEl.hidden=!cloudError;
+      hintEl.textContent=cloudError?tr('无法刷新其他设备，稍后重试。','Could not refresh devices. Retry later.'):'';
       return;
     }
-
-    if (filterEl) {
-      if (remoteHosts.length > 1) {
-        filterEl.hidden = false;
-        const buttons = [['all', tr('全部设备', 'All Devices')], ...remoteHosts.map(h => [h.host_id, h.label || h.host_id])];
-        filterEl.innerHTML = buttons.map(([id, label]) =>
-          '<button type="button" data-remote-filter="' + escHtml(id) + '" aria-pressed="' + String(activeFilterHost === id) + '">' + escHtml(label) + '</button>'
-        ).join('');
-        filterEl.querySelectorAll('button[data-remote-filter]').forEach(btn => {
-          btn.onclick = () => { activeFilterHost = btn.dataset.remoteFilter; renderDirectory(); };
-        });
-      } else {
-        filterEl.hidden = true;
-        activeFilterHost = 'all';
-      }
+    section.style.order=activeRemote?'-1':'';
+    const searchVal = document.getElementById('navSessions')?.hidden?'':(document.getElementById('navSearch')?.value || '').trim().toLowerCase();
+    const visibleHosts=remoteHosts.filter(host=>!searchVal||alias(host).toLowerCase().includes(searchVal)
+      ||host.projects?.some(p=>p.name?.toLowerCase().includes(searchVal))
+      ||host.rooms?.some(r=>r.title?.toLowerCase().includes(searchVal)));
+    if(hintEl){
+      hintEl.hidden=!searchVal||!remoteHosts.some(h=>h.deferred||h.status!=='online');
+      hintEl.textContent=tr('仅搜索已加载的授权会话。离线设备只匹配名称。','Only loaded, authorized sessions are searched. Offline devices match by name.');
     }
-
-    const visibleHosts = activeFilterHost === 'all' ? remoteHosts : remoteHosts.filter(h => h.host_id === activeFilterHost);
-    const hasOffline = visibleHosts.some(h => h.status !== 'online');
-    if (hintEl) {
-      hintEl.hidden = !(searchVal && hasOffline);
-      if (searchVal && hasOffline) {
-        hintEl.textContent = tr('部分主机当前离线、未验证或未开启共享，搜索结果不含其会话。', 'Some hosts are offline, unverified, or not sharing, so their sessions are excluded from search results.');
-      }
-    }
-
-    if (!listEl) return;
+    if(activeRemote)visibleHosts.sort((a,b)=>Number(b.host_id===activeRemote.hostId)-Number(a.host_id===activeRemote.hostId));
     const statusMap = {
       online: tr('在线', 'Online'),
       offline: tr('离线', 'Offline'),
@@ -275,31 +281,36 @@
 
     const chunks = [];
     for (const host of visibleHosts) {
-      const badge = statusMap[host.status] || host.status;
-      const scopeTag = host.status === 'online'
-        ? (host.sharing_mode === 'view_only' ? tr(' · 只读', ' · Read-only') : tr(' · 可发言', ' · Can post'))
-        : '';
-      chunks.push(
-        '<li class="remote-host-group">'
-        + '<div class="remote-host-head"><strong>' + escHtml(host.label || host.host_id) + '</strong>'
-        + '<span class="remote-host-badge is-' + escHtml(host.status) + '">' + escHtml(badge + scopeTag) + '</span>'
-        + (host.status === 'online' && (host.scope?.allow_create ?? host.allow_create)
-          ? '<button type="button" data-remote-create="' + escHtml(host.host_id) + '" title="' + escHtml(tr('新建会话', 'New session')) + '" aria-label="' + escHtml(tr('新建会话', 'New session')) + '">＋</button>' : '')
-        + '</div>'
-      );
+      const id = escHtml(host.host_id);
+      const open = expanded.has(host.host_id) || activeRemote?.hostId===host.host_id || Boolean(searchVal&&!host.deferred&&host.status==='online');
+      const same = remoteHosts.filter(h=>alias(h)===alias(host)).sort((a,b)=>a.host_id.localeCompare(b.host_id));
+      const name = alias(host)+(same.length>1?' ('+(same.indexOf(host)+1)+')':'');
+      chunks.push('<li class="remote-host-group"><div class="remote-host-head">'
+        + '<button type="button" class="host-toggle" data-host-toggle="'+id+'" aria-expanded="'+open+'" title="'+escHtml(name)+'"><strong>'+escHtml(name)+'</strong>'
+        + '<span class="remote-host-badge is-'+escHtml(host.status)+'">'+escHtml(statusMap[host.status]||tr('未知','Unknown'))+'</span></button>'
+        + (open && !host.deferred && host.status==='online' && (host.scope?.allow_create??host.allow_create)
+          ? '<button type="button" data-remote-create="'+id+'" aria-label="'+escHtml(tr('新建会话','New session'))+'">＋</button>':'')
+        + '<button type="button" data-host-menu="'+id+'" title="'+escHtml(tr('设备详情与权限','Device details and access'))+'" aria-label="'+escHtml(name+tr('更多',' options'))+'">…</button></div>');
+      if(!open){chunks.push('</li>');continue}
+      if(host.deferred){
+        chunks.push('<p class="hint" role="status">'+(loadingDir?tr('正在读取…','Loading…'):tr('会话尚未加载','Sessions not loaded'))+'</p><button data-host-retry="'+id+'">'+tr('重新加载','Retry')+'</button></li>');
+        continue;
+      }
       if (host.status === 'trust_required') {
         chunks.push(
           '<div class="remote-host-note"><p class="hint">' + escHtml(tr('首次跨设备访问需要验证这台设备。', 'Verify this device before accessing its sessions remotely.')) + '</p>'
           + '<button type="button" class="pri remote-trust-btn" data-trust-host="' + escHtml(host.host_id) + '">' + escHtml(tr('验证信任', 'Verify Trust')) + '</button></div>'
         );
       } else if (host.status !== 'online') {
-        chunks.push('<p class="hint remote-host-note">' + escHtml(host.error || tr('暂不可查看会话', 'Sessions unavailable')) + '</p>');
+        const last=host.last_seen?new Date(Number(host.last_seen)*1000||host.last_seen):null;
+        const summary=last&&Number.isFinite(last.getTime())?tr('最近在线 · ','Last seen · ')+last.toLocaleString():tr('暂不可查看会话','Sessions unavailable');
+        chunks.push('<p class="hint remote-host-note">'+escHtml(summary)+'</p><button data-host-retry="'+id+'">'+tr('检查连接','Check connection')+'</button>');
       } else {
         const projMap = new Map((host.projects || []).map(p => [p.id, p.name || p.id]));
         const rooms = (host.rooms || []).filter(r => {
           if (r.archived) return false;
           if (!searchVal) return true;
-          const hay = (String(r.title || '') + ' ' + String(projMap.get(r.project) || '') + ' ' + String(host.label || '')).toLowerCase();
+          const hay = (String(r.title || '') + ' ' + String(projMap.get(r.project) || '') + ' ' + alias(host)).toLowerCase();
           return hay.includes(searchVal);
         });
         if (!rooms.length) {
@@ -328,7 +339,22 @@
       }
       chunks.push('</li>');
     }
-    listEl.innerHTML = chunks.join('');
+    const html=chunks.join('');
+    if (listEl.dataset.rendered===html)return;
+    listEl.dataset.rendered=html;
+    listEl.innerHTML=html;
+    for (const btn of listEl.querySelectorAll('[data-host-toggle]')) {
+      const id=btn.dataset.hostToggle;
+      btn.onclick=()=>{
+        const host=visibleHosts.find(h=>h.host_id===id);
+        if(expanded.has(id)){expand(id,false);renderDirectory()}
+        else if(host?.deferred)void loadHost(id);
+        else {expand(id,true);renderDirectory()}
+      };
+      btn.oncontextmenu=event=>{event.preventDefault();hostMenu(visibleHosts.find(h=>h.host_id===id))};
+    }
+    for(const btn of listEl.querySelectorAll('[data-host-retry]'))btn.onclick=()=>loadHost(btn.dataset.hostRetry);
+    for(const btn of listEl.querySelectorAll('[data-host-menu]'))btn.onclick=()=>hostMenu(visibleHosts.find(h=>h.host_id===btn.dataset.hostMenu));
     listEl.querySelectorAll('button[data-remote-create]').forEach(btn => {
       const host = visibleHosts.find(h => h.host_id === btn.dataset.remoteCreate);
       if (host) btn.onclick = () => openRemoteCreate(host);
@@ -361,12 +387,24 @@
       refreshBtn.textContent = tr('刷新中…', 'Refreshing…');
     }
     try {
-      const resp = await fetch('/api/workspace/directory' + (force ? '?refresh=1' : ''), { cache: 'no-store' });
+      const query=new URLSearchParams({summary:'1'});
+      if(force)query.set('refresh','1');
+      for(const id of new Set([...expanded,activeRemote?.hostId]))if(id)query.append('host',id);
+      const resp = await fetch('/api/workspace/directory?' + query, { cache: 'no-store',signal:AbortSignal.timeout(12000) });
       if (!resp.ok) return directoryData;
       const data = await resp.json();
       if (revision !== accountRevision) return null;
       const prevScope = directoryData?.account_scope;
       directoryData = data;
+      if(expandedScope!==data.account_scope){
+        expandedScope=data.account_scope;
+        expanded.clear();
+        try {
+          const stored=JSON.parse(localStorage.getItem(preference('expanded'))||'[]');
+          for(const h of data.hosts||[])if(!h.is_local&&stored.includes(h.host_id))expanded.add(h.host_id);
+        }catch{}
+        if(data.hosts?.some(h=>h.deferred&&expanded.has(h.host_id)))setTimeout(()=>fetchDirectory(),0);
+      }
       if (prevScope && prevScope !== data.account_scope && activeRemote) {
         closeRemoteRoom();
       } else if (activeRemote && data.signed_in && !data.cloud_error) {
@@ -550,10 +588,11 @@
     const host = directoryData?.hosts?.find(h => h.host_id === hostId && !h.is_local);
     const room = host?.rooms?.find(r => r.id === roomId);
     if (!directoryData?.signed_in || !host || !room || room.archived) return false;
+    expand(hostId,true);
     if (!activeRemote) lastLocalRoom = window.RID || lastLocalRoom;
     leaveRemoteRoom();
     const state = activeRemote = {
-      hostId, hostLabel: host.label || tr('其他设备', 'Other device'),
+      hostId, hostLabel: alias(host),
       roomId, roomTitle: room.title || tr('会话', 'Session'), scope: {},
       accountScope: directoryData.account_scope, cursor: 0, earliest: null,
       hasMore: false, sending: false, askAI: false,
@@ -586,7 +625,17 @@
   async function restoreRemoteRoom(target) {
     if (!target) return;
     const request = restoreRequest = {};
-    const directory = await fetchDirectory();
+    // Account initialization can invalidate either the summary or the catalog.
+    // Wait for a current response without replaying an older navigation.
+    let directory;
+    for (let attempt = 0; attempt < 4 && restoreRequest === request; attempt++) {
+      directory = await fetchDirectory();
+      if (!directory) continue;
+      if (target.accountScope !== directory.account_scope || restoreRequest !== request) break;
+      const host = directory.hosts?.find(h => h.host_id === target.hostId && !h.is_local);
+      if (!host?.deferred) break;
+      expand(target.hostId, true);
+    }
     if (restoreRequest !== request) return;
     restoreRequest = null;
     lastLocalRoom = target.lastLocalRoom;
@@ -696,7 +745,10 @@
   let signedIn = null;
   window.addEventListener('any:cloud-account-changed', event => {
     const next = Boolean(event.detail?.signed_in);
-    if (next === signedIn) return;
+    if (next === signedIn && next === Boolean(directoryData?.signed_in)) {
+      if (next) void fetchDirectory(true);
+      return;
+    }
     signedIn = next;
     accountRevision++;
     if (!next && directoryData?.signed_in) {
@@ -725,6 +777,11 @@
     closeRemoteRoom, leaveRemoteRoom, restoreRemoteRoom,
     isRemoteActive: () => Boolean(activeRemote),
     getDirectory: () => directoryData,
+    alias, renderDirectory, revealHost: async id=>{
+      await loadHost(id);
+      document.getElementById('navSessionsButton').click();
+      [...document.querySelectorAll('[data-host-toggle]')].find(b=>b.dataset.hostToggle===id)?.focus();
+    },
   };
 
   setTimeout(() => { void fetchDirectory(false); }, 600);

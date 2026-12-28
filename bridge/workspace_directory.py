@@ -334,9 +334,9 @@ def _call_remote_with_retry(
     return entry, data
 
 
-def _fetch_one_remote_host(scope: str, raw: dict[str, Any], *, device_trusted: bool = False) -> dict[str, Any]:
+def _fetch_one_remote_host(scope: str, raw: dict[str, Any], *, device_trusted: bool = False, catalog_hosts: set[str] | None = None) -> dict[str, Any]:
     host_id = str(raw.get("host_id") or raw.get("id") or "").strip()
-    label = str(raw.get("label") or host_id or "远程主机")
+    label = str(raw.get("label") or "远程主机")
     sharing_mode = str(raw.get("sharing_mode") or "local_only")
     base = _validate_host_base(str(raw.get("route_url") or raw.get("relay_url") or raw.get("public_url") or ""))
     online = bool(raw.get("online"))
@@ -387,6 +387,9 @@ def _fetch_one_remote_host(scope: str, raw: dict[str, Any], *, device_trusted: b
         host_entry["error_code"] = "RELAY_UNREACHABLE"
         host_entry["error"] = ERROR_MESSAGES["RELAY_UNREACHABLE"]
         return host_entry
+    if catalog_hosts is not None and host_id not in catalog_hosts:
+        host_entry.update(status="online", deferred=True)
+        return host_entry
     try:
         session_entry, catalog = _call_remote_with_retry(
             scope, host_id, raw, "/api/workspace/rooms?limit=100", timeout=HOST_CATALOG_TIMEOUT
@@ -436,7 +439,7 @@ def _fetch_one_remote_host(scope: str, raw: dict[str, Any], *, device_trusted: b
         return host_entry
 
 
-def fetch_directory(*, force_refresh: bool = False) -> dict[str, Any]:
+def fetch_directory(*, force_refresh: bool = False, catalog_hosts: set[str] | None = None) -> dict[str, Any]:
     """Return unified directory across local host and same-account remote hosts."""
     signed_in, scope = _sync_account_scope()
     local_entry = _local_host_entry()
@@ -462,7 +465,12 @@ def fetch_directory(*, force_refresh: bool = False) -> dict[str, Any]:
                 and not h.get("current")
                 and str(h.get("host_id") or h.get("id") or "") != local_host_id
             ]
+            discovered = {str(h.get("host_id") or h.get("id") or "").strip() for h in raw_hosts}
             with _LOCK:
+                for key in list(_HOST_INDEX):
+                    if key[0] == scope and key[1] not in discovered:
+                        _HOST_INDEX.pop(key, None)
+                        _SESSIONS.pop(key, None)
                 for raw in raw_hosts:
                     hid = str(raw.get("host_id") or raw.get("id") or "").strip()
                     if hid:
@@ -472,7 +480,7 @@ def fetch_directory(*, force_refresh: bool = False) -> dict[str, Any]:
             if raw_hosts:
                 with ThreadPoolExecutor(max_workers=min(HOST_CATALOG_CONCURRENCY, len(raw_hosts))) as pool:
                     futures = {
-                        pool.submit(_fetch_one_remote_host, scope, raw, device_trusted=device_trusted): idx
+                        pool.submit(_fetch_one_remote_host, scope, raw, device_trusted=device_trusted, catalog_hosts=catalog_hosts): idx
                         for idx, raw in enumerate(raw_hosts)
                     }
                     ordered: dict[int, dict[str, Any]] = {}
@@ -527,22 +535,21 @@ def _resolve_remote_host(host_ref: str) -> tuple[str, str, dict[str, Any]]:
     ref = str(host_ref or "").strip()
     if not ref:
         raise WorkspaceAccessError(400, "HOST_OFFLINE", "未指定远程主机")
-    with _LOCK:
-        meta = _HOST_INDEX.get((scope, ref))
-        if meta is None:
-            for (sc, hid), item in _HOST_INDEX.items():
-                if sc == scope and str(item.get("label") or "").strip().lower() == ref.lower():
-                    ref, meta = hid, item
-                    break
-    if meta is None:
-        fetch_directory(force_refresh=False)
+    def lookup() -> tuple[str, dict[str, Any] | None]:
         with _LOCK:
-            meta = _HOST_INDEX.get((scope, ref))
-            if meta is None:
-                for (sc, hid), item in _HOST_INDEX.items():
-                    if sc == scope and str(item.get("label") or "").strip().lower() == ref.lower():
-                        ref, meta = hid, item
-                        break
+            exact = _HOST_INDEX.get((scope, ref))
+            if exact is not None:
+                return ref, exact
+            matches = [(hid, item) for (sc, hid), item in _HOST_INDEX.items()
+                       if sc == scope and str(item.get("label") or "").strip().casefold() == ref.casefold()]
+            if len(matches) > 1:
+                raise WorkspaceAccessError(409, "AMBIGUOUS_HOST", "多台设备同名，请在设备列表中选择具体主机。")
+            return matches[0] if matches else (ref, None)
+
+    ref, meta = lookup()
+    if meta is None:
+        fetch_directory(force_refresh=False, catalog_hosts=set())
+        ref, meta = lookup()
     if meta is None:
         raise WorkspaceAccessError(404, "HOST_OFFLINE", "未找到该同账号主机，可能已离线或已下线")
     return scope, ref, dict(meta)

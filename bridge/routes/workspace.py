@@ -49,7 +49,8 @@ def handle_get(self: "Handler", path: str, q: dict[str, list[str]]) -> bool:
             self._json(403, {"error": "请在本机 AnY 界面查看跨设备目录", "error_code": "ACCESS_REVOKED"})
             return True
         force = (q.get("refresh") or [""])[0] in ("1", "true", "yes")
-        self._json(200, workspace_directory.fetch_directory(force_refresh=force))
+        wanted = set(q.get("host", [])) if q.get("summary") == ["1"] else None
+        self._json(200, workspace_directory.fetch_directory(force_refresh=force, catalog_hosts=wanted))
         return True
 
     rm = REMOTE_ROOM_RE.match(path)

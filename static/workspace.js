@@ -189,20 +189,26 @@ function isConnectedContact(a){
 function contactRowMarkup(a,detectedOnly){
   const kindText=a.kind==='user'?tr('成员','Member'):(a.driver==='external'?tr('会外接入','External'):tr('AI 助手','AI Agent'));
   const statusText=detectedOnly?tr('本机检出 · 待首次对话','Detected locally · ready on first chat'):(a.enabled?contactStatusLabel(a):tr('未找到程序','Program not found'));
-  return '<li class="contact-row'+(detectedOnly?' is-detected':'')+'"><button data-contact-open="'+esc(a.id)+'"><span class="avatar" style="--c:'+(a.kind==='user'?'var(--accent)':esc(a.color))+'">'+esc(a.letter)+'</span><span>'+esc(a.label)+'<small>@'+esc(a.id)+' · '+esc(kindText)+'</small><small class="contact-channel">↳ '+esc(contactChannelLabel(a))+' · '+esc(statusText)+'</small></span></button>'+'<button class="contact-delete" data-contact-delete="'+esc(a.id)+'" aria-label="'+esc(tr('删除联系人 ','Delete contact ')+a.label)+'" title="'+esc(tr('删除联系人','Delete contact'))+'">×</button></li>';
+  return '<li class="contact-row'+(detectedOnly?' is-detected':'')+'"><button data-contact-open="'+esc(a.id)+'"><span class="avatar" style="--c:'+(a.kind==='user'?'var(--accent)':esc(a.color))+'">'+esc(a.letter)+'</span><span>'+esc(a.label)+'<small>@'+esc(a.id)+' · '+esc(kindText)+'</small><small class="contact-channel">↳ '+esc(contactChannelLabel(a))+' · '+esc(statusText)+'</small></span></button>'+'<button class="contact-more" data-contact-more="'+esc(a.id)+'" aria-label="'+esc(a.label+tr('更多操作',' options'))+'" title="'+esc(tr('更多操作','More actions'))+'">…</button></li>';
 }
 function drawContacts(){
   const box=document.getElementById('contactList');
   const all=CONTACTS.filter(a=>a.enabled||a.user&&!['cli','acp','claude','codex'].includes(a.driver));
   const connected=all.filter(isConnectedContact);
   const detected=all.filter(a=>!isConnectedContact(a));
+  const query=document.getElementById('contactsSection')?.hidden?'':(document.getElementById('navSearch')?.value||'').trim().toLowerCase();
+  const remote=a=>['external','http'].includes(a.driver)||a.share_id;
   let html='';
-  if(connected.length){
-    html+='<li class="contact-group-heading">'+tr('已接入联系人 ','Connected Contacts ')+'<span>'+connected.length+'</span></li>'+connected.map(a=>contactRowMarkup(a,false)).join('');
+  for(const [title,group,isDetected] of [
+    [tr('真人联系人','People'),connected.filter(a=>a.kind==='user')],
+    [tr('本机 AI','Local AI'),connected.filter(a=>a.kind!=='user'&&!remote(a))],
+    [tr('远程 AI','Remote AI'),connected.filter(a=>a.kind!=='user'&&remote(a))],
+    [tr('本机已检测','Detected locally'),detected,true]
+  ]){
+    const visible=group.filter(a=>!query||[a.label,a.id,contactChannelLabel(a)].join(' ').toLowerCase().includes(query));
+    if(visible.length)html+='<li class="contact-group-heading">'+title+'</li>'+visible.map(a=>contactRowMarkup(a,isDetected)).join('');
   }
-  if(detected.length){
-    html+='<li class="contact-group-heading">'+tr('本机已检测 ','Detected Locally ')+'<span>'+detected.length+'</span></li>'+detected.map(a=>contactRowMarkup(a,true)).join('');
-  }
+  if(!html&&query)html='<li class="nav-empty">'+tr('没有匹配的联系人，可搜索名称或设备。','No match. Try a name or device.')+'</li>';
   if(!html)html='<li class="nav-empty">'+tr('暂无联系人','No contacts yet')+'</li>';
   if(html!==contactListMarkup){
     const scroll=box.scrollTop;const active=document.activeElement;
@@ -430,7 +436,7 @@ function renderRoomFilterUi(filtered){
 }
 
 function drawRooms(){
-  const query=document.getElementById('navSearch').value.trim().toLocaleLowerCase();
+  const query=document.getElementById('navSessions')?.hidden?'':document.getElementById('navSearch').value.trim().toLocaleLowerCase();
   const pinned=(()=>{try{const arr=JSON.parse((typeof localStorage!=='undefined'?localStorage.getItem('any_pinned_rooms'):'[]')||'[]');return new Set(Array.isArray(arr)?arr:[])}catch(e){return new Set()}})();
   drawRoomIdentity();
   const filtered=applyRoomFilters(ROOMS,PROJECTS,roomFilters,{rid:RID,query,pinned,roomBadge,contacts:CONTACTS});
@@ -1118,9 +1124,31 @@ function openContactPolicy(id){
     if(rid===RID){await loadState();await goBack();}
   };
 }
-document.getElementById('contactsAdd').onclick=()=>startConnectionWizard();
+document.getElementById('contactsAdd').onclick=()=>{
+  showModal('<h3>'+tr('添加联系人','Add contact')+'</h3><div class="contact-choices">'
+    +'<button id="addFriend">'+tr('添加好友与查看申请','Add friends and review requests')+'</button>'
+    +'<button id="addLocal">'+tr('接入本机 AI','Connect local AI')+'</button>'
+    +'<button id="addExternal">'+tr('接入远程 AI','Connect remote AI')+'</button>'
+    +'<button id="addHttp">'+tr('接入自建 HTTP 服务','Connect an HTTP service')+'</button></div>');
+  document.getElementById('addFriend').onclick=()=>window.anyAgentShares.openFriends();
+  document.getElementById('addLocal').onclick=()=>startConnectionWizard(null,'ai');
+  document.getElementById('addExternal').onclick=()=>startConnectionWizard(null,'external');
+  document.getElementById('addHttp').onclick=()=>startConnectionWizard(null,'http');
+};
 if(document.getElementById('agentSettingsBtn'))document.getElementById('agentSettingsBtn').onclick=()=>openAgentManager();
-document.getElementById('contactList').onclick=async e=>{const del=e.target.closest('[data-contact-delete]');if(del){const id=del.dataset.contactDelete,contact=CONTACTS.find(a=>a.id===id);if(!await wsConfirm(tr('删除联系人 ','Delete contact ')+(contact?contact.label:id)+tr('？将自动从所有会话移除，接入密钥失效，历史消息保留。','? It will be removed from all sessions and its access token revoked, while chat history is kept.'),{title:tr('删除联系人','Delete Contact'),confirmText:tr('删除','Delete'),danger:true}))return;del.disabled=true;const [ok,j]=await post('/api/agents/remove',{id});if(!ok){del.disabled=false;return await wsAlert(j.error||tr('删除失败','Delete failed'),{title:tr('删除失败','Delete Failed')})}await refreshContacts();if(RID)await loadState();return}const b=e.target.closest('[data-contact-open]');if(b)openConnection(b.dataset.contactOpen)};
+document.getElementById('contactList').onclick=async e=>{
+  const more=e.target.closest('[data-contact-more]');
+  if(more){
+    const id=more.dataset.contactMore,contact=CONTACTS.find(a=>a.id===id);
+    if(!contact)return;
+    showModal('<h3>'+esc(contact.label)+'</h3><p class="hint">'+esc(contactChannelLabel(contact)+' · '+contactStatusLabel(contact))+'</p>'
+      +'<div class="contact-choices"><button id="editContact">'+tr('连接与配置','Connection settings')+'</button>'
+      +'<button id="inviteContact">'+tr('邀请到会话','Invite to a session')+'</button>'
+      +'<button id="removeContact" class="danger">'+tr('删除联系人','Delete contact')+'</button></div>');
+    document.getElementById('editContact').onclick=()=>openConnection(id);
+    document.getElementById('inviteContact').onclick=()=>startConnectionWizard(id,'assign');
+    const del=document.getElementById('removeContact');
+    del.onclick=async()=>{if(!await wsConfirm(tr('删除联系人 ','Delete contact ')+(contact?contact.label:id)+tr('？将自动从所有会话移除，接入密钥失效，历史消息保留。','? It will be removed from all sessions and its access token revoked, while chat history is kept.'),{title:tr('删除联系人','Delete Contact'),confirmText:tr('删除','Delete'),danger:true}))return;del.disabled=true;const [ok,j]=await post('/api/agents/remove',{id});if(!ok){del.disabled=false;return await wsAlert(j.error||tr('删除失败','Delete failed'),{title:tr('删除失败','Delete Failed')})}hideModal();await refreshContacts();if(RID)await loadState();};return}const b=e.target.closest('[data-contact-open]');if(b)openConnection(b.dataset.contactOpen)};
 document.getElementById('projectAdd').onclick=()=>openProject();
 const NAV_COLLAPSE_KEY='any_nav_collapsed';
 const LEGACY_NAV_COLLAPSE_KEY='cojam_nav_collapsed';
@@ -1197,16 +1225,42 @@ bindRoomDrag(document.getElementById('roomList'));
 
 const navSearch=document.getElementById('navSearch');
 const navSessionsButton=document.getElementById('navSessionsButton'),navContactsButton=document.getElementById('navContactsButton');
+const localTree=document.getElementById('localTree');
+function setLocalTree(open){
+  if(!localTree)return;
+  localTree.setAttribute('aria-expanded',String(open));
+  document.getElementById('roomList').hidden=!open;
+}
+if(localTree){
+  localTree.onclick=()=>{
+    const open=localTree.getAttribute('aria-expanded')!=='true';
+    setLocalTree(open);
+    try{localStorage.setItem('any.localTree',String(open))}catch{}
+  };
+  try{if(localStorage.getItem('any.localTree')==='false')setLocalTree(false)}catch{}
+}
+let sessionQuery='',contactQuery='';
 function showContactsNav(show){
+  const wasShowing=document.getElementById('navSessions').hidden;
+  if(show!==wasShowing){
+    if(show){sessionQuery=navSearch.value;navSearch.value=contactQuery}
+    else{contactQuery=navSearch.value;navSearch.value=sessionQuery}
+  }
+  navSearch.placeholder=show?tr('搜索联系人或设备','Search contacts or devices'):tr('搜索项目、会话或设备','Search projects, sessions or devices');
+  navSearch.setAttribute('aria-label',navSearch.placeholder);
   document.getElementById('navSessions').hidden=show;
   document.getElementById('contactsSection').hidden=!show;
   navSessionsButton.setAttribute('aria-pressed',String(!show));
   navContactsButton.setAttribute('aria-pressed',String(show));
+  if(show&&typeof drawContacts==='function')drawContacts();else {drawRooms();globalThis.anyWorkspaceDir?.renderDirectory?.()}
 }
 navSessionsButton.onclick=()=>showContactsNav(false);
 navContactsButton.onclick=()=>showContactsNav(true);
-navSearch.addEventListener('input',drawRooms);
-navSearch.addEventListener('keydown',e=>{if(e.key==='Escape'){navSearch.value='';drawRooms();navSearch.blur()}});
+navSearch.addEventListener('input',()=>{
+  if(document.getElementById('navSessions').hidden)drawContacts();
+  else{if(navSearch.value)setLocalTree(true);drawRooms()}
+});
+navSearch.addEventListener('keydown',e=>{if(e.key==='Escape'){navSearch.value='';navSearch.dispatchEvent(new Event('input'));navSearch.blur()}});
 (function wireRoomFilterControls(){
   const btn=document.getElementById('roomFilterBtn');
   const panel=document.getElementById('roomFilterPanel');
@@ -1396,14 +1450,34 @@ function openCommandPalette(){
     {id:'act:settings',label:tr('打开设置','Open Settings'),hint:'Ctrl+,',run:()=>{hideModal();document.getElementById('openSettingsBtn')?.click()}},
   ];
   const roomItems=(ROOMS||[]).filter(r=>!r.archived).map(r=>({
-    id:'room:'+r.id,label:tr('会话 · ','Session · ')+r.title,hint:r.id===RID?tr('当前','Current'):tr('切换','Switch'),run:()=>{hideModal();if(typeof switchRoom==='function')switchRoom(r.id)},
+    id:'room:'+r.id,label:tr('会话 · ','Session · ')+r.title,hint:tr('本机','Local')+' · '+((typeof PROJECTS!=='undefined'&&PROJECTS.find(p=>p.id===r.project)?.name)||tr('独立会话','Standalone')),run:()=>{hideModal();if(typeof switchRoom==='function')switchRoom(r.id)},
   }));
-  const all=[...roomItems,...actions];
-  showModal('<div class="cmd-palette"><input id="cmdPalInput" type="search" placeholder="'+esc(tr('搜索会话或命令…','Search sessions or commands…'))+'" aria-label="'+esc(tr('命令面板','Command palette'))+'"><div id="cmdPalList" class="cmd-pal-list" role="listbox"></div></div>');
+  const places=(typeof PROJECTS==='undefined'?[]:PROJECTS).map(p=>({
+    label:tr('项目 · ','Project · ')+p.name,hint:tr('本机','Local'),run:()=>{
+      hideModal();showContactsNav(false);navSearch.value=p.name;setLocalTree(true);drawRooms();
+    }
+  }));
+  const people=(typeof CONTACTS==='undefined'?[]:CONTACTS).filter(c=>c.enabled).map(c=>({
+    label:tr('联系人 · ','Contact · ')+c.label,hint:contactChannelLabel(c),run:()=>{hideModal();openConnection(c.id)}
+  }));
+  const dir=globalThis.anyWorkspaceDir;
+  const hosts=(dir?.getDirectory?.()?.hosts||[]).filter(h=>!h.is_local);
+  const remote=hosts.flatMap(h=>{
+    const name=dir.alias(h);
+    const items=[{label:tr('设备 · ','Device · ')+name,hint:h.status==='online'?tr('在线','Online'):tr('仅设备名','Name only'),
+      run:()=>{hideModal();dir.revealHost(h.host_id)}}];
+    if(h.status==='online')for(const r of h.rooms||[]){
+      if(!r.archived)items.push({label:r.title,hint:name+' · '+(h.projects?.find(p=>p.id===r.project)?.name||tr('独立会话','Standalone')),
+        run:()=>{hideModal();dir.openRemoteRoom(h.host_id,r.id)}});
+    }
+    return items;
+  });
+  const all=[...roomItems,...places,...remote,...people,...actions];
+  showModal('<div class="cmd-palette"><input id="cmdPalInput" type="search" placeholder="'+esc(tr('搜索项目、会话、设备、联系人或命令…','Search projects, sessions, devices, contacts or commands…'))+'" aria-label="'+esc(tr('命令面板','Command palette'))+'"><div id="cmdPalList" class="cmd-pal-list" role="listbox"></div></div>');
   const inp=document.getElementById('cmdPalInput'),list=document.getElementById('cmdPalList');
   let filtered=all,active=0;
   const paint=()=>{
-    list.innerHTML=filtered.slice(0,18).map((it,i)=>'<button type="button" class="cmd-pal-item'+(i===active?' active':'')+'" data-pal-idx="'+i+'"><span>'+esc(it.label)+'</span><kbd>'+esc(it.hint)+'</kbd></button>').join('')||'<p class="hint">'+tr('没有匹配的会话或命令。','No matching sessions or commands.')+'</p>';
+    list.innerHTML=filtered.map((it,i)=>'<button type="button" class="cmd-pal-item'+(i===active?' active':'')+'" data-pal-idx="'+i+'"><span>'+esc(it.label)+'</span><kbd>'+esc(it.hint)+'</kbd></button>').join('')||'<p class="hint">'+tr('没有匹配的会话或命令。','No matching sessions or commands.')+'</p>';
   };
   list.onclick=e=>{const b=e.target.closest('[data-pal-idx]');if(b&&filtered[+b.dataset.palIdx])filtered[+b.dataset.palIdx].run()};
   inp.oninput=()=>{
@@ -1412,9 +1486,10 @@ function openCommandPalette(){
     active=0;paint();
   };
   inp.onkeydown=e=>{
-    if(e.key==='ArrowDown'){e.preventDefault();if(filtered.length){active=(active+1)%Math.min(18,filtered.length);paint()}}
-    else if(e.key==='ArrowUp'){e.preventDefault();if(filtered.length){active=(active-1+Math.min(18,filtered.length))%Math.min(18,filtered.length);paint()}}
+    if(e.key==='ArrowDown'){e.preventDefault();if(filtered.length){active=(active+1)%filtered.length;paint()}}
+    else if(e.key==='ArrowUp'){e.preventDefault();if(filtered.length){active=(active-1+filtered.length)%filtered.length;paint()}}
     else if(e.key==='Enter'){e.preventDefault();if(filtered[active])filtered[active].run()}
+    list.querySelector?.('.active')?.scrollIntoView({block:'nearest'});
   };
   paint();inp.focus();
 }
@@ -1469,7 +1544,7 @@ initSidebarResize();
 // Compatibility for workspace actions and shared state used by the other modules.
 if (typeof window !== 'undefined' && globalThis === window) {
   Object.assign(window, {
-    creationFooter, pendingCreation, bindCreationForm, postWithDeviceApproval, uiIcon, PERM_LABELS, permLabel, PERM_GROUPS, getPermGroups, HUMAN_ROOM_PERM_GROUPS, getHumanRoomPermGroups, groupPermValue, expandGroupedPerms, refreshContacts, pollContacts, loadContactPanel, isLegacyDirectContact, contactStatusLabel, contactChannelLabel, drawRoomIdentity, applyRoomFilters, drawRooms, pollRooms, attachWorkspaceFolderPicker, openProject, openNew, openAgents, showContactsNav
+    setLocalTree, creationFooter, pendingCreation, bindCreationForm, postWithDeviceApproval, uiIcon, PERM_LABELS, permLabel, PERM_GROUPS, getPermGroups, HUMAN_ROOM_PERM_GROUPS, getHumanRoomPermGroups, groupPermValue, expandGroupedPerms, refreshContacts, pollContacts, loadContactPanel, isLegacyDirectContact, contactStatusLabel, contactChannelLabel, drawRoomIdentity, applyRoomFilters, drawRooms, pollRooms, attachWorkspaceFolderPicker, openProject, openNew, openAgents, showContactsNav
   });
   Object.defineProperties(window, {
     PROJECTS: { configurable: true, get: () => PROJECTS, set: value => { PROJECTS = value; } },

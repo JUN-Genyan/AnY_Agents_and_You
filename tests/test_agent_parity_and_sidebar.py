@@ -107,6 +107,7 @@ const ctx = vm.createContext({
     getItem: k => store.has(k) ? store.get(k) : null,
     setItem: (k, v) => store.set(k, String(v)),
   },
+  tr: zh => zh,
   drawRooms: () => {},
 });
 vm.runInContext(part, ctx);
@@ -124,6 +125,7 @@ assert.equal(els.rooms.inert, true);
 assert.equal(store.get('any_nav_collapsed'), '1');
 keydownHandler({ctrlKey: true, key: 'k', preventDefault(){}});
 assert.equal(bodyClassList.contains('nav-collapsed'), false, 'Ctrl+K expands collapsed desktop sidebar');
+assert.equal(els.navSearch.placeholder, '搜索项目、会话或设备');
 ctx.window.innerWidth = 640;
 els.navToggle.onclick();
 assert.equal(bodyClassList.contains('nav-open'), true);

@@ -22,7 +22,8 @@ const I18N = {
     'nav.cloudAccount': '账号与同步',
     'nav.update': '更新',
     'nav.quit': '退出 AnY',
-    'nav.search': '搜索项目或会话',
+    'nav.search': '搜索项目、会话或设备',
+    'nav.contactsSearch': '搜索联系人或设备',
     'side.title': '会话详情与看板',
     'side.rename': '改名',
     'side.members': '成员与权限',
@@ -127,7 +128,8 @@ const I18N = {
     'nav.cloudAccount': 'Account & Sync',
     'nav.update': 'Update',
     'nav.quit': 'Quit AnY',
-    'nav.search': 'Search projects or sessions',
+    'nav.search': 'Search projects, sessions or devices',
+    'nav.contactsSearch': 'Search contacts or devices',
     'side.title': 'Session Inspector',
     'side.rename': 'Rename',
     'side.members': 'Members & Permissions',
@@ -316,8 +318,8 @@ function applyLang(pref) {
   applyDomI18n(document);
   const search = document.getElementById('navSearch');
   if (search) {
-    search.placeholder = t('nav.search');
-    search.setAttribute('aria-label', t('nav.search'));
+    search.placeholder = t(document.getElementById('navSessions')?.hidden ? 'nav.contactsSearch' : 'nav.search');
+    search.setAttribute('aria-label', search.placeholder);
   }
   const taEl = document.getElementById('ta');
   if (taEl) taEl.placeholder = t('composer.placeholder');

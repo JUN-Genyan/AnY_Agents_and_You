@@ -431,3 +431,20 @@ body.work .chat-toolbar{box-shadow:none}
 #mbox:has(> .btns #nOk){padding-bottom:0;scroll-padding-bottom:84px}
 #mbox > .btns:has(#nOk){position:sticky;bottom:0;z-index:2;background:var(--bg);padding:14px 0;border-top:1px solid var(--line);flex-wrap:wrap}
 #mbox label[hidden]+button.workspace-folder-picker{display:none}
+
+/* The device tree owns the scroll position, including when the active host moves first. */
+#rooms #navSessions{overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+#rooms #navSessions .projects-section{display:block;overflow:visible;flex:none}
+#rooms #navSessions :is(#roomList,#remoteRoomList){max-height:none;min-height:0;overflow:visible;flex:none;margin:0}
+#rooms #navSessions .host-toggle{display:flex;align-items:center;flex:1;min-width:0;gap:5px;min-height:34px;background:transparent;text-align:left;margin:0;padding:2px 4px;border:none;color:var(--fg);font:600 13px var(--font)}
+#rooms #navSessions .host-toggle:hover{background:var(--hover)}
+.host-toggle::before{content:"›";font-size:17px;color:var(--mut)}
+.host-toggle[aria-expanded=true]::before{transform:rotate(90deg)}
+.host-toggle strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.remote-host-head button:not(.host-toggle),#rooms #contactList .contact-more{flex:none;width:30px;min-height:30px;padding:0}
+.contact-choices{display:grid;gap:8px}
+.contact-choices button{min-height:40px;text-align:start;white-space:normal}
+#rooms #navSessions .projects-section>.rh{margin-top:2px}
+#rooms #navSessions .remote-host-head button:not(.host-toggle),#rooms #contactList .contact-more{border:0;background:transparent;color:var(--mut);border-radius:6px}
+#rooms #navSessions .remote-host-head button:not(.host-toggle):hover,#rooms #contactList .contact-more:hover{background:var(--hover);color:var(--fg)}
+@media (hover:none){#rooms .project-actions{opacity:1}}

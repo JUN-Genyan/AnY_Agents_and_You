@@ -367,6 +367,7 @@ function resetRoomView(){
 function switchRoom(id,replace,focusComposer=false){
   if(!id)return;
   globalThis.anyWorkspaceDir?.leaveRemoteRoom();
+  globalThis.setLocalTree?.(true);
   const navigation=globalThis.roomNavigation;
   pendingComposerFocus=focusComposer?{id,previous:document.activeElement}:null;
   if(navigation){

@@ -1350,8 +1350,8 @@ const context = vm.createContext({tr:(zh)=>zh,
   URL, uiIcon: () => '', esc: s => String(s ?? ''), mbox,
   agCat: {members: {antigravity: {standby: true}}},
   document: {getElementById: node, body: {classList: {remove() {}}}},
-  showModal: html => { modalHtml = html; },
-  hideModal: () => {},
+  showModal: html => { modalHtml = html; node('modal').classList.contains = key => key === 'show'; },
+  hideModal: () => { modalHtml = ''; node('modal').classList.contains = () => false; },
   refreshContacts: async () => {},
   fetch: async url => {
     if (url === '/api/settings/connection') {
@@ -1375,6 +1375,10 @@ const context = vm.createContext({tr:(zh)=>zh,
 vm.runInContext(js, context);
 (async () => {
   assert.equal(modalHtml, "", "startup must not open Agent onboarding");
+  const abandoned = context.openDiscoveryModal();
+  context.hideModal();
+  await abandoned;
+  assert.equal(modalHtml, '', 'late discovery does not reopen a closed wizard');
   await context.openDiscoveryModal();
   assert.match(modalHtml, /已发现 2 个/);
   assert.match(modalHtml, /MCP 待命中/);

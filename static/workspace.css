@@ -124,10 +124,7 @@
 
 /* Cross-device workspace directory and remote room banner */
 .remote-hosts-section{margin-top:12px;padding-top:10px;border-top:1px solid var(--line,rgba(128,128,128,.18))}
-.remote-host-filter{display:flex;flex-wrap:wrap;gap:6px;padding:4px 0 8px}
-.remote-host-filter button{font-size:12px;padding:3px 8px;border-radius:999px;border:1px solid var(--line,rgba(128,128,128,.25));background:transparent;color:inherit;cursor:pointer}
-.remote-host-filter button[aria-pressed="true"]{background:var(--accent,#2563eb);color:#fff;border-color:transparent}
-.remote-host-group{list-style:none;margin:6px 0 10px;padding:6px 8px;border-radius:8px;background:rgba(128,128,128,.06)}
+.remote-host-group{list-style:none;margin:0;padding:0 4px}
 .remote-host-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;margin-bottom:4px}
 .remote-host-badge{font-size:11px;padding:1px 6px;border-radius:999px;background:rgba(128,128,128,.16)}
 .remote-host-badge.is-online{background:rgba(16,185,129,.18);color:#10b981}

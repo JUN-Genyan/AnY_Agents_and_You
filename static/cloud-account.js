@@ -611,7 +611,7 @@
       '已登录 ' + available.devices.length + ' / ' + available.limit + ' 台设备',
       available.devices.length + ' / ' + available.limit + ' signed-in devices'
     );
-    for (const row of available.devices) {
+    for (const row of [...available.devices].sort((a,b)=>Number(!!b.current)-Number(!!a.current))) {
       const item = document.createElement('li');
       const name = document.createElement('span');
       name.textContent = row.name + (row.current ? tr('（当前设备）', ' (This device)') : '');
@@ -630,7 +630,8 @@
         remove.onclick = async () => {
           remove.disabled = true;
           try {
-            const ok = await window.uiConfirm(tr('首次下线需要邮箱验证，10 分钟内可免重复验证。设备「' + row.name + '」需要重新登录云账号。', 'Email verification is required the first time (valid for 10 minutes). "' + row.name + '" will need to sign in again.'), {
+            const target = [accountDisplayLabel(), accountSecondaryEmail(), row.last_seen && tr('最近活跃 ', 'Last active ') + new Date(row.last_seen).toLocaleString()].filter(Boolean).join(' · ');
+            const ok = await window.uiConfirm(target + '\n' + tr('不影响单独授予的本机访问权限。', 'Separately granted local access is unaffected. ') + tr('首次下线需要邮箱验证，10 分钟内可免重复验证。设备「' + row.name + '」需要重新登录云账号。', 'Email verification is required the first time (valid for 10 minutes). "' + row.name + '" will need to sign in again.'), {
               title: tr('下线云账号设备', 'Sign Out Device'), confirmText: tr('确认下线', 'Sign Out'), danger: true,
             });
             if (!ok) return;
