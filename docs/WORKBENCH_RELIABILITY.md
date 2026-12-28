@@ -91,3 +91,11 @@
 - S1 · 上一断点 ddbe432。修改 static/app-runtime、app-chat、app-meeting、app/workspace-directory、workspace、harness-ui、布局，index.html、website/pair-device、bridge 的 room_runner、routes 和 workspace_*。tests/workbench_browser.py 执行 Workbench.test_navigation 通过，证据 ui-nav-4.txt、switch-pending.png。修复单页断线补偿、读取游标、远端 409 错误误判和账号作用域。测试 test_workspace_directory 2、test_workspace_access 4、test_devices 46、test_frontend_runtime 46、test_group_dispatch 28、test_relay_privacy 5、test_meeting_navigation 10、test_harness_ui 11、test_ui_ux_batch1 13、test_ui_ux_batch2 9、test_simplified_frontend 3、test_connections 16 分文件通过。cloud-e2e4.txt 再次通过。访客链接由后端生成，前端验证成品，原本机链接断言补入服务端实测。下一步为 4.1 至 4.4。
 - C1 · 上一断点 1dddd24。bridge 的 room_store、room_history、projects、routes、workspace_*、cli 和 terminal_*，static 的 workspace、connections、app-core、app/host-connections 和 app/workspace-directory，及 tests/test_multiroom、test_workspace_directory、workbench_browser。Chromium ui-create-1.txt、creation-wait.png 和 ui-remotecreate-1.txt 通过，test_multiroom 23、test_workspace_directory 3、test_cli 24、test_connections 16、test_social_and_external_agent 2、test_frontend_runtime 46、test_ui_ux_batch1 13 均分文件通过。ruff 和 mypy 通过。下一步处理 5.1 至 5.4，实测核心重启和令牌更新。
 - K1 · 上一断点 a9d3dea。修改 bridge/routes/system 与路由表、index、static/app-core、app-runtime、app/workspace-directory、workspace、desktop_electron/main、preload、tests/smoke 与 ABI 锁，补 test_devices、workbench_browser。ui-restart-1、ui-restart-2、core-interrupted.png、core-recovered.png 通过，设备 47、前端运行时 46、生命周期 12、服务运行时 10、桌面壳 3 和 Node bundle-hot-restart 通过。Electron 45.5.0 无界面后端创建窗口前失败，使用已核验的 Debian Xvfb 和项目 Electron 真实冒烟通过，见 electron-smoke-3.txt。未操作用户桌面。下一步为 6.1 至 6.5。
+
+## 恢复摘要 · K1 后
+
+- 已再次 fetch。正式 main 为 d8d375e，云端 work 为 b0fdd2f，2.10.4，ABI 10。此断点没有未提交源码或远端推送。逐文件变更可按下列提交用 git show --stat 追溯。
+- 已验证 1 至 5 的本地链路。1f3c414 和 ddbe432 涵盖中继分层及隔离云测试，cloud-e2e4 通过。1dddd24 完成跨主机导航，a9d3dea 完成建房恢复，b0fdd2f 完成原页重连。ui-create-1、ui-restart-2 和 electron-smoke-3 均通过。原始证据只存云端 _local/reports。
+- 下一步为 6。stop-baseline 显示测试文件已写，界面只有工作中。停止后结果已拒收，但没有确认执行端退出。先核实子进程和远程执行端回执，再补文件状态和竞态回归。
+- 余项依次为 7、8、12、13 的导航联系人与设备闭环，9 至 11 及 19 的布局，14 至 18 的新手、附件、非 Git、论道、终端和成员端，20 至 22 的全量分文件回归、截图检查、验收矩阵、HANDOFF 与安全推送。逐项见上表。
+- 未验证生产网关、真实付费模型、Windows 和两种 Mac 实机。仅在云端继续。此摘要记录仓库进度。
