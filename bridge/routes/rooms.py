@@ -38,13 +38,13 @@ def _room_post(self: "Handler", r, act, qs):
                 body = self._read_chunked_body(MAX_UPLOAD)
             except ValueError as e:
                 code = 413 if "too large" in str(e) else 400
-                return self._json(code, {"error": str(e)})
+                return self._json(code, {"error": "附件上传失败，请检查文件和连接后重试。"})
             if not body:
                 return self._json(400, {"error": "empty"})
             try:
                 full = r.save_upload(name, io.BytesIO(body).read, len(body))
-            except Exception as e:
-                return self._json(500, {"error": str(e)})
+            except Exception:
+                return self._json(500, {"error": "附件上传失败，请检查文件和连接后重试。"})
             return self._json(200, R.make_attachment(full))
         n = self._length()
         if n <= 0:
@@ -53,8 +53,8 @@ def _room_post(self: "Handler", r, act, qs):
             return self._json(413, {"error": "too large (max 25MB)"})
         try:
             full = r.save_upload(name, self.rfile.read, n)
-        except Exception as e:
-            return self._json(500, {"error": str(e)})
+        except Exception:
+            return self._json(500, {"error": "附件上传失败，请检查文件和连接后重试。"})
         return self._json(200, R.make_attachment(full))
     data = self._read_json()
     if data is None:

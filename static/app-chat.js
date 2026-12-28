@@ -42,7 +42,7 @@ function renderInlineMath(m,tex,keep){
   const html=renderMath(tex,false);
   return html==null?m:keep(html);
 }
-function render(t,md){
+function render(t,md,files=[]){
   const parts=t.split('```');let h='';const dmath=[];
   parts.forEach((p,i)=>{
     if(i%2){
@@ -52,15 +52,27 @@ function render(t,md){
       const body=nl>=0?p.slice(nl+1):p;
       h+='<pre'+(lang?' data-lang="'+esc(lang)+'"':'')+'>'+(lang?'<span class="code-lang">'+esc(lang)+'</span>':'')+'<code>'+highlightCode(body,lang)+'</code></pre>';
     }
-    else h+=md?mdBlock(extractDisplayMath(p.replace(/\r\n?/g,'\n').replace(/[\u0000\u0002]/g,''),dmath)):esc(p);
+    else h+=md?mdBlock(extractDisplayMath(p.replace(/\r\n?/g,'\n').replace(/[\u0000\u0002]/g,''),dmath),files):esc(p);
   });
   return dmath.length?h.replace(/\u0002(\d+)\u0002/g,(_,n)=>dmath[+n]||''):h;
 }
 // 简易 markdown：先转义再套标签，只出现下面写死的几种标签；链接只认 http(s)
-function mdInline(s){
+function mdInline(s,files=[]){
   const hold=[];
   const keep=h=>{hold.push(h);return '\u0000'+(hold.length-1)+'\u0000'};
   s=s.replace(/`([^`\n]+)`/g,(_,c)=>keep('<code>'+esc(c)+'</code>'));
+  // Only link attachments delivered with this message. A path in prose is never a read grant.
+  const fileLink=(label,path)=>{
+    let decoded=path;
+    try{decoded=decodeURIComponent(path)}catch{}
+    const remote=globalThis.document?.body?.classList?.contains('is-remote-workspace');
+    const file=!remote&&files?.find(a=>a.url?.startsWith('/files/')&&(a.url===path||a.path===decoded||'file://'+a.path===path));
+    const name=esc(file?.name||decoded.split(/[\\/]/).pop()||label);
+    if(file)return keep('<a class="file inline-file" href="'+esc(file.url)+'" data-name="'+name+'">'+name+' · '+esc(file.kind||'')+' · '+tr('会话主机 · 打开','Session host · Open')+'</a>');
+    return keep('<span class="inline-file unavailable">'+name+' · '+(remote?tr('该文件位于另一台设备，当前没有访问权限。','No access to this file on the other device.'):tr('未共享，请发送附件','Not shared. Attach this file to share it.'))+'</span>');
+  };
+  s=s.replace(/!?\[([^\]\n]*)\]\(((?:file:\/\/|\/(?!\/)|[A-Za-z]:[\\/])[^)\n\u0000]*)\)/gi,(_,label,path)=>fileLink(label,path));
+  s=s.replace(/\bfile:\/\/[^\s<>"\u0000，。]+/gi,path=>fileLink('',path));
   // 行内公式紧跟在行内代码之后提取，代码 span 里的写法保持字面；
   // $…$ 套用 pandoc 式严格规则（首尾非空白、收尾 $ 后不接数字），降低金额误判。
   s=s.replace(/\\\((.+?)\\\)/g,(m,tex)=>renderInlineMath(m,tex,keep));
@@ -77,9 +89,10 @@ function mdInline(s){
   s=s.replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*(?![*\w])/g,'$1<em>$2</em>');
   return restore(s);
 }
-function mdBlock(t){
+function mdBlock(t,files=[]){
+  const inline=s=>mdInline(s,files);
   const L=t.replace(/\r/g,'').split('\n');let h='',i=0;const para=[];
-  const flush=()=>{if(para.length){h+='<p>'+para.map(mdInline).join('<br>')+'</p>';para.length=0}};
+  const flush=()=>{if(para.length){h+='<p>'+para.map(inline).join('<br>')+'</p>';para.length=0}};
   const cells=r=>r.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(c=>c.trim());
   const isRow=l=>/^\s*\|.*\|\s*$/.test(l);
   const isSep=l=>/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l)&&l.indexOf('-')>=0;
@@ -88,13 +101,13 @@ function mdBlock(t){
     const l=L[i];let m;
     if(!l.trim()){flush();i++;continue}
     if(/^\u0002\d+\u0002$/.test(l)){flush();h+=l;i++;continue}
-    if(m=l.match(/^(#{1,6})\s+(.*)$/)){flush();const n=Math.min(m[1].length+2,6);h+='<h'+n+'>'+mdInline(m[2])+'</h'+n+'>';i++;continue}
+    if(m=l.match(/^(#{1,6})\s+(.*)$/)){flush();const n=Math.min(m[1].length+2,6);h+='<h'+n+'>'+inline(m[2])+'</h'+n+'>';i++;continue}
     if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)){flush();h+='<hr>';i++;continue}
-    if(/^\s*>/.test(l)){flush();const q=[];while(i<L.length&&/^\s*>/.test(L[i])){q.push(L[i].replace(/^\s*>\s?/,''));i++}h+='<blockquote>'+mdBlock(q.join('\n'))+'</blockquote>';continue}
+    if(/^\s*>/.test(l)){flush();const q=[];while(i<L.length&&/^\s*>/.test(L[i])){q.push(L[i].replace(/^\s*>\s?/,''));i++}h+='<blockquote>'+mdBlock(q.join('\n'),files)+'</blockquote>';continue}
     if(isRow(l)&&i+1<L.length&&isSep(L[i+1])){
       flush();const hd=cells(l);i+=2;let b='';
-      while(i<L.length&&isRow(L[i])){b+='<tr>'+cells(L[i]).map(c=>'<td>'+mdInline(c)+'</td>').join('')+'</tr>';i++}
-      h+='<div class="tbl"><table><thead><tr>'+hd.map(c=>'<th>'+mdInline(c)+'</th>').join('')+'</tr></thead><tbody>'+b+'</tbody></table></div>';continue;
+      while(i<L.length&&isRow(L[i])){b+='<tr>'+cells(L[i]).map(c=>'<td>'+inline(c)+'</td>').join('')+'</tr>';i++}
+      h+='<div class="tbl"><table><thead><tr>'+hd.map(c=>'<th>'+inline(c)+'</th>').join('')+'</tr></thead><tbody>'+b+'</tbody></table></div>';continue;
     }
     if(m=l.match(LI)){
       flush();const items=[];
@@ -113,7 +126,7 @@ function mdBlock(t){
         if(!top||it.ind>top.ind){o+='<'+tag+'><li>';st.push({ind:it.ind,tag})}
         else if(top.tag!==tag){o+='</li></'+top.tag+'><'+tag+'><li>';top.tag=tag}   // 同级换了类型（无序 → 有序）另起一个列表
         else o+='</li><li>';
-        o+=it.text.split('\n').map(mdInline).join('<br>');
+        o+=it.text.split('\n').map(inline).join('<br>');
       }
       while(st.length)o+='</li></'+st.pop().tag+'>';
       h+=o;continue;
@@ -178,14 +191,14 @@ function add(m,existing){
       +'<button type="button" class="debate-summary-topic-btn" title="'+esc(tr('查看论道议题与轮次记录','View debate topic and rounds'))+'">'+tr('查看议题','View Topic')+'</button>'
       +actions
       +'</div></div>'
-      +q+(rawText?'<div class="body md debate-summary-body">'+render(rawText,true)+'</div>':'')
+      +q+(rawText?'<div class="body md debate-summary-body">'+render(rawText,true,m.attachments)+'</div>':'')
       +attHtml(m.attachments)
       +(m.step!=null?'<button type="button" class="undo" data-step="'+m.step+'">'+tr('撤回这一步','Undo Step')+'</button>':'');
     const topicBtn=d.querySelector('.debate-summary-topic-btn');
     if(topicBtn)topicBtn.onclick=()=>{if(typeof setDebateBarOpen==='function')setDebateBarOpen(true);};
   }else{
     if(cls==='sys'&&(rawText.length>90||rawText.includes('\n')))d.classList.add('is-multiline');
-    d.innerHTML=who+q+(rawText?'<div class="body'+(md?' md':'')+'">'+render(rawText,md)+'</div>':'')+attHtml(m.attachments)+(m.step!=null?'<button type="button" class="undo" data-step="'+m.step+'">'+tr('撤回这一步','Undo Step')+'</button>':'');
+    d.innerHTML=who+q+(rawText?'<div class="body'+(md?' md':'')+'">'+render(rawText,md,m.attachments)+'</div>':'')+attHtml(m.attachments)+(m.step!=null?'<button type="button" class="undo" data-step="'+m.step+'">'+tr('撤回这一步','Undo Step')+'</button>':'');
   }
   if(typeof attachAgentProgress==='function')attachAgentProgress(m,d);
   if(typeof attachRoomFeedback==='function')attachRoomFeedback(m,d);
@@ -347,8 +360,8 @@ async function openAttachment(url,name){
       const frame=document.createElement('iframe');frame.className='attachment-frame';frame.title=name;frame.src=file.href;
       content.appendChild(frame);status.textContent=tr('PDF 预览','PDF preview');return;
     }
-    const response=await fetch(file.href,{signal:controller.signal});
-    if(!response.ok)throw Error(response.status===404?tr('文件不存在或已被移除。','File not found or was removed.'):apiError(response.status));
+    const response=await fetch(file.href,{signal:controller.signal,cache:'no-store'});
+    if(!response.ok)throw Error(response.status===403?tr('当前没有访问此文件的权限。','No access to this file.'):response.status===404?tr('文件不存在或已被移除。','File not found or was removed.'):apiError(response.status));
     const max=4*1024*1024;
     if(Number(response.headers.get('Content-Length'))>max)throw Error(tr('文件超过 4 MB，请下载后打开。','File exceeds 4 MB. Download to view.'));
     const blob=await response.blob();if(blob.size>max)throw Error(tr('文件超过 4 MB，请下载后打开。','File exceeds 4 MB. Download to view.'));
@@ -367,7 +380,7 @@ async function openAttachment(url,name){
   }catch(error){if(!controller.signal.aborted&&attachmentPreviewController===controller)status.textContent=tr('无法预览：','Preview unavailable: ')+error.message}
 }
 feed.addEventListener('click',e=>{
-  const a=e.target.closest('.atts a.file');
+  const a=e.target.closest('.atts a.file, a.inline-file');
   if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button)return;
   e.preventDefault();openAttachment(a.getAttribute('href'),a.dataset.name||a.textContent);
 });
@@ -376,7 +389,7 @@ let pend=[];
 const drafts=new Map(), uploads=new Map(), sendingRooms=new Set();
 const draftKey=rid=>'any.draft.'+rid;
 let uploadStore;
-const activeUploads=new Set(), uploadTransfers=new Map();
+const activeUploads=new Set(), uploadTransfers=new Map(), uploadRows=new Map();
 function draftUploadStore(){
   if(!uploadStore)uploadStore=new Promise((resolve,reject)=>{
     const request=indexedDB.open('any-draft-uploads',1);
@@ -398,11 +411,16 @@ async function resumeDraftUploads(rid){
   try{
     const records=await draftUploadTransaction('readonly',s=>s.index('room').getAll(rid));
     await Promise.all(records.map(record=>{
-      if(activeUploads.has(record.id))return;
+      if(activeUploads.has(record.id)||uploadRows.has(record.id))return;
       const attachments=getDraft(rid).attachments;
       const replace=record.replacePath&&attachments.find(a=>a.path===record.replacePath);
       if(attachments.some(a=>a.uploadId===record.id)||(record.replacePath&&!replace)){
         return draftUploadTransaction('readwrite',s=>s.delete(record.id));
+      }
+      if(record.failed){
+        uploadRows.set(record.id,{record,replace});
+        if(rid===RID)drawPend();
+        return;
       }
       return upload(record.file,rid,replace,record.edit,record);
     }));
@@ -439,18 +457,55 @@ function restoreDraft(){
 const pendEl=document.getElementById('pend'),fileEl=document.getElementById('file');
 let filePickerRoom=null;
 function drawPend(){
-  const uploading=uploads.get(RID)||0;
+  const rows=[...uploadRows.values()].filter(row=>row.record.rid===RID&&!row.cancelled);
+  const uploading=uploads.get(RID)||rows.length;
   pendEl.innerHTML='';pendEl.style.display=(pend.length||uploading)?'flex':'none';
   pend.forEach((a,i)=>{
     const c=document.createElement('div');c.className='chip';
     c.innerHTML=(a.kind==='image'?'<button type="button" class="chip-image" aria-label="'+esc(tr('查看或编辑 ','View or annotate ')+a.name)+'"><img src="'+esc(a.url)+'" alt=""></button><span>'+esc(a.name)+'</span>':'<button class="chip-open" type="button" title="'+esc(tr('预览文件','Preview file'))+'">'+esc(a.name)+'</button>')+'<button class="x" type="button" aria-label="'+esc(tr('移除 ','Remove ')+a.name)+'">&times;</button>';
+    const info=document.createElement('small');
+    info.textContent=fmtSize(a.size)+' · '+tr('待发送','Ready to send');
+    c.insertBefore(info,c.lastChild);
     c.querySelector('.x').onclick=()=>{pend.splice(i,1);saveDraft();drawPend()};
     const fileButton=c.querySelector('.chip-open');if(fileButton)fileButton.onclick=()=>openAttachment(a.url,a.name);
     const im=c.querySelector('.chip-image');
     if(im)im.onclick=()=>{const ims=pend.filter(p=>p.kind==='image').map(p=>({url:p.url,name:p.name,attachment:p}));openViewer(ims,ims.findIndex(p=>p.attachment===a))};
     pendEl.appendChild(c);
   });
-  if(uploading){const c=document.createElement('div');c.className='chip';c.textContent=tr('上传中 ','Uploading ')+uploading+tr(' 个…','…');pendEl.appendChild(c)}
+  for(const row of rows){
+    const {record,replace}=row;
+    const c=document.createElement('div');c.className='chip transfer';
+    const info=document.createElement('span');
+    info.textContent=record.fileName+' · '+fmtSize(record.file.size)+' · '+(record.failed
+      ? (record.failed===403?tr('无权上传','Permission denied'):tr('上传失败','Upload failed'))
+      : (row.xhr?tr('上传中','Uploading'):tr('已选择','Selected')));
+    info.title=info.textContent+' · '+record.file.type;
+    c.appendChild(info);
+    if(record.failed&&!row.retrying){
+      const retry=document.createElement('button');retry.type='button';
+      retry.textContent=tr('重试','Retry');
+      retry.onclick=()=>{
+        if(retry.disabled||record.rid!==RID||globalThis.roomNavigation?.localReady(RID)===false)return;
+        retry.disabled=true;row.retrying=true;
+        upload(record.file,RID,replace,record.edit,record);
+      };
+      c.appendChild(retry);
+    }else{
+      row.progress=document.createElement('progress');
+      row.progress.setAttribute('aria-label',record.fileName);
+      row.progress.max=record.file.size;row.progress.value=row.loaded||0;
+      c.appendChild(row.progress);
+    }
+    const cancel=document.createElement('button');cancel.type='button';
+    cancel.textContent=record.failed?tr('移除','Remove'):tr('取消上传','Cancel upload');
+    cancel.onclick=()=>{
+      row.cancelled=true;row.xhr?.abort();
+      uploadRows.delete(record.id);
+      draftUploadTransaction('readwrite',s=>s.delete(record.id)).catch(()=>{});
+      drawPend();
+    };
+    c.appendChild(cancel);pendEl.appendChild(c);
+  }
 }
 async function upload(f,rid=RID,replace=null,edit=null,saved=null){
   if(!rid||!f||globalThis.roomNavigation?.localReady(rid)===false)return false;
@@ -465,7 +520,8 @@ async function upload(f,rid=RID,replace=null,edit=null,saved=null){
 }
 async function uploadFiles(files,rid){
   if(!rid||globalThis.roomNavigation?.localReady(rid)===false)return files.map(()=>false);
-  const count=getDraft(rid).attachments.length+(uploads.get(rid)||0);
+  const count=getDraft(rid).attachments.length+(uploads.get(rid)||0)
+    +[...uploadRows.values()].filter(row=>row.record.rid===rid && row.record.failed && !row.replace).length;
   if(count+files.length>10){
     const message=tr('每条消息最多 10 个附件。已有 '+count+' 个，本次选择的 '+files.length+' 个未添加。草稿已保留，请分批发送。',
       'Up to 10 files per message. You already have '+count+'. None of the '+files.length+' new files were added. Your draft was kept. Send in batches.');
@@ -475,6 +531,7 @@ async function uploadFiles(files,rid){
   return Promise.all(files.map(f=>upload(f,rid)));
 }
 async function transferUpload(f,rid,replace,edit,saved){
+  const retryRow=saved&&uploadRows.get(saved.id);
   const readFileBytes=async file=>{
     if(typeof file.arrayBuffer==='function')return await file.arrayBuffer();
     if(typeof FileReader==='function'){
@@ -513,16 +570,40 @@ async function transferUpload(f,rid,replace,edit,saved){
   const storedFile=(bytes&&typeof Blob==='function')?new Blob([bytes],{type:(f&&f.type)||'application/octet-stream'}):f;
   const uid=(typeof crypto!=='undefined'&&crypto.getRandomValues)?crypto.getRandomValues(new Uint32Array(4)).join('-'):(Date.now()+'-'+Math.random().toString(16).slice(2));
   const record=saved||{id:uid,rid,file:storedFile,fileName:name,replacePath:replace?.path,edit};
+  if(retryRow?.cancelled)return false;
+  const row={record,replace};
+  delete record.failed;
+  uploadRows.set(record.id,row);
   const previous=uploadTransfers.get(rid);
   let release;
   const transfer=new Promise(resolve=>{release=resolve});
   uploadTransfers.set(rid,transfer);
   activeUploads.add(record.id);
   try{
+    if(rid===RID)drawPend();
     if(!saved)await safeUploadStoreOp('readwrite',s=>s.put(record));
     await previous;
+    if(row.cancelled)return false;
     const headers={'Content-Type':(f&&f.type)||'application/octet-stream'};
-    const r=await fetch('/api/r/'+encodeURIComponent(rid)+'/upload?name='+encodeURIComponent(name),{method:'POST',headers,body:bytes||f});
+    const url='/api/r/'+encodeURIComponent(rid)+'/upload?name='+encodeURIComponent(name);
+    // The owner page restricts HTTP connections to this origin. Never take a URL from a draft.
+    const r=typeof XMLHttpRequest==='undefined'
+      ?await fetch(url,{method:'POST',headers,body:bytes||f})
+      :await new Promise((resolve,reject)=>{
+        const x=row.xhr=new XMLHttpRequest();
+        x.open('POST',url);
+        x.timeout=120000;
+        x.setRequestHeader('Content-Type',headers['Content-Type']);
+        const token=document.querySelector('meta[name=rt-token]')?.content;
+        if(token)x.setRequestHeader('X-RT-Token',token);
+        x.upload.onprogress=e=>{row.loaded=e.loaded;if(row.progress)row.progress.value=e.loaded};
+        x.onload=()=>resolve({ok:x.status===200,status:x.status,text:async()=>x.responseText});
+        x.onabort=x.onerror=x.ontimeout=()=>reject(new Error('transfer'));
+        if(rid===RID)drawPend();
+        x.send(bytes||f);
+      });
+    if(row.cancelled)return false;
+    row.status=r.status;
     let j={};
     if(typeof r.text==='function'){
       const raw=await r.text();
@@ -530,7 +611,7 @@ async function transferUpload(f,rid,replace,edit,saved){
     }else{
       j=await r.json();
     }
-    if(!r.ok)throw new Error(j.error||r.status);
+    if(!r.ok||!j.path)throw new Error("transfer");
     const draft=getDraft(rid),attachments=draft.attachments;
     const at=attachments.indexOf(replace);
     if(edit)j.edit=edit;
@@ -540,8 +621,15 @@ async function transferUpload(f,rid,replace,edit,saved){
     persistDraft(rid,draft);
     await safeUploadStoreOp('readwrite',s=>s.delete(record.id));
     return !replace||at>=0;
-  }catch(e){if(rid===RID){if(typeof uiAlert==='function')await uiAlert(tr('上传失败：','Upload failed: ')+name+'\n'+e.message,{title:tr('上传失败','Upload Failed')});else alert(tr('上传失败：','Upload failed: ')+name+'\n'+e.message);}return false}
-  finally{
+  }catch(e){
+    if(!row.cancelled){
+      record.failed=row.status||true;
+      await safeUploadStoreOp('readwrite',s=>s.put(record));
+      if(typeof XMLHttpRequest==='undefined'&&rid===RID)alert(tr('上传失败','Upload failed')+(row.status?' HTTP '+row.status:''));
+    }
+    return false;
+  }finally{
+    if(!record.failed)uploadRows.delete(record.id);
     release();if(uploadTransfers.get(rid)===transfer)uploadTransfers.delete(rid);
     activeUploads.delete(record.id);
   }
@@ -939,6 +1027,9 @@ async function send(){
   const harness=typeof window!=='undefined'&&(window.AnYHarness||window.CojamHarness);
   let text=original.trim();
   if(!rid||sendingRooms.has(rid))return;
+  if(typeof uploadRows!=='undefined'&&[...uploadRows.values()].some(r=>r.record.rid===rid&&r.record.failed)){
+    await uiAlert(tr('有附件上传失败，请重试或移除后再发送。','Retry or remove failed uploads before sending.'));return;
+  }
   if(uploads.get(rid)){if(typeof uiAlert==='function')await uiAlert(tr('附件还在上传，稍等一下','Attachments are still uploading — please wait a moment.'),{title:tr('正在上传附件','Uploading Attachments')});else alert(tr('附件还在上传，稍等一下','Attachments are still uploading — please wait a moment.'));return}
   if(!text&&!pend.length)return;
   const atts=pend.slice(),qm=quote;

@@ -98,7 +98,8 @@ def _serve_file(self: "Handler", rel, private_share=False):
     self.send_header("Content-Length", str(end - start + 1))
     self.send_header("Accept-Ranges", "bytes")
     self.send_header("X-Content-Type-Options", "nosniff")
-    self.send_header("Cache-Control", "no-store" if private_share else "private, max-age=3600")
+    # Deletions and revoked access must take effect when an attachment is reopened.
+    self.send_header("Cache-Control", "no-store")
     if code == 206:
         self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, total))
     if not safe or private_share:

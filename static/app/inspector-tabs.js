@@ -587,7 +587,14 @@ function syncNonGitBanner() {
   }
   if (banner.dataset.lang !== lang) {
     banner.dataset.lang = lang;
-    banner.innerHTML = '<span>' + tr('非 Git 目录，无法自动快照与按步撤回。', 'Not a Git folder — step undo unavailable.') + (typeof helpTip === 'function' ? helpTip('execution-safety') : '') + '</span><button type="button" id="nonGitDismiss" aria-label="' + esc(tr('忽略', 'Dismiss')) + '">' + tr('忽略', 'Dismiss') + '</button>';
+    banner.innerHTML = '<span>' + tr('这个文件夹未检测到 Git 版本记录。AI 可以修改文件，部分改动可能无法自动撤回。', 'No Git history detected. AI edits may not be reversible.') + '</span>'
+      + '<button type="button" id="nonGitHelp">' + tr('开启版本记录说明','About version history') + '</button>'
+      + '<button type="button" id="nonGitFolder">' + tr('换目录或新建体验会话','Choose another folder or practice') + '</button>'
+      + '<button type="button" id="nonGitDismiss">' + tr('继续使用', 'Continue') + '</button>';
+    banner.querySelector('#nonGitHelp').onclick = () => uiAlert(tr(
+      '请先备份重要文件。可在 Git 工具中选择这个文件夹，初始化仓库，检查要加入的文件并创建第一次提交。不要加入密钥或账号资料。AnY 不会自动初始化仓库。',
+      'Back up important files. In a Git client, initialize this folder, review files and create a first commit. Exclude secrets. AnY never initializes it automatically.'));
+    banner.querySelector('#nonGitFolder').onclick = () => openNew(false,'');
     banner.querySelector('#nonGitDismiss').onclick = () => {
       if (S && S.meeting) dismissedNonGitRooms.add(S.meeting);
       banner.hidden = true;

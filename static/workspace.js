@@ -603,6 +603,31 @@ async function openNew(first,projectId){
     workdirInput=document.createElement('input');workdirInput.id='nWorkdir';workdirInput.value=restore?.workdir||'';workdirInput.placeholder=tr('留空使用默认工作区','Leave blank for default workspace');
     wdLabel.appendChild(workdirInput);
     const wdTip=document.createElement('p');wdTip.className='hint';wdTip.textContent=tr('推荐选择 Git 项目目录以支持按步撤回。','Use a Git folder for step-by-step undo.');
+    wdTip.innerHTML=esc(wdTip.textContent)+' <button type="button" id="practiceFolder">'+tr('新建空白体验文件夹','Create practice folder')+'</button>'
+      +'<span role="status">'+tr(' 使用独立临时目录，AI 创建的文件可能被系统清理。',' Files created here may be cleared by the system.')+'</span>';
+    const practiceFolder=wdTip.querySelector('button');
+    practiceFolder.onclick=async()=>{
+      if(practiceFolder.disabled)return;
+      const before=workdirInput.value;
+      practiceFolder.disabled=true;
+      const [ok,res]=await post('/api/projects/practice',{});
+      if(!practiceFolder.isConnected)return;
+      const status=wdTip.querySelector('span');
+      if(!ok||!res.workdir){
+        status.textContent=tr('创建失败，请在本机重试。','Could not create a folder. Retry on the host.');
+        practiceFolder.disabled=false;
+        return;
+      }
+      const folder=res.workdir;
+      if(before===workdirInput.value&&!workdirInput.disabled&&!projectChoice.value)workdirInput.value=folder;
+      status.textContent=tr(' 新目录为空。请另存重要文件，系统可能清理临时目录。',' Empty temporary folder. Save important files elsewhere.')+' '+folder;
+      practiceFolder.textContent=tr('已创建','Created');
+      if(window.anyDesktop?.openPath){
+        practiceFolder.disabled=false;
+        practiceFolder.textContent=tr('打开目录','Open folder');
+        practiceFolder.onclick=()=>window.anyDesktop.openPath(folder);
+      }
+    };
     projectChoice.parentElement.after(label,wdLabel,wdTip);
     if(typeof attachWorkspaceFolderPicker==='function')attachWorkspaceFolderPicker('nWorkdir');
     let request=0;

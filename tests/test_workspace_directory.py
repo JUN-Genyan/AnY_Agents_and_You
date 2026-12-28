@@ -315,6 +315,24 @@ class WorkspaceDirectoryBatch1BTests(unittest.TestCase):
         self.assertIsNotNone(cli_remote_a)
         self.assertEqual(cli_remote_a["status"], "online")
 
+        def cli_remote(action, *args):
+            return subprocess.run(
+                [sys.executable, "-m", "bridge.cli", "--port", str(self.host_b.port),
+                 action, "--host", host_a_id, pub_room["id"], *args],
+                cwd=repo_root, env=cli_env, capture_output=True, text=True, timeout=20, check=False,
+            )
+
+        history = cli_remote("messages")
+        self.assertEqual(history.returncode, 0, history.stderr)
+        self.assertIn("Host A initial note", history.stdout)
+        self.assertNotIn("Secret Diary", history.stdout)
+        for _ in range(2):
+            reply = cli_remote("send", "--request-id", "dual-cli-20261228", "终端回执")
+            self.assertEqual(reply.returncode, 0, reply.stderr)
+        history = cli_remote("messages")
+        self.assertEqual(history.returncode, 0, history.stderr)
+        self.assertEqual(history.stdout.count("终端回执"), 1)
+
         # 7. Host A turns sharing off -> Host B immediately blocked on remote room while Host B's local API stays healthy
         st, _, _ = self.host_a.api("/api/workspace/policy", {"sharing_mode": "local_only"})
         self.assertEqual(st, 200)
@@ -322,6 +340,11 @@ class WorkspaceDirectoryBatch1BTests(unittest.TestCase):
         st, _, blocked = self.host_b.api(f"/api/workspace/remote/{quote(host_a_id, safe='')}/rooms/{quote(pub_room['id'], safe='')}/messages?limit=50")
         self.assertEqual(st, 403, blocked)
         self.assertEqual(blocked.get("error_code"), "SHARING_DISABLED")
+
+        denied = cli_remote("messages")
+        self.assertNotEqual(denied.returncode, 0)
+        self.assertNotIn("Host A initial note", denied.stdout + denied.stderr)
+        self.assertNotEqual(cli_remote("send", "撤权后拦截").returncode, 0)
 
         # Host B local host is completely unaffected
         st, _, local_rooms = self.host_b.api("/api/rooms")

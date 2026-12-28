@@ -62,17 +62,17 @@
 | 14.3 | 教学完成状态 | 已部分解决 | G1 Chromium 空环境首次对话、仅讨论、试填未发送、手动发送、受控 CLI 回复、暂停重开、切换与完成，导览中途退出恢复、跳过均通过 |
 | 14.4 | 术语说明 | 已部分解决 | G1 术语说明和检索扩充。test_guide_center 7 项、浏览器搜索“论坛”通过，未遍历全部翻译 |
 | 14.5 | 搜索同义词 | 已部分解决 | G1 术语说明和检索扩充。test_guide_center 7 项、浏览器搜索“论坛”通过，未遍历全部翻译 |
-| 15.1 | 附件状态 | 已部分解决 | 已有受控房间上传、预览和 IndexedDB，缺少逐文件进度、取消、重试 |
-| 15.2 | 附件操作 | 已部分解决 | 已有受控房间上传、预览和 IndexedDB，缺少逐文件进度、取消、重试 |
-| 15.3 | AI 回复中的文件链接 | 已部分解决 | 已有受控房间上传、预览和 IndexedDB，缺少逐文件进度、取消、重试 |
-| 15.4 | 验收 | 已部分解决 | 已有受控房间上传、预览和 IndexedDB，缺少逐文件进度、取消、重试 |
-| 16.1 | 首次进入非 Git 目录 | 已部分解决 | B1 创建时提示推荐 Git，改动以快照和执行端事件为主 |
-| 16.2 | 安全测试目录 | 尚未解决 | 创建界面无隔离练习目录 |
-| 16.3 | 改动与产出 | 已部分解决 | B1 创建时提示推荐 Git，改动以快照和执行端事件为主 |
-| 17 | 多 AI 论道从创建到总结、失败与恢复 | 已部分解决 | 已有独立首轮、失败重试和检查点，需实际从新建到总结恢复 |
+| 15.1 | 附件状态 | 已部分解决 | F1 已选、实际传输字节、逐项取消、重试、上传完成待发送、发送失败保留通过。失败不随切换静默重传。执行端未报告读取结果时不标记已读 |
+| 15.2 | 附件操作 | 已部分解决 | F1 已选、实际传输字节、逐项取消、重试、上传完成待发送、发送失败保留通过。失败不随切换静默重传。执行端未报告读取结果时不标记已读 |
+| 15.3 | AI 回复中的文件链接 | 已部分解决 | F1 Markdown 仅关联本条消息已有受控附件，未授权 file 链接无读取操作。重开文本绕开旧缓存，服务端附件不再缓存。403 和删除实测 |
+| 15.4 | 验收 | 已部分解决 | F1 中文、空格、特殊字符、两文件、1 MiB、断网、重试、取消、发送失败、格式、实际读回与受控回复通过。超过限制、跨设备及越权见分文件测试，未用真实手机或模型 |
+| 16.1 | 首次进入非 Git 目录 | 已部分解决 | F1 Chromium 两次创建互异空目录，改为干活后提示风险、帮助、继续使用，通过。仅本机主控允许，未初始化 Git。临时目录可能被系统清理，桌面打开目录分支静态 |
+| 16.2 | 安全测试目录 | 尚未解决 | F1 Chromium 两次创建互异空目录，改为干活后提示风险、帮助、继续使用，通过。仅本机主控允许，未初始化 Git。临时目录可能被系统清理，桌面打开目录分支静态 |
+| 16.3 | 改动与产出 | 已部分解决 | T1 顶层stat有限观察，保留执行端事件和 Git 记录。已验证新增文件。无递归或默认读内容，未覆盖全部嵌套文件 |
+| 17 | 多 AI 论道从创建到总结、失败与恢复 | 已部分解决 | D1 ui-debate-5 通过。新建两成员独立讨论、不填目录、两轮、指定主持、检查两边实际输入的首轮隔离和二轮共享、总结、记录跳转、刷新恢复且仅一份。真实进程使用受控 app-server 与 stream-json，离线保留首轮见 ui-files-2 |
 | 18 | CLI 与成员连接端同步核查 | 已部分解决 | CLI 有设备码和 Textual，网络与 F6 仍打印节点和原始地址 |
 | 18.1 | 无桌面环境登录 | 已部分解决 | CLI 有设备码和 Textual，网络与 F6 仍打印节点和原始地址 |
-| 18.2 | CLI 设备与联系人 | 已部分解决 | CLI 有设备码和 Textual，网络与 F6 仍打印节点和原始地址 |
+| 18.2 | CLI 设备与联系人 | 已部分解决 | Q1 dual-cli-1 通过。真实两个后台、隔离账号，未信任看不到会话，验证后 CLI 列表、读写、重复请求去重、撤权阻断读写 |
 | 19 | 弹窗、表单、主题、键盘与控件一致性 | 已部分解决 | L1 共用弹窗操作栏、触控、危险操作、焦点和长文本样式。中英文工作台、设置和详情实测，其他桌面原生对话框未验。 |
 | 20.1 | 测试环境 | 已部分解决 | 已启动 Linux 分文件回归和 Chromium，保留独立测试数据及证据 |
 | 20.2 | 自动化测试 | 已部分解决 | 已启动 Linux 分文件回归和 Chromium，保留独立测试数据及证据 |
@@ -103,3 +103,5 @@
 - N1 · 上一断点 758718e，正式 main 已核对。改动 bridge/workspace_directory、routes/workspace，index、static/workspace、studio、app-runtime、cloud-account、app 下 contacts、theme-i18n、workspace-directory、settings-center 和对应 tests。ui-tree-1 至 4 逐步定位刷新时账号事件使目录无效、关闭扫描仍重开、降权时旧租约应失效。ui-tree-5、ui-nav-final 四项通过。分文件 workspace_directory 4（同名测试须注册第二安装）、workspace_access 4、connections 16、social_and_external_agent 2、agent_parity_and_sidebar 14、ui_ux_batch1/2 通过。mypy 111 通过。截图 two-offline、many-online、many-projects、contacts、device-management、remote-session。下一步 9–11、19，ui-layout-1 复现 320 标题 34 px、发送 32 px、工具折行。
 - L1 · 正式 main 3857cee。index，static/app-chat、app-meeting、app 下 composer-bar、devices.css、inspector-tabs、workspace-directory，tests/test_meeting_navigation、test_frontend_runtime、workbench_browser。ui-layout-1 至 5 测试修正了空对话覆盖层测量，加入真实消息、表格和长代码。最后一次通过。layout-files3 的 46、11、10、14 项均通过。截图 member-detail、session-320/390、mobile-composer、mobile-settings。接续 14–18、跨端回归与交付。
 - G1 · 42202e8 已上 main。继续时快进至 c5eb612（2.10.6，含 2b1c232 停止测试修订）。index、static/app 下 devices.css、guide-content、settings-center，guide-center.js/css、harness-ui、workspace、tests/test_guide_center 与 workbench_browser。ui-practice-2 误把 plugin list 探测当执行，改按 CLI 执行参数和 POST /send 双重检查，ui-practice-4 通过，empty 截图。接续 15–18。
+- F1 · 7388c48 已推。未提交 bridge/routes 下项目目录、附件响应，static/app-chat、workspace、app 下 devices.css、inspector-tabs、workbench.css，tests/workbench_browser、test_workspace_directory。before-files 复现，ui-files-2 体验目录通过且删除后命中旧缓存，ui-files-3 附件全程通过。files-group 独立 46、13、8、16、47、13、18 项，最后一组缺 PowerShell 跳过 1 项。D1 测试断点和 Q1 双机实测见上。接续论道总结、手机重进、CLI 终端截图、回归和交接。
+- D1 · ui-files-3 校验出夹具未回显实际 resume ID，修正后 ui-debate-4 在主机繁忙时等待总结超时。ui-debate-5 在 65.663 秒走完创建至重开，受控测试验证主持 3 次、同伴 2 次执行。未请求付费服务。下一步云账号复跑、CLI、版本构建、证据汇编。

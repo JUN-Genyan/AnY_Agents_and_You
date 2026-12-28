@@ -1,5 +1,6 @@
 """HTTP projects handlers."""
 import sys
+import tempfile
 from subprocess import SubprocessError
 from typing import TYPE_CHECKING
 
@@ -10,6 +11,16 @@ if TYPE_CHECKING:
     from ..web import Handler
 
 
+
+
+def post_projects_practice(self: "Handler", path, data):
+    if not self._is_host_owner():
+        return self._json(403, {"error": "仅限在本机创建体验文件夹。"})
+    try:
+        folder = tempfile.mkdtemp(prefix="AnY-practice-")
+    except OSError:
+        return self._json(503, {"error": "无法创建体验文件夹，请检查临时目录权限。"})
+    return self._json(200, {"workdir": folder})
 
 
 def post_projects_choose_workdir(self: "Handler", path, data):

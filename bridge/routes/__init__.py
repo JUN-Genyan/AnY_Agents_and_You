@@ -87,6 +87,7 @@ POST = {
     "/api/contacts/key": agents.post_contacts_key,
     "/api/contacts/check": agents.post_contacts_check,
     "/api/contacts/status": agents.post_contacts_status,
+    "/api/projects/practice": projects.post_projects_practice,
     "/api/projects/choose-workdir": projects.post_projects_choose_workdir,
     "/api/projects/new": projects.post_projects_new,
     "/api/projects/update": projects.post_projects_new,

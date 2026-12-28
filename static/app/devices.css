@@ -288,3 +288,10 @@ body.no-room.chat-empty #mainCard:not(:has(#retryRooms)) #mobileStart{
 #mobileStart button.pri{background:var(--btn);color:var(--btn-fg)}
 #firstSteps:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 #firstSteps span{flex:1 1 230px;min-width:0;line-height:1.5}
+
+#pend .chip.transfer{max-width:100%;display:flex;align-items:center;gap:6px;flex-wrap:wrap;height:auto}
+#pend .transfer span{overflow-wrap:anywhere;white-space:normal;flex:1 1 100px}
+#pend .transfer progress{width:72px}
+#pend .chip small{white-space:nowrap;color:var(--muted)}
+.md .inline-file{overflow-wrap:anywhere;white-space:normal}
+.md .inline-file.unavailable{color:var(--muted)}

@@ -602,15 +602,37 @@ class Workbench(unittest.TestCase):
 if '--version' in sys.argv:
     print('fixture 1.0')
     sys.exit()
+if 'app-server' in sys.argv:
+    for raw in sys.stdin:
+        request=json.loads(raw)
+        if 'id' not in request: continue
+        method=request['method']
+        result={}
+        if method=='thread/start': result={'thread':{'id':'fixture'}}
+        if method=='turn/start':
+            with pathlib.Path(__file__).with_suffix('.log').open('a',encoding='utf8') as log:
+                print(json.dumps([method, request['params']['input'][0]['text']],ensure_ascii=False),file=log)
+            result={'turn':{'id':'fixture-turn'}}
+        print(json.dumps(dict(id=request['id'],result=result)),flush=True)
+        if method=='turn/start':
+            item=dict(type='agentMessage',text='codex 测试回复',phase='final_answer')
+            print(json.dumps(dict(method='item/completed',params=dict(item=item))),flush=True)
+            turn=dict(id='fixture-turn',status='completed')
+            print(json.dumps(dict(method='turn/completed',params=dict(turn=turn))),flush=True)
+    sys.exit()
 if '--output-format' not in sys.argv and 'exec' not in sys.argv: sys.exit(1)
 body=sys.stdin.read()
 name=pathlib.Path(__file__).stem
 with pathlib.Path(__file__).with_suffix('.log').open('a',encoding='utf8') as log:
     print(json.dumps([sys.argv[1:3],body],ensure_ascii=False),file=log)
 reply=name+' 测试回复'
+for fixture in (pathlib.Path(__file__).parent/'data').rglob('*1.txt'):
+    if fixture.name in body and fixture.read_bytes()==b'fixture-read-ok':
+        reply+=' fixture-read-ok [文档](file:///not-shared.txt)'
 if name=='claude':
     print(json.dumps(dict(type='assistant',message=dict(content=[dict(type='text',text=reply)]))))
-    print(json.dumps(dict(type='result',result=reply,session_id='fixture')))
+    sid=next((sys.argv[sys.argv.index(k)+1] for k in ('--resume','--session-id') if k in sys.argv),'fixture')
+    print(json.dumps(dict(type='result',result=reply,session_id=sid)))
 else:
     print(json.dumps(dict(type='thread.started',thread_id='fixture')))
     print(json.dumps(dict(type='item.completed',item=dict(type='agent_message',text=reply))))
@@ -621,6 +643,129 @@ else:
         else:
             (self.bin/name).write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
 
+
+    def test_attachments(self):
+        p = self.page
+        self.install_member("claude")
+        rid = self.post("/api/rooms/new", title="文件讨论", mode="discuss", participants=["claude"])["id"]
+        p.evaluate("()=>pollRooms()")
+        p.locator("#roomList a", has_text="文件讨论").click()
+        self.local(rid)
+        held = []
+        p.route("**/upload?*", lambda r: held.append(r))
+        text = dict(name="中文 空格 & #1.txt", mimeType="text/plain", buffer=b"fixture-read-ok")
+        other = dict(name="cancel.tmp", mimeType="application/octet-stream", buffer=b"z"*1048576)
+        with p.expect_request("**/upload?*"):
+            p.set_input_files("#file", [text, other])
+        p.locator(".transfer",has_text="cancel.tmp").get_by_role("button", name="取消上传").click()
+        held[0].abort()
+        p.locator(".transfer",has_text="上传失败").wait_for()
+        self.assertEqual(len(held),1)
+        p.unroute("**/upload?*")
+        p.click(".transfer button:text('重试')")
+        p.wait_for_selector(".chip-open")
+        self.assertIn("待发送",p.inner_text("#pend"))
+        p.set_input_files("#file", other)
+        p.locator("#pend .chip-open",has_text="cancel.tmp").click()
+        self.assertIn("暂不支持",p.inner_text("#attachmentStatus"))
+        p.keyboard.press("Escape")
+        p.locator("#pend .chip",has_text="cancel.tmp").locator(".x").click()
+        p.click("#pend .chip-open")
+        p.locator("#attachmentContent",has_text="fixture-read-ok").wait_for()
+        p.keyboard.press("Escape")
+        p.fill("#ta","@claude 请核对附件")
+        p.route("**/send",lambda r:r.fulfill(status=503,json={"error":"暂时离线"}),times=1)
+        p.click("#send")
+        p.wait_for_timeout(500)
+        p.keyboard.press("Escape")
+        self.assertIn("核对附件", p.input_value("#ta"))
+        self.assertEqual(p.locator("#pend .chip-open").count(),1)
+        p.click("#send")
+        p.locator(".msg.ai",has_text="fixture-read-ok").first.wait_for(timeout=25000)
+        self.assertIn("未共享",p.inner_text(".msg.ai .inline-file"))
+        self.assertEqual(p.locator('a[href^="file:"]').count(),0)
+        url = p.locator(".atts a.file").first.get_attribute("href")
+        p.route("**/files/**",lambda r:r.fulfill(status=403))
+        p.locator(".atts a.file").first.click()
+        p.locator("#attachmentStatus",has_text="权限").wait_for()
+        p.keyboard.press("Escape")
+        p.unroute("**/files/**")
+        path = next(self.data.rglob("*#1.txt"), None) or next(self.data.rglob("*1.txt"))
+        self.assertTrue(path.resolve().is_relative_to(self.data))
+        path.unlink()
+        p.locator(".atts a.file").first.click()
+        p.locator("#attachmentStatus",has_text="不存在").wait_for()
+        self.assertTrue(url.startswith("/files/"))
+
+    def test_practice_folder(self):
+        p = self.page
+        folders = []
+        for _ in range(2):
+            p.click("#rNew")
+            p.click("#practiceFolder")
+            p.wait_for_function("()=>document.querySelector('#nWorkdir').value.includes('AnY-practice-')")
+            folder = Path(p.input_value("#nWorkdir"))
+            self.assertTrue(folder.name.startswith("AnY-practice-"))
+            self.assertEqual(list(folder.iterdir()), [])
+            self.addCleanup(folder.rmdir)
+            folders.append(folder)
+            if len(folders)==1:
+                p.click("#nCancel")
+        self.assertNotEqual(*folders)
+        p.fill("#nTitle","临时练习")
+        p.select_option("#nMode","work")
+        p.click("#nOk")
+        p.locator("#nonGitBanner",has_text="无法自动撤回").wait_for()
+        self.assertEqual(Path(p.evaluate("S.workdir")),folders[1])
+        p.click("#nonGitHelp")
+        p.locator("body",has_text="第一次提交").wait_for()
+        p.keyboard.press("Escape")
+        p.click("#nonGitDismiss")
+        self.assertTrue(p.is_hidden("#nonGitBanner"))
+        self.assertFalse((folders[1]/".git").exists())
+
+    def test_debate_cycle(self):
+        import json
+        p = self.page
+        for name in ("claude","codex"):
+            self.install_member(name)
+        p.click("#rNew")
+        p.fill("#nTitle","多成员独立讨论")
+        for name in ("claude","codex"):
+            p.check(f'[data-member="{name}"] [data-member-check]')
+        self.assertFalse(p.input_value("#nWorkdir"))
+        p.select_option("#nMode","discuss")
+        p.click("#nOk")
+        p.wait_for_function("()=>RID && roomNavigation.localReady(RID)")
+        rid = p.evaluate("RID")
+        p.click("#debateBtn")
+        p.fill("#debateForm textarea","比较纸质和电子笔记")
+        for field in ("minimum","maximum"):
+            p.fill(f"#debateForm [name={field}]","2")
+        self.assertTrue(p.is_checked("#debateForm [name=blind_first]"))
+        self.assertEqual(p.locator("#debateForm [name=participant]:checked").count(),2)
+        p.select_option("#debateForm [name=moderator]","claude")
+        p.click("#debateForm [type=submit]")
+        try:
+            p.wait_for_selector(".debate-summary-topic-btn",timeout=120000)
+        except Exception:
+            print("debate",p.inner_text("#feed")[-900:],p.inner_text("#mbox")[-150:])
+            raise
+        self.assertEqual(p.evaluate("S.debate.completed_rounds"),2)
+        for name,peer,count in (("claude","codex",3),("codex","claude",2)):
+            prompts = [json.loads(line)[1] for line in (self.home/(name+".log")).read_text().splitlines()]
+            self.assertEqual(len(prompts),count)
+            self.assertNotIn(peer+" 测试回复",prompts[0])
+            self.assertIn(peer+" 测试回复",prompts[1])
+        p.click(".debate-summary-topic-btn")
+        p.locator("#sideDebateCard .side-debate-topic",has_text="电子笔记").wait_for()
+        p.click("#sideDebateJumpSummary")
+        p.wait_for_selector(".debate-summary-card.flash")
+        p.reload(wait_until="domcontentloaded")
+        self.local(rid)
+        p.wait_for_selector(".debate-summary-card")
+        self.assertEqual(p.evaluate("S.debate.completed_rounds"),2)
+        self.assertEqual(p.locator(".debate-summary-card").count(),1)
 
     def test_navigation(self):
         p = self.page
