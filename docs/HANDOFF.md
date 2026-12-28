@@ -2009,4 +2009,4 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
 - **线上验证与清理**：
   - 独立核验 `update.json`、`cli-release.json`、`cli/current.json`、CLI 归档完整 SHA-256、全部 7 个主下载链接 `HEAD Content-Length`，以及线上首页与下载页均指向 `https://get.microsoft.com/installer/download/9NZST5K4R2LT` 与 `https://apps.microsoft.com/detail/9NZST5K4R2LT`（不含 `downloads/AnY-Setup-` / `downloads/AnY-Portable-`）。
   - 已执行 `python packaging/prune_releases.py --apply`（保留 29 个 Release / 6.12 GB，删除 3 个过期 Release 与 8 个过期标签）。
-  - **本机留包（后台续传中）**：`dist/AnY-Setup-2.10.6.exe.part` 因国内直连 GitHub Pages 限速（约 110 KB/s），收尾提交时尚在断点续传（已下约 66 MB / 144.5 MB），下载完成后会自动校验 SHA-256 并替换 `dist/AnY-Setup-2.10.4.exe`；当前 `dist/AnY-Setup-2.10.4.exe` 暂未删除。
+  - 本机留包：`dist/AnY-Setup-2.10.6.exe`（`159417023` bytes，`sha256: 6e09d48121b7f6e45a3ef486cdc5c6b3a8e7e3898b50e08070a5311905eedc28`，已校验通过并替换移除旧版 `dist/AnY-Setup-2.10.4.exe`）。
