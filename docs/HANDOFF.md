@@ -2048,3 +2048,27 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
   - 独立核验 `update.json`（`2.10.7`、`runtime_abi: 10`）、`cli-release.json`、`cli/current.json`、CLI 归档完整 SHA-256、全部 7 个主下载链接 `HEAD Content-Length`，以及线上首页与下载页 MSIX 入口（不含旧 `downloads/AnY-Setup-` / `downloads/AnY-Portable-`）。
   - 已执行 `python packaging/prune_releases.py --apply`（保留 29 个 Release / 6.13 GB，删除 4 个过期 Release 与 5 个过期标签）。
   - 本机留包：`dist/AnY-Setup-2.10.7.exe`（`159432592` bytes，`sha256: e4efcfce579550e3d0bad14f45d86af2804ce7d1328ece005e3991d448ad614a`，已校验通过并替换移除旧版 `dist/AnY-Setup-2.10.6.exe`）。
+
+## 2026-12-28 23:49：AnY 2.10.8 / CLI 2.10.8 自动化全平台发布与核验
+
+- **发布基线提交**：`c28ac05b78f94be2d9c3a4020cc299de2e6db3bb`
+- **官网元数据提交**：`81881f1bffdea9cce80c0ff2ff3b1901c11bb827`
+- **本轮改动摘要**：发布 origin/main 在 2.10.7 之后的 2 个提交（50a1682 官网下载/页脚/CLI 布局修复与 GitHub 便携版备用链接、688e85c Codex 原生会话按轮释放与桌面关窗活动检查）；桌面运行时 ABI 升至 11，同步提交 2.10.8 MSIX 认证。
+- **CI / Release 流水线**：
+  - CLI 4-OS 校验 (`cli-v2.10.8`, `apple_runner=macos-26`): run `52326332912` — PASS
+  - Bundle (`v2.10.8-bundle`): run `52326332960` — PUBLISHED
+  - Windows 构建 (`release-windows.yml`): run `52326384939`；发布 (`v2.10.8-unsigned-windows`): run `52328429152` — PUBLISHED（未签名，已验证升级与数据保留）
+  - macOS Electron 构建 (`build-macos.yml`, `macos-26` + Intel): run `52326389806`；发布 (`v2.10.8-macos-electron`): run `52328434733` — PUBLISHED（ad-hoc，未公证）
+  - Companion (`v2.10.8`): run `52328443724` — PUBLISHED
+  - Microsoft Store MSIX 认证 (`publish-store.yml`, `commit_submission=true`): run `52328448607` — SUBMITTED
+  - GitHub Pages (`pages.yml`): run `52329491210` — DEPLOYED
+- **实测线上产物大小与 SHA-256**：
+  - `AnY-Setup-2.10.8.exe`: `159430201` bytes, `sha256: a655e404277331010ada30a8a0e75e655d068b95b68f4d34b69f7daca369819d`
+  - `AnY-Portable-2.10.8.exe`: `16892681` bytes, `sha256: 40a892610a34f86207213010e0c2da6b9f7b422a2c2ebe05427c70d13073c352`
+  - `AnY-App-2.10.8.zip`: `2219870` bytes, `sha256: 7a5d8290d55d6861ad1cee66d42d023b40ea1547a6d09d780f6fe7214046ef43`
+  - `AnY-2.10.8-macOS-arm64.dmg`: `137806594` bytes, `sha256: c41d83976a8f5a5d9b72e9fcadf825c6dbe10af9741e2d8559c6ba3d2fb3fee9`
+  - `AnY-2.10.8-macOS-x86_64.dmg`: `146054959` bytes, `sha256: 5212ca33e7e546d3263121c87d7219dcef359af9b07b38d8f82a1db64c2c2ee1`
+  - `AnY-2.10.8-macOS-Python.zip`: `3414769` bytes, `sha256: b8753030313c343c63e0d81a604cee4e75c08dc8c1f67b7841748a090bf6da78`
+  - `AnY-MCP-2.10.8.zip`: `30429` bytes, `sha256: c1b101643e0cd85c200cd29745b228bfffc40099af685c37e4421c4eb007c686`
+  - `any-cli-c28ac05b78f94be2d9c3a4020cc299de2e6db3bb.tar.gz`: `1459129` bytes, `sha256: f7024a52f97b02f6ef7f219047fabe4f961948387ae467d8c9d94cbfabf8fe45`
+- **线上验证**：已核对 `update.json`、`cli-release.json`、`cli/current.json`、`downloads/manifest.json`、CLI 归档完整 SHA-256 与各下载链接字节数，与 GitHub Release 一致。
