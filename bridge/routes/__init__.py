@@ -5,6 +5,7 @@ GET = {
     "/api/update/check": system.get_update_check,
     "/api/update/status": system.get_update_check,
     "/api/server/health": system.get_server_health,
+    "/api/server/activity": system.get_server_activity,
     "/api/server/runtime": system.get_server_runtime,
     "/api/rooms": rooms.get_rooms,
     "/api/trash": rooms.get_trash,

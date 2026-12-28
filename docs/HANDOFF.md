@@ -1,5 +1,11 @@
 # AnY 交接摘要
 
+## Codex 原生会话释放与桌面关窗（2026-12-28）
+
+- Windows 本机用 Codex CLI 0.177.3 和隔离会话复现了 `thread/unsubscribe` 返回 `unsubscribed` 后仍报 `active writer`。原 app-server 退出后，另一个进程可接续同一原生 ID。AnY 现在在回复及压缩结束时退出自己启动的 app-server，并修复了更换执行配置时重复获取进程锁的死锁。真实隔离验证未发送模型任务。
+- Electron 关窗改用独立回环请求检查已加载会话的后台活动。确认有活动时才提示，状态查询失败时允许关闭窗口，由现有核心生命周期处理后台任务。桌面运行时 ABI 升为 11，需要新版桌面包。
+- Windows 已通过隔离的桌面关窗验证，模拟状态查询失败时窗口直接关闭，未弹确认框。共用后端、CLI 和成员连接端相关回归通过。完整 Electron 烟测在更早的主动关闭核心并等待重连横幅环节超时。Windows 安装版、便携版、MSIX、macOS Apple 芯片与 Intel、Linux CLI 和成员连接端的新产物仍待构建与发布。本机现用安装包及会议数据未替换。
+
 ## AnY 2.8.98 / CLI 2.8.88 · CLI 全屏终端全命令键盘交互化与生产云端上线发布（2026-12-22）
 
 [交互改造提交 4b320d8](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/4b320d8bc5afb8a78c4638df498be87ef26f2f7a) · [去重修复与发布标签 6c8b781](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/6c8b781853e7564b112cb780e902703ee1f33307) · [官网清单 4216fd1](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/4216fd1cd4a8577e4a1f45426925cc2e8caee1a6) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)

@@ -2,10 +2,10 @@
 """怎么叫两个 AI。
 
 claude：每轮起一个 claude -p --resume <会话>（stream-json 逐行读）。这场会议的设置（模型、MCP、插件、技能、护栏钩子）都在命令行上带着。
-codex：每场会议一个常驻的 codex app-server（stdio 上收发 JSON-RPC），这场会议的设置在启动参数里；
-       每轮 thread/resume（或新建）→ turn/start → 等 turn/completed → thread/unsubscribe。设置变了（换模式、换工具）就重起它。
+codex：每轮启动 app-server，通过 stdio 接续同一原生会话，完成后退出进程并释放会话。
 两边都接会议室自己的 MCP 服务 bridge（/mcp），用这场会议给它的钥匙证明身份。"""
 import glob, json, os, queue, re, shlex, shutil, subprocess, sys, tempfile, threading, time, uuid
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
 
@@ -1043,7 +1043,6 @@ CODEX_BACKEND = os.environ.get("ROUNDTABLE_CODEX", "appserver")
 #   让 codex 退回系统自带的 Windows PowerShell。只读挡写、可写只限项目目录，都实测过。
 CODEX_SANDBOX_OVERRIDE = 'windows.sandbox="unelevated"'
 CODEX_DISCUSS_OFF = ("apps", "computer_use", "browser_use")   # 自带生图（image_generation）2026-10-15 起放开：不占本机显卡，生成的图会议室自动发出来
-CODEX_IDLE_STOP = 20 * 60   # 一场会议的 app-server 闲了这么久就关掉（省内存），下一轮再起
 
 
 def codex_env(extra=None):
@@ -1163,9 +1162,7 @@ def patch_paths(patch, cwd):
 
 
 class CodexServer:
-    """一个常驻的 codex app-server（一场会议一个）。请求串行（self.call_lock），一次只跑一轮。
-    每轮：thread/resume（或新建）→ turn/start → 等 turn/completed → thread/unsubscribe。
-    每轮都重新接、说完就放手：用户在终端里 codex resume 聊过的，下一轮也接得上；交给终端时会议室不占着会话。"""
+    """串行执行 Codex 请求，在每轮退出 app-server 后继续保留原生会话 ID。"""
 
     def __init__(self, cmd=None, env=None):
         self.cmd, self.env = cmd, env or {}
@@ -1174,7 +1171,6 @@ class CodexServer:
         self.err: list[str] = []            # stderr 最后几十行
         self.next_id = 0
         self.call_lock = threading.Lock()
-        self.used = time.time()
         self.on_request = None   # 服务端反过来问的（审批之类）交给谁处理；None = 一律不批
 
     # --- 进程 ---
@@ -1218,22 +1214,38 @@ class CodexServer:
                                     "capabilities": None}, timeout=120)
         self.notify("initialized", None)
 
-    def stop(self):
+    def stop(self, *, graceful=False):
         with _codex_lock:
+            process, self.p = self.p, None
             _active_codex.discard(self)
-        if self.p is not None:
-            if self.p.stdin is not None:
-                try:
-                    self.p.stdin.close()
-                except OSError as error:
-                    logger.debug("CodexServer stdin close failed: %s", error)
-            if self.p.poll() is None:
-                kill_tree(self.p)
-                try:
-                    self.p.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    common.context_thread(target=self.p.wait, daemon=True).start()
-        self.p = None
+        if process is None:
+            return
+        if process.stdin is not None:
+            try:
+                process.stdin.close()
+            except OSError as error:
+                logger.debug("CodexServer stdin close failed: %s", error)
+        if graceful:
+            try:
+                process.wait(timeout=2)
+                return
+            except subprocess.TimeoutExpired:
+                pass
+        if process.poll() is None:
+            kill_tree(process)
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                common.context_thread(target=process.wait, daemon=True).start()
+
+    @contextmanager
+    def session_process(self):
+        with self.call_lock:
+            try:
+                self.ensure()
+                yield
+            finally:
+                self.stop(graceful=True)
 
     def err_tail(self, n=6):
         return "\n".join(l for l in self.err if l.strip())[-1500:].splitlines()[-n:]
@@ -1311,14 +1323,12 @@ class CodexServer:
         if not self.alive():
             self.stop()
             self.start()
-        self.used = time.time()
 
     # --- 一轮 ---
     def run_turn(self, sid, prompt, images, mode, model, effort, edits, res, cwd=None, name="", goal=None, on_live=None, instructions=None):
         """返回 (ok, 回复, 会话 id)。edits 边跑边填（崩了也留着）。goal 不是 None 时，开跑前把会话的目标同步成它。"""
         cwd = cwd or common.PROJECT
-        with self.call_lock:
-            self.ensure()
+        with self.session_process():
             policy = codex_policy(mode)
             sandbox = "danger-full-access" if mode == "work" else "read-only"
             base = {"cwd": cwd, "approvalPolicy": "never", "sandbox": sandbox}
@@ -1330,6 +1340,8 @@ class CodexServer:
                 try:
                     self.request("thread/resume", dict(base, threadId=sid, excludeTurns=True), timeout=180)
                 except RuntimeError as e:
+                    if "active writer" in str(e).lower():
+                        return False, "Codex 原生会话正被另一个 Codex 实例写入。请在原执行端完成或结束当前轮，再重试。", sid
                     return False, "codex 接不上原会话（%s），没有另开新会话" % e, sid
             else:
                 r = self.request("thread/start", base, timeout=180)
@@ -1437,7 +1449,6 @@ class CodexServer:
                         self.request("thread/unsubscribe", {"threadId": sid}, timeout=30)
                     except Exception as error:
                         logger.debug("Codex thread/unsubscribe failed for %s: %s", sid, error)
-                self.used = time.time()
             turn = state["done"]
             if not isinstance(turn, dict):
                 return False, "codex 这一轮返回状态异常", sid
@@ -1452,8 +1463,7 @@ class CodexServer:
         """手动压缩一个会话：thread/resume → thread/compact/start → 等这一轮 turn/completed → thread/unsubscribe。
         返回 True = 看到了压缩（contextCompaction 条目或 thread/compacted 通知）。"""
         cwd = cwd or common.PROJECT
-        with self.call_lock:
-            self.ensure()
+        with self.session_process():
             base = {"cwd": cwd, "approvalPolicy": "never", "sandbox": "read-only"}
             self.request("thread/resume", dict(base, threadId=sid, excludeTurns=True), timeout=180)
             seen = {"compacted": False, "done": False}
@@ -1490,7 +1500,6 @@ class CodexServer:
                         self.request("thread/unsubscribe", {"threadId": sid}, timeout=30)
                     except Exception as error:
                         logger.debug("Codex thread/unsubscribe failed for %s: %s", sid, error)
-                self.used = time.time()
             return seen["compacted"]
 
     def _interrupt(self, sid, state):
@@ -1513,19 +1522,22 @@ _active_codex: set[CodexServer] = set()
 
 
 def codex_for(room, mode):
-    """这场会议的 app-server；配置（模式、工具）变了就换一个新的。"""
+    """取得本会话的 Codex 执行器，配置变化时更换。"""
     cmd, env = codex_launch(room, mode)
+    previous = None
     with _codex_lock:
         srv = room.codex if room is not None else None
         if srv is not None and (srv.cmd != cmd or srv.env != env):
-            srv.stop()
+            previous = srv
             srv = None
         if srv is None:
             srv = CodexServer(cmd, env)
             srv.on_request = (lambda m, r=room: codex_server_request(r, m)) if room is not None else None
             if room is not None:
                 room.codex = srv
-        return srv
+    if previous is not None:
+        previous.stop()
+    return srv
 
 
 def stop_codex(room):
@@ -1553,20 +1565,6 @@ def stop_all_codex():
             logger.debug("CodexServer stop_all failed: %s", error)
 
 
-def start_reaper():
-    """后台每分钟看一眼：闲了很久的 app-server 关掉。"""
-    def loop():
-        from . import room as R
-        while True:
-            time.sleep(60)
-            for r in R.rooms.all():
-                srv = r.codex
-                if srv is not None and srv.alive() and not r.busy_for("codex") and not srv.call_lock.locked() \
-                        and time.time() - srv.used > CODEX_IDLE_STOP:
-                    stop_codex(r)
-    threading.Thread(target=loop, daemon=True, name="codex-reaper").start()
-
-
 def call_codex_appserver(room, prompt, sid, images, mode, model, effort, edits, res):
     try:
         srv = codex_for(room, mode)
@@ -1583,9 +1581,9 @@ def call_codex_appserver(room, prompt, sid, images, mode, model, effort, edits, 
         srv = room.codex if room is not None else None
         tail = "\n".join(srv.err_tail()) if srv is not None else ""
         stop_codex(room)
-        return False, "codex 调用失败：%s%s" % (e, ("\n" + tail) if tail else ""), sid
+        return False, "codex 调用失败：%s%s" % (e, ("\n" + tail) if tail else ""), res.get("sid") or sid
     if not ok:
-        return False, out, sid
+        return False, out, new_sid or sid
     # 自带生图生成的图：按【发送】挂到这条回复上（它自己也写了同一张的，apply_send_cmds 会去重）
     gen = res.get("gen_images") or []
     if room is not None and gen and hasattr(room, "allow_send_paths"):
@@ -1595,7 +1593,7 @@ def call_codex_appserver(room, prompt, sid, images, mode, model, effort, edits, 
     if extra:
         out = (out + "\n\n" + "\n".join(extra)).strip()
     if not out:
-        return False, "codex 没有返回内容", sid
+        return False, "codex 没有返回内容", new_sid or sid
     return True, out, new_sid
 
 

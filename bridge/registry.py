@@ -3,7 +3,7 @@ r"""参与者注册表：会议室里能有哪些 AI、每一个怎么叫。
 
 内置两套专门的驱动（写在 agents.py 里）：
     claude  driver=claude   每轮起一个 claude -p --resume <会话>，读 stream-json
-    codex   driver=codex    每场会议一个常驻 codex app-server，走 JSON-RPC
+    codex   driver=codex    每轮通过独立的 codex app-server 以 JSON-RPC 接续原生会话
 别的厂商不用改代码，写一段配置就行，驱动两种：
     cli     起一个命令行程序，读它的输出（大多数 CLI 都能这么接）
     http    把这一轮 POST 给你的服务，你回一句（自己的 harness 最省事，见 docs/PROVIDERS.md）

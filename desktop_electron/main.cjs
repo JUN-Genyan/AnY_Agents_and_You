@@ -410,20 +410,12 @@ async function closeWindow(event) {
   closing = true;
   await saveWindowBounds();
   await withTimeout(heartbeat, 1500);
-  let busy = false;
   if (status.phase === 'ready' && core) {
-    try {
-      const response = await core.request('/api/rooms', { signal: AbortSignal.timeout(2500) });
-      if (!response.ok) throw Error();
-      const { rooms } = await response.json();
-      busy = rooms.some(room => room.queued || (Array.isArray(room.running) ? room.running.length : room.running));
-    } catch {
-      busy = undefined;
-    }
-    if (busy !== false) {
+    const busy = await core.backgroundActivity().catch(() => undefined);
+    if (busy === true) {
       const result = await dialog.showMessageBox(window, {
         type: 'warning', buttons: ['继续使用', '关闭 AnY'], defaultId: 0, cancelId: 0,
-        message: busy ? '还有 AI 任务正在后台运行' : '暂时无法确认后台任务状态',
+        message: '还有 AI 任务正在后台运行',
         detail: '关闭 AnY 窗口不会中断正在后台工作的 AI，重新打开后会自动接回结果。',
       });
       if (result.response === 0) { closing = false; return; }
@@ -435,8 +427,8 @@ async function closeWindow(event) {
   clearInterval(heartbeatTimer);
   stopUpdatePoll();
   await withTimeout(core?.lease(tab, 'close').catch(() => {}), 1000);
-  // Shut down our own idle/unready managed core so it cannot linger and hold locks.
-  if (core && !updating && (busy === false || status.phase !== 'ready')) {
+  // The ready core drains work and exits when the last owner lease closes.
+  if (core && !updating && status.phase !== 'ready') {
     core.shutdown?.();
   }
   destroyTray();

@@ -718,6 +718,33 @@ function createCore(app) {
     });
   }
 
+  function backgroundActivity() {
+    return new Promise((resolve, reject) => {
+      const req = http.get({
+        hostname: '127.0.0.1', port, path: '/api/server/activity', agent: false,
+        signal: AbortSignal.timeout(2500), headers: { 'X-RT-Token': token },
+      }, response => {
+        if (response.statusCode !== 200) {
+          response.resume();
+          reject(Error(`HTTP ${response.statusCode}`));
+          return;
+        }
+        let body = '';
+        response.setEncoding('utf8');
+        response.on('data', chunk => { body += chunk; });
+        response.on('error', reject);
+        response.on('end', () => {
+          try {
+            const { busy } = JSON.parse(body);
+            if (typeof busy !== 'boolean') throw Error('后台任务状态无效');
+            resolve(busy);
+          } catch (error) { reject(error); }
+        });
+      });
+      req.on('error', reject);
+    });
+  }
+
   async function lease(tab, action) {
     const response = await request('/api/ui/session', {
       method: 'POST',
@@ -729,7 +756,7 @@ function createCore(app) {
   }
 
   return {
-    connect, lease, confirmLease, request, restartForBundleUpdate, shutdown,
+    connect, lease, confirmLease, backgroundActivity, request, restartForBundleUpdate, shutdown,
     hasManagedChild: () => Boolean(child),
     activeAssetsDir: () => currentBundle.assetsDir,
     get origin() { return origin; },

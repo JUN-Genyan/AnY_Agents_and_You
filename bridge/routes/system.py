@@ -335,6 +335,12 @@ def get_server_health(self: "Handler", path, q):
     return self._json(200, {"app": "AnY", "api_revision": API_REVISION, "version": VERSION})
 
 
+def get_server_activity(self: "Handler", path, q):
+    if not self._is_local_owner():
+        return self._json(403, {"error": "只有本机所有者可以查询后台任务状态"})
+    return self._json(200, {"busy": bool(R.rooms.busy_rooms())})
+
+
 def get_server_runtime(self: "Handler", path, q):
     from ..server_runtime import installation
     return self._json(200, {"install": installation(), "data": os.path.realpath(common.LOG_DIR)})

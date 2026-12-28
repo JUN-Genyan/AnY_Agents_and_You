@@ -480,7 +480,6 @@ def _serve_core(srv, url, *, headless):
     workspace_access.set_direct_https_resolver(_direct_https_url)
     workspace_access.trigger_sync_async()
     lan_url, tailscale_url, tailscale_serve_url = srv.lan_url, srv.tailscale_url, srv.tailscale_serve_url
-    agents.start_reaper()
     common.context_thread(target=R.ws.collect_snapshot_indexes, daemon=True, name="snapshot-retention").start()
     common.context_thread(target=R.cleanup_expired_trash, daemon=True, name="trash-retention").start()
     discovery.ensure_scanned(async_scan=True)

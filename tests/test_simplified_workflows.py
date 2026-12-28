@@ -5,6 +5,7 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -119,6 +120,41 @@ class SimplifiedWorkflows(unittest.TestCase):
                     server.run_turn(sid, 'hello', [], 'discuss', '', '', [], {}, instructions='private rules')
             self.assertEqual(request.call_args.args[0], method)
             self.assertEqual(request.call_args.args[1]['developerInstructions'], 'private rules')
+
+    def test_codex_writer_conflict_releases_the_process_and_preserves_the_binding(self):
+        server = agents.CodexServer()
+        with (patch.object(server, 'ensure'),
+              patch.object(server, 'request', side_effect=RuntimeError('already has an active writer')) as request,
+              patch.object(server, 'stop') as stop):
+            ok, message, sid = server.run_turn('existing', 'hello', [], 'discuss', '', '', [], {})
+        self.assertFalse(ok)
+        self.assertIn('正被另一个 Codex 实例写入', message)
+        self.assertEqual(sid, 'existing')
+        request.assert_called_once()
+        self.assertEqual(request.call_args.args[0], 'thread/resume')
+        stop.assert_called_once_with(graceful=True)
+
+    def test_codex_config_change_closes_the_old_executor_without_locking_up(self):
+        old = agents.CodexServer(['old'], {})
+        room = SimpleNamespace(codex=old)
+        with patch.object(agents, 'codex_launch', return_value=(['new'], {})):
+            worker = threading.Thread(target=agents.codex_for, args=(room, 'work'), daemon=True)
+            worker.start()
+            worker.join(2)
+        self.assertFalse(worker.is_alive())
+        self.assertIsNot(room.codex, old)
+        self.assertEqual(room.codex.cmd, ['new'])
+
+    def test_background_activity_uses_loaded_rooms_without_scanning_history(self):
+        route = '/api/server/activity'
+        self.assertEqual(call(route)[0], 403)
+        with patch.object(R.rooms, 'listing', side_effect=AssertionError('must not scan room history')):
+            self.assertEqual(call(route, owner=True), (200, {'busy': False}))
+            self.a.state['running'].append(self.pid)
+            try:
+                self.assertEqual(call(route, owner=True), (200, {'busy': True}))
+            finally:
+                self.a.state['running'].remove(self.pid)
 
     def test_generic_stateless_prompt_uses_short_rules(self):
         registry.save_agent({'id':'short-cli', 'driver':'cli', 'bin':[sys.executable], 'context':'full'})
