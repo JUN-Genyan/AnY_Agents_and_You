@@ -1,5 +1,5 @@
 """Versions shared by the Desktop app/server and AnY CLI (updated independently)."""
-VERSION = "2.10.6"
-CLI_VERSION = "2.10.6"
+VERSION = "2.10.7"
+CLI_VERSION = "2.10.7"
 API_REVISION = 3
 RUNTIME_ABI = 10
