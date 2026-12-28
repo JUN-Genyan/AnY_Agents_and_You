@@ -1230,7 +1230,7 @@ class CodexServer:
                 process.wait(timeout=2)
                 return
             except subprocess.TimeoutExpired:
-                pass
+                pass  # Expected: graceful shutdown timed out; fall through to kill_tree.
         if process.poll() is None:
             kill_tree(process)
             try:
