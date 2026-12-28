@@ -2051,24 +2051,33 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
 
 ## 2026-12-28 23:49：AnY 2.10.8 / CLI 2.10.8 自动化全平台发布与核验
 
-- **发布基线提交**：`c28ac05b78f94be2d9c3a4020cc299de2e6db3bb`
-- **官网元数据提交**：`81881f1bffdea9cce80c0ff2ff3b1901c11bb827`
-- **本轮改动摘要**：发布 origin/main 在 2.10.7 之后的 2 个提交（50a1682 官网下载/页脚/CLI 布局修复与 GitHub 便携版备用链接、688e85c Codex 原生会话按轮释放与桌面关窗活动检查）；桌面运行时 ABI 升至 11，同步提交 2.10.8 MSIX 认证。
+- **发布基线提交**：`c28ac05b78f94be2d9c3a4020cc299de2e6db3bb`（构建源，含 `688e85c` Codex 会话释放/桌面关窗活动检查、`50a1682` 官网布局与便携版备用链接，以及 `66ebbf9` 版本递增与 `c28ac05` 错误卫生检查注释修复；首次触发的 `v2.10.8` 构建因错误卫生检查失败后修正并重建，正式附件未发布过旧一轮产物）。
+- **官网元数据提交**：`81881f1bffdea9cce80c0ff2ff3b1901c11bb827`；发布脚本兼容修复 `345b86b`（通过 Releases API 读取附件摘要）与本轮收尾提交。
+- **本轮改动摘要**：Codex app-server 在回复与压缩结束后按轮释放原生会话、修复切换执行配置时的进程锁死锁；桌面端关窗先检查已加载会话后台活动再确认，状态查询失败交由核心生命周期处理；桌面运行时 ABI 升至 11；官网下载页、页脚、CLI 页面布局修复并补充 GitHub 便携版备用链接。
 - **CI / Release 流水线**：
-  - CLI 4-OS 校验 (`cli-v2.10.8`, `apple_runner=macos-26`): run `52326332912` — PASS
+  - 产品 CI（`c28ac05`，Windows/Ubuntu/macOS Apple 芯片/macOS Intel）：run `52326308372` — PASS
+  - CLI 4-OS 校验 (`cli-v2.10.8`, `apple_runner=macos-26`): run `52326332912` — PASS（Push 触发）
   - Bundle (`v2.10.8-bundle`): run `52326332960` — PUBLISHED
-  - Windows 构建 (`release-windows.yml`): run `52326384939`；发布 (`v2.10.8-unsigned-windows`): run `52328429152` — PUBLISHED（未签名，已验证升级与数据保留）
-  - macOS Electron 构建 (`build-macos.yml`, `macos-26` + Intel): run `52326389806`；发布 (`v2.10.8-macos-electron`): run `52328434733` — PUBLISHED（ad-hoc，未公证）
-  - Companion (`v2.10.8`): run `52328443724` — PUBLISHED
-  - Microsoft Store MSIX 认证 (`publish-store.yml`, `commit_submission=true`): run `52328448607` — SUBMITTED
+  - Windows 构建 (`release-windows.yml`): run `52326384939`；发布 (`v2.10.8-unsigned-windows`): run `52328429152` — PUBLISHED（未签名，已验证升级与数据保留；含便携版与成员连接端 `AnY-Member-2.10.8.zip`）
+  - macOS Electron 构建 (`build-macos.yml`, `macos-26` + Intel): run `52326389806`；发布 (`v2.10.8-macos-electron`): run `52328434733` — PUBLISHED（ad-hoc，未公证，arm64 + x86_64）
+  - Companion (`v2.10.8`，已取消 Pre-release 并标 **`Latest`**): run `52328443724` — PUBLISHED
+  - Microsoft Store MSIX 认证 (`publish-store.yml`, `commit_submission=true`): run `52328448607` — SUBMITTED（`Submission commit success!`，`AnY-2.10.8-win-x64.msix`：`183269594` bytes，`sha256: 8b14686824c764c2c1dfce72a7aef1177c787bcffceb47181b77764b744a9591`；线上版本以微软审核为准）
   - GitHub Pages (`pages.yml`): run `52329491210` — DEPLOYED
 - **实测线上产物大小与 SHA-256**：
   - `AnY-Setup-2.10.8.exe`: `159430201` bytes, `sha256: a655e404277331010ada30a8a0e75e655d068b95b68f4d34b69f7daca369819d`
+  - `AnY-Setup-2.10.8.exe.blockmap`: `149224` bytes, `sha256: 3a6c027c756319e784a8c17b0fa22ecf56e2726d2169fda4692c5dc851da5957`
   - `AnY-Portable-2.10.8.exe`: `16892681` bytes, `sha256: 40a892610a34f86207213010e0c2da6b9f7b422a2c2ebe05427c70d13073c352`
   - `AnY-App-2.10.8.zip`: `2219870` bytes, `sha256: 7a5d8290d55d6861ad1cee66d42d023b40ea1547a6d09d780f6fe7214046ef43`
+  - `AnY-Member-2.10.8.zip`: `688654` bytes, `sha256: 3edc1f805d717ffca9fd8c93dd2c2386e3670f9ad028d8fda6e7538a3232b86a`
   - `AnY-2.10.8-macOS-arm64.dmg`: `137806594` bytes, `sha256: c41d83976a8f5a5d9b72e9fcadf825c6dbe10af9741e2d8559c6ba3d2fb3fee9`
+  - `AnY-2.10.8-macOS-arm64.dmg.blockmap`: `128861` bytes, `sha256: 62c3200e0c2aa162943342a12de34e88cd5f10c343fd27b48da4e2858315e45f`
   - `AnY-2.10.8-macOS-x86_64.dmg`: `146054959` bytes, `sha256: 5212ca33e7e546d3263121c87d7219dcef359af9b07b38d8f82a1db64c2c2ee1`
+  - `AnY-2.10.8-macOS-x86_64.dmg.blockmap`: `136707` bytes, `sha256: e0c68e0bc8fa3be519ebb91b099abb74a95ef02da84eb46d876fb55535f2063d`
   - `AnY-2.10.8-macOS-Python.zip`: `3414769` bytes, `sha256: b8753030313c343c63e0d81a604cee4e75c08dc8c1f67b7841748a090bf6da78`
   - `AnY-MCP-2.10.8.zip`: `30429` bytes, `sha256: c1b101643e0cd85c200cd29745b228bfffc40099af685c37e4421c4eb007c686`
   - `any-cli-c28ac05b78f94be2d9c3a4020cc299de2e6db3bb.tar.gz`: `1459129` bytes, `sha256: f7024a52f97b02f6ef7f219047fabe4f961948387ae467d8c9d94cbfabf8fe45`
-- **线上验证**：已核对 `update.json`、`cli-release.json`、`cli/current.json`、`downloads/manifest.json`、CLI 归档完整 SHA-256 与各下载链接字节数，与 GitHub Release 一致。
+- **线上验证与清理**：
+  - 独立核验 `update.json`（`2.10.8`、`runtime_abi: 11`、含 blockmap）、`cli-release.json`、`cli/current.json`（commit `c28ac05`）、`macos-update-arm64.json`、`macos-update-x86_64.json`、`macos-update.json`、`downloads/manifest.json`、CLI 归档完整 SHA-256 与全部主下载链接 `HEAD Content-Length`，均与 GitHub Release 一致；线上首页与下载页 Windows 入口保持指向 Microsoft Store MSIX（`9NZST5K4R2LT`），并保留 GitHub 便携版备用链接。
+  - 已执行 `python packaging/prune_releases.py --apply`（保留 29 个 Release / 6.13 GB，删除 4 个过期 Release 与 5 个过期标签；Actions 构建产物按 `retention-days: 7` 过期）。
+  - 本机留包：`dist/AnY-Setup-2.10.8.exe`（`159430201` bytes，`sha256: a655e404277331010ada30a8a0e75e655d068b95b68f4d34b69f7daca369819d`，已从官网下载并校验通过）。
+  - **未完成/说明**：Linux 仍沿用 CLI/源码渠道（Ubuntu 产品 CI 与 CLI 4-OS 流水线均通过，无独立 Linux 桌面安装包）；Windows 安装包未签名、macOS 安装包未公证，MSIX 已提交认证等待微软审核，延续既有渠道。

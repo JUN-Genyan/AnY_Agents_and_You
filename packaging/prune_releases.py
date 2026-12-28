@@ -174,11 +174,20 @@ def plan_tag_cleanup(
 
 def _gh_json(endpoint: str) -> list[Any]:
     out = subprocess.check_output(
-        ["gh", "api", endpoint, "--paginate", "--slurp"],
+        ["gh", "api", endpoint, "--paginate"],
         text=True,
         encoding="utf-8",
     )
-    pages = json.loads(out)
+    pages: list[Any] = []
+    decoder = json.JSONDecoder()
+    index = 0
+    while index < len(out):
+        while index < len(out) and out[index].isspace():
+            index += 1
+        if index >= len(out):
+            break
+        page, index = decoder.raw_decode(out, index)
+        pages.append(page)
     items: list[Any] = []
     for page in pages:
         if isinstance(page, list):
