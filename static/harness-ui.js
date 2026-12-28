@@ -332,6 +332,7 @@ if (typeof document !== 'undefined') {
       let noRoom=true;
       try{noRoom=((typeof RID==='undefined')||!RID)&&!globalThis.anyWorkspaceDir?.isRemoteActive()}catch(e){}
       document.body.classList.toggle('no-room',noRoom);
+      root.anyGuideCenter?.syncPractice?.();
     };
     if(feedEl&&typeof MutationObserver==='function')new MutationObserver(syncEmpty).observe(feedEl,{childList:true,subtree:true});
     if(typeof setInterval==='function'){const gui2Timer=setInterval(syncEmpty,700);if(gui2Timer&&typeof gui2Timer.unref==='function')gui2Timer.unref()}

@@ -99,9 +99,77 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
   function resetGuideProgress(storage) {
     const store = storage || getDefaultStorage();
     if (store) {
-      try { store.removeItem(PROGRESS_KEY); } catch (e) {}
+      try {
+        store.removeItem(PROGRESS_KEY);
+        for (const id of ['quick',...GUIDE_MODULES.map(m=>m.id)]) store.removeItem(TOUR+id);
+        store.removeItem(PRACTICE);
+        practice={};
+      } catch (e) {}
     }
     return emptyProgress();
+  }
+
+  const PRACTICE = 'any.practice.v1';
+  const TOUR = 'any.tour.v1.';
+  function readStep(key) {
+    try { return JSON.parse(getDefaultStorage()?.getItem(key)) || {}; } catch { return {}; }
+  }
+  function writeStep(key, state) {
+    try { getDefaultStorage()?.setItem(key, JSON.stringify(state)); } catch {}
+  }
+  let practice = readStep(PRACTICE);
+  function startPractice(id) {
+    practice = { id, status: 'active', replied: false };
+    writeStep(PRACTICE, practice);
+  }
+  function syncPractice() {
+    const bar = document.getElementById('firstSteps');
+    if (!bar) return;
+    const current = root.RID;
+    const show = practice.status === 'active' && current && root.roomNavigation?.localReady(current)
+      && root.S?.meeting === current && (current === practice.id || practice.replied);
+    bar.hidden = !show;
+    if (!show) return;
+    const label = bar.querySelector('span'), button = document.getElementById('firstAction');
+    const text = (zh,en) => pick(defaultLang(),zh,en);
+    const task = (message, action, click) => {
+      if (label.textContent !== message) label.textContent = message;
+      if (button.textContent !== action) button.textContent = action;
+      button.onclick = click;
+    };
+    const finish = status => {
+      practice.status = status;
+      writeStep(PRACTICE, practice);
+      bar.hidden = true;
+    };
+    document.getElementById('firstPause').onclick = () => finish('paused');
+    document.getElementById('firstSkip').onclick = () => finish('skipped');
+    if (!practice.replied && document.querySelector('#feed .msg.me ~ .msg.ai')) {
+      practice.replied = true;
+      writeStep(PRACTICE, practice);
+    }
+    if (practice.replied && current !== practice.id) {
+      task(text('切换成功。仅讨论不改文件。干活模式下请检查目录和成员权限。','Switched. Discuss does not edit files. Check folder and permissions before Work.'),
+        text('完成','Finish'), () => finish('complete'));
+    } else if (practice.replied) {
+      task(text('已收到回复。从侧栏打开另一场会话，或新建一场。','Reply received. Open or create another session.'),
+        text('新建会话','New session'), () => root.openNew(false));
+    } else if (!Object.keys(root.S.ais || {}).length) {
+      task(text('先添加一个可用的 AI。','Add an available AI first.'), text('成员与权限','Members'), () => root.openAgents());
+    } else if (document.querySelector('#feed .msg.me')) {
+      task(text('已发送。等待回复时可以查看成员状态。','Message sent. Check member status while waiting.'),
+        text('查看成员','Members'), () => root.openInspectorTab('agents'));
+    } else {
+      task(text('输入问题后自行发送。可能消耗模型额度。','Type a question, then send it yourself. This may use model quota.'),
+        text('试填问题','Try a prompt'), () => {
+          const input=document.getElementById('ta');
+          if (!input.value) {
+            input.value=text('你好，请简单介绍你能帮我做什么。','Hi, how can you help me?');
+            input.dispatchEvent(new Event('input',{bubbles:true}));
+          }
+          input.focus();
+        });
+    }
   }
 
   // ===== Filtering =====
@@ -783,6 +851,7 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
         return { el, rect };
       },
       onRender: st => {
+        writeStep(TOUR+tourId,{status:'active',index:st.index});
         const stepTitle = pick(lang, st.step.title, st.step.titleEn);
         const stepBody = pick(lang, st.step.body, st.step.bodyEn);
         const fallbackNote = st.fallbackCentered
@@ -811,6 +880,7 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
           + '<div class="guide-spot-actions">'
           +   '<button type="button" class="guide-spot-link" data-spot-action="return-guide">' + htmlEsc(pick(lang, '返回使用教学', 'Back to Guide')) + '</button>'
           +   '<div class="guide-spot-nav">'
+          +     '<button type="button" data-spot-action="skip-tour">' + htmlEsc(pick(lang,'跳过导览','Skip tour')) + '</button>'
           +     '<button type="button" data-spot-action="prev"' + (st.index === 0 ? ' disabled' : '') + '>' + htmlEsc(pick(lang, '上一步', 'Prev')) + '</button>'
           +     (!isLast ? '<button type="button" class="subtle" data-spot-action="skip">' + htmlEsc(pick(lang, '跳过此步', 'Skip')) + '</button>' : '')
           +     '<button type="button" class="pri" data-spot-action="next">' + htmlEsc(isLast ? pick(lang, '完成', 'Done') : pick(lang, '下一步', 'Next')) + '</button>'
@@ -822,8 +892,10 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
       },
       onComplete: () => {
         markTourCompleted(tourId);
+        writeStep(TOUR+tourId,{status:'complete',index:0});
       },
       onExit: reason => {
+        if (reason !== 'complete') writeStep(TOUR+tourId,{status:reason==='skip-tour'?'skipped':'paused', index:ctrl.getState().index});
         if (settleTimer) {
           clearTimeout(settleTimer);
           settleTimer = null;
@@ -854,6 +926,7 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
       else if (act === 'next') ctrl.next();
       else if (act === 'skip') ctrl.skip();
       else if (act === 'exit') ctrl.exit('close');
+      else if (act === 'skip-tour') ctrl.exit('skip-tour');
       else if (act === 'return-guide') ctrl.exit('return-guide');
     });
 
@@ -861,7 +934,7 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
     window.addEventListener('resize', onViewportChange);
     window.addEventListener('scroll', onViewportChange, true);
     activeSpotlight = ctrl;
-    return ctrl.start(0);
+    return ctrl.start(readStep(TOUR+tourId).index || 0);
   }
 
   // ===== Deep Actions from Feature Tutorials =====
@@ -999,7 +1072,11 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
         ? filtered.map(m => {
             const active = m.id === currentMod.id;
             const visited = progress.visitedModules.includes(m.id);
-            const toured = progress.completedTours.includes(m.id);
+            const state = readStep(TOUR+m.id).status;
+            const toured = state === 'complete' || (!state && progress.completedTours.includes(m.id));
+            const statusLabel = toured ? pick(lang,'已完成界面导览','Tour completed')
+              : state === 'skipped' ? pick(lang,'已跳过','Skipped') : state ? pick(lang,'进行中','In progress')
+              : visited ? pick(lang,'已浏览','Viewed') : pick(lang,'未查看','Not viewed');
             return (
               '<button type="button" class="guide-nav-item' + (active ? ' is-active' : '') + '" data-guide-mod="' + htmlEsc(m.id) + '" aria-current="' + (active ? 'true' : 'false') + '">'
               + '<span class="guide-nav-num">' + htmlEsc(m.order) + '</span>'
@@ -1008,12 +1085,10 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
               +   '<small>' + htmlEsc(pick(lang, m.badge, m.badgeEn)) + '</small>'
               + '</span>'
               + '<span class="guide-nav-status' + (toured ? ' is-toured' : (visited ? ' is-visited' : '')) + '" title="'
-              + htmlEsc(toured ? pick(lang, '已完成界面导览', 'Tour completed') : (visited ? pick(lang, '已浏览', 'Viewed') : '')) + '">'
-              + (toured ? '★' : (visited ? '✓' : '')) + '</span>'
-              + '</button>'
+              + htmlEsc(statusLabel) + '">' + htmlEsc(statusLabel) + '</span>'
             );
           }).join('')
-        : '<div class="guide-empty-search">' + htmlEsc(pick(lang, '没有匹配的功能教程，换个关键词试试。', 'No matching tutorials. Try another keyword.')) + '</div>';
+        : '<div class="guide-empty-search">' + htmlEsc(pick(lang, '没有匹配的教程。试试「添加 AI」「扫码」或「论道」。', 'Try “connect”, “mobile” or “debate”.')) + '</div>';
 
       const stepsPillsHtml = currentMod.demoSteps.map((st, idx) =>
         '<button type="button" role="tab" class="guide-step-pill' + (idx === 0 ? ' is-active' : '') + '" data-demo-step-btn="' + idx + '" aria-selected="' + String(idx === 0) + '">'
@@ -1035,6 +1110,11 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
         +     '<button type="button" class="pri" data-guide-action="quick-tour">' + htmlEsc(pick(lang, '▶ 新手全景导览', '▶ Quick UI Tour')) + '</button>'
         +   '</div>'
         + '</div>'
+        + '<div class="practice-tools"><button type="button" data-guide-action="practice">' + htmlEsc(practice.id && ['active','paused'].includes(practice.status) ? pick(lang,'继续第一次对话','Resume first conversation') : pick(lang,'练习第一次对话','Practice a first conversation')) + '</button>'
+        + '<details><summary>'+htmlEsc(pick(lang,'常见术语','Glossary'))+'</summary><p>'+htmlEsc(pick(lang,
+          'Harness 是运行 AI 的工具，CLI 用命令行操作。ACP 让工作台与 AI 程序交换消息，MCP 让 AI 使用获准的工具。模型负责生成回复，思考强度会影响耗时和用量。上下文是模型本次能看到的内容，Token 是计量文本的单位。主机是保存会话的电脑，中继帮助已授权设备从外网连接。仅讨论用于交流，干活模式允许获授权的 AI 改动工作目录中的文件。Git 快照记录可恢复的改动。多 AI 论道让多位成员分轮讨论并总结。',
+          'A harness runs an AI. A CLI takes typed commands. ACP connects an AI to this workspace. MCP provides authorized tools. Models generate replies. Reasoning effort affects time and usage. Context is what a model sees, measured in tokens. A host stores sessions. A relay connects authorized devices over the internet. Discuss is for conversation. Work lets authorized agents edit the working folder. Git snapshots record recoverable changes. Debate brings multiple AIs together for rounds and a summary.'
+        ))+'</p></details></div>'
         + '<div class="guide-layout">'
         +   '<aside class="guide-sidebar" aria-label="' + htmlEsc(pick(lang, '功能教学目录', 'Tutorial modules')) + '">' + navItemsHtml + '</aside>'
         +   '<section class="guide-detail">'
@@ -1169,7 +1249,14 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
         const actBtn = e.target.closest('[data-guide-action]');
         if (!actBtn) return;
         const act = actBtn.dataset.guideAction;
-        if (act === 'reset-progress') {
+        if (act === 'practice') {
+          root.hideModal();
+          if (practice.id && ['active','paused'].includes(practice.status) && root.ROOMS?.some(r=>r.id===practice.id&&!r.archived)) {
+            practice.status='active';
+            writeStep(PRACTICE,practice);
+            root.switchRoom(practice.id);
+          } else root.openNew(true,'');
+        } else if (act === 'reset-progress') {
           progress = resetGuideProgress();
           renderAll();
         } else if (act === 'quick-tour') {
@@ -1204,7 +1291,7 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
   const api = {
     GUIDE_MODULES,
     QUICK_TOUR_STEPS,
-    filterGuideModules,
+    filterGuideModules, startPractice, syncPractice,
     createDemoController,
     createSpotlightController,
     loadGuideProgress,

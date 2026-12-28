@@ -57,11 +57,11 @@
 | 12.3 | 设备管理页面布局 | 已部分解决 | N1 设备中心依身份分登录与访问，保留主机连接页。设备由稳定键区分，不按昵称合并。本机授权和待审批先于折叠式扫码。Chromium 本机限制、受控局域网二维码入口和设备菜单跳转通过。 |
 | 12.4 | 登录设备下线与授权撤销 | 已部分解决 | N1 下线确认补账号、最近活动与独立授权影响，沿用服务端 10 分钟再验证。未对真实账号操作。隔离云回归待最终复跑。 |
 | 13 | 双端发现、读写、离线恢复与撤权 | 已部分解决 | N1 双真实核心和受控账号目录。设备 A 公开项目和私有会话，B 经邮箱信任，历史读写、人工回信、刷新、A 进程重启、补读去重、改为只读使旧租约失效、重新进入、关闭共享后读写 403。无离线云同步承诺。 |
-| 14.1 | 首次使用页面 | 尚未解决 | B1 无会话时中央为空，无首次对话闭环 |
-| 14.2 | 引导真实操作 | 尚未解决 | B1 无会话时中央为空，无首次对话闭环 |
-| 14.3 | 教学完成状态 | 已部分解决 | 已有专题浏览、导览完成和帮助气泡，未保存跳过/中途步骤，待查同义词 |
-| 14.4 | 术语说明 | 已部分解决 | 已有专题浏览、导览完成和帮助气泡，未保存跳过/中途步骤，待查同义词 |
-| 14.5 | 搜索同义词 | 已部分解决 | 已有专题浏览、导览完成和帮助气泡，未保存跳过/中途步骤，待查同义词 |
+| 14.1 | 首次使用页面 | 尚未解决 | G1 Chromium 空环境首次对话、仅讨论、试填未发送、手动发送、受控 CLI 回复、暂停重开、切换与完成，导览中途退出恢复、跳过均通过 |
+| 14.2 | 引导真实操作 | 尚未解决 | G1 Chromium 空环境首次对话、仅讨论、试填未发送、手动发送、受控 CLI 回复、暂停重开、切换与完成，导览中途退出恢复、跳过均通过 |
+| 14.3 | 教学完成状态 | 已部分解决 | G1 Chromium 空环境首次对话、仅讨论、试填未发送、手动发送、受控 CLI 回复、暂停重开、切换与完成，导览中途退出恢复、跳过均通过 |
+| 14.4 | 术语说明 | 已部分解决 | G1 术语说明和检索扩充。test_guide_center 7 项、浏览器搜索“论坛”通过，未遍历全部翻译 |
+| 14.5 | 搜索同义词 | 已部分解决 | G1 术语说明和检索扩充。test_guide_center 7 项、浏览器搜索“论坛”通过，未遍历全部翻译 |
 | 15.1 | 附件状态 | 已部分解决 | 已有受控房间上传、预览和 IndexedDB，缺少逐文件进度、取消、重试 |
 | 15.2 | 附件操作 | 已部分解决 | 已有受控房间上传、预览和 IndexedDB，缺少逐文件进度、取消、重试 |
 | 15.3 | AI 回复中的文件链接 | 已部分解决 | 已有受控房间上传、预览和 IndexedDB，缺少逐文件进度、取消、重试 |
@@ -102,3 +102,4 @@
 - T1 · 上一断点 84b9b57。bridge/room_runner、room_store、room_view、group_dispatch、detached_jobs、agents、acp、members、workspace 和 routes/rooms，static/app-meeting、app、inspector-tabs、index 及 tests/test_members、test_stop_quote。stop-verify-3.txt 和 task-running、task-stopped、non-git-output 截图来自真实 Chromium、真实后台进程和受控 CLI。停止后 Linux 子进程状态为 Z，已退出未回收，无迟到写入。第一次测试成员只有讨论权限，第二次明确授权干活后验证文件。test_stop_quote 6、test_members 24、test_detached_jobs 8、test_wrapup 8、test_group_dispatch 28、test_group_v2 11、test_multiroom 23、test_room_work_feedback 1、test_room_sqlite 13、test_debate 26、test_execution 15、test_devices 47、test_acp 15、test_frontend_runtime 46 分文件通过。test_workdir 首次临时文件夹位于项目 Git 内，改用独立 /tmp 后 15 项通过。下一步 7、8、12、13。
 - N1 · 上一断点 758718e，正式 main 已核对。改动 bridge/workspace_directory、routes/workspace，index、static/workspace、studio、app-runtime、cloud-account、app 下 contacts、theme-i18n、workspace-directory、settings-center 和对应 tests。ui-tree-1 至 4 逐步定位刷新时账号事件使目录无效、关闭扫描仍重开、降权时旧租约应失效。ui-tree-5、ui-nav-final 四项通过。分文件 workspace_directory 4（同名测试须注册第二安装）、workspace_access 4、connections 16、social_and_external_agent 2、agent_parity_and_sidebar 14、ui_ux_batch1/2 通过。mypy 111 通过。截图 two-offline、many-online、many-projects、contacts、device-management、remote-session。下一步 9–11、19，ui-layout-1 复现 320 标题 34 px、发送 32 px、工具折行。
 - L1 · 正式 main 3857cee。index，static/app-chat、app-meeting、app 下 composer-bar、devices.css、inspector-tabs、workspace-directory，tests/test_meeting_navigation、test_frontend_runtime、workbench_browser。ui-layout-1 至 5 测试修正了空对话覆盖层测量，加入真实消息、表格和长代码。最后一次通过。layout-files3 的 46、11、10、14 项均通过。截图 member-detail、session-320/390、mobile-composer、mobile-settings。接续 14–18、跨端回归与交付。
+- G1 · 42202e8 已上 main。继续时快进至 c5eb612（2.10.6，含 2b1c232 停止测试修订）。index、static/app 下 devices.css、guide-content、settings-center，guide-center.js/css、harness-ui、workspace、tests/test_guide_center 与 workbench_browser。ui-practice-2 误把 plugin list 探测当执行，改按 CLI 执行参数和 POST /send 双重检查，ui-practice-4 通过，empty 截图。接续 15–18。

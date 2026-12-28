@@ -9,7 +9,7 @@
       titleEn: 'Quickstart & Connect Harness',
       summary: '2 分钟把本机已安装的 Claude Code、Codex、OpenCode、Cursor 等接入 AnY，不代管账号与额度。',
       summaryEn: 'Connect local Claude Code, Codex, OpenCode, or desktop MCP agents in 2 minutes using your existing accounts.',
-      keywords: ['入门', '新手', '接入', '扫描', 'cli', 'acp', 'mcp', 'harness', 'claude', 'codex', '安装', 'quickstart', 'connect', 'setup'],
+      keywords: ['入门', '代理', '智能体', 'AI助手', '添加AI', '添加接入', '接入工具', '连接模型', '添加 AI', 'AI 助手', '新手', '接入', '扫描', 'cli', 'acp', 'mcp', 'harness', 'claude', 'codex', '安装', 'quickstart', 'connect', 'setup'],
       demoSteps: [
         {
           label: '打开接入向导',
@@ -208,7 +208,7 @@
       titleEn: 'Multi-AI Debate',
       summary: '让多位 AI 先并行盲答避免从众，再多轮交叉质疑与补充，最后由指定总结人输出落地结论。',
       summaryEn: 'Run structured cross-reviews: parallel blind first answers, iterative critique rounds, and a final synthesis.',
-      keywords: ['论道', '辩论', '评审', '交叉', '总结', 'debate', 'review', 'debate-finish', 'debate-continue'],
+      keywords: ['论道', '论坛', '讨论', '多模型讨论', '多AI论道', '辩论', '评审', '交叉', '总结', 'debate', 'review', 'debate-finish', 'debate-continue'],
       demoSteps: [
         {
           label: '设定议题与规则',
@@ -297,7 +297,7 @@
       titleEn: 'Discuss/Work Mode, File Locks & Undo',
       summary: '默认「讨论模式」防误改；切「干活模式」后由文件锁防冲突、私有 Git 快照支持按步查看 Diff 并撤回。',
       summaryEn: 'Default Discuss mode keeps files safe; Work mode adds file locking and private Git snapshots for step-by-step undo.',
-      keywords: ['讨论模式', '干活模式', '模式', '文件锁', '占锁', '撤回', '回滚', 'diff', '改动', '安全', 'git', 'mode', 'work', 'discuss', 'lock', 'undo'],
+      keywords: ['讨论模式', '恢复', '备份', '快照', '工作目录', '干活模式', '模式', '文件锁', '占锁', '撤回', '回滚', 'diff', '改动', '安全', 'git', 'mode', 'work', 'discuss', 'lock', 'undo'],
       demoSteps: [
         {
           label: '默认讨论模式',
@@ -486,7 +486,7 @@
       titleEn: 'Invites, Remote Agents & My Devices',
       summary: '邀请同事用浏览器免装参会、挂载其他电脑上的 Harness，或用手机扫码配对远程操控本机工作台。',
       summaryEn: 'Invite teammates via browser link/QR, mount remote Harnesses, or pair your phone/laptop as a personal device.',
-      keywords: ['邀请', '访客', '游客', '二维码', '手机', '远程', '跨设备', '我的设备', '配对', '成员连接端', '网络', 'tailscale', 'invite', 'guest', 'device', 'mobile', 'remote'],
+      keywords: ['邀请', '服务器', '电脑', '其他设备', '主机与连接', '手机连接', '扫码', '远程访问', '踢下线', '注销设备', '登录设备管理', '中继', '访客', '游客', '二维码', '手机', '远程', '跨设备', '我的设备', '配对', '成员连接端', '网络', 'tailscale', 'invite', 'guest', 'device', 'mobile', 'remote'],
       demoSteps: [
         {
           label: '确认网络接入模式',

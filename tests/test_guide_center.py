@@ -55,6 +55,10 @@ for (const mod of g.GUIDE_MODULES) {
 }
 
 assert.equal(g.filterGuideModules('', 'zh-CN').length, 7);
+for(const [id,terms] of Object.entries({debate:['论坛','讨论','多模型讨论'],quickstart:['智能体','AI 助手','添加 AI','连接模型','接入工具'],
+  'remote-invite':['扫码','手机连接','远程访问','踢下线','注销设备','服务器','电脑','其他设备'],safety:['恢复','备份','撤回']})){
+  for(const q of terms)assert.ok(g.filterGuideModules(q,'zh-CN').some(m=>m.id===id),q);
+}
 assert.ok(g.filterGuideModules('论道', 'zh-CN').some(m => m.id === 'debate'));
 assert.ok(g.filterGuideModules('/undo', 'zh-CN').some(m => m.id === 'safety'));
 assert.ok(g.filterGuideModules('handoff', 'en').some(m => m.id === 'models-skills'));

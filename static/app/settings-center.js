@@ -66,7 +66,7 @@ function renderSettingsShell(activeTab, bodyHtml, heading) {
     + '<nav class="settings-nav" aria-label="' + esc(t('settings.title')) + '">'
     + '<div class="settings-nav-title">' + esc(t('settings.title')) + '</div>'
     + '<input type="search" id="settingsSearch" placeholder="' + esc(tr('搜索设置', 'Search settings')) + '" aria-label="' + esc(tr('搜索设置', 'Search settings')) + '">'
-    + '<p class="hint" id="settingsNoMatch" hidden>' + esc(tr('未找到匹配的设置', 'No matching settings')) + '</p>'
+    + '<p class="hint" id="settingsNoMatch" hidden>' + esc(tr('没有匹配项。试试「添加 AI」「手机连接」或「教程」。', 'Try “agents”, “mobile” or “tutorial”.')) + '</p>'
     + groups.map(([group, tabs]) => '<div class="settings-nav-group"><div class="settings-nav-caption">' + esc(groupLabel(group)) + '</div>'
       + tabs.map(([id, label]) => '<button type="button" data-settings-tab="' + id + '" aria-selected="' + String(id === activeTab) + '">' + esc(tabLabel(id, label)) + '</button>').join('')
       + '</div>').join('')
@@ -1495,7 +1495,12 @@ function mountHostNavigation() {
   if (!button || !nav || typeof location === 'undefined') return;
   syncHostSwitcherLabel();
   button.onclick = () => openAppSettings('hosts');
-  document.getElementById('mobileNew').onclick = () => openNew(false);
+  document.getElementById('mobileNew').onclick = () => openNew(true, '');
+  const welcome = {welcomeAi:()=>startConnectionWizard(null,'ai'), welcomeProject:()=>openProject(), welcomeGuide:()=>openAppSettings('tutorial')};
+  for (const [id, action] of Object.entries(welcome)) {
+    const item=document.getElementById(id);
+    if(item)item.onclick=action;
+  }
   document.getElementById('mobileConnect').onclick = button.onclick;
   const icons = {rooms: 'message', hosts: 'device', profile: 'user'};
   nav.querySelectorAll('button').forEach(btn => {
@@ -1562,17 +1567,17 @@ function openAppSettings(tab, deviceView) {
   const search = document.getElementById('settingsSearch');
   if (search) search.oninput = () => {
     const keywords = {
-      hosts: '电脑 远程 主机 切换 加入 邀请 连接 host remote switch join invite connect sharing',
-      personal: '账号 登录 下线 本机 访问 手机 扫码 二维码 配对 审批 授权 device mobile qr pair approve revoke',
+      hosts: '服务器 电脑 其他设备 电脑 远程 主机 切换 加入 邀请 连接 host remote switch join invite connect sharing',
+      personal: '手机连接 远程访问 踢下线 注销设备 登录设备管理 账号 登录 下线 本机 访问 手机 扫码 二维码 配对 审批 授权 device mobile qr pair approve revoke',
       network: '远程 地址 局域网 域名 network lan domain relay tailscale',
       cloud: '登录 同步 恢复 cloud account sync login recovery oauth',
-      execution: '默认目录 工作目录 审批 文件保护 确认 execution safety workdir approval guard snapshot git',
+      execution: '撤回 恢复 备份 改动 快照 默认目录 工作目录 审批 文件保护 确认 execution safety workdir approval guard snapshot git',
       behavior: '邀请 语言 rules behavior instructions language invite',
       general: '语言 主题 字体 字号 文字大小 阅读密度与宽度 会话内容宽度 减少动态效果 减少界面动效 高对比度 增强界面边界对比 appearance theme language font text size reading density & width transcript width high contrast increase border contrast reduce motion',
       desktop: '托盘 启动 desktop tray login logs',
-      agents: '成员 模型 心跳 agents models heartbeat harness worker',
+      agents: '代理 智能体 AI 助手 添加 AI 添加AI 连接模型 接入工具 AI 成员与连接 成员 模型 心跳 agents models heartbeat harness worker',
       extensions: '技能 插件 mcp extensions skills plugins',
-      tutorial: '教学 引导 tutorial getting started onboarding guide',
+      tutorial: '论坛 辩论 讨论 多模型讨论 多 AI 论道 术语 教学 引导 tutorial getting started onboarding guide',
       about: '版本 更新 快捷键 about version update shortcuts',
       privacy: '回收站 导出 重置 privacy data export trash reset',
     };

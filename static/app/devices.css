@@ -275,3 +275,16 @@ body.ui-high-contrast button,body.ui-high-contrast input,body.ui-high-contrast t
   #mainCard footer #quick.show-mentions button{min-height:44px}
   #mainCard footer #quick::before{display:none}
 }
+
+body.no-room.chat-empty #mainCard:not(:has(#retryRooms)) #mobileStart{
+  display:grid;gap:10px;position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);
+  width:min(88%,390px);max-height:calc(100dvh - 170px);overflow:auto;z-index:6;
+  text-align:center;padding:4px;box-sizing:border-box
+}
+#mobileStart h2{font-size:26px;margin:0}
+#mobileStart p{color:var(--mut);font-size:14px;line-height:1.65;margin:0 0 8px}
+#mobileStart button{min-height:44px;background:transparent;border:1px solid var(--line);color:var(--fg);border-radius:10px;font-size:14px}
+#mobileStart button:hover{background:var(--hover)}
+#mobileStart button.pri{background:var(--btn);color:var(--btn-fg)}
+#firstSteps:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#firstSteps span{flex:1 1 230px;min-width:0;line-height:1.5}

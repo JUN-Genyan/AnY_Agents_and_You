@@ -551,6 +551,77 @@ class Workbench(unittest.TestCase):
             self.assertEqual(p.input_value("#ta"), "仅保存在讨论草稿")
             self.assertEqual(p.evaluate("()=>[RID,S.mode]"), [rid, "discuss"])
 
+    def test_practice(self):
+        p = self.page
+        requests = []
+        p.on("request", lambda req: requests.append(req.url.split("?")[0]) if req.method=="POST" else None)
+        self.shot("empty")
+        p.click("#welcomeGuide")
+        p.fill("#guideSearchInput", "论坛")
+        p.click('[data-guide-mod="debate"]')
+        p.click('[data-guide-action="feature-tour"]')
+        p.click('[data-spot-action="next"]')
+        p.click('[data-spot-action="exit"]')
+        p.click("#welcomeGuide")
+        p.click('[data-guide-action="feature-tour"]')
+        self.assertIn("2/",p.inner_text(".guide-spot-kicker"))
+        p.click('[data-spot-action="skip-tour"]')
+        p.click("#welcomeGuide")
+        self.assertIn("已跳过",p.inner_text('[data-guide-mod="debate"]'))
+        self.assertEqual(p.evaluate("anyGuideCenter.loadGuideProgress().completedTours"), [])
+        p.keyboard.press("Escape")
+        self.install_member("claude")
+        p.click("#mobileNew")
+        p.check('[data-member="claude"] [data-member-check]')
+        p.uncheck('[data-member="codex"] [data-member-check]')
+        self.assertEqual(p.input_value("#nMode"),"discuss")
+        p.click("#nOk")
+        p.wait_for_function("()=>RID && roomNavigation.localReady(RID)")
+        p.locator("#firstAction",has_text="试填问题").click()
+        self.assertTrue(p.input_value("#ta"))
+        self.assertFalse(any(url.endswith("/send") for url in requests))
+        self.assertFalse((self.home / "claude.log").exists())
+        p.click("#send")
+        p.locator("#feed .msg.ai", has_text="测试回复").wait_for(timeout=25000)
+        p.locator("#firstSteps",has_text="已收到回复").wait_for()
+        p.click("#firstPause")
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("()=>window.roomNavigation?.localReady(window.RID)")
+        p.evaluate("()=>openAppSettings('tutorial')")
+        p.click('[data-guide-action="practice"]')
+        p.locator("#firstAction",has_text="新建会话").click()
+        p.fill("#nTitle","第二次讨论")
+        p.click("#nOk")
+        p.locator("#firstAction",has_text="完成").click()
+        self.assertTrue(p.is_hidden("#firstSteps"))
+        self.assertEqual(p.evaluate("JSON.parse(localStorage.getItem('any.practice.v1')).status"),"complete")
+
+    def install_member(self, name):
+        script = self.home / (name+".py")
+        script.write_text("""import json, pathlib, sys
+if '--version' in sys.argv:
+    print('fixture 1.0')
+    sys.exit()
+if '--output-format' not in sys.argv and 'exec' not in sys.argv: sys.exit(1)
+body=sys.stdin.read()
+name=pathlib.Path(__file__).stem
+with pathlib.Path(__file__).with_suffix('.log').open('a',encoding='utf8') as log:
+    print(json.dumps([sys.argv[1:3],body],ensure_ascii=False),file=log)
+reply=name+' 测试回复'
+if name=='claude':
+    print(json.dumps(dict(type='assistant',message=dict(content=[dict(type='text',text=reply)]))))
+    print(json.dumps(dict(type='result',result=reply,session_id='fixture')))
+else:
+    print(json.dumps(dict(type='thread.started',thread_id='fixture')))
+    print(json.dumps(dict(type='item.completed',item=dict(type='agent_message',text=reply))))
+    print(json.dumps(dict(type='turn.completed',usage={})))
+""", encoding="utf8")
+        if os.name == "nt":
+            (self.bin/(name+".cmd")).write_text(f'@"{sys.executable}" "{script}" %*\n')
+        else:
+            (self.bin/name).write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
+
+
     def test_navigation(self):
         p = self.page
         a = self.post("/api/rooms/new", title="本机讨论", participants=[])["id"]

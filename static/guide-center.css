@@ -1498,3 +1498,8 @@ body.ui-hide-help-tips .any-help-tip-btn {
   color: var(--fg);
   text-decoration: underline;
 }
+#mbox .guide-nav-item{grid-template-columns:22px minmax(0,1fr)}
+.guide-nav-status{grid-column:2;text-align:start}
+.practice-tools{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.practice-tools summary{cursor:pointer;color:var(--mut)}
+.practice-tools p{font-size:14px;line-height:1.7}

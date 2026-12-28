@@ -558,7 +558,7 @@ async function openNew(first,projectId){
   const restore=previous?.body&&(!hasExplicit||previous.body.project===projectId)?previous.body:null;
   const selected=restore?restore.project:hasExplicit?(projectId||''):(S?(S.project||(S.standalone?'':legacyProject(S.workdir))):(PROJECTS[0]?.id||''));
   const members=CONTACTS.filter(a=>a.enabled).map(a=>memberPermissionRow(a,restore?restore.participants.includes(a.id):a.default_join===true,restore?.permissions?.[a.id]||a.default_permissions||{})).join('');
-  const defaultMode=restore?.mode||agCat?.default_room_mode||'discuss';
+  const defaultMode=restore?.mode||(first?'discuss':agCat?.default_room_mode)||'discuss';
   const modeChoice=agCat?.local_workspace===false?'':'<label>'+tr('工作模式','Session mode')+'<select id="nMode"><option value="discuss">'+tr('仅讨论','Discuss')+'</option><option value="work"'+(defaultMode==='work'?' selected':'')+'>'+tr('干活 · 按成员权限执行','Work · Respect member permissions')+'</option></select></label>';
   const ROOM_TEMPLATES=[
     {label:tr('代码评审','Code Review'),title:tr('代码评审与重构','Code Review & Refactor'),goal:tr('请各位 AI 分别审阅当前改动，指出潜在 bug、性能隐患和可维护性改进，再给出统一修改建议。','Review the current changes independently, call out potential bugs, performance issues, and maintainability improvements, then align on a unified action plan.')},
@@ -566,10 +566,13 @@ async function openNew(first,projectId){
     {label:tr('方案对比','Design Trade-off'),title:tr('架构与方案对比','Architecture & Design Trade-offs'),goal:tr('围绕需求约束先各自提出方案，再交叉质疑利弊，最终输出可执行落地方案。','Propose independent approaches against requirements, cross-critique trade-offs, and produce an actionable plan.')},
   ];
   const tplHtml='<div class="room-templates" aria-label="'+esc(tr('快捷场景模板','Quick templates'))+'"><span>'+tr('场景模板：','Templates:')+'</span>'+ROOM_TEMPLATES.map((t,i)=>'<button type="button" data-room-tpl="'+i+'">'+esc(t.label)+'</button>').join('')+'</div>';
-  showModal('<h3>'+tr('新建会话','New Session')+'</h3>'+tplHtml+'<div id="templateNotice" class="hint" role="status" hidden>'+tr('保留了你填写的内容。','Your edits were kept.')+' <button type="button" id="replaceTemplate">'+tr('用模板替换','Use template')+'</button></div><label>'+tr('所属项目','Project')+'<select id="nProject"><option value=""'+(selected===''?' selected':'')+'>'+tr('独立会话','Standalone')+'</option>'+PROJECTS.map(p=>'<option value="'+esc(p.id)+'"'+(selected===p.id?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label>'+modeChoice+'<label>'+tr('会话标题','Session Title')+'<input id="nTitle" maxlength="60" placeholder="'+esc(tr('这次想做什么？','Session title'))+'"></label><label>'+tr('目标','Goal')+'<textarea id="nAnn" placeholder="'+esc(tr('会话目标（可选）','Session goal (optional)'))+'"></textarea></label><h4>'+tr('邀请成员与权限','Members & Permissions')+(typeof helpTip==='function'?helpTip('members-permissions'):'')+'</h4><div id="nContacts">'+(members||'<p class="hint">'+tr('暂无联系人','No contacts yet')+'</p>')+'</div>'+creationFooter(tr));
+  showModal('<h3>'+tr('新建会话','New Session')+'</h3>'+tplHtml+'<div id="templateNotice" class="hint" role="status" hidden>'+tr('保留了你填写的内容。','Your edits were kept.')+' <button type="button" id="replaceTemplate">'+tr('用模板替换','Use template')+'</button></div><label>'+tr('所属项目','Project')+'<select id="nProject"><option value=""'+(selected===''?' selected':'')+'>'+tr('独立会话','Standalone')+'</option>'+PROJECTS.map(p=>'<option value="'+esc(p.id)+'"'+(selected===p.id?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label>'+modeChoice+'<label>'+tr('会话标题','Session Title')+'<input id="nTitle" maxlength="60" placeholder="'+esc(tr('这次想做什么？','Session title'))+'"></label><label>'+tr('目标','Goal')+'<textarea id="nAnn" placeholder="'+esc(tr('会话目标（可选）','Session goal (optional)'))+'"></textarea></label><h4>'+tr('邀请成员与权限','Members & Permissions')+(typeof helpTip==='function'?helpTip('members-permissions'):'')+'</h4>'+(first&&!restore?'<p class="hint">'+esc(tr('勾选一位 AI，保留仅讨论。没有成员时可先创建，随后在成员与权限中添加。发送消息可能使用模型额度。','Select an AI and keep Discuss mode. You can also add one later in Members. Sending messages may use your model quota.'))+'</p>':'')+'<div id="nContacts">'+(members||'<p class="hint">'+tr('暂无联系人','No contacts yet')+'</p>')+'</div>'+creationFooter(tr));
   if(restore){
     document.getElementById('nTitle').value=restore.title;
     document.getElementById('nAnn').value=restore.announcement;
+  }
+  if(first&&!restore){
+    document.getElementById('nTitle').value=tr('第一次对话','First conversation');
   }
   let previousTemplate;
   document.querySelectorAll?.('[data-room-tpl]').forEach(btn=>{
@@ -641,7 +644,11 @@ async function openNew(first,projectId){
       return {title:document.getElementById('nTitle').value,announcement:document.getElementById('nAnn').value,project:pid,
         ...(mode?{mode}:{}),...(pid?{workspace:workspaceChoice?.value}:(wd?{workdir:wd}:{})),...readMemberPermissions(rows)};
     },
-    opened:id=>{hideModal();switchRoom(id,false,true);pollRooms()},
+    opened:id=>{
+      hideModal();
+      if(first&&!restore)globalThis.anyGuideCenter?.startPractice(id);
+      switchRoom(id,false,true);pollRooms();
+    },
   });
   document.getElementById('nTitle').focus();
 }
