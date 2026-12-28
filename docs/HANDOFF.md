@@ -2041,4 +2041,4 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
 - **线上验证与清理**：
   - 独立核验 `update.json`（`2.10.7`、`runtime_abi: 10`）、`cli-release.json`、`cli/current.json`、CLI 归档完整 SHA-256、全部 7 个主下载链接 `HEAD Content-Length`，以及线上首页与下载页 MSIX 入口（不含旧 `downloads/AnY-Setup-` / `downloads/AnY-Portable-`）。
   - 已执行 `python packaging/prune_releases.py --apply`（保留 29 个 Release / 6.13 GB，删除 4 个过期 Release 与 5 个过期标签）。
-  - **本机留包（后台下载中）**：`dist/AnY-Setup-2.10.7.exe.part` 已在后台断点续传，校验通过后自动替换 `dist/AnY-Setup-2.10.6.exe`；当前 `dist/AnY-Setup-2.10.6.exe` 暂保留。
+  - 本机留包：`dist/AnY-Setup-2.10.7.exe`（`159432592` bytes，`sha256: e4efcfce579550e3d0bad14f45d86af2804ce7d1328ece005e3991d448ad614a`，已校验通过并替换移除旧版 `dist/AnY-Setup-2.10.6.exe`）。
