@@ -232,20 +232,21 @@ jobs:
           if ($manifest.url -cne "$siteUrl/downloads/$installerName") {
             throw "Installer URL in update.json does not match the Pages artifact ($($manifest.url) vs $siteUrl/downloads/$installerName)"
           }
+          $storeMeta = Get-Content packaging/msix_store.json -Raw | ConvertFrom-Json
           foreach ($page in @('index.html', 'download.html')) {
             $path = "_site/$page"
             $html = Get-Content -LiteralPath $path -Raw
-            $assets = if ($page -eq 'download.html') { @($installer, $portable) } else { @($installer) }
-            foreach ($asset in $assets) {
-              $name = Split-Path -Leaf $asset
-              $product = $name.Substring(0, $name.LastIndexOf('-'))
-              $link = [regex]('href="downloads/' + [regex]::Escape($product) + '-[^"/]+\.exe"')
-              if ($link.Matches($html).Count -ne 1) {
-                throw "Expected exactly one download link for $product in $page"
-              }
-              $html = $link.Replace($html, ('href="downloads/' + $name + '"'))
+            if (-not $html.Contains([string]$storeMeta.webInstallerUrl)) {
+              throw "Missing Microsoft Store MSIX installer link in $page"
             }
-            Set-Content -LiteralPath $path -Value $html -Encoding utf8NoBOM -NoNewline
+            if ($page -eq 'download.html' -and -not $html.Contains([string]$storeMeta.storeUrl)) {
+              throw "Missing Microsoft Store listing link in $page"
+            }
+            foreach ($legacy in @('downloads/AnY-Setup-', 'downloads/AnY-Portable-')) {
+              if ($html.Contains($legacy)) {
+                throw "Unexpected legacy Windows link ($legacy) in $page"
+              }
+            }
           }
 
           # A Mac installer can lag the Windows runtime. Read its ABI from the
@@ -539,8 +540,13 @@ jobs:
           fetch index.html
           fetch download.html
           fetch macos-update.json
-          grep -Fq "downloads/$setup" index.html
-          for link in "$setup" "$portable" AnY-MCP.zip AnY-macOS-Python.zip; do
+          grep -Fq "https://get.microsoft.com/installer/download/9NZST5K4R2LT" index.html
+          grep -Fq "https://get.microsoft.com/installer/download/9NZST5K4R2LT" download.html
+          grep -Fq "https://apps.microsoft.com/detail/9NZST5K4R2LT" download.html
+          ! grep -Fq "downloads/AnY-Setup-" index.html
+          ! grep -Fq "downloads/AnY-Setup-" download.html
+          ! grep -Fq "downloads/AnY-Portable-" download.html
+          for link in AnY-MCP.zip AnY-macOS-Python.zip; do
             grep -Fq "downloads/$link" download.html
           done
           mcp_size=$(jq -er --arg sha "$MCP_SHA" '.mcp | select(.sha256 == $sha).size' manifest.json)
