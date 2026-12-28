@@ -2010,3 +2010,35 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
   - 独立核验 `update.json`、`cli-release.json`、`cli/current.json`、CLI 归档完整 SHA-256、全部 7 个主下载链接 `HEAD Content-Length`，以及线上首页与下载页均指向 `https://get.microsoft.com/installer/download/9NZST5K4R2LT` 与 `https://apps.microsoft.com/detail/9NZST5K4R2LT`（不含 `downloads/AnY-Setup-` / `downloads/AnY-Portable-`）。
   - 已执行 `python packaging/prune_releases.py --apply`（保留 29 个 Release / 6.12 GB，删除 3 个过期 Release 与 8 个过期标签）。
   - 本机留包：`dist/AnY-Setup-2.10.6.exe`（`159417023` bytes，`sha256: 6e09d48121b7f6e45a3ef486cdc5c6b3a8e7e3898b50e08070a5311905eedc28`，已校验通过并替换移除旧版 `dist/AnY-Setup-2.10.4.exe`）。
+
+## AnY 2.10.7 / CLI 2.10.7（2026-12-28）
+
+- **改动概要**：发布 `origin/main` 在 `2.10.6` 之后合入的 3 个提交（`7388c48` 首次讨论分步引导与中断恢复、`e192edf` 单文件上传恢复/文件访问复核/体验目录隔离、`211896b` 远端受限附件只读提示与桌面/窄屏终端入口验证）；官网中/英文 Windows 桌面端继续统一指向 Microsoft Store MSIX（`9NZST5K4R2LT`），同步提交 `2.10.7` MSIX 认证。
+- **提交与标签**：
+  - 源提交：`7388c48`、`e192edf`、`211896b`
+  - 版本号递增：`5132464c9e517b35ceefc1a998817d7f5ebd3ad3`（`v2.10.7-bundle`、`cli-v2.10.7`、`v2.10.7-macos-electron`、`v2.10.7-unsigned-windows`、`v2.10.7`）
+  - 官网清单同步提交：`73b86cf`
+- **构建与发布流水线**：
+  - CLI 4-OS 校验：`release-cli.yml` `main` run `52276370566` — **PASS**；`cli-v2.10.7` run `52276360648` 首次在 `macos-15-intel` 偶发 splash 超时，重跑后 — **PASS**
+  - Bundle（`v2.10.7-bundle`）：run `52276352059` — **PUBLISHED**
+  - Windows 构建（`release-windows.yml`）：run `52276375933` 首次在 Electron 冒烟测试偶发 `/api/devices/code 本机核心暂时不可用`，重跑后 — **PASS**；发布（`v2.10.7-unsigned-windows`）：run `52279679841` — **PUBLISHED**（未签名，兼容存量自动更新）
+  - macOS Electron 构建（`build-macos.yml`，`macos-26` + Intel）：run `52276382050`；发布（`v2.10.7-macos-electron`）：run `52279685408` — **PUBLISHED**（ad-hoc，未公证）
+  - Companion（`v2.10.7`，已取消 Pre-release 并标 **`Latest`**）：run `52279699316` — **PUBLISHED**
+  - Microsoft Store MSIX 提审（`publish-store.yml`，`commit_submission=true`）：run `52279704805` — **SUBMITTED**（`Submission commit success!`，`AnY-2.10.7-win-x64.msix`：`183269816` bytes，`sha256: 5882ce715d2be96cccf83f70102724d9a829dda86295f4fd61d225fb7d55e8ab`；线上版本以微软审核为准）
+  - GitHub Pages（`pages.yml`）：run `52280414922` — **DEPLOYED**
+- **实测线上产物大小与 SHA-256**：
+  - `AnY-Setup-2.10.7.exe`: `159432592` bytes, `sha256: e4efcfce579550e3d0bad14f45d86af2804ce7d1328ece005e3991d448ad614a`
+  - `AnY-Setup-2.10.7.exe.blockmap`: `149244` bytes, `sha256: e8b14f92d8d8a6009bef6712f10296a078b6f17e1cd616ea6a70a1e259a33ed9`
+  - `AnY-Portable-2.10.7.exe`: `16890743` bytes, `sha256: 586c913a458dca538377ea6d99e08e246b8aa8a0bbff0099032084ee6989c486`
+  - `AnY-App-2.10.7.zip`: `2220101` bytes, `sha256: dfa160b255a4b92a304da58092ce750c44dfcd77ca1c2c1f75db157f07682a1c`
+  - `AnY-2.10.7-macOS-arm64.dmg`: `137806692` bytes, `sha256: b030c96a9b4a71a6a50f38977e2c50fe9cac30e6852eb6b6a1cbee40d8dd10c6`
+  - `AnY-2.10.7-macOS-arm64.dmg.blockmap`: `128858` bytes, `sha256: b99fccc7017f1dc0d48ebd06728accc952b85176b608dbdcca4da22fa0077d49`
+  - `AnY-2.10.7-macOS-x86_64.dmg`: `146055870` bytes, `sha256: 1dfba59baa1bb2cc5402d17aac015dc1ff6d72c65f55a5189771b556bfdaee22`
+  - `AnY-2.10.7-macOS-x86_64.dmg.blockmap`: `136727` bytes, `sha256: 7f6f8fc5df23cdfeb2a46d3010d760c456af6947e46c001140c2e7e938fcd618`
+  - `AnY-2.10.7-macOS-Python.zip`: `3414999` bytes, `sha256: 2d4060b1cb840517607d71b2b6434641eec0ace015b8247ff371b41c283d`
+  - `AnY-MCP-2.10.7.zip`: `30429` bytes, `sha256: c1b101643e0cd85c200cd29745b228bfffc40099af685c37e4421c4eb007c686`
+  - `any-cli-5132464c9e517b35ceefc1a998817d7f5ebd3ad3.tar.gz`: `1459281` bytes, `sha256: 06f1ff0b319ec776a2b24902d860a7f1131fef51ea1764dbd795a4202b1919f9`
+- **线上验证与清理**：
+  - 独立核验 `update.json`（`2.10.7`、`runtime_abi: 10`）、`cli-release.json`、`cli/current.json`、CLI 归档完整 SHA-256、全部 7 个主下载链接 `HEAD Content-Length`，以及线上首页与下载页 MSIX 入口（不含旧 `downloads/AnY-Setup-` / `downloads/AnY-Portable-`）。
+  - 已执行 `python packaging/prune_releases.py --apply`（保留 29 个 Release / 6.13 GB，删除 4 个过期 Release 与 5 个过期标签）。
+  - **本机留包（后台下载中）**：`dist/AnY-Setup-2.10.7.exe.part` 已在后台断点续传，校验通过后自动替换 `dist/AnY-Setup-2.10.6.exe`；当前 `dist/AnY-Setup-2.10.6.exe` 暂保留。
