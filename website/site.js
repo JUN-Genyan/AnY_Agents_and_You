@@ -1043,8 +1043,8 @@ if (guideDialog) {
   function updateGuideTitle(platform) {
     if (!guideTitle) return;
     guideTitle.textContent = isEn()
-      ? (platform === 'macos' ? 'macOS download started' : 'Windows download started')
-      : (platform === 'macos' ? 'macOS 下载已开始' : 'Windows 下载已开始');
+      ? (platform === 'macos' ? 'macOS download started' : 'Microsoft Store installer download started')
+      : (platform === 'macos' ? 'macOS 下载已开始' : 'Microsoft Store 安装引导已开始');
   }
   function openGuide(platform) {
     activeGuidePlatform = platform;

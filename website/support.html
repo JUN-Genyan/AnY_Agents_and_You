@@ -85,7 +85,7 @@
           </article>
         </section>
 
-        <section class="doc-section" id="install" data-doc-block data-keywords="安装 windows macos cli 便携版 dmg python install setup portable smartscreen gatekeeper">
+        <section class="doc-section" id="install" data-doc-block data-keywords="安装 windows macos cli msix microsoft store 微软商店 dmg python install setup gatekeeper">
           <h2 data-i18n="sup.installH2">安装</h2>
 
           <div class="nested-shell doc-nested" data-nested-group="install">
@@ -97,15 +97,15 @@
 
             <div class="nested-panels">
               <article class="nested-panel" id="install-win" data-nested-panel="install-win">
-                <h3 data-i18n="sup.winH3">Windows（2.10.4）</h3>
+                <h3 data-i18n="sup.winH3">Windows（Microsoft Store MSIX）</h3>
                 <ol class="doc-steps">
-                  <li data-i18n-html="sup.winS1">从 <a href="download.html#windows">下载页</a> 获取 Windows 2.10.4 安装版或便携版，均内置运行环境，无需 Python。</li>
-                  <li data-i18n="sup.winS2">当前安装包未签名。首次运行若弹出蓝色 SmartScreen 提示，点「更多信息 → 仍要运行」；若出现红色恶意软件告警，请停止运行并对照 GitHub Release 的 SHA-256。</li>
-                  <li data-i18n-html="sup.winS3">便携版免安装，全部数据存放在程序同目录的 <code>data/</code> 文件夹。</li>
+                  <li data-i18n-html="sup.winS1">从 <a href="download.html#windows">下载页</a> 点击「从 Microsoft Store 安装」获取微软官方引导器（或直接打开 <a href="https://apps.microsoft.com/detail/9NZST5K4R2LT" target="_blank" rel="noopener">Microsoft Store 商店页</a>），运行即可完成安装。</li>
+                  <li data-i18n="sup.winS2">MSIX 安装包由微软签名并通过全球 CDN 分发，无需处理未签名 SmartScreen 提示；后续新版本由 Microsoft Store 自动推送更新（线上版本以微软审核为准）。</li>
+                  <li data-i18n-html="sup.winS3">内置运行环境，无需另装 Python。数据统一存放在 <code>%USERPROFILE%\.any\data</code>，卸载或重装不会丢失历史会话。</li>
                 </ol>
                 <div class="doc-callout">
-                  <b data-i18n="sup.winUpgradeTitle">升级保留数据</b>
-                  <p data-i18n="sup.winUpgradeDesc">升级前请退出所有客户端，备份整个数据目录，再安装到原有目录。首次打开会话时会自动导入旧记录。请避免新旧版本交替写入同一目录。</p>
+                  <b data-i18n="sup.winUpgradeTitle">从旧版安装版迁移数据</b>
+                  <p data-i18n="sup.winUpgradeDesc">旧版安装版或便携版用户升级前请先退出所有客户端。首次启动 MSIX 版时，若新数据目录尚空，会自动非破坏性复制迁移 %LOCALAPPDATA%\Programs\AnY\data 中的历史数据；建议提前备份原目录，避免新旧版本交替写入。</p>
                 </div>
               </article>
 

@@ -45,9 +45,9 @@ It requires the runFullTrust capability solely to:
 App updates are fully managed by Microsoft Store; in-app external installer downloads are disabled in Store builds.
 ```
 
-4. **应用过审上架后的官网入口**：
-   - 商店页 `https://apps.microsoft.com/detail/9NZST5K4R2LT` 与微软直装链接 `https://get.microsoft.com/installer/download/9NZST5K4R2LT` 已在 2026-12-07 验证可访问；直装链接会下载微软提供的安装引导器，再由它安装 Store 版 MSIX。
-   - Store 渠道由微软签名并自动更新，但每个新版本仍须重新提交认证，不能保证与官网同版实时发布。是否把 Store 直装作为官网主下载，应与直发签名 MSIX / `.appinstaller` 渠道一起决策；不要只按“商店已上架”机械切换。
+4. **应用过审上架后的官网入口（2026-12-28 已切换）**：
+   - 商店页 `https://apps.microsoft.com/detail/9NZST5K4R2LT` 与微软直装链接 `https://get.microsoft.com/installer/download/9NZST5K4R2LT` 已作为官网（中/英文）Windows 桌面端的统一主入口（`website/index.html`、`website/download.html`、`website/support.html`），不再在官网展示未签名 `AnY-Setup-*.exe` 与 `AnY-Portable-*.exe` 下载入口。
+   - `website/update.json` 与 GitHub Releases 仍继续保留 `AnY-Setup-*.exe` / `AnY-Portable-*.exe` 产物，仅用于存量非商店版用户的应用内自动更新兼容；Store 渠道由微软签名、全球 CDN 分发并自动更新，但每个新版本仍须重新提交认证，线上版本号以微软审核结果为准。
 
 ## 5. Store 更新自动提交（GitHub Actions）
 

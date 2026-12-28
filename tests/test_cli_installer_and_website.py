@@ -41,6 +41,16 @@ class CliInstallerAndWebsiteTests(unittest.TestCase):
 
     def test_download_page_exposes_dmg_and_curl_irm_commands(self):
         html = (ROOT / 'website' / 'download.html').read_text(encoding='utf-8')
+        index_html = (ROOT / 'website' / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('https://get.microsoft.com/installer/download/9NZST5K4R2LT', html)
+        self.assertIn('https://apps.microsoft.com/detail/9NZST5K4R2LT', html)
+        self.assertIn('https://get.microsoft.com/installer/download/9NZST5K4R2LT', index_html)
+        self.assertNotIn('AnY-Setup-', html)
+        self.assertNotIn('AnY-Portable-', html)
+        self.assertNotIn('AnY-Setup-', index_html)
+        self.assertNotIn('AnY-Portable-', index_html)
+        self.assertNotIn('data-dl-target="win-setup"', html)
+        self.assertNotIn('data-dl-target="win-setup"', index_html)
         self.assertIn('downloads/AnY-macOS-arm64.dmg', html)
         self.assertIn('downloads/AnY-macOS-x86_64.dmg', html)
         self.assertIn('install-cli.sh', html)

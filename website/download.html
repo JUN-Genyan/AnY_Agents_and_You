@@ -84,14 +84,14 @@
       <div class="platform-panels">
         <div class="platform-panel" id="windows" role="tabpanel" aria-labelledby="tab-windows" data-platform-panel="windows">
           <h2>Windows</h2>
-          <p class="platform-requirements" data-i18n="dl.winReq">Windows 10 / 11 · 64 位 · 内置运行环境</p>
-          <a class="dl-primary-btn" href="downloads/AnY-Setup-2.10.4.exe" download data-dl-target="win-setup" data-guide-trigger="windows">
-            <span data-i18n="dl.winSetupBtn">下载安装版</span>
+          <p class="platform-requirements" data-i18n="dl.winReq">Windows 10 (19041+) / 11 · 64 位 · Microsoft Store MSIX</p>
+          <a class="dl-primary-btn" href="https://get.microsoft.com/installer/download/9NZST5K4R2LT" data-dl-target="win-msix" data-guide-trigger="windows">
+            <span data-i18n="dl.winSetupBtn">从 Microsoft Store 安装</span>
             <i aria-hidden="true">↓</i>
           </a>
-          <p class="dl-subnote" data-i18n="dl.winSubnote">2.10.4 · 未签名，安装版与便携版均无需另装 Python。</p>
+          <p class="dl-subnote" data-i18n="dl.winSubnote">微软签名 MSIX，内置运行环境，通过 Microsoft Store 全球 CDN 分发并自动更新。</p>
           <div class="platform-links">
-            <a href="downloads/AnY-Portable-2.10.4.exe" download data-dl-target="win-portable" data-guide-trigger="windows" data-i18n="dl.winPortable">下载便携版 ↓</a>
+            <a href="https://apps.microsoft.com/detail/9NZST5K4R2LT" target="_blank" rel="noopener" data-i18n="dl.winStoreLink">Microsoft Store 商店页 ↗</a>
             <a href="support.html#install-win" data-i18n="guide.supportLink">安装说明 ↗</a>
           </div>
         </div>
@@ -151,7 +151,7 @@
           </div>
         </div>
       </div>
-      <p class="dl-compat-note" data-i18n="dl.compatNote">Windows、macOS 双架构桌面安装包与 Python 源码包均已更新到 2.10.4（ABI 6）。CLI 2.10.4、成员连接端和 MCP 按接口版本协商兼容。升级前请备份数据目录，避免新旧版本交替写入。</p>
+      <p class="dl-compat-note" data-i18n="dl.compatNote">Windows 桌面端已统一为 Microsoft Store MSIX（微软签名与自动更新，线上版本以商店审核为准）。macOS 双架构桌面安装包与 Python 源码包已更新到 2.10.4。CLI 2.10.4、成员连接端和 MCP 按接口版本协商兼容。</p>
     </section>
 
     <dialog class="install-guide-dialog" data-install-guide aria-labelledby="installGuideTitle">
@@ -160,7 +160,7 @@
         <button type="button" class="guide-close-btn" data-guide-close aria-label="关闭引导" data-i18n-attr="aria-label:guide.closeAria">✕</button>
       </div>
       <div class="install-guide-body" data-guide-body="windows" hidden>
-        <p class="guide-lead" data-i18n-html="guide.winBody">当前 2.10.4 安装包未签名。若 Windows 弹出 SmartScreen 提示，点「更多信息 → 仍要运行」；如出现红色恶意软件告警，请停止运行并前往 <a href="support.html#install-win">安装说明</a> 核对校验值。升级前先退出旧版并安装到原目录，历史会话会保留。</p>
+        <p class="guide-lead" data-i18n-html="guide.winBody">已开始下载 Microsoft Store 官方安装引导器（MSIX）。运行后会自动完成签名验证与安装，并由微软商店自动推送更新。如未自动启动，请前往 <a href="https://apps.microsoft.com/detail/9NZST5K4R2LT" target="_blank" rel="noopener">Microsoft Store 商店页</a>。</p>
       </div>
       <div class="install-guide-body" data-guide-body="macos" hidden>
         <p class="guide-lead" data-i18n="guide.macBodyFull">退出旧版 AnY，打开 .dmg，将 AnY 拖入「应用程序」并选择替换。新版会读取已有项目和会话。当前版本未经过 Apple 公证，若首次打开时被拦截，在「系统设置 → 隐私与安全性」选择「仍要打开」。</p>
