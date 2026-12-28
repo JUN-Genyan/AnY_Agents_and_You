@@ -429,7 +429,11 @@ class Workbench(unittest.TestCase):
         private = api("/api/rooms/new", title="内部记录", project=pid, participants=[])["id"]
         api(f"/api/workspace/rooms/{quote(private, safe='')}/private", private=True)
         send = "/api/r/"+quote(rid, safe="")+"/send"
-        api(send, text="来自台式机的记录")
+        upload = self.page.request.post(
+            a.base+send.removesuffix("send")+"upload?name="+quote("笔记 甲.txt"),
+            headers={"X-RT-Token": a.owner_token, "Content-Type": "text/plain"}, data=b"host-private")
+        self.assertEqual(upload.status, 200)
+        api(send, text="来自台式机的记录", attachments=[upload.json()])
         api("/api/workspace/policy", sharing_mode="view_post", allow_ai=False)
         host = dual._register_host_a_in_cloud("view_post")
         p = self.page
@@ -443,6 +447,11 @@ class Workbench(unittest.TestCase):
         p.locator("[data-remote-room]", has_text="设计评审").click()
         self.assertNotIn("内部记录", p.inner_text("#remoteRoomList"))
         p.locator("#feed", has_text="来自台式机的记录").wait_for()
+        card = p.locator("#feed .remote-attachment",has_text="笔记 甲.txt")
+        card.wait_for()
+        self.assertIn("该文件位于另一台设备，当前没有访问权限。",card.inner_text())
+        self.assertEqual(card.locator("a,button").count(),0)
+        self.assertNotIn(upload.json()["url"],p.inner_html("#feed"))
         p.fill("#ta", "笔记本的建议")
         p.click("#send")
         p.locator("#feed", has_text="笔记本的建议").wait_for()

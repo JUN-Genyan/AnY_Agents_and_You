@@ -160,6 +160,18 @@ async function run() {
     await evaluate(`switchRoom(${JSON.stringify(room)})`);
     await until(() => evaluate(`roomNavigation.localReady(RID) && document.getElementById('feed').textContent.includes(${JSON.stringify(message)})`));
     await evaluate(`ta.value='Desktop kept draft'; ta.dispatchEvent(new Event('input')); window.survivedRestart = true;`);
+    await evaluate(`(() => {
+      const input = document.getElementById('file');
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['isolated desktop attachment'], '测试 笔记.txt', {type:'text/plain'}));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', {bubbles:true}));
+    })()`);
+    await until(() => evaluate("!!document.querySelector('#pend .chip-open')"));
+    await evaluate("document.querySelector('#pend .chip-open').click()");
+    await until(() => evaluate("document.querySelector('#attachmentContent')?.textContent === 'isolated desktop attachment'"));
+    await evaluate("document.querySelector('.attachment-heading [data-modal-close]').click()");
+    log('Desktop upload and text preview passed');
     const workspaceUrl = window.webContents.getURL();
     assert.equal(await evaluate(`fetch('/api/server/exit', {method:'POST', body:'{}'}).then(r=>r.status)`), 200);
     await until(() => evaluate("!document.getElementById('connBanner').hidden && document.getElementById('send').disabled"));
@@ -170,6 +182,8 @@ async function run() {
     assert.equal(window.webContents.getURL(), workspaceUrl);
     assert.equal(await evaluate('window.survivedRestart'), true);
     assert.equal(await evaluate('ta.value'), 'Desktop kept draft');
+    assert.equal(await evaluate("document.querySelector('#pend .chip-open')?.textContent"), '测试 笔记.txt');
+    await evaluate("document.querySelector('#pend .chip .x').click()");
     assert.equal(await evaluate(`fetch(${JSON.stringify(route + '/messages?since=0')}).then(r=>r.text()).then(body=>body.includes(${JSON.stringify(message)}))`), true);
     await until(() => evaluate(`document.getElementById('feed').textContent.includes(${JSON.stringify(message)})`));
     assert.equal(await evaluate("document.querySelectorAll('#feed .msg.me').length"), 1);

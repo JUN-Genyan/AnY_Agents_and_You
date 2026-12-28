@@ -295,3 +295,5 @@ body.no-room.chat-empty #mainCard:not(:has(#retryRooms)) #mobileStart{
 #pend .chip small{white-space:nowrap;color:var(--muted)}
 .md .inline-file{overflow-wrap:anywhere;white-space:normal}
 .md .inline-file.unavailable{color:var(--muted)}
+.msg .remote-attachment{margin-top:6px;min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;white-space:normal;padding:8px 12px;border:1px solid var(--line);border-radius:10px}
+.msg .remote-attachment strong{display:block;margin-bottom:3px}

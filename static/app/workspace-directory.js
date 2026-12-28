@@ -443,6 +443,23 @@
       const who = cls === 'sys' ? '' : '<div class="who"><span class="nm">' + escHtml(m.speaker || '') + '</span>' + src + '<span class="tm">' + escHtml(m.time || '') + '</span></div>';
       const body = typeof window.render === 'function' ? window.render(m.text || '', cls !== 'sys') : escHtml(m.text || '');
       div.innerHTML = who + '<div class="body' + (cls !== 'sys' ? ' md' : '') + '">' + body + '</div>';
+      // The workspace lease grants message access only, never a local /files/ URL.
+      if (!m.recalled && Array.isArray(m.attachments)) {
+        for (const file of m.attachments) {
+          if (!file || typeof file.name !== 'string') continue;
+          const card = document.createElement('div');
+          card.className = 'remote-attachment hint';
+          const size = Number.isFinite(file.size) && file.size >= 0
+            ? (file.size < 1024 ? file.size + ' B' : Math.ceil(file.size / 1024) + ' KB') : '';
+          const title = document.createElement('strong');
+          const ext = /\.([a-z0-9]{1,10})$/i.exec(file.name)?.[1];
+          title.textContent = [file.name, ext?.toUpperCase() || tr('附件', 'File'), size, activeRemote?.hostLabel]
+            .filter(Boolean).join(' · ');
+          card.appendChild(title);
+          card.append(tr('该文件位于另一台设备，当前没有访问权限。', 'This file is on another device. You do not have access.'));
+          div.appendChild(card);
+        }
+      }
       return div;
     };
     if (prepend) {

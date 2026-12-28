@@ -227,6 +227,39 @@ class InteractiveTuiModalsTests(unittest.TestCase):
         self.assertEqual(resolve_command_name("agent"), "agents")
         self.assertEqual(resolve_command_name("host"), "hosts")
 
+    def test_narrow_slash_commands_return_to_same_room(self):
+        from bridge.terminal import AnYTerminal
+        from bridge.terminal_account import AccountScreen
+        from bridge.terminal_device_center import DeviceCenterModal, ExternalAgentWizardModal
+        from bridge.terminal_modals import HostPicker
+        from bridge.terminal_pickers import PermissionsModal
+        from bridge.terminal_settings import SettingsCenterModal
+
+        async def run():
+            backend = FakeInteractiveBackend()
+            app = AnYTerminal(backend, room="r1")
+            app.animation_level = "none"
+            async with app.run_test(size=(60, 22)) as pilot:
+                await self.wait_for(pilot, lambda: app.state.get("title") == "交互测试房")
+                home = app.screen
+                for value, modal in (
+                    ("/login", AccountScreen), ("/device", DeviceCenterModal),
+                    ("/contact", ExternalAgentWizardModal), ("/join", HostPicker),
+                    ("/connect https://example.invalid/enroll", HostPicker),
+                    ("/network", SettingsCenterModal), ("/settings", SettingsCenterModal),
+                    ("/perm", PermissionsModal),
+                ):
+                    app.composer.focus()
+                    app.composer.set_text(value)
+                    await pilot.press("enter")
+                    await self.wait_for(pilot, lambda expected=modal: isinstance(app.screen, expected), value)
+                    await pilot.press("tab", "shift+tab", "escape")
+                    await self.wait_for(pilot, lambda: app.screen is home, value)
+                    self.assertEqual(app.room, "r1")
+                self.assertFalse(any(path.endswith("/send") for path, _ in backend.calls))
+
+        asyncio.run(run())
+
     def test_batch1_settings_account_device_update_keyboard_flows(self):
         from bridge.terminal import AnYTerminal
         from bridge.terminal_account import AccountScreen
