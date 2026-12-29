@@ -122,7 +122,10 @@ const coreLink={
     this.timer=setTimeout(()=>{this.timer=0;this.verify()},delay);
   },
   verify(force=false,manual=false){
-    if(this.check)return this.check;
+    if(this.check){
+      if(!manual)return this.check;
+      return this.check.then(()=>{if(this.blocked)return this.verify(force,true)});
+    }
     if(!force&&(this.timer||document.hidden||(!this.blocked&&Date.now()-this.lastCheck<700)))return;
     clearTimeout(this.timer);
     this.timer=0;
@@ -132,7 +135,7 @@ const coreLink={
   },
   async reconcile(force,manual){
     let status=await window.probeAnYCore();
-    if(manual&&['down','auth'].includes(status)&&window.anyDesktop?.recoverCore){
+    if(manual&&['down','auth','busy'].includes(status)&&window.anyDesktop?.recoverCore){
       await window.anyDesktop.recoverCore();
       status=await window.probeAnYCore();
     }
