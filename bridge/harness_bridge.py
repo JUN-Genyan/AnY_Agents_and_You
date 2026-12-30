@@ -45,6 +45,11 @@ CAPABILITY_KEYS = (
     "file_tools",
     "background_when_closed",
     "requires_user_open_session",
+    "list_sessions",
+    "read_session",
+    "fork_session",
+    "delete_session",
+    "bind_existing_session",
 )
 EVENT_TYPES = {
     "bridge/heartbeat",
@@ -413,6 +418,36 @@ def hello(client: BridgeClient) -> dict[str, Any]:
 def capabilities(client: BridgeClient) -> dict[str, bool]:
     result = client.call("bridge/capabilities", {})
     return validate_capabilities(result.get("capabilities") or result)
+
+
+def list_sessions(client: BridgeClient, *, workdir: str = "", limit: int = 50) -> list[dict[str, Any]]:
+    params: dict[str, Any] = {"limit": max(1, min(200, int(limit or 50)))}
+    if workdir:
+        params["workdir"] = str(workdir)
+    result = client.call("session/list", params)
+    rows = result.get("sessions")
+    if not isinstance(rows, list):
+        raise BridgeError("session/list 返回格式不正确")
+    return [dict(item) for item in rows if isinstance(item, dict)]
+
+
+def read_session(client: BridgeClient, *, session_id: str) -> dict[str, Any]:
+    sid = _text(session_id, "session_id", minimum=1, maximum=300)
+    return client.call("session/read", {"session_id": sid})
+
+
+def fork_session(client: BridgeClient, *, session_id: str) -> str:
+    sid = _text(session_id, "session_id", minimum=1, maximum=300)
+    result = client.call("session/fork", {"session_id": sid})
+    new_sid = _text(result.get("session_id") or result.get("session") or "", "session_id", minimum=1, maximum=300)
+    if new_sid == sid:
+        raise BridgeError("session/fork 未返回独立的新会话 ID")
+    return new_sid
+
+
+def delete_session(client: BridgeClient, *, session_id: str) -> dict[str, Any]:
+    sid = _text(session_id, "session_id", minimum=1, maximum=300)
+    return client.call("session/delete", {"session_id": sid})
 
 
 def pair(client: BridgeClient, *, token: str, contact_id: str, label: str) -> dict[str, Any]:

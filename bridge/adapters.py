@@ -44,6 +44,8 @@ _DEF_CAP_CLI = {
     "cancel_turn": True, "resume_session": False, "native_session_verify": False,
     "launch_app": False, "set_model": False, "set_effort": False,
     "file_tools": False, "background_when_closed": True, "requires_user_open_session": False,
+    "list_sessions": False, "read_session": False, "fork_session": False,
+    "delete_session": False, "bind_existing_session": False,
 }
 
 DEFINITIONS: dict[str, dict[str, Any]] = {
@@ -55,7 +57,7 @@ DEFINITIONS: dict[str, dict[str, Any]] = {
         "transport": "acp-jsonrpc",
         "via": "acp",
         "capabilities": dict(_DEF_CAP_CLI, stream_progress=True, resume_session=True,
-                             native_session_verify=True),
+                             native_session_verify=True, bind_existing_session=True),
     },
     ANY_BRIDGE_V1: {
         "label": "AnY 桥接协议",
@@ -76,7 +78,8 @@ DEFINITIONS: dict[str, dict[str, Any]] = {
         "via": "claude",
         "capabilities": dict(_DEF_CAP_CLI, stream_progress=True, resume_session=True,
                              native_session_verify=True, set_model=True, set_effort=True,
-                             file_tools=True),
+                             file_tools=True, list_sessions=True, read_session=True,
+                             fork_session=True, delete_session=True, bind_existing_session=True),
     },
     CODEX_CLI: {
         "label": "Codex CLI 直连",
@@ -87,7 +90,8 @@ DEFINITIONS: dict[str, dict[str, Any]] = {
         "via": "codex",
         "capabilities": dict(_DEF_CAP_CLI, stream_progress=True, resume_session=True,
                              native_session_verify=True, set_model=True, set_effort=True,
-                             file_tools=True),
+                             file_tools=True, list_sessions=True, read_session=True,
+                             fork_session=True, delete_session=True, bind_existing_session=True),
     },
     GENERIC_CLI: {
         "label": "命令行直连",
@@ -110,6 +114,8 @@ DEFINITIONS: dict[str, dict[str, Any]] = {
             "cancel_turn": False, "resume_session": True, "native_session_verify": False,
             "launch_app": False, "set_model": False, "set_effort": False,
             "file_tools": True, "background_when_closed": False, "requires_user_open_session": True,
+            "list_sessions": False, "read_session": False, "fork_session": False,
+            "delete_session": False, "bind_existing_session": False,
         },
     },
 }

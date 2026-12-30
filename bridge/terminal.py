@@ -183,6 +183,11 @@ class AnYTerminal(App):
     _load_room_skills = terminal_commands._load_room_skills
     open_debate = terminal_commands.open_debate
     open_debate_resume = terminal_commands.open_debate_resume
+    _latest_pending_proposal = terminal_commands._latest_pending_proposal
+    open_debate_proposal = terminal_commands.open_debate_proposal
+    dismiss_debate_proposal = terminal_commands.dismiss_debate_proposal
+    continue_current_room = terminal_commands.continue_current_room
+    import_native_session_cmd = terminal_commands.import_native_session_cmd
     open_model_picker = terminal_commands.open_model_picker
     message_action = terminal_commands.message_action
     submit = terminal_commands.submit

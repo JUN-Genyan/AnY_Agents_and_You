@@ -382,6 +382,11 @@ bridge/pair
 session/open
 session/close
 session/status
+# 可选：会话导入与联合生命周期管理（按 capabilities 声明启用）
+session/list
+session/read
+session/fork
+session/delete
 
 turn/start
 turn/cancel
@@ -396,6 +401,26 @@ events:
   turn/failed
   turn/cancelled
 ```
+
+### 会话导入与生命周期能力（2026-12 扩展）
+
+为了支撑「将外部 Harness 单会话导入 AnY 并保持两端一会话同步」以及「删除 AnY 会话时按所有权联合清理原生会话」，适配器能力表与 `any-harness-bridge/1` 统一增加以下细粒度能力键：
+
+| 能力键 | 含义 |
+|---|---|
+| `list_sessions` | 可枚举宿主已有的原生会话列表 |
+| `read_session` | 可读取历史对话用于导入回显与多 Harness 共享上下文 |
+| `fork_session` | 可原生复制/分叉会话，确保复制导入不影响原会话 |
+| `delete_session` | 可按原生 `session_id` 安全删除单条会话（用于直接迁移或副本会话的联合删除） |
+| `bind_existing_session` | 可绑定指定原生 `session_id` 继续对话 |
+
+按梯队分级适配，禁止伪造未声明的能力：
+
+1. **第一梯队（Codex / Claude Code / OpenCode）**：完整原生支持 `list / read / fork / bind / delete`，同时提供「直接迁移（删除房间时一并删原会话）」与「复制导入（保留原会话、删除房间时只删副本）」。
+2. **第二梯队（`agy`、配置化 CLI Presets、ACP、自定义 `any-harness-bridge/1`）**：
+   - `agy`：原生支持 `conversations list`、`--conversation <id>` 绑定与 `conversations clean --yes <id>` 单条删除；无原生导出时在导入后通过首次摘要握手向房间同步上下文；无原生 `fork` 时诚实置灰复制模式。
+   - 配置化 CLI Presets（Cursor / Qoder / Grok / Qwen 等）与 ACP：通过 `bridge/presets/*.json` 的声明式 `session_ops` 模板或同产品兄弟通道复用能力，缺省能力自动降级为手动输入 `session_id` 绑定或文本导入。
+3. **第三梯队（Windsurf / Trae 等封闭桌面应用）**：通过 MCP 外部工具 `import_to_any` 由原应用主动推入标题、工作目录、摘要与近期对话到 AnY 创建新会话，或使用手动粘贴导入；不触碰原应用存储。
 
 `turn/start` 至少携带 task id、lease、room、member、prompt、mode、workdir、session binding、timeout 和 allow_work。`turn/completed` 至少携带 task id、lease、ok、text、session 信息和耗时。
 

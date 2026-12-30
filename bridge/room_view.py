@@ -3,7 +3,7 @@ import math
 import time
 from typing import TYPE_CHECKING
 
-from . import access, agents, common, debate, devices, execution, group_semantic, registry, task_waits
+from . import access, agents, common, debate, devices, execution, group_semantic, registry, room_continuation, task_waits
 from . import workspace as ws
 from .common import get_logger, is_archived
 from .guard import guard
@@ -23,6 +23,7 @@ def summary(self: "Room"):
                 "workdir": self.workdir(), "project": self.meta.get("project", ""),
                 "standalone": bool(self.meta.get("standalone")) and not (self.meta.get("project") or ""),
                 "participants": list(self.ais), "mode": self.mode(), "loaded": True,
+                "parent_id": (self.meta.get("lineage") or {}).get("parent_id", ""),
                 "running": [a for a in self.state["running"]], "queued": self.queued_count(),
                 "count": len(self.messages), "last_to_user": last_tu,
                 "last_time": self.messages[-1]["time"] if self.messages else ""}
@@ -99,6 +100,11 @@ def api_state(self: "Room"):
                 "last_stop": stops,
                 "observations": self.meta.get("file_observations", [])[-5:],
                 "debate": debate.snapshot(self),
+                "debate_proposals": dict(self.meta.get("debate_proposals") or {}),
+                "lineage": self.meta.get("lineage"),
+                "children": list(self.meta.get("children") or []),
+                "imported_from": self.meta.get("imported_from"),
+                "context_alert": room_continuation.context_alert(self),
                 "steps_undone": [int(k) for k, v in self.meta["steps"].items() if v.get("undone")],
                 "steps": [self.step_info(seq) for seq in sorted(map(int, self.meta["steps"]))[-40:]],
                 "git": gi,

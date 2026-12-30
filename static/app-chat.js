@@ -202,6 +202,7 @@ function add(m,existing){
   }
   if(typeof attachAgentProgress==='function')attachAgentProgress(m,d);
   if(typeof attachRoomFeedback==='function')attachRoomFeedback(m,d);
+  if(typeof attachDebateProposal==='function')attachDebateProposal(m,d);
   if(!existing)feed.appendChild(d);
   const ub=d.querySelector('.undo');if(ub)ub.onclick=()=>undoStep(m.step);
   d.querySelectorAll('.message-actions button').forEach(b=>b.onmousedown=e=>e.preventDefault());
@@ -801,6 +802,10 @@ function previewMentions(){
   const mentions=tokens.filter(t=>known.has(t.slice(1).toLowerCase())).join(' ');
   const short=ta.value.trim().match(/^(?:(@[^\s]+)\s+)?(可以|好的|同意|确认|继续|测试通过了?|测试失败了?)[。！!]*$/);
   if(short&&(S.task_waits?.length||routingApprovals().length)&&(short[1]||'')===mentions)return (mentions+' '+short[2]).trim();
+  const rawTrim=ta.value.trim();
+  if(mentions&&!S.debate?.status?.match?.(/^(running|summarizing)$/)&&!/(?:什么是|什么叫|怎么用|如何用|怎么开启|介绍一下|解释一下|上次|之前|刚才那场)\s*论道/i.test(rawTrim)&&(/(?:发起|开启|开始|进行|组织|主持|安排|准备|来一场|来场|搞一场|开一场|开展|就|针对|围绕)[^\n]{0,80}(?:论道|辩论)|(?:论道|辩论)(?:一下|吧|议题|开始|启动)|(?:\bstart\b|\brun\b|\borganize\b|\bopen\b)\s+(?:a\s+)?debate\b/i.test(rawTrim))){
+    return (mentions+' 发起论道').trim();
+  }
   return mentions;
 }
 async function getPlan(key){
@@ -810,6 +815,7 @@ async function getPlan(key){
   if(!RID||key!==routingKey()||view!==globalThis.roomNavigation?.current)return null;
   if(!ok)throw new Error(p.error||tr('暂时无法预览','Preview unavailable'));
   routeKey=key;routePlan=p;
+  if(typeof drawDebateTriggerHint==='function')drawDebateTriggerHint(p);
   if(p.refresh_after_ms)setTimeout(()=>{
     if(routePlan===p&&RID&&key===routingKey()){routePlan=null;refreshRouting()}
   },p.refresh_after_ms);

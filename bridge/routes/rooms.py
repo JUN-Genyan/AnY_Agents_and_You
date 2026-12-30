@@ -20,11 +20,11 @@ def _room_post(self: "Handler", r, act, qs):
     device = getattr(self, "_device_id", "")
     can_dispatch = not device or r.device_can_dispatch(device)
     if not can_dispatch and act in {"mode", "turn/retry", "turn/approval", "wrapup", "compact", "undo",
-                                    "debate/start", "debate/continue", "debate/resume", "debate/finish"}:
+                                    "debate/start", "debate/continue", "debate/resume", "debate/finish", "debate/proposal/dismiss"}:
         return self._json(403, {"error": "这台设备尚未获准在本会话派活，请在运行 AnY 的电脑上授权"})
     if device and act in {"execution", "tools", "handoff", "session/reset", "compact"}:
         return self._json(403, {"error": "请在运行 AnY 的电脑上管理执行环境"})
-    if act in {"members", "participants", "participants/compare", "invite", "contact/revoke", "guest/discussion/revoke"} and not self._can_manage_collaboration():
+    if act in {"members", "participants", "participants/compare", "invite", "contact/revoke", "guest/discussion/revoke", "continue"} and not self._can_manage_collaboration():
         return self._json(403, {"error": "请使用有管理权限的个人设备管理本会话成员"})
     if act in ('send', 'dispatch/send', 'dispatch/approve', 'dispatch/takeover', 'turn/retry', 'compact', 'wrapup', 'debate/start', 'debate/continue', 'debate/resume'):
         from .. import updater
@@ -157,6 +157,14 @@ def _room_post(self: "Handler", r, act, qs):
         except OSError:
             return self._json(500, {"error": "无法保存会话，请检查数据目录权限或文件是否被占用后重试"})
         return self._json(200 if ok else 409, {"ok": ok, "error": msg, "title": r.title()})
+    if act == "debate/proposal/dismiss":
+        try:
+            debate.dismiss_proposal(r, data.get("message_id"))
+        except ValueError as error:
+            return self._json(409, {"ok": False, "error": str(error)})
+        except OSError:
+            return self._json(500, {"ok": False, "error": "无法保存论道提案状态"})
+        return self._json(200, {"ok": True})
     if act in ("debate/start", "debate/finish", "debate/continue", "debate/resume"):
         try:
             if act == "debate/start":
@@ -383,6 +391,18 @@ def _room_post(self: "Handler", r, act, qs):
             return self._json(500, {"error": "无法保存会话，请检查数据目录权限或文件是否被占用后重试"})
         return self._json(200 if ok else 409, {"ok": ok, "error": msg})
 
+    if act == "continue/preview":
+        from .. import room_continuation
+        return self._json(200, room_continuation.build_handoff_preview(r))
+    if act == "continue":
+        from .. import room_continuation
+        try:
+            child = room_continuation.create_continuation(r, data)
+        except ValueError as error:
+            return self._json(409, {"ok": False, "error": str(error)})
+        except OSError:
+            return self._json(500, {"ok": False, "error": "无法创建续接会话，请检查数据目录权限"})
+        return self._json(200, {"ok": True, "id": child.id, "title": child.title(), "lineage": child.meta.get("lineage")})
     if act == "compact":
         who = str(data.get("ai") or "")
         if who and who not in r.ais:
@@ -500,6 +520,70 @@ def get_trash(self: "Handler", path, q):
 
 def get_claims(self: "Handler", path, q):
     return self._json(200, {"claims": guard.listing()})
+
+
+def get_import_providers(self: "Handler", path, q):
+    if not self._is_host_owner():
+        return self._json(403, {"error": "请在运行 AnY 的电脑上导入本机 Harness 会话"})
+    from .. import session_import
+    return self._json(200, {"providers": session_import.list_providers()})
+
+
+def post_import_list(self: "Handler", path, data):
+    if not self._is_host_owner():
+        return self._json(403, {"error": "请在运行 AnY 的电脑上导入本机 Harness 会话"})
+    from .. import session_import
+    try:
+        result = session_import.list_sessions(
+            str(data.get("agent") or ""),
+            workdir=str(data.get("workdir") or ""),
+            limit=int(data.get("limit") or 40),
+            probe_locks=bool(data.get("probe_locks", False)),
+        )
+    except ValueError as error:
+        return self._json(400, {"error": str(error)})
+    except Exception as error:
+        return self._json(500, {"error": "读取会话列表失败：" + str(error)})
+    return self._json(200, result)
+
+
+def post_import_preview(self: "Handler", path, data):
+    if not self._is_host_owner():
+        return self._json(403, {"error": "请在运行 AnY 的电脑上导入本机 Harness 会话"})
+    from .. import session_import
+    try:
+        result = session_import.read_session(
+            str(data.get("agent") or ""),
+            str(data.get("session_id") or ""),
+            probe_locks=True,
+        )
+    except ValueError as error:
+        return self._json(400, {"error": str(error)})
+    except Exception as error:
+        return self._json(500, {"error": "预览会话失败：" + str(error)})
+    return self._json(200, result)
+
+
+def post_import_session(self: "Handler", path, data):
+    if not self._is_host_owner():
+        return self._json(403, {"error": "请在运行 AnY 的电脑上导入本机 Harness 会话"})
+    from .. import session_import
+    try:
+        room = session_import.import_native_session(data)
+    except ValueError as error:
+        return self._json(409, {"ok": False, "error": str(error)})
+    except OSError:
+        return self._json(500, {"ok": False, "error": "无法创建导入会话，请检查数据目录权限"})
+    except Exception as error:
+        return self._json(500, {"ok": False, "error": "导入失败：" + str(error)})
+    return self._json(200, {
+        "ok": True,
+        "id": room.id,
+        "title": room.title(),
+        "workdir": room.workdir(),
+        "imported_from": room.meta.get("imported_from"),
+        "message_count": len(room.messages),
+    })
 
 
 def get_state(self: "Handler", path, q):

@@ -53,6 +53,20 @@ ROOM_TOOLS: list[dict[str, Any]] = [
     {"name": "list_claims", "title": "谁占着哪些文件",
      "description": "列出现在被占着的文件（默认只列这场会议工作文件夹里的；all=true 列全部会议的）。",
      "inputSchema": _obj({"all": {"type": "boolean"}}), "annotations": {"readOnlyHint": True}},
+    {"name": "propose_debate", "title": "发起论道提案",
+     "description": "当用户请求围绕某议题组织论道时调用。提交议题与参数后，若 auto_start=true 且参数齐备将在你本轮回复结束后自动开辩，否则向用户展示一键可编辑确认卡。",
+     "inputSchema": _obj({
+         "topic": {"type": "string", "description": "提炼后的清晰论道议题"},
+         "participants": {"type": "array", "items": {"type": "string"}, "description": "参辩 Agent ID 列表（可省略，默认全部可用成员）"},
+         "moderator": {"type": "string", "description": "主持人 / 最终总结人 ID（须在参辩者中）"},
+         "min_rounds": {"type": "integer", "minimum": 0, "description": "最少轮数（默认 0）"},
+         "max_rounds": {"type": ["integer", "null"], "minimum": 0, "description": "最多轮数（留空或 null 表示不限）"},
+         "min_effective_rounds": {"type": ["integer", "null"], "minimum": 0, "description": "最少有效讨论轮数（可空）"},
+         "closer": {"type": "string", "description": "由谁截至：consensus（全员共识，默认）、user（仅用户手动/达上限）、或某参辩 Agent ID"},
+         "blind_first": {"type": "boolean", "description": "首轮是否盲发独立表态（默认 true）"},
+         "auto_start": {"type": "boolean", "description": "用户已写全参数或明确要求直接开始时传 true，否则传 false 弹出确认卡"},
+         "reason": {"type": "string", "description": "给用户的简短说明（可选）"},
+     }, ["topic"])},
 ]
 
 EXT_TOOLS: list[dict[str, Any]] = [
@@ -108,6 +122,18 @@ for _tool in EXT_TOOLS:
 EXT_TOOLS.append({"name": "release_session", "title": "释放共享原生会话给 CLI",
                   "description": "会议室请求切换 CLI 后停止待命并释放会话，成功后不要再读取或执行。",
                   "inputSchema": _obj(ENDPOINT_FIELDS, ["room", "worker", "binding_token"])})
+EXT_TOOLS.append({"name": "import_to_any", "title": "将当前对话导入到 AnY 新建协作会话",
+                  "description": "适合无法被外部直接读取历史的桌面客户端（如 Windsurf / Trae 等）：把当前对话标题、工作目录、摘要与近期消息推送到 AnY 创建全新多 Agent 协作会话，可立即邀请其他 Harness 参与或发起论道。",
+                  "inputSchema": _obj({
+                      "title": {"type": "string", "description": "新会话标题"},
+                      "workdir": {"type": "string", "description": "当前项目工作目录（可选）"},
+                      "summary": {"type": "string", "description": "当前对话的背景与阶段性结论摘要"},
+                      "messages": {"type": "array", "items": {"type": "object", "properties": {
+                          "role": {"type": "string", "enum": ["user", "assistant"]},
+                          "text": {"type": "string"}
+                      }}, "description": "近期关键消息列表（可选）"},
+                      "participants": {"type": "array", "items": {"type": "string"}, "description": "希望同时加入的 AnY Agent ID 列表（可选）"}
+                  }, ["title"])})
 
 PANEL_URI = "ui://any/desktop-listener.html"
 PANEL_RESOURCE = {"uri": PANEL_URI, "name": "AnY 自动接听", "mimeType": "text/html;profile=mcp-app"}
@@ -203,7 +229,7 @@ def call_room_tool(rid: str, ai: str, name: str, args: dict[str, Any]) -> str:
         raise ToolError("此原生会话已交给桌面或正在接管，原 CLI 工具凭据不可继续读取和执行")
     try:
         access.require(r, ai)
-        needed = {"post": "post", "board": "board", "claim_files": "work", "release_files": "work"}.get(name)
+        needed = {"post": "post", "board": "board", "claim_files": "work", "release_files": "work", "propose_debate": "post"}.get(name)
         if needed:
             access.require(r, ai, needed)
         if name == "post" and args.get("files"):
@@ -281,6 +307,19 @@ def call_room_tool(rid: str, ai: str, name: str, args: dict[str, Any]) -> str:
             from .common import in_dir
             items = [c for c in items if c["room"] == r.id or in_dir(c["shown"], r.workdir())]
         return _claims_text(items)
+    if name == "propose_debate":
+        from . import debate
+        with r.lock:
+            if r.state.get("debate_active"):
+                raise ToolError("当前已有正在进行的论道，请先结束")
+            try:
+                proposal = debate.normalize_proposal(r, args, proposer=ai)
+            except ValueError as e:
+                raise ToolError(str(e)) from e
+            r.state.setdefault("pending_debate_proposals", {})[ai] = proposal
+        if proposal.get("auto_start"):
+            return "已登记自动启动的论道提案（议题：%s），你完成本轮回复后将自动开始论道。" % proposal["topic"]
+        return "已生成论道提案（议题：%s），你完成本轮回复后将在对话中展示一键可编辑确认卡。" % proposal["topic"]
     raise ToolError("没有这个工具：%s" % name)
 
 
@@ -299,6 +338,13 @@ def call_ext_tool(name: str, args: dict[str, Any], pid: str | None = None, key: 
         except members.MemberError as e:
             raise ToolError(str(e)) from e
     r: R.Room | None = None
+    if name == "import_to_any":
+        from . import session_import
+        try:
+            res = session_import.import_from_mcp_push(pid, args)
+        except ValueError as e:
+            raise ToolError(str(e)) from e
+        return json.dumps({"ok": True, **res}, ensure_ascii=False)
     if name != "list_rooms":
         rid = str(args.get("room") or "")
         if not rid:

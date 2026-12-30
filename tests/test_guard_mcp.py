@@ -297,7 +297,7 @@ class MCP(unittest.TestCase):
         r = R.rooms.create("会议里用", "目标R", WD)
         key = r.keys["codex"]
         names = [t["name"] for t in self.rpc("tools/list", key=key)[1]["result"]["tools"]]
-        self.assertEqual(names, ["room_info", "post", "board", "claim_files", "release_files", "list_claims"])
+        self.assertEqual(names, ["room_info", "post", "board", "claim_files", "release_files", "list_claims", "propose_debate"])
         txt = self.rpc("tools/call", {"name": "room_info", "arguments": {}}, key=key)[1]["result"]["content"][0]["text"]
         self.assertIn("目标R", txt)
         # 讨论模式不让占

@@ -131,6 +131,7 @@ class T(unittest.TestCase):
         new_room("删第三方会话")
         deleted_claude = []
         deleted_opencode = []
+        deleted_agy = []
 
         def fake_agent(aid):
             if aid == "claude-alt":
@@ -143,13 +144,15 @@ class T(unittest.TestCase):
 
         with mock.patch.object(R.registry, "get", side_effect=fake_agent), \
              mock.patch.object(agents, "delete_claude_session", side_effect=lambda sid: (deleted_claude.append(sid), 2)[1]), \
-             mock.patch.object(agents, "delete_opencode_session", side_effect=lambda sid, _spec=None: (deleted_opencode.append(sid), (True, ""))[1]):
+             mock.patch.object(agents, "delete_opencode_session", side_effect=lambda sid, _spec=None: (deleted_opencode.append(sid), (True, ""))[1]), \
+             mock.patch.object(agents, "delete_agy_session", side_effect=lambda sid, _spec=None: (deleted_agy.append(sid), (True, ""))[1]):
             results = R.delete_sessions("测试场", {"claude-alt": ["aaaaaaaa-1111-2222-3333-444444444444"],
                                                  "opencode": ["ses_1234abcd"],
                                                  "acp-bot": ["acp-session-1234"], "antigravity": ["agy-session-1234"]})
         self.assertEqual(deleted_claude, ["aaaaaaaa-1111-2222-3333-444444444444"])
         self.assertEqual(deleted_opencode, ["ses_1234abcd"])
-        self.assertEqual([item["status"] for item in results], ["deleted", "deleted", "manual", "manual"])
+        self.assertEqual(deleted_agy, ["agy-session-1234"])
+        self.assertEqual([item["status"] for item in results], ["deleted", "deleted", "manual", "deleted"])
         self.assertEqual([item["ai"] for item in results], ["claude-alt", "opencode", "acp-bot", "antigravity"])
         self.assertEqual(results[-1]["session"], "agy-session-1234")
         self.assertFalse(any("彻底删除" in m["text"] for m in ROOM.messages))

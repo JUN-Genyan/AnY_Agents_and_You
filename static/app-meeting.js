@@ -327,6 +327,10 @@ function drawState(){
   const work=!!(has&&S.mode==='work');
   document.body.classList.toggle('work',work);
   document.getElementById('bRename').disabled=!has;
+  const contBtn=document.getElementById('bContinue');
+  if(contBtn)contBtn.disabled=!has;
+  drawRoomLineage();
+  drawContextAlert();
   drawDebate();
   syncUndo();
   loadAnn();
@@ -423,6 +427,218 @@ function openRename(rid,title,after=loadState){
   };
 }
 document.getElementById('bRename').onclick=()=>{if(S&&S.meeting===RID)openRename(RID,S.title)};
+const _bContinueEl=document.getElementById('bContinue');
+if(_bContinueEl)_bContinueEl.onclick=()=>{if(S&&S.meeting===RID)openContinueRoomModal()};
+const _ctxAlertDismissed=new Set();
+function drawRoomLineage(){
+  const box=document.getElementById('roomLineage');
+  if(!box)return;
+  if(!S||S.meeting!==RID){box.hidden=true;box.innerHTML='';return;}
+  const lin=S.lineage,children=Array.isArray(S.children)?S.children:[];
+  const bits=[];
+  if(lin&&lin.parent_id){
+    bits.push('<button type="button" data-jump-room="'+esc(lin.parent_id)+'" title="'+esc(tr('返回原会话','Go to parent session'))+'">↖ '+tr('续接自 ','From ')+esc(lin.parent_title||lin.parent_id)+'</button>');
+  }
+  if(children.length){
+    const latest=children[children.length-1];
+    bits.push('<button type="button" data-jump-room="'+esc(latest.id)+'" title="'+esc(tr('跳转到最新续接会话','Jump to latest continuation'))+'">↳ '+tr('续接分支 (','Continuations (')+children.length+tr(')：',') ')+esc(latest.title||latest.id)+'</button>');
+  }
+  box.innerHTML=bits.join('');
+  box.hidden=!bits.length;
+  box.querySelectorAll('[data-jump-room]').forEach(btn=>{
+    btn.onclick=()=>{if(typeof switchRoom==='function')switchRoom(btn.dataset.jumpRoom,false,true);};
+  });
+}
+function drawContextAlert(){
+  const bar=document.getElementById('contextAlertBar');
+  if(!bar)return;
+  const alert=S&&S.meeting===RID?S.context_alert:null;
+  if(!alert||!alert.recommended||_ctxAlertDismissed.has(RID)){
+    bar.hidden=true;bar.innerHTML='';return;
+  }
+  const names=(alert.agents||[]).map(a=>{
+    const label=(agentMeta(a.id)||{}).label||a.id;
+    const pct=a.ratio?Math.round(a.ratio*100)+'%':'';
+    return pct?label+' ('+pct+')':label;
+  }).join(tr('、',', '));
+  bar.innerHTML='<span>'+tr('上下文接近上限（'+names+'），建议续接新会话以保持两端同步与响应速度。','Context near limit ('+names+'). Continue in a new session to stay fast and synced.')+'</span>'
+    +'<span class="context-alert-actions"><button type="button" class="pri" id="ctxContinueBtn">'+tr('续接新会话','Continue in New Session')+'</button>'
+    +'<button type="button" id="ctxDismissBtn">'+tr('稍后','Later')+'</button></span>';
+  bar.hidden=false;
+  const cBtn=document.getElementById('ctxContinueBtn');
+  if(cBtn)cBtn.onclick=openContinueRoomModal;
+  const dBtn=document.getElementById('ctxDismissBtn');
+  if(dBtn)dBtn.onclick=()=>{_ctxAlertDismissed.add(RID);bar.hidden=true;};
+}
+async function openContinueRoomModal(){
+  const rid=RID;if(!S||S.meeting!==rid)return;
+  const [ok,prev]=await post(api('continue/preview'),{});
+  if(!ok||rid!==RID){await meetAlert((prev&&prev.error)||tr('无法生成交接摘要','Failed to prepare handoff summary'));return;}
+  const label=id=>(agentMeta(id)||{}).label||id;
+  const allIds=(S.agents||[]).filter(a=>a.enabled!==false).map(a=>a.id);
+  const chosenSet=new Set(prev.participants||[]);
+  showModal('<h3>'+tr('续接新会话（新建独立分支）','Continue in New Session')+'</h3>'
+    +'<p class="hint">'+tr('将创建全新独立会话，所有成员建立全新 1:1 原生会话，避免上下文过长，且不影响原会话记录。','Creates a fresh independent session with new 1:1 native sessions for each Harness, avoiding context overflow without altering the original session.')+'</p>'
+    +'<form id="continueRoomForm">'
+    +'<label>'+tr('新会话名称','New Session Title')+'<input name="title" type="text" maxlength="60" required value="'+esc(prev.suggested_title||'')+'"></label>'
+    +'<label>'+tr('交接摘要（可编辑，将作为新会话首条背景交给所有成员）','Handoff Summary (editable, shared with all members in the new session)')+'<textarea name="summary" rows="8" required>'+esc(prev.summary||'')+'</textarea></label>'
+    +'<fieldset class="debate-agents"><legend>'+tr('参与成员','Participants')+'</legend>'
+    +allIds.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'"'+(chosenSet.has(id)?' checked':'')+'>'+esc(label(id))+'</label>').join('')
+    +'</fieldset>'
+    +'<label class="contact-pick"><input type="checkbox" name="copy_todos" checked>'+tr('复制未完成待办与公告到新会话看板','Copy open to-dos and notes to the new board')+'</label>'
+    +'<label class="contact-pick"><input type="checkbox" name="archive_parent">'+tr('创建后自动归档原会话','Archive original session after creating')+'</label>'
+    +'<p class="form-error" role="alert"></p>'
+    +'<div class="btns"><button type="button" id="continueRoomCancel">'+tr('取消','Cancel')+'</button><button type="submit" class="pri">'+tr('创建并进入新会话','Create & Open')+'</button></div>'
+    +'</form>');
+  const form=document.getElementById('continueRoomForm'),submit=form.querySelector('[type=submit]');
+  document.getElementById('continueRoomCancel').onclick=hideModal;
+  form.onsubmit=async e=>{
+    e.preventDefault();if(rid!==RID||submit.disabled)return;
+    submit.disabled=true;
+    const participants=[...form.querySelectorAll('input[name=participant]:checked')].map(i=>i.value);
+    const payload={
+      title:String(form.elements.namedItem('title').value||'').trim(),
+      summary:String(form.elements.namedItem('summary').value||'').trim(),
+      participants,
+      copy_todos:!!form.elements.namedItem('copy_todos').checked,
+      archive_parent:!!form.elements.namedItem('archive_parent').checked,
+    };
+    const [ok2,j]=await post(api('continue'),payload);
+    submit.disabled=false;
+    if(!ok2){form.querySelector('.form-error').textContent=j.error||tr('创建续接会话失败','Failed to create continuation session');return;}
+    hideModal();
+    if(typeof switchRoom==='function')switchRoom(j.id,false,true);
+    if(typeof pollRooms==='function')pollRooms();
+  };
+}
+const _rImportBtn=document.getElementById('rImport');
+if(_rImportBtn)_rImportBtn.onclick=()=>openImportSessionModal();
+async function openImportSessionModal(){
+  const res=await fetch('/api/sessions/import/providers',{headers:typeof authHeaders==='function'?authHeaders():{}}).then(r=>r.json()).catch(()=>({}));
+  const providers=Array.isArray(res.providers)?res.providers:[];
+  const label=id=>(agentMeta(id)||{}).label||id;
+  const allIds=(S&&Array.isArray(S.agents)?S.agents:(typeof CONTACTS!=='undefined'?CONTACTS:[])).filter(a=>a&&a.enabled!==false).map(a=>a.id);
+  const tierLabel=t=>t===1?tr('第一梯队 · 完整原生','Tier 1 · Full Native'):t===2?tr('第二梯队 · 半原生/协议','Tier 2 · CLI/Bridge'):tr('第三梯队 · MCP/粘贴','Tier 3 · MCP/Paste');
+  const firstNative=providers.find(p=>p.supports_direct)||providers[0];
+  showModal('<h3>'+tr('导入 Harness 原生会话','Import Native Harness Session')+'</h3>'
+    +'<p class="hint">'+tr('将单个厂商（如 Codex / Claude Code / OpenCode / Antigravity）的现有会话迁移为完整 AnY 会话，可立即加入其他 Harness 或发起论道。','Migrate a native Harness session into a first-class AnY room with multi-Harness & debate support.')+'</p>'
+    +'<form id="importSessionForm">'
+    +'<label>'+tr('来源 Harness','Source Harness')+'<select name="agent">'
+    +providers.map(p=>'<option value="'+esc(p.id)+'"'+(firstNative&&p.id===firstNative.id?' selected':'')+'>'+esc(p.label||p.id)+' · '+esc(tierLabel(p.tier))+'</option>').join('')
+    +'<option value="__paste__">'+tr('手动粘贴对话记录 / 封闭桌面端','Manual Paste / Closed Desktop App')+'</option>'
+    +'</select></label>'
+    +'<p id="importCapNote" class="hint" style="margin:2px 0 6px"></p>'
+    +'<div id="importNativePane">'
+    +'<div class="import-mode-row">'
+    +'<label class="import-mode-opt" id="importModeDirectWrap"><span><input type="radio" name="import_mode" value="direct" checked> <b>'+tr('直接迁移','Direct Migration')+'</b></span><small>'+tr('保持两端一会话同步；删除此 AnY 会话时将一并删除原原生会话。','Transfers ownership; deleting this AnY room deletes the original native session.')+'</small></label>'
+    +'<label class="import-mode-opt" id="importModeForkWrap"><span><input type="radio" name="import_mode" value="fork"> <b>'+tr('复制导入（Fork）','Copy / Fork Import')+'</b></span><small>'+tr('原会话完全不受影响；删除此 AnY 会话时仅一并删除新副本。','Leaves original untouched; deleting this AnY room deletes the forked copy.')+'</small></label>'
+    +'</div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0"><span class="hint" style="margin:0">'+tr('选择本机已有会话，或在下方手动输入 session_id','Pick a local session or enter a session_id below')+'</span><button type="button" id="importRefreshBtn">'+tr('刷新列表','Refresh')+'</button></div>'
+    +'<div id="importSessionList" class="import-session-list"><div class="hint">'+tr('加载中…','Loading…')+'</div></div>'
+    +'<label style="margin-top:6px">'+tr('原生会话 ID','Native Session ID')+'<input name="session_id" type="text" placeholder="'+esc(tr('点击上方列表自动填入，或手动粘贴 ID','Click above or paste session ID'))+'"></label>'
+    +'</div>'
+    +'<div id="importPastePane" hidden>'
+    +'<p class="hint">'+tr('对于 Windsurf / Trae 等封闭桌面应用，也可在原应用连接 AnY MCP 后直接说「把当前对话用 import_to_any 导入到 AnY」。','For closed desktop apps (Windsurf / Trae), you can also ask the host app to call the AnY MCP tool `import_to_any`.')+'</p>'
+    +'<label>'+tr('粘贴对话内容（支持 Markdown 或 JSON 数组）','Paste Transcript (Markdown or JSON array)')+'<textarea name="pasted_text" rows="6" placeholder="'+esc(tr('粘贴历史对话内容…','Paste conversation transcript…'))+'"></textarea></label>'
+    +'</div>'
+    +'<label>'+tr('新会话名称（可留空自动命名）','Room Title (optional)')+'<input name="title" type="text" maxlength="60" placeholder="'+esc(tr('默认使用原会话首句或标题','Defaults to native session title'))+'"></label>'
+    +'<label>'+tr('工作目录（可留空沿用原会话目录）','Working Directory (optional)')+'<input name="workdir" type="text" placeholder="'+esc(tr('自动沿用原会话工作目录','Auto-detected from native session'))+'"></label>'
+    +'<fieldset class="debate-agents"><legend>'+tr('同时加入本会话的 Harness（可随时增删）','Harnesses in New Room')+'</legend>'
+    +allIds.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'" checked>'+esc(label(id))+'</label>').join('')
+    +'</fieldset>'
+    +'<p class="form-error" role="alert"></p>'
+    +'<div class="btns"><button type="button" id="importCancelBtn">'+tr('取消','Cancel')+'</button><button type="submit" class="pri" id="importSubmitBtn">'+tr('导入并打开会话','Import & Open')+'</button></div>'
+    +'</form>');
+  const form=document.getElementById('importSessionForm');
+  const agentSel=form.elements.namedItem('agent');
+  const sidInput=form.elements.namedItem('session_id');
+  const titleInput=form.elements.namedItem('title');
+  const wdInput=form.elements.namedItem('workdir');
+  const nativePane=document.getElementById('importNativePane');
+  const pastePane=document.getElementById('importPastePane');
+  const listBox=document.getElementById('importSessionList');
+  const capNote=document.getElementById('importCapNote');
+  const forkWrap=document.getElementById('importModeForkWrap');
+  const forkRadio=form.querySelector('input[name=import_mode][value=fork]');
+  const directRadio=form.querySelector('input[name=import_mode][value=direct]');
+  const errEl=form.querySelector('.form-error');
+  const submitBtn=document.getElementById('importSubmitBtn');
+  document.getElementById('importCancelBtn').onclick=hideModal;
+
+  const providerMap=new Map(providers.map(p=>[p.id,p]));
+  async function loadList(){
+    const aid=agentSel.value;
+    errEl.textContent='';
+    if(aid==='__paste__'){
+      nativePane.hidden=true;pastePane.hidden=false;
+      capNote.textContent=tr('将粘贴的历史对话导入为全新 AnY 会话，不关联外部原生会话。','Imports pasted transcript into a fresh AnY room without touching external storage.');
+      return;
+    }
+    nativePane.hidden=false;pastePane.hidden=true;
+    const cap=providerMap.get(aid)||{};
+    capNote.textContent=cap.note||'';
+    const canFork=!!cap.supports_fork;
+    if(forkRadio){forkRadio.disabled=!canFork;if(!canFork&&forkRadio.checked&&directRadio)directRadio.checked=true;}
+    if(forkWrap)forkWrap.classList.toggle('disabled',!canFork);
+    if(!cap.list_sessions){
+      listBox.innerHTML='<div class="hint">'+tr('该 Harness 暂不支持自动扫描列表；如支持续接，请在下方手动粘贴 session_id，或切换上方「手动粘贴」。','Auto-listing unavailable for this Harness; paste session_id below or switch to Manual Paste.')+'</div>';
+      return;
+    }
+    listBox.innerHTML='<div class="hint">'+tr('正在读取本机原生会话…','Loading native sessions…')+'</div>';
+    const [ok,j]=await post('/api/sessions/import/list',{agent:aid,limit:40});
+    if(!ok){listBox.innerHTML='<div class="hint">'+esc((j&&j.error)||tr('读取失败','Failed to list'))+'</div>';return;}
+    const items=Array.isArray(j.sessions)?j.sessions:[];
+    if(!items.length){listBox.innerHTML='<div class="hint">'+tr('未发现可导入的本机原生会话。','No local native sessions found.')+'</div>';return;}
+    listBox.innerHTML='';
+    for(const item of items){
+      const btn=document.createElement('button');
+      btn.type='button';btn.className='import-session-item';
+      const badges=(item.already_bound_room?'<span class="import-badge warn">'+tr('已绑定 AnY','Bound in AnY')+'</span>':'')
+        +(item.active_lock?'<span class="import-badge warn">'+tr('桌面占用中','Locked in host')+'</span>':'');
+      btn.innerHTML='<div><b>'+esc(item.title||item.session_id)+'</b>'+badges+'</div>'
+        +'<div class="import-sub">'+esc(item.session_id)+(item.updated?' · '+esc(item.updated):'')+(item.workdir?' · '+esc(item.workdir):'')+'</div>';
+      btn.onclick=()=>{
+        listBox.querySelectorAll('.import-session-item').forEach(el=>el.classList.toggle('active',el===btn));
+        sidInput.value=item.session_id;
+        if(!titleInput.value.trim()&&item.title)titleInput.value=item.title;
+        if(item.workdir)wdInput.value=item.workdir;
+        if(item.already_bound_room&&canFork&&forkRadio)forkRadio.checked=true;
+      };
+      listBox.appendChild(btn);
+    }
+  }
+  agentSel.onchange=()=>{sidInput.value='';loadList();};
+  document.getElementById('importRefreshBtn').onclick=loadList;
+  loadList();
+
+  form.onsubmit=async e=>{
+    e.preventDefault();if(submitBtn.disabled)return;
+    submitBtn.disabled=true;errEl.textContent='';
+    const aid=agentSel.value;
+    const isPaste=aid==='__paste__';
+    const participants=[...form.querySelectorAll('input[name=participant]:checked')].map(i=>i.value);
+    const payload=isPaste?{
+      mode:'paste',
+      pasted_text:String(form.elements.namedItem('pasted_text').value||''),
+      title:titleInput.value.trim(),
+      workdir:wdInput.value.trim(),
+      participants,
+    }:{
+      agent:aid,
+      session_id:sidInput.value.trim(),
+      mode:(form.querySelector('input[name=import_mode]:checked')?.value||'direct'),
+      title:titleInput.value.trim(),
+      workdir:wdInput.value.trim(),
+      participants,
+    };
+    const [ok,j]=await post('/api/sessions/import',payload);
+    submitBtn.disabled=false;
+    if(!ok){errEl.textContent=(j&&j.error)||tr('导入失败','Import failed');return;}
+    hideModal();
+    if(typeof switchRoom==='function')switchRoom(j.id,false,true);
+    if(typeof pollRooms==='function')pollRooms();
+  };
+}
 
 function exportRoomMarkdown(){
   if(!S||!S.meeting)return;
@@ -548,6 +764,10 @@ function debateMetaParts(d,label){
   const metaParts=[];
   if(Array.isArray(d.participants)&&d.participants.length)metaParts.push(tr('参辩：','Members: ')+d.participants.map(label).join(tr('、',', ')));
   if(d.moderator)metaParts.push(tr('总结：','Chair: ')+label(d.moderator));
+  if(d.closer&&d.closer!=='consensus'){
+    const closerLabel=d.closer==='user'?tr('仅用户手动','Manual / Max rounds'):label(d.closer);
+    metaParts.push(tr('截至：','Closer: ')+closerLabel);
+  }
   const roundBits=[tr('已完成 ','Completed: ')+(Number(d.completed_rounds)||0)+tr(' 轮','')];
   if(d.min_effective_rounds!=null)roundBits.push(tr('有效 ','Effective: ')+(Number(d.effective_rounds)||0)+tr(' 轮 · 最低 ',' rounds · minimum ')+d.min_effective_rounds+tr(' 轮',''));
   else if(d.effective_rounds)roundBits.push(tr('有效 ','Effective: ')+d.effective_rounds+tr(' 轮',''));
@@ -665,6 +885,7 @@ function drawDebate(){
   debateBtn.classList.toggle('is-debating',!!active);
   drawDebateBar(d);
   drawSideDebate(d);
+  if(typeof syncDebateProposals==='function')syncDebateProposals();
   let resumeBtn=document.getElementById('debateResumeBtn');
   let button=document.getElementById('debateContinueBtn');
   let message;
@@ -702,10 +923,10 @@ debateBtn.onclick=async()=>{
   const label=id=>(agentMeta(id)||{}).label||id;
   if(!ids.length){meetAlert(tr('请先邀请能读消息和发言的 Agent。','Invite at least one Agent with read and post permissions first.'),{title:tr('无法开始论道','Cannot Start Debate')});return;}
   const debateCanBack=typeof hasModalBack==='function'&&hasModalBack();
-  showModal((debateCanBack?'<div class="connection-heading"><button type="button" class="modal-back" id="debateBack">'+tr('← 返回','← Back')+'</button><h3>'+tr('开始论道','Start Multi-AI Debate')+(typeof helpTip==='function'?helpTip('debate'):'')+'</h3></div>':'<h3>'+tr('开始论道','Start Multi-AI Debate')+(typeof helpTip==='function'?helpTip('debate'):'')+'</h3>')+'<form id="debateForm"><label>'+tr('议题','Topic')+'<textarea name="topic" required placeholder="'+esc(tr('要讨论什么？','What should the agents debate?'))+'"></textarea></label><div class="debate-rounds has-effective"><label>'+tr('最少轮数','Min Rounds')+'<input name="minimum" type="number" min="0" step="1" value="0" required></label><label>'+tr('最少有效轮数','Min Effective Rounds')+'<input name="min_effective_rounds" type="number" min="0" step="1" value="" placeholder="'+esc(tr('可选','Optional'))+'"></label><label>'+tr('最多轮数','Max Rounds')+'<input name="maximum" type="number" min="0" step="1" value="3" placeholder="'+esc(tr('留空不限','Unlimited'))+'"></label></div><label class="contact-pick debate-blind-opt"><input type="checkbox" name="blind_first" checked>'+tr('首轮独立盲发','Blind Round 1')+'</label><p class="hint">'+tr('首轮并行盲答，后续交叉反驳；达标后由主持人总结。','Blind Round 1, then cross-critique and chair synthesis.')+'</p><fieldset class="debate-agents"><legend>'+tr('参辩成员','Participants')+'</legend>'+ids.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'" checked>'+esc(label(id))+'</label>').join('')+'</fieldset><label>'+tr('总结由谁负责','Summarizer (Chair)')+'<select name="moderator" required></select></label><p class="form-error" role="alert"></p><div class="btns"><button type="button" id="debateCancel">'+tr('取消','Cancel')+'</button><button class="pri" type="submit">'+tr('开始论道','Start Debate')+'</button></div></form>');
+  showModal((debateCanBack?'<div class="connection-heading"><button type="button" class="modal-back" id="debateBack">'+tr('← 返回','← Back')+'</button><h3>'+tr('开始论道','Start Multi-AI Debate')+(typeof helpTip==='function'?helpTip('debate'):'')+'</h3></div>':'<h3>'+tr('开始论道','Start Multi-AI Debate')+(typeof helpTip==='function'?helpTip('debate'):'')+'</h3>')+'<form id="debateForm"><label>'+tr('议题','Topic')+'<textarea name="topic" required placeholder="'+esc(tr('要讨论什么？','What should the agents debate?'))+'"></textarea></label><div class="debate-rounds has-effective"><label>'+tr('最少轮数','Min Rounds')+'<input name="minimum" type="number" min="0" step="1" value="0" required></label><label>'+tr('最少有效轮数','Min Effective Rounds')+'<input name="min_effective_rounds" type="number" min="0" step="1" value="" placeholder="'+esc(tr('可选','Optional'))+'"></label><label>'+tr('最多轮数','Max Rounds')+'<input name="maximum" type="number" min="0" step="1" value="3" placeholder="'+esc(tr('留空不限','Unlimited'))+'"></label></div><label class="contact-pick debate-blind-opt"><input type="checkbox" name="blind_first" checked>'+tr('首轮独立盲发','Blind Round 1')+'</label><p class="hint">'+tr('首轮并行盲答，后续交叉反驳；达标后由主持人总结。','Blind Round 1, then cross-critique and chair synthesis.')+'</p><fieldset class="debate-agents"><legend>'+tr('参辩成员','Participants')+'</legend>'+ids.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'" checked>'+esc(label(id))+'</label>').join('')+'</fieldset><div class="debate-roles-row"><label>'+tr('总结由谁负责','Summarizer (Chair)')+'<select name="moderator" required></select></label><label>'+tr('由谁截至','Concluded By')+'<select name="closer"></select></label></div><p class="form-error" role="alert"></p><div class="btns"><button type="button" id="debateCancel">'+tr('取消','Cancel')+'</button><button class="pri" type="submit">'+tr('开始论道','Start Debate')+'</button></div></form>');
   const debateBack=document.getElementById('debateBack');
   if(debateBack&&typeof popModalBack==='function')debateBack.onclick=popModalBack;
-  const form=document.getElementById('debateForm'),moderator=form.elements.namedItem('moderator'),submit=form.querySelector('[type=submit]');
+  const form=document.getElementById('debateForm'),moderator=form.elements.namedItem('moderator'),closerEl=form.elements.namedItem('closer'),submit=form.querySelector('[type=submit]');
   if (!window.__debateDefs) {
     window.__debateDefs = 1;
     fetch('/api/settings/connection').then(r => r.json()).then(j => {
@@ -717,9 +938,15 @@ debateBtn.onclick=async()=>{
   }
   const selected=()=>[...form.querySelectorAll('input[name=participant]:checked')].map(i=>i.value);
   const sync=()=>{
-    const prev=moderator.value,participants=selected();
+    const prev=moderator.value,prevCloser=closerEl?closerEl.value:'consensus',participants=selected();
     moderator.innerHTML=participants.map(id=>'<option value="'+esc(id)+'">'+esc(label(id))+'</option>').join('');
     if(participants.includes(prev))moderator.value=prev;
+    if(closerEl){
+      closerEl.innerHTML='<option value="consensus">'+tr('全员共识（默认）','Consensus (default)')+'</option>'
+        +'<option value="user">'+tr('仅用户手动 / 达上限','Manual / Max rounds')+'</option>'
+        +participants.map(id=>'<option value="'+esc(id)+'">'+esc(label(id))+'</option>').join('');
+      if(prevCloser==='consensus'||prevCloser==='user'||participants.includes(prevCloser))closerEl.value=prevCloser;
+    }
   };
   form.onchange=sync;sync();
   document.getElementById('debateCancel').onclick=hideModal;
@@ -730,6 +957,7 @@ debateBtn.onclick=async()=>{
     const blindEl=form.elements.namedItem&&form.elements.namedItem('blind_first');
     const minEffEl=form.elements.namedItem&&form.elements.namedItem('min_effective_rounds');
     const payload={topic:f.get('topic'),participants:selected(),min_rounds:Number(f.get('minimum')),max_rounds:max===''?null:Number(max),moderator:moderator.value};
+    if(closerEl)payload.closer=closerEl.value||'consensus';
     if(minEffEl){const raw=String(minEffEl.value??'').trim();payload.min_effective_rounds=raw===''?null:Number(raw);}
     if(blindEl)payload.blind_first=!!blindEl.checked;
     if(S.debate?.can_resume){
@@ -801,15 +1029,21 @@ function openDebateContinue(){
   if(!ids.length){meetAlert(tr('请先邀请能读消息和发言的 Agent。','Invite at least one Agent with read and post permissions first.'),{title:tr('无法继续论道','Cannot Continue Debate')});return;}
   const prevSet=new Set((d.participants||[]).filter(id=>ids.includes(id)));
   const checked=id=>prevSet.size?prevSet.has(id):true;
-  showModal('<h3>'+tr('继续论道','Continue Debate')+(typeof helpTip==='function'?helpTip('debate'):'')+'</h3><p class="hint">'+tr('原议题：','Topic: ')+esc(d.topic)+tr('（已辩 ',' (Completed: ')+esc(d.completed_rounds)+tr(' 轮','')+(d.effective_rounds?(tr('，有效 ',', Effective: ')+esc(d.effective_rounds)+tr(' 轮','')):'')+tr('）',')')+'</p><form id="debateContinueForm"><label>'+tr('补充反馈或追问','Feedback or Follow-Up')+'<textarea name="feedback" required placeholder="'+esc(tr('输入补充条件或追问…','Add constraints or follow-up questions…'))+'"></textarea></label><div class="debate-rounds has-effective"><label>'+tr('再辩最少轮数','Min New Rounds')+'<input name="minimum" type="number" min="0" step="1" value="1" required></label><label>'+tr('再辩最少有效轮数','Min Effective Rounds')+'<input name="min_effective_rounds" type="number" min="0" step="1" value="" placeholder="'+esc(tr('可选','Optional'))+'"></label><label>'+tr('再辩最多轮数','Max New Rounds')+'<input name="maximum" type="number" min="0" step="1" value="3" placeholder="'+esc(tr('留空不限','Unlimited'))+'"></label></div><label class="contact-pick debate-blind-opt"><input type="checkbox" name="blind_first" checked>'+tr('再辩首轮独立盲发','Blind first follow-up round')+'</label><fieldset class="debate-agents"><legend>'+tr('参辩成员','Participants')+'</legend>'+ids.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'"'+(checked(id)?' checked':'')+'>'+esc(label(id))+'</label>').join('')+'</fieldset><label>'+tr('总结由谁负责','Summarizer (Chair)')+'<select name="moderator" required></select></label><p class="form-error" role="alert"></p><div class="btns"><button type="button" id="debateContinueCancel">'+tr('取消','Cancel')+'</button><button class="pri" type="submit">'+tr('继续论道','Continue Debate')+'</button></div></form>');
-  const form=document.getElementById('debateContinueForm'),moderator=form.elements.namedItem('moderator'),submit=form.querySelector('[type=submit]');
+  showModal('<h3>'+tr('继续论道','Continue Debate')+(typeof helpTip==='function'?helpTip('debate'):'')+'</h3><p class="hint">'+tr('原议题：','Topic: ')+esc(d.topic)+tr('（已辩 ',' (Completed: ')+esc(d.completed_rounds)+tr(' 轮','')+(d.effective_rounds?(tr('，有效 ',', Effective: ')+esc(d.effective_rounds)+tr(' 轮','')):'')+tr('）',')')+'</p><form id="debateContinueForm"><label>'+tr('补充反馈或追问','Feedback or Follow-Up')+'<textarea name="feedback" required placeholder="'+esc(tr('输入补充条件或追问…','Add constraints or follow-up questions…'))+'"></textarea></label><div class="debate-rounds has-effective"><label>'+tr('再辩最少轮数','Min New Rounds')+'<input name="minimum" type="number" min="0" step="1" value="1" required></label><label>'+tr('再辩最少有效轮数','Min Effective Rounds')+'<input name="min_effective_rounds" type="number" min="0" step="1" value="" placeholder="'+esc(tr('可选','Optional'))+'"></label><label>'+tr('再辩最多轮数','Max New Rounds')+'<input name="maximum" type="number" min="0" step="1" value="3" placeholder="'+esc(tr('留空不限','Unlimited'))+'"></label></div><label class="contact-pick debate-blind-opt"><input type="checkbox" name="blind_first" checked>'+tr('再辩首轮独立盲发','Blind first follow-up round')+'</label><fieldset class="debate-agents"><legend>'+tr('参辩成员','Participants')+'</legend>'+ids.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'"'+(checked(id)?' checked':'')+'>'+esc(label(id))+'</label>').join('')+'</fieldset><div class="debate-roles-row"><label>'+tr('总结由谁负责','Summarizer (Chair)')+'<select name="moderator" required></select></label><label>'+tr('由谁截至','Concluded By')+'<select name="closer"></select></label></div><p class="form-error" role="alert"></p><div class="btns"><button type="button" id="debateContinueCancel">'+tr('取消','Cancel')+'</button><button class="pri" type="submit">'+tr('继续论道','Continue Debate')+'</button></div></form>');
+  const form=document.getElementById('debateContinueForm'),moderator=form.elements.namedItem('moderator'),closerEl=form.elements.namedItem('closer'),submit=form.querySelector('[type=submit]');
   const selected=()=>[...form.querySelectorAll('input[name=participant]:checked')].map(i=>i.value);
-  const sync=(prefer='')=>{
-    const prev=prefer||moderator.value,participants=selected();
+  const sync=(prefer='',preferCloser='')=>{
+    const prev=prefer||moderator.value,prevCloser=preferCloser||(closerEl?closerEl.value:'consensus'),participants=selected();
     moderator.innerHTML=participants.map(id=>'<option value="'+esc(id)+'">'+esc(label(id))+'</option>').join('');
     if(participants.includes(prev))moderator.value=prev;
+    if(closerEl){
+      closerEl.innerHTML='<option value="consensus">'+tr('全员共识（默认）','Consensus (default)')+'</option>'
+        +'<option value="user">'+tr('仅用户手动 / 达上限','Manual / Max rounds')+'</option>'
+        +participants.map(id=>'<option value="'+esc(id)+'">'+esc(label(id))+'</option>').join('');
+      if(prevCloser==='consensus'||prevCloser==='user'||participants.includes(prevCloser))closerEl.value=prevCloser;
+    }
   };
-  form.onchange=()=>sync();sync(d.moderator||'');
+  form.onchange=()=>sync();sync(d.moderator||'',d.closer||'consensus');
   document.getElementById('debateContinueCancel').onclick=hideModal;
   form.elements.namedItem('feedback').focus();
   form.onsubmit=async e=>{
@@ -818,6 +1052,7 @@ function openDebateContinue(){
     const blindEl=form.elements.namedItem&&form.elements.namedItem('blind_first');
     const minEffEl=form.elements.namedItem&&form.elements.namedItem('min_effective_rounds');
     const payload={feedback:f.get('feedback'),participants:selected(),min_rounds:Number(f.get('minimum')),max_rounds:max===''?null:Number(max),moderator:moderator.value};
+    if(closerEl)payload.closer=closerEl.value||'consensus';
     if(minEffEl){const raw=String(minEffEl.value??'').trim();payload.min_effective_rounds=raw===''?null:Number(raw);}
     if(blindEl)payload.blind_first=!!blindEl.checked;
     if(d.can_resume){
@@ -830,6 +1065,179 @@ function openDebateContinue(){
     if(document.getElementById('debateContinueForm')===form)hideModal();
     if(rid===RID){S.debate=j.debate;drawDebate();poll()}
   };
+}
+function debateProposalStatus(mid){
+  const entry=S&&S.debate_proposals&&S.debate_proposals[String(mid)];
+  return entry||{status:'pending'};
+}
+function attachDebateProposal(m,el){
+  if(!el||!m||!m.debate_proposal||m.recalled)return;
+  const old=el.querySelector('.debate-proposal-card');
+  if(old)old.remove();
+  const card=document.createElement('div');
+  card.className='debate-proposal-card';
+  card.dataset.proposalId=String(m.id);
+  el.appendChild(card);
+  renderDebateProposalCard(card,m);
+}
+function renderDebateProposalCard(card,m){
+  const prop=m&&m.debate_proposal;
+  if(!card||!prop)return;
+  const rid=RID;
+  const st=debateProposalStatus(m.id);
+  const status=st.status||'pending';
+  const sig=JSON.stringify([status,st.error||'',S?.debate?.status||'',(S?.participants||[]),resolveLang?.(getLangPref?.())||'zh']);
+  if(card.dataset.sig===sig&&status!=='pending')return;
+  if(card.dataset.sig===sig&&card.querySelector('form'))return;
+  card.dataset.sig=sig;
+  card.classList.toggle('is-resolved',status!=='pending');
+  if(status==='started'){
+    card.innerHTML='<span>✦ '+tr('已按此提案发起论道：','Debate started from proposal: ')+esc(prop.topic||'')+'</span><button type="button" class="debate-event-open">'+tr('查看论道','View Debate')+'</button>';
+    const btn=card.querySelector('.debate-event-open');
+    if(btn)btn.onclick=()=>setDebateBarOpen(true);
+    return;
+  }
+  if(status==='dismissed'){
+    card.innerHTML='<span>'+tr('已忽略论道提案：','Dismissed debate proposal: ')+esc(prop.topic||'')+'</span>';
+    return;
+  }
+  const ids=(S?.participants||[]).filter(id=>(agentMeta(id)||{}).kind!=='user'&&S?.permissions?.[id]?.read&&S?.permissions?.[id]?.post&&!S?.ais?.[id]?.handed_off);
+  const label=id=>(agentMeta(id)||{}).label||id;
+  const chosenSet=new Set((Array.isArray(prop.participants)&&prop.participants.length?prop.participants:ids).filter(id=>ids.includes(id)));
+  const finalIds=chosenSet.size?ids.filter(id=>chosenSet.has(id)):ids;
+  const initMin=Number.isInteger(prop.min_rounds)?prop.min_rounds:0;
+  const initEff=prop.min_effective_rounds==null?'':String(prop.min_effective_rounds);
+  const initMax=prop.max_rounds==null?'':String(prop.max_rounds);
+  const presets=[
+    {id:'fast',label:tr('快速 2轮','Quick 2r'),min:0,eff:'',max:'2'},
+    {id:'std',label:tr('标准 3轮·有效≥1','Standard 3r·eff≥1'),min:0,eff:'1',max:'3'},
+    {id:'deep',label:tr('深挖 5轮·有效≥2','Deep 5r·eff≥2'),min:1,eff:'2',max:'5'},
+  ];
+  const activePreset=presets.find(p=>String(p.min)===String(initMin)&&p.eff===initEff&&p.max===initMax)?.id||'custom';
+  card.innerHTML='<form class="debate-proposal-form">'
+    +'<div class="debate-proposal-head">'
+    +'<span class="debate-proposal-title">✦ '+tr('论道提案 · 确认后直接开辩','Debate Proposal · Review & Start')+'</span>'
+    +'<div class="debate-proposal-presets">'
+    +presets.map(p=>'<button type="button" data-preset="'+p.id+'" class="'+(activePreset===p.id?'active':'')+'">'+esc(p.label)+'</button>').join('')
+    +'<button type="button" data-preset="custom" class="'+(activePreset==='custom'?'active':'')+'">'+tr('自定义','Custom')+'</button>'
+    +'</div></div>'
+    +(prop.reason?'<div class="hint" style="margin:0">'+esc(prop.reason)+'</div>':'')
+    +'<label class="debate-proposal-field"><span>'+tr('议题','Topic')+'</span><input type="text" name="topic" required value="'+esc(prop.topic||'')+'"></label>'
+    +'<div class="debate-proposal-grid" data-rounds-box'+(activePreset!=='custom'?' hidden':'')+'>'
+    +'<label class="debate-proposal-field"><span>'+tr('最少轮数','Min Rounds')+'</span><input type="number" name="min_rounds" min="0" step="1" value="'+esc(String(initMin))+'"></label>'
+    +'<label class="debate-proposal-field"><span>'+tr('最少有效轮','Min Effective')+'</span><input type="number" name="min_effective_rounds" min="0" step="1" placeholder="'+esc(tr('可选','Optional'))+'" value="'+esc(initEff)+'"></label>'
+    +'<label class="debate-proposal-field"><span>'+tr('最多轮数','Max Rounds')+'</span><input type="number" name="max_rounds" min="0" step="1" placeholder="'+esc(tr('留空不限','Unlimited'))+'" value="'+esc(initMax)+'"></label>'
+    +'</div>'
+    +'<div class="debate-proposal-members">'
+    +ids.map(id=>'<label><input type="checkbox" name="participant" value="'+esc(id)+'"'+(finalIds.includes(id)?' checked':'')+'>'+esc(label(id))+'</label>').join('')
+    +'<label style="border-style:dashed"><input type="checkbox" name="blind_first"'+(prop.blind_first===false?'':' checked')+'>'+tr('首轮盲发','Blind R1')+'</label>'
+    +'</div>'
+    +'<div class="debate-roles-row">'
+    +'<label class="debate-proposal-field"><span>'+tr('主持人 / 总结','Chair')+'</span><select name="moderator"></select></label>'
+    +'<label class="debate-proposal-field"><span>'+tr('由谁截至','Concluded By')+'</span><select name="closer"></select></label>'
+    +'</div>'
+    +'<p class="debate-proposal-error" role="alert"'+(st.error?'':' hidden')+'>'+esc(st.error||'')+'</p>'
+    +'<div class="debate-proposal-actions">'
+    +'<button type="button" data-proposal-dismiss>'+tr('忽略','Dismiss')+'</button>'
+    +'<button type="submit" class="pri" data-proposal-start>'+tr('立即开始论道','Start Debate Now')+'</button>'
+    +'</div></form>';
+  const form=card.querySelector('form');
+  const modSel=form.elements.namedItem('moderator');
+  const closerSel=form.elements.namedItem('closer');
+  const roundsBox=form.querySelector('[data-rounds-box]');
+  const errEl=form.querySelector('.debate-proposal-error');
+  const getSelected=()=>[...form.querySelectorAll('input[name=participant]:checked')].map(i=>i.value);
+  const syncRoles=(preferMod='',preferCloser='')=>{
+    const curMod=preferMod||modSel.value,curCloser=preferCloser||closerSel.value,parts=getSelected();
+    modSel.innerHTML=parts.map(id=>'<option value="'+esc(id)+'">'+esc(label(id))+'</option>').join('');
+    if(parts.includes(curMod))modSel.value=curMod;
+    closerSel.innerHTML='<option value="consensus">'+tr('全员共识（默认）','Consensus (default)')+'</option>'
+      +'<option value="user">'+tr('仅用户手动 / 达上限','Manual / Max rounds')+'</option>'
+      +parts.map(id=>'<option value="'+esc(id)+'">'+esc(label(id))+'</option>').join('');
+    if(curCloser==='consensus'||curCloser==='user'||parts.includes(curCloser))closerSel.value=curCloser;
+  };
+  syncRoles(prop.moderator||'',prop.closer||'consensus');
+  form.addEventListener('change',e=>{if(e.target&&e.target.name==='participant')syncRoles();});
+  form.querySelectorAll('[data-preset]').forEach(btn=>{
+    btn.onclick=()=>{
+      const pid=btn.dataset.preset;
+      form.querySelectorAll('[data-preset]').forEach(b=>b.classList.toggle('active',b===btn));
+      const found=presets.find(p=>p.id===pid);
+      if(found){
+        form.elements.namedItem('min_rounds').value=String(found.min);
+        form.elements.namedItem('min_effective_rounds').value=found.eff;
+        form.elements.namedItem('max_rounds').value=found.max;
+        if(roundsBox)roundsBox.hidden=true;
+      }else if(roundsBox){
+        roundsBox.hidden=false;
+      }
+    };
+  });
+  const dismissBtn=form.querySelector('[data-proposal-dismiss]');
+  const startBtn=form.querySelector('[data-proposal-start]');
+  if(dismissBtn)dismissBtn.onclick=async()=>{
+    if(rid!==RID)return;
+    dismissBtn.disabled=true;
+    const [ok,j]=await post(api('debate/proposal/dismiss'),{message_id:m.id});
+    dismissBtn.disabled=false;
+    if(!ok){errEl.textContent=j.error||tr('操作失败','Action failed');errEl.hidden=false;return;}
+    S.debate_proposals=S.debate_proposals||{};
+    S.debate_proposals[String(m.id)]={status:'dismissed'};
+    renderDebateProposalCard(card,m);
+  };
+  form.onsubmit=async e=>{
+    e.preventDefault();if(rid!==RID||startBtn.disabled)return;
+    startBtn.disabled=true;errEl.hidden=true;
+    const maxRaw=String(form.elements.namedItem('max_rounds').value||'').trim();
+    const effRaw=String(form.elements.namedItem('min_effective_rounds').value||'').trim();
+    const payload={
+      topic:String(form.elements.namedItem('topic').value||'').trim(),
+      participants:getSelected(),
+      moderator:modSel.value,
+      closer:closerSel.value||'consensus',
+      min_rounds:Number(form.elements.namedItem('min_rounds').value||0),
+      max_rounds:maxRaw===''?null:Number(maxRaw),
+      min_effective_rounds:effRaw===''?null:Number(effRaw),
+      blind_first:!!form.elements.namedItem('blind_first').checked,
+      proposal_message_id:m.id,
+    };
+    if(S.debate?.can_resume){
+      const cp=S.debate.resume_id;
+      if(!await meetConfirm(tr('上次论道还有断点。按此提案开辩将放弃旧断点。','The previous debate has a saved checkpoint. Starting will discard it.'),{title:tr('放弃断点并开辩？','Discard Checkpoint & Start?'),confirmText:tr('放弃断点并开始','Discard & Start')})||rid!==RID){startBtn.disabled=false;return;}
+      payload.replace_checkpoint=cp;
+    }
+    const [ok,j]=await post(api('debate/start'),payload);
+    startBtn.disabled=false;
+    if(!ok){errEl.textContent=j.error||tr('启动论道失败','Failed to start debate');errEl.hidden=false;return;}
+    if(rid===RID){
+      S.debate=j.debate;
+      S.debate_proposals=S.debate_proposals||{};
+      S.debate_proposals[String(m.id)]={status:'started'};
+      drawDebate();poll();
+    }
+  };
+}
+function syncDebateProposals(){
+  if(typeof feed==='undefined'||!feed||typeof feed.querySelectorAll!=='function')return;
+  feed.querySelectorAll('.debate-proposal-card[data-proposal-id]').forEach(card=>{
+    const id=Number(card.dataset.proposalId);
+    const m=typeof msgById!=='undefined'?msgById[id]:null;
+    if(m&&m.debate_proposal)renderDebateProposalCard(card,m);
+  });
+}
+function drawDebateTriggerHint(plan){
+  const requests=document.getElementById('relayRequests');
+  if(!requests||typeof requests.querySelector!=='function')return;
+  const old=requests.querySelector('.debate-trigger-hint');
+  if(old)old.remove();
+  if(plan&&plan.debate_trigger&&plan.debate_trigger.orchestrator){
+    const span=document.createElement('span');
+    span.className='debate-trigger-hint';
+    const name=(agentMeta(plan.debate_trigger.orchestrator)||{}).label||plan.debate_trigger.orchestrator;
+    span.textContent=tr('✦ 论道统筹：将先由 @'+name+' 整理提案（点击「回复设置」可改选）','✦ Debate trigger: @'+name+' will draft a proposal first (click Reply Settings to change)');
+    requests.append(span);
+  }
+  requests.hidden=!requests.childElementCount;
 };
 function syncUndo(){
   const done=new Set((S&&S.steps_undone)||[]);

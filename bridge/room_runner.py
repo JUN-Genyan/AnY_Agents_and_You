@@ -377,7 +377,18 @@ def handle_message(self: "Room", speaker, text, attachments=None, origin="room",
             targets, to_user = [], False
         changes, send_errs = [], []
         wait = None
+        proposal = None
         if speaker in self.ais:
+            if execution_id and not external and not human and not self.state.get("debate_active"):
+                staged_prop = (self.state.get("pending_debate_proposals") or {}).pop(speaker, None)
+                text, footer_prop = debate.extract_proposal_footer(text)
+                if staged_prop is not None:
+                    proposal = staged_prop
+                elif footer_prop is not None:
+                    try:
+                        proposal = debate.normalize_proposal(self, footer_prop, proposer=speaker)
+                    except ValueError:
+                        proposal = None
             if execution_id and not external and not human:
                 text, wait = task_waits.declare(self, speaker, text, source, execution_id, active_context, targets)
             if access.permissions(self, speaker)["board"]:
@@ -387,9 +398,14 @@ def handle_message(self: "Room", speaker, text, attachments=None, origin="room",
                 attachments = (attachments or []) + sent
             if (external and not outside_human) or (not outside_human and not access.permissions(self, speaker)["trigger"]):
                 targets = []
+            if proposal is not None:
+                # Debate proposal is handled directly (auto-start or user confirmation card); do not trigger normal @ relays.
+                targets = []
+                if not text.strip():
+                    text = "已准备好论道提案，请确认参数或直接开始。"
         message = None
         returning = waits = None
-        if text or attachments or not (changes or send_errs):
+        if text or attachments or proposal or not (changes or send_errs):
             if (execution_id and not external and not human and source is not None and active_context
                     and active_context.is_owner() and not self.state.get("debate_active")):
                 returning, waits = task_waits.answer(self, speaker, source, active_context, wait)
@@ -401,7 +417,17 @@ def handle_message(self: "Room", speaker, text, attachments=None, origin="room",
             message = self.add_message(speaker, text, attachments, to_user, origin="external" if external else "answer" if not human else None,
                                        reply_to=reply_to, progress=progress, duration=None if external else self.turn_secs(speaker),
                                        source=source, dispatch_device=dispatch_device, receipt=receipt, source_device=source_device,
-                                       execution_id=execution_id, waits=waits)
+                                       execution_id=execution_id, waits=waits, debate_proposal=proposal)
+            if proposal is not None and message is not None:
+                props = self.meta.setdefault("debate_proposals", {})
+                props[str(message["id"])] = {"status": "pending"}
+                self.save_meta()
+                if proposal.get("auto_start") and allow_dispatch and active_context and active_context.is_owner():
+                    self.state.setdefault("post_turn_debates", {})[speaker] = (
+                        message["id"],
+                        proposal,
+                        active_context.device or "",
+                    )
             if human:
                 source = message["id"]
                 if plan is not None:
@@ -959,9 +985,21 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                 self.state["stopped"].discard(ai)
                 if "blind_aborted" in self.state:
                     self.state["blind_aborted"].discard(ai)
+                (self.state.get("pending_debate_proposals") or {}).pop(ai, None)
                 self.live.pop(ai, None)
                 self.turn_ready.notify_all()
                 guard.release_turn(guard_owner(self, ai))
+    # Outside ai_lock and after ai is removed from running: trigger any auto-start debate proposal.
+    staged_debate = None
+    with self.lock:
+        staged_debate = (self.state.get("post_turn_debates") or {}).pop(ai, None)
+    if staged_debate is not None and not self.closed:
+        prop_mid, prop_data, prop_device = staged_debate
+        try:
+            debate.start(self, {**prop_data, "proposal_message_id": prop_mid}, device=prop_device)
+        except ValueError as exc:
+            debate.mark_proposal(self, prop_mid, "pending", str(exc))
+            self.system_note("未能自动开启论道（%s），已在提案卡中保留参数，可调整后手动启动。" % exc)
 
 # ---------- 压缩 ----------
 

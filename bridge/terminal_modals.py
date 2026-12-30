@@ -672,49 +672,63 @@ class CreateForm(ModalScreen):
 class DebateForm(ModalScreen):
     BINDINGS = [("escape", "cancel")]
 
-    def __init__(self, members, topic, previous=None):
+    def __init__(self, members, topic, previous=None, proposal=None):
         super().__init__()
         self.members = members
         self.topic = topic
         self.previous = previous
+        self.proposal = proposal if isinstance(proposal, dict) else None
 
     def compose(self):
         with VerticalScroll(id="debate-form"):
             resume = self.previous is not None
+            prop = self.proposal or {}
             yield Label(tr("继续论道", "Continue Debate") if resume else tr("开始论道", "Start Debate"), classes="heading")
             if resume:
                 yield Label(tr("原议题  ", "Original topic  ") + plain(self.previous["topic"]), markup=False)
+            initial_topic = self.topic or str(prop.get("topic") or "")
             yield Input(
-                self.topic,
+                initial_topic,
                 placeholder=tr("补充意见", "Follow-up feedback") if resume else tr("议题", "Topic"),
                 id="debate-topic",
             )
+            init_min = "1" if resume else str(prop.get("min_rounds", 0))
+            init_eff = "" if prop.get("min_effective_rounds") is None else str(prop.get("min_effective_rounds"))
+            init_max = "3" if ("max_rounds" not in prop) else ("" if prop.get("max_rounds") is None else str(prop.get("max_rounds")))
             with Horizontal(id="debate-rounds"):
                 with Vertical():
                     yield Label(tr("最少轮数", "Min rounds"))
-                    yield Input("1" if resume else "0", type="integer", id="debate-min")
+                    yield Input(init_min, type="integer", id="debate-min")
                 with Vertical():
                     yield Label(tr("最少有效轮", "Min effective rounds"))
-                    yield Input("", placeholder=tr("留空不需要", "Leave blank for none"), type="integer", id="debate-min-effective")
+                    yield Input(init_eff, placeholder=tr("留空不需要", "Leave blank for none"), type="integer", id="debate-min-effective")
                 with Vertical():
                     yield Label(tr("最多轮数", "Max rounds"))
-                    yield Input("3", placeholder=tr("留空不限", "Unlimited"), type="integer", id="debate-max")
+                    yield Input(init_max, placeholder=tr("留空不限", "Unlimited"), type="integer", id="debate-max")
             yield Checkbox(
                 tr("再辩首轮独立盲发", "Blind first follow-up round")
                 if resume
                 else tr("首轮独立盲发", "Blind first round"),
-                value=True,
+                value=bool(prop.get("blind_first", True)),
                 id="debate-blind",
             )
             yield Label(tr("参辩成员", "Participants"))
-            included = set(self.previous["participants"] if resume else self.members)
-            moderator = (self.previous or {}).get("moderator")
+            included = set(self.previous["participants"] if resume else (prop.get("participants") or self.members))
+            moderator = (self.previous or prop or {}).get("moderator")
+            closer = (self.previous or prop or {}).get("closer") or "consensus"
             selected = [pid for pid in self.members if pid in included]
             yield SelectionList(*((plain(label), pid, pid in included) for pid, label in self.members.items()), id="debate-members")
             yield Label(tr("负责总结", "Moderator"))
             yield Select([(plain(self.members[pid]), pid) for pid in selected],
                          value=moderator if moderator in selected else next(iter(selected), Select.BLANK),
                          id="debate-moderator")
+            yield Label(tr("由谁截至", "Concluded by"))
+            closer_opts = [(tr("全员共识（默认）", "Consensus (default)"), "consensus"),
+                           (tr("仅用户手动 / 达上限", "Manual / Max rounds"), "user")] + [
+                (plain(self.members[pid]), pid) for pid in selected
+            ]
+            valid_closer = closer if closer in ("consensus", "user") or closer in selected else "consensus"
+            yield Select(closer_opts, value=valid_closer, id="debate-closer")
             with Horizontal(id="debate-actions"):
                 yield Button(tr("继续论道", "Continue Debate") if resume else tr("开始论道", "Start Debate"), id="debate-start", variant="primary")
                 yield Button(tr("取消", "Cancel"), id="debate-cancel")
@@ -722,11 +736,19 @@ class DebateForm(ModalScreen):
     @on(SelectionList.SelectedChanged)
     def participants_changed(self, event):
         moderator = self.query_one("#debate-moderator", Select)
+        closer = self.query_one("#debate-closer", Select)
         selected = event.selection_list.selected
         previous = moderator.value
+        prev_closer = closer.value
         moderator.set_options([(plain(self.members[pid]), pid) for pid in selected])
         if selected:
             moderator.value = previous if previous in selected else selected[0]
+        closer_opts = [(tr("全员共识（默认）", "Consensus (default)"), "consensus"),
+                       (tr("仅用户手动 / 达上限", "Manual / Max rounds"), "user")] + [
+            (plain(self.members[pid]), pid) for pid in selected
+        ]
+        closer.set_options(closer_opts)
+        closer.value = prev_closer if prev_closer in ("consensus", "user") or prev_closer in selected else "consensus"
 
     @on(Button.Pressed, "#debate-start")
     def submit_debate(self):
@@ -735,6 +757,7 @@ class DebateForm(ModalScreen):
         ceiling = self.query_one("#debate-max", Input).value.strip()
         selected = self.query_one("#debate-members", SelectionList).selected
         moderator = self.query_one("#debate-moderator", Select).value
+        closer = self.query_one("#debate-closer", Select).value
         try:
             minimum = int(self.query_one("#debate-min", Input).value.strip())
             min_effective = int(min_eff_raw) if min_eff_raw else None
@@ -761,10 +784,14 @@ class DebateForm(ModalScreen):
                 severity="warning",
             )
             return
-        self.dismiss({"feedback" if self.previous is not None else "topic": topic,
-                      "min_rounds": minimum, "min_effective_rounds": min_effective, "max_rounds": maximum,
-                      "blind_first": self.query_one("#debate-blind", Checkbox).value,
-                      "moderator": moderator, "participants": selected})
+        payload = {"feedback" if self.previous is not None else "topic": topic,
+                   "min_rounds": minimum, "min_effective_rounds": min_effective, "max_rounds": maximum,
+                   "blind_first": self.query_one("#debate-blind", Checkbox).value,
+                   "moderator": moderator, "closer": closer if isinstance(closer, str) else "consensus",
+                   "participants": selected}
+        if self.proposal and type(self.proposal.get("message_id")) is int:
+            payload["proposal_message_id"] = self.proposal["message_id"]
+        self.dismiss(payload)
 
     @on(Button.Pressed, "#debate-cancel")
     def cancel(self):

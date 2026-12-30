@@ -110,6 +110,10 @@ def build_prompt(self: "Room", ai, mode=None, fresh=False):
         full = spec.get("context") == "full"
         cp = (self.meta.get("compact_checkpoints") or {}).get(ai)
         cp = cp if isinstance(cp, dict) and cp.get("summary") else None
+        if cp is None:
+            imp_cp = self.meta.get("import_checkpoint")
+            if isinstance(imp_cp, dict) and imp_cp.get("summary") and (fresh or not self.meta.get(ai + "_session")):
+                cp = imp_cp
         cp_upto = int(cp.get("upto", -1)) if cp is not None else -1
         first = fresh or not self.meta.get(ai + "_session")
         rebuilding = first and self.meta.get("recall_context", {}).get(ai, {}).get("rebuild")
@@ -123,6 +127,8 @@ def build_prompt(self: "Room", ai, mode=None, fresh=False):
             d = [m for m in tail
                  if task_branches.current(self, m) and not m.get("recalled") and (rebuilding or m["speaker"] != ai or m.get("origin") == "external")
                  and not m.get("quiet") and not api._hidden_from(m, ai)][-api.MAX_CONTEXT:]
+        elif first and len(d) > api.MAX_CONTEXT:
+            d = d[-api.MAX_CONTEXT:]
         ver = self.meta["ann_ver"]
         parts = []
         mode = mode or self.mode()
@@ -170,6 +176,24 @@ def build_prompt(self: "Room", ai, mode=None, fresh=False):
             from . import task_handoff
             if handoff := task_handoff.prompt(self, self.turn_sources.get(ai), ai, context, d):
                 parts.append(handoff)
+        if (context and context.is_owner() and not self.state.get("debate_active")
+                and self.turn_sources.get(ai) is not None):
+            from . import debate as debate_mod
+            from . import group_dispatch as group_mod
+            plan = group_mod.find(self, self.turn_sources.get(ai))
+            trig = (plan or {}).get("debate_trigger") if isinstance(plan, dict) else None
+            if isinstance(trig, dict) and trig.get("orchestrator") == ai:
+                avail = debate_mod._available_agents(self)
+                cands = [a for a in (trig.get("candidates") or []) if a in avail]
+                parts.append(
+                    "【论道发起统筹】用户点名由你准备本次论道。\n"
+                    f"- 当前可参辩成员：{json.dumps(avail, ensure_ascii=False)}"
+                    + (f"（用户提及：{json.dumps(cands, ensure_ascii=False)}）" if cands else "")
+                    + "\n- 请结合上下文提炼清晰的议题（topic），并解析用户已提及的参数（participants 参辩者、moderator 主持人、min_rounds 最少轮数、max_rounds 最多轮数、min_effective_rounds 最少有效轮数、closer 截至人：consensus 全员共识 / user 仅用户手动 / 某参辩 Agent ID、blind_first 首轮盲发）。\n"
+                    "- 如果用户已写明所需参数或明确要求直接开始，设 auto_start=true；否则设 auto_start=false，AnY 会在你回复下方渲染一键可编辑论道提案卡（请不要发长串文字问卷让用户手工逐条回复，除非议题本身完全缺失）。\n"
+                    "- 提交方式（二选一）：若有 propose_debate 工具可直接调用；否则在回复最后单独起一行输出：\n"
+                    '【论道提案】{"topic":"...","participants":[...],"moderator":"...","min_rounds":0,"max_rounds":3,"min_effective_rounds":1,"closer":"consensus","blind_first":true,"auto_start":false}'
+                )
         body = "\n\n".join(api.fmt_message(m) for m in d) or "（没有新消息）"
         head = "会议记录：" if full else ("会议记录：" if first else "新消息：")
         parts.append(head + "\n" + body)

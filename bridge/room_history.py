@@ -61,6 +61,7 @@ def scan(base, *, creation_index=None):
                          "project": m.get("project", ""),
                          "standalone": bool(m.get("standalone")) and not (m.get("project") or ""),
                          "participants": m.get("participants", ["claude", "codex"]),
+                         "parent_id": (m.get("lineage") or {}).get("parent_id", ""),
                          "mode": m.get("mode", "discuss"), "_creation": m.get("_creation")}
             with _scan_lock:
                 _scan_cache[ckey] = (sig, entry)

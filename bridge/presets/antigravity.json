@@ -57,7 +57,16 @@
     ""
   ],
   "caps": {
-    "handoff": true
+    "handoff": true,
+    "list_sessions": true,
+    "read_session": false,
+    "fork_session": false,
+    "delete_session": true,
+    "bind_existing_session": true
+  },
+  "session_ops": {
+    "list": ["conversations", "list"],
+    "delete": ["conversations", "clean", "--yes", "{session}"]
   },
   "handoff": "agy --conversation {session}"
 }

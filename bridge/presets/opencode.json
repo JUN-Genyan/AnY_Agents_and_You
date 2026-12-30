@@ -65,7 +65,18 @@
   "caps": {
     "images": true,
     "handoff": true,
-    "tools": false
+    "tools": false,
+    "list_sessions": true,
+    "read_session": true,
+    "fork_session": true,
+    "delete_session": true,
+    "bind_existing_session": true
+  },
+  "session_ops": {
+    "list": ["session", "list", "--format", "json"],
+    "read": ["session", "export", "{session}"],
+    "fork": ["run", "--session", "{session}", "--fork", "--format", "json", "Confirm fork ready."],
+    "delete": ["session", "delete", "{session}"]
   },
   "handoff": "opencode run --session {session}"
 }

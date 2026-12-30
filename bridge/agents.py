@@ -1033,6 +1033,84 @@ def delete_opencode_session(sid, spec=None):
     return False, output.splitlines()[-1] if output else "退出码 %s" % res.returncode
 
 
+def delete_agy_session(sid, spec=None):
+    """Delete a single Antigravity (agy) conversation via `agy conversations clean --yes <sid>`."""
+    if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}", sid):
+        return False, "id 不对"
+    exe = agent_executable("antigravity")
+    if not exe and spec:
+        for b in spec.get("bin") or ():
+            exe = resolve_cmd(b)
+            if exe:
+                break
+    if not exe:
+        return False, "找不到 agy 命令"
+    env = os.environ.copy()
+    for k in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"):
+        env.pop(k, None)
+    try:
+        res = subprocess.run(
+            exe + ["conversations", "clean", "--yes", sid],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, env=env, **NO_WINDOW,
+        )
+    except Exception as error:
+        return False, str(error)
+    output = ((res.stderr or "") + "\n" + (res.stdout or "")).strip()
+    if res.returncode == 0:
+        return True, ""
+    lower = output.lower()
+    if any(marker in lower for marker in ("not found", "no matching", "0 conversation", "does not exist")):
+        return True, "本机没找到"
+    return False, output.splitlines()[-1] if output else "退出码 %s" % res.returncode
+
+
+def delete_custom_cli_session(sid, spec):
+    """Delete a session using a preset's declarative `session_ops.delete` command template."""
+    if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}", sid):
+        return False, "id 不对"
+    tpl = ((spec or {}).get("session_ops") or {}).get("delete")
+    if not isinstance(tpl, list) or not tpl:
+        return False, "未声明删除命令"
+    exe = None
+    for b in (spec or {}).get("bin") or ():
+        exe = resolve_cmd(b)
+        if exe:
+            break
+    if not exe:
+        return False, "找不到可执行程序"
+    cmd = exe + [str(arg).replace("{session}", sid) for arg in tpl]
+    try:
+        res = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, **NO_WINDOW,
+        )
+    except Exception as error:
+        return False, str(error)
+    output = ((res.stderr or "") + "\n" + (res.stdout or "")).strip()
+    if res.returncode == 0:
+        return True, ""
+    lower = output.lower()
+    if any(marker in lower for marker in ("not found", "does not exist", "no session", "no matching")):
+        return True, "本机没找到"
+    return False, output.splitlines()[-1] if output else "退出码 %s" % res.returncode
+
+
+def delete_bridge_session(sid, spec):
+    """Delete a session on a `driver == bridge` Harness that advertises `delete_session`."""
+    from . import harness_bridge
+    caps = (spec or {}).get("capabilities") or {}
+    if not caps.get("delete_session"):
+        return False, "桥接 Harness 未声明 delete_session 能力"
+    try:
+        client = harness_bridge.client_from_spec(spec)
+        harness_bridge.delete_session(client, session_id=sid)
+        return True, ""
+    except harness_bridge.BridgeError as error:
+        msg = str(error)
+        if any(m in msg.lower() for m in ("not found", "no session", "missing")):
+            return True, "本机没找到"
+        return False, msg
+
+
 # ===================== codex（App Server）=====================
 # 旧的每轮起一个 codex exec 只能手动切回：环境变量 ROUNDTABLE_CODEX=exec
 CODEX_BACKEND = os.environ.get("ROUNDTABLE_CODEX", "appserver")

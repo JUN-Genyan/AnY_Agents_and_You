@@ -1,10 +1,37 @@
 """Group routing and local accounting. Mutations run under the room lock."""
 import os
+import re
 import secrets
 import time
 
 from . import access, agents, execution, task_waits
 from .common import mentions
+
+_DEBATE_TRIGGER_RE = re.compile(
+    r"(?:发起|开启|开始|进行|组织|主持|安排|准备|来一场|来场|搞一场|开一场|开展|就|针对|围绕)[^\n]{0,80}(?:论道|辩论)"
+    r"|(?:论道|辩论)(?:一下|吧|议题|开始|启动)"
+    r"|(?:\bstart\b|\brun\b|\borganize\b|\bopen\b)\s+(?:a\s+)?debate\b",
+    re.I,
+)
+_DEBATE_META_EXCLUDE_RE = re.compile(
+    r"(?:什么是|什么叫|怎么用|如何用|怎么开启|介绍一下|解释一下|上次|之前|刚才那场)\s*论道",
+    re.I,
+)
+
+
+def detect_debate_trigger(room, text, reply, names, selected, valid_agents):
+    """Detect user chat messages asking an @-mentioned agent to organize a debate."""
+    if selected is not None or reply is not None or room.state.get("debate_active"):
+        return None
+    mentioned = [a for a in names if a in valid_agents]
+    if not mentioned:
+        return None
+    body = (text or "").strip()
+    if not body or _DEBATE_META_EXCLUDE_RE.search(body):
+        return None
+    if not _DEBATE_TRIGGER_RE.search(body):
+        return None
+    return {"orchestrator": mentioned[0], "candidates": mentioned}
 
 
 def settings(room):
@@ -108,12 +135,15 @@ def plan(room, text, reply, selected=None, relay=None):
              and (not room.meta.get("branch_id") or execution.local(room, a))]
     baseline = ([a for a in names if a in agents] if names else [quoted] if quoted else agents)
     wait, hint = task_waits.match(room, text, reply, names, selected, policy["mode"])
+    debate_trigger = None if (hint or wait) else detect_debate_trigger(room, text, reply, names, selected, agents)
     backup = None
     automatic_lead = False
     if hint:
         recommended = []
     elif wait:
         recommended = [wait["ai"]]
+    elif debate_trigger:
+        recommended = [debate_trigger["orchestrator"]]
     elif names:
         recommended = baseline
     elif policy["mode"] == "named":
@@ -138,6 +168,7 @@ def plan(room, text, reply, selected=None, relay=None):
             "refresh_after_ms": int(delay * 1000) + 50 if delay else 0,
             "branch_id": room.meta.get("branch_id", ""), "branch_rev": room.meta.get("branch_rev", 0),
             "backup": backup, "automatic_lead": automatic_lead,
+            "debate_trigger": debate_trigger,
             "wait_message_id": wait["message_id"] if wait else None, "wait_hint": hint,
             "wait_source": wait["source"] if wait else None,
             "baseline_count": len(baseline), "recommended_count": len(recommended),

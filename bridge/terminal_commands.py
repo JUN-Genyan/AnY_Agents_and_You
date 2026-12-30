@@ -660,8 +660,20 @@ def send_message(self: "AnYTerminal", event):
     if command in ("debate", "debate-continue"):
         self.open_debate(argument, resume=command == "debate-continue")
         return
+    if command == "debate-accept":
+        self.open_debate_proposal()
+        return
+    if command == "debate-dismiss":
+        self.dismiss_debate_proposal()
+        return
     if command == "debate-resume":
         self.open_debate_resume()
+        return
+    if command == "continue-room":
+        self.continue_current_room(argument.strip())
+        return
+    if command == "import-session":
+        self.import_native_session_cmd(argument.strip())
         return
     if command == "skills":
         self.composer.set_text("")
@@ -2255,7 +2267,7 @@ async def _load_room_skills(self: "AnYTerminal"):
         pass
 
 
-def open_debate(self: "AnYTerminal", topic, *, resume=False):
+def open_debate(self: "AnYTerminal", topic, *, resume=False, proposal=None):
     previous = self.state.get("debate") if resume else None
     if resume and (not previous or previous.get("status") in ("running", "summarizing")):
         self.notify(tr("当前没有可继续的论道。", "No debate available to continue."), severity="warning")
@@ -2297,7 +2309,98 @@ def open_debate(self: "AnYTerminal", topic, *, resume=False):
         if data is not None:
             self.submit(room_path(room, action), data, draft=draft)
 
-    self.push_screen(DebateForm(members, topic, previous), start_debate)
+    self.push_screen(DebateForm(members, topic, previous, proposal=proposal), start_debate)
+
+
+def _latest_pending_proposal(self: "AnYTerminal"):
+    statuses = self.state.get("debate_proposals") or {}
+    for rec in reversed(getattr(self, "_transcript_records", ()) or ()):
+        msg = rec if isinstance(rec, dict) else {}
+        prop = msg.get("debate_proposal")
+        mid = msg.get("id")
+        if isinstance(prop, dict) and type(mid) is int and not msg.get("recalled"):
+            st = (statuses.get(str(mid)) or {}).get("status", "pending")
+            if st == "pending":
+                return mid, prop
+    return None, None
+
+
+def open_debate_proposal(self: "AnYTerminal"):
+    mid, prop = self._latest_pending_proposal()
+    if prop is None:
+        self.notify(tr("当前没有待确认的论道提案。", "No pending debate proposal."), severity="warning")
+        return
+    self.open_debate(str(prop.get("topic") or ""), resume=False, proposal={**prop, "message_id": mid})
+
+
+def dismiss_debate_proposal(self: "AnYTerminal"):
+    mid, prop = self._latest_pending_proposal()
+    if prop is None or mid is None:
+        self.notify(tr("当前没有待确认的论道提案。", "No pending debate proposal."), severity="warning")
+        return
+    self.submit(room_path(self.room, "debate/proposal/dismiss"), {"message_id": mid})
+
+
+@work(exclusive=True, group="continue-room")
+async def continue_current_room(self: "AnYTerminal", title: str = ""):
+    if not self.room:
+        return
+    self.composer.set_text("")
+    rid = self.room
+    try:
+        payload = {"title": title} if title else {}
+        res = await asyncio.to_thread(self.client.post, room_path(rid, "continue"), payload)
+    except CliError as exc:
+        self.notify(str(exc), severity="error")
+        return
+    new_id = res.get("id")
+    if new_id:
+        self.notify(tr(f"已续接创建新会话：{res.get('title') or new_id}", f"Created continuation room: {res.get('title') or new_id}"))
+        self.select_room(new_id)
+        self.render_rooms(await self.request("/api/rooms"))
+        self.action_compose_message()
+
+
+@work(exclusive=True, group="import-session")
+async def import_native_session_cmd(self: "AnYTerminal", raw_arg: str = ""):
+    self.composer.set_text("")
+    parts = raw_arg.split()
+    if not parts:
+        try:
+            res = await asyncio.to_thread(self.client.get, "/api/sessions/import/providers")
+        except CliError as exc:
+            self.notify(str(exc), severity="error")
+            return
+        names = ", ".join(f"{p['id']}(T{p['tier']})" for p in (res.get("providers") or []))
+        self.notify(tr(f"用法：/import-session <agent> <session_id> [--fork] · 可用：{names}", f"Usage: /import-session <agent> <session_id> [--fork] · Available: {names}"))
+        return
+    agent_id = parts[0]
+    if len(parts) == 1:
+        try:
+            res = await asyncio.to_thread(self.client.post, "/api/sessions/import/list", {"agent": agent_id, "limit": 8})
+        except CliError as exc:
+            self.notify(str(exc), severity="error")
+            return
+        items = res.get("sessions") or []
+        if not items:
+            self.notify(tr(f"未找到 {agent_id} 可导入的本机原生会话。", f"No importable sessions found for {agent_id}."))
+            return
+        preview = " | ".join(f"{it['session_id'][:12]}:{it.get('title', '')[:18]}" for it in items[:4])
+        self.notify(tr(f"最近会话（用完整 ID 导入）：{preview}", f"Recent sessions: {preview}"))
+        return
+    sid = parts[1]
+    mode = "fork" if "--fork" in parts[2:] else "direct"
+    try:
+        res = await asyncio.to_thread(self.client.post, "/api/sessions/import", {"agent": agent_id, "session_id": sid, "mode": mode})
+    except CliError as exc:
+        self.notify(str(exc), severity="error")
+        return
+    new_id = res.get("id")
+    if new_id:
+        self.notify(tr(f"已导入会话：{res.get('title') or new_id}", f"Imported session: {res.get('title') or new_id}"))
+        self.select_room(new_id)
+        self.render_rooms(await self.request("/api/rooms"))
+        self.action_compose_message()
 
 
 def open_debate_resume(self: "AnYTerminal"):

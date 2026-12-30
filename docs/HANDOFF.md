@@ -1,5 +1,30 @@
 # AnY 交接摘要
 
+## 续接会话、Harness 会话导入与论道 Harness 触发（2026-12-30）
+
+设计落盘：[docs/superpowers/specs/2026-12-30-continuation-import-debate-trigger-design.md](superpowers/specs/2026-12-30-continuation-import-debate-trigger-design.md) 与 [docs/HARNESS_ADAPTERS.md](HARNESS_ADAPTERS.md)。
+
+1. **论道 Harness 触发与内联提案卡**：
+   - `bridge/debate.py` 新增 `closer`（截至人：`consensus` 全员共识 / `user` 仅用户手动或达上限 / 指定参辩 Agent ID），支持断点恢复与继续论道；新增 `extract_proposal_footer`、`normalize_proposal`、`dismiss_proposal`。
+   - `bridge/group_dispatch.py` 本地预检 `@agent ... 论道` 触发意图，默认只唤醒首位被 `@` 的可用 Agent 统筹提案（前端 `previewMentions` 同步保持预览一致，并支持通过「回复设置」手工覆写）。
+   - 双通道提案：`bridge/mcp.py` 在 `ROOM_TOOLS` 新增 `propose_debate`，`bridge/room_runner.py` 同步解析页脚指令 `【论道提案】{json}`，在 `process_job` 释放 `ai_lock` 与 `running` 后支持 `auto_start=true` 自动直启或回退渲染内联可编辑提案卡（`static/app-meeting.js` / `static/app-chat.js` / `static/studio.css`）；TUI 同步支持 `/debate-accept`、`/debate-dismiss` 与 `DebateForm` `closer` 选择。
+2. **续接会话（Plan A：父子独立子 Room）**：
+   - 新增 `bridge/room_continuation.py` 与 `POST /api/r/{room}/continue/preview`、`POST /api/r/{room}/continue`，生成毫秒级可编辑交接摘要、继承工作目录/权限/模型/工具/未完成看板，并为所有成员建立全新 1:1 原生会话（不拷贝旧原生 `session_id`、不抢占父会话桌面接管），严格保持两端一会话同步与独立删除生命周期；在 `room_view.py` 透出 `lineage`、`children` 与 `context_alert`（≥80% 上下文占用提醒）。
+   - 桌面/Web 新增侧栏「续接新会话」弹窗、父子面包屑跳转与上下文提醒条；TUI 新增 `/continue-room`；CLI 新增 `any room continue <room>`。
+3. **导入 Harness 原生会话与二三梯队适配**：
+   - `bridge/adapters.py`、`bridge/harness_bridge.py` 统一扩充 5 项会话生命周期能力键（`list_sessions`、`read_session`、`fork_session`、`delete_session`、`bind_existing_session`）及可选 `session/list|read|fork|delete` 协议方法；`bridge/presets/antigravity.json` 与 `opencode.json` 补齐声明式 `session_ops`。
+   - 新增 `bridge/session_import.py` 与 `/api/sessions/import/{providers,list,preview}`、`/api/sessions/import`：
+     - **直接迁移（`direct`）**：绑定原 `session_id` 到 `meta[f"{ai}_session"]` 并跳过已导入历史重喂，删除 AnY 会话时通过 `delete_sessions` 一并删除原原生会话；重复绑定同一原生会话或 Codex 桌面锁占用时安全拦截。
+     - **复制导入（`fork`）**：原生 Fork（Codex `thread/fork`、Claude `--fork-session`、OpenCode `run --fork`、Bridge `session/fork`）生成独立副本并绑定副本 ID，原会话 ID 仅存于只读 `imported_from.origin_session_id`（不进 `meeting_sessions`），实现「原会话不受影响，删 AnY 会话时联删副本」。
+     - **二三梯队适配与联删**：`agents.delete_agy_session` 接入实测可用的 `agy conversations clean --yes <sid>`、`delete_bridge_session` 与 `delete_custom_cli_session` 接入 `room_store.delete_sessions`；第三梯队封闭桌面应用新增 MCP 外部工具 `import_to_any`（推入式导入）与手动粘贴导入。
+     - **长历史防爆**：`bridge/room_prompts.py` 在导入长会话后启用 `import_checkpoint` 与首轮 `MAX_CONTEXT` 截断，防止后续新接入其他 Harness 或开论道时上下文溢出。
+   - 桌面/Web 新增侧栏「导入」弹窗，TUI 新增 `/import-session`，CLI 新增 `any room import-providers / import-list / import`。
+
+### 验证与多端状态
+
+- **本机 Windows 已验证**：`ruff check` 0 错误、`mypy` 0 错误、`node --check static/app-chat.js static/app-meeting.js` 通过、`packaging/check_runtime_abi.py` 通过；按单文件独立进程跑通 `test_debate`（26/26）、`test_debate_trigger`（6/6）、`test_room_continuation`（3/3）、`test_session_import`（5/5）、`test_adapters`（16/16）、`test_harness_bridge`（16/16）、`test_cli`、`test_multiroom`。
+- **多端与发布边界（诚实标注）**：桌面/Web、CLI/TUI、便携版共用本次 `bridge/` + `static/` + `index.html` 实现；成员连接端（`bridge/member.py`）与 MCP 外部工具（`import_to_any`）已同步。本轮未触发完整发布（「推」），因此 Windows 安装版/便携版/MSIX、macOS（Apple 芯片与 Intel）及 Linux 实机/CI 产物尚未重新构建与实机复验；本机 `claude.exe` 缺失，Claude `--fork-session` 真机子进程调用仅经单测与参数校验覆盖，未在本机实跑真实 Claude CLI。
+
 ## 本机连接横幅的立即重试（2026-12-29）
 
 - “主机响应较慢”（C504）时，立即重试也调用 Electron 的独立回环恢复流程。点击时若后台核对正在进行，先等它结束，仍未恢复时运行用户触发的核对。Windows 通过四个模拟场景和共享后端的 13 项回归。安装版、便携版、MSIX、macOS 双架构和 Linux/成员 Web 入口的实机复验及新产物仍待发布流程。CLI 无此桌面横幅。

@@ -633,7 +633,7 @@ class Room:
         elif message.get("origin") != "external":
             self.turn_failures.pop(message.get("retry_ai", message["speaker"]), None)
 
-    def add_message(self, speaker, text, attachments=None, to_user=False, quiet=False, step=None, not_for=None, origin=None, reply_to=None, progress=None, duration=None, source=None, failure=None, retry_ai=None, approval=None, dispatch_device="", shared_with=None, receipt=None, source_device=None, execution_id="", waits=None, commit_meta=False):
+    def add_message(self, speaker, text, attachments=None, to_user=False, quiet=False, step=None, not_for=None, origin=None, reply_to=None, progress=None, duration=None, source=None, failure=None, retry_ai=None, approval=None, dispatch_device="", shared_with=None, receipt=None, source_device=None, execution_id="", waits=None, commit_meta=False, debate_proposal=None):
         now = datetime.now()
         with self.lock:
             m = {"id": len(self.messages), "speaker": speaker, "text": text, "time": now.strftime("%H:%M:%S")}
@@ -661,6 +661,8 @@ class Room:
                 m["retry_ai"] = retry_ai
             if approval:
                 m["approval"] = approval
+            if debate_proposal:
+                m["debate_proposal"] = debate_proposal
             if origin:
                 m["origin"] = origin   # 不显示；external = 会议室外的同名 AI 经 /api/post 发的
             if progress:

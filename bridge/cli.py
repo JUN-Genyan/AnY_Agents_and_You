@@ -194,6 +194,25 @@ def _add_collaboration_commands(commands):
     new.add_argument("--share", action="store_true", help=tr("建好后生成访客邀请链接", "Generate a guest invite link after creating"))
     share = room_actions.add_parser("share", help=tr("为已有会话生成访客邀请链接", "Generate a guest invite link for an existing room"))
     share.add_argument("room", help=tr("会话 ID", "Room ID"))
+    cont = room_actions.add_parser("continue", help=tr("从已有会话续接创建独立新会话（携带交接摘要与全新 1:1 原生会话）", "Continue an existing room in a fresh child room"))
+    cont.add_argument("room", help=tr("原会话 ID", "Source room ID"))
+    cont.add_argument("--title", default="", help=tr("新会话名称（默认自动加「· 续接」）", "New room title"))
+    cont.add_argument("--summary", default="", help=tr("自定义交接摘要（默认自动生成）", "Custom handoff summary"))
+    cont.add_argument("--archive", action="store_true", help=tr("创建后自动归档原会话", "Archive parent room after creation"))
+    cont.add_argument("--no-todos", action="store_true", help=tr("不复制原看板待办与公告", "Do not copy board items"))
+    imp_prov = room_actions.add_parser("import-providers", help=tr("查看各 Harness 会话导入与联删能力", "List session import and joint-delete capabilities per Harness"))
+    imp_prov.add_argument("--json", action="store_true")
+    imp_list = room_actions.add_parser("import-list", help=tr("列出某个本机 Harness 可导入的原生会话", "List importable native sessions for a local Harness"))
+    imp_list.add_argument("agent", help=tr("来源 Agent ID（如 codex / claude / opencode / antigravity）", "Source Agent ID"))
+    imp_list.add_argument("--workdir", default="", help=tr("按工作目录筛选", "Filter by working directory"))
+    imp_list.add_argument("--limit", type=int, default=20)
+    imp = room_actions.add_parser("import", help=tr("导入本机 Harness 原生会话为完整 AnY 会话", "Import a native Harness session into a first-class AnY room"))
+    imp.add_argument("agent", help=tr("来源 Agent ID", "Source Agent ID"))
+    imp.add_argument("session_id", help=tr("原生会话 ID", "Native session ID"))
+    imp.add_argument("--mode", choices=("direct", "fork"), default="direct", help=tr("direct=直接迁移（删房间时联删原会话），fork=复制导入（保留原会话，删房间时联删副本）", "direct=migrate (joint-deletes original), fork=copy (keeps original, joint-deletes copy)"))
+    imp.add_argument("--title", default="", help=tr("新会话名称", "Room title"))
+    imp.add_argument("--workdir", default="", help=tr("工作目录（默认沿用原会话）", "Working directory"))
+    imp.add_argument("--agent", dest="extra_agents", action="append", default=[], help=tr("同时邀请其他 Agent ID，可重复", "Additional Agent IDs to join (repeatable)"))
     for action in (new, share):
         action.add_argument("--base", default="", help=tr("对方能访问的 AnY 地址，默认使用后台公布的地址", "Reachable AnY URL (defaults to the backend's published URL)"))
         action.add_argument("--days", type=int, help=tr("邀请有效期（1 到 30 天，默认跟随主机设置）", "Invite expiration in days (1-30, defaults to host setting)"))
@@ -203,6 +222,26 @@ def _add_collaboration_commands(commands):
 
 
 def _run_room_command(call, args):
+    if args.room_action == "import-providers":
+        return call("/api/sessions/import/providers")
+    if args.room_action == "import-list":
+        return call("/api/sessions/import/list", {"agent": args.agent, "workdir": args.workdir, "limit": args.limit})
+    if args.room_action == "import":
+        payload = {"agent": args.agent, "session_id": args.session_id, "mode": args.mode}
+        if args.title:
+            payload["title"] = args.title
+        if args.workdir:
+            payload["workdir"] = os.path.abspath(os.path.expanduser(args.workdir))
+        if args.extra_agents:
+            payload["participants"] = list(dict.fromkeys([args.agent, *args.extra_agents]))
+        return call("/api/sessions/import", payload)
+    if args.room_action == "continue":
+        payload = {"copy_todos": not bool(args.no_todos), "archive_parent": bool(args.archive)}
+        if args.title:
+            payload["title"] = args.title
+        if args.summary:
+            payload["summary"] = args.summary
+        return call(room_path(args.room, "continue"), payload)
     sharing_existing = args.room_action == "share"
     options = None
     if sharing_existing or args.share:

@@ -1,5 +1,7 @@
 """Run a read-only, round-based debate using the room's existing Agent sessions."""
 
+import json
+import re
 import secrets
 import threading
 from typing import Any
@@ -9,8 +11,156 @@ from .common import MAX_ANN, is_archived
 
 READY = "【可总结】"
 PASS = "【跳过】"
+PROPOSAL_PREFIX = re.compile(r"^\s*[【\[]论道提案[】\]]\s*(\{.*\})\s*$")
 AUTO_RETRY_LIMIT = 5
 RETRY_DELAYS = (2.0, 4.0, 6.0, 8.0, 10.0)
+
+
+def _parse_closer(value, participants):
+    if value is None or value == "":
+        return "consensus"
+    if not isinstance(value, str):
+        raise ValueError("截至人须为 全员共识(consensus)、用户(user) 或参辩 Agent 之一")
+    cleaned = value.strip()
+    if cleaned in ("", "consensus", "all", "全员", "共识", "全员共识"):
+        return "consensus"
+    if cleaned in ("user", "你", "用户", "手动"):
+        return "user"
+    if cleaned.startswith("@"):
+        cleaned = cleaned[1:]
+    if cleaned in participants:
+        return cleaned
+    raise ValueError("截至人须为 全员共识(consensus)、用户(user) 或参辩 Agent 之一")
+
+
+def extract_proposal_footer(text: str) -> tuple[str, dict[str, Any] | None]:
+    """Extract a trailing 【论道提案】{json} line if outside unclosed code fences."""
+    raw = (text or "").rstrip()
+    if not raw:
+        return text, None
+    lines = raw.splitlines()
+    idx = len(lines) - 1
+    while idx >= 0 and not lines[idx].strip():
+        idx -= 1
+    if idx < 0:
+        return text, None
+    match = PROPOSAL_PREFIX.match(lines[idx])
+    if not match:
+        return text, None
+    body = "\n".join(lines[:idx]).rstrip()
+    if body.count("```") % 2 or body.count("~~~") % 2:
+        return text, None
+    try:
+        parsed = json.loads(match.group(1))
+    except ValueError:
+        return text, None
+    if not isinstance(parsed, dict):
+        return text, None
+    return body, parsed
+
+
+def normalize_proposal(room, raw: Any, proposer: str) -> dict[str, Any]:
+    """Validate and normalize an agent-proposed debate configuration."""
+    if not isinstance(raw, dict):
+        raise ValueError("论道提案必须是 JSON 对象")
+    topic = str(raw.get("topic") or "").strip()
+    if not topic or len(topic.encode("utf-8")) > MAX_ANN:
+        raise ValueError("论道提案必须包含有效议题，且不超过 16 KB")
+    available = _available_agents(room)
+    raw_participants = raw.get("participants")
+    if isinstance(raw_participants, list) and raw_participants:
+        participants = [str(p).lstrip("@").strip() for p in raw_participants if isinstance(p, str)]
+        participants = list(dict.fromkeys(p for p in participants if p in available))
+    else:
+        participants = list(available)
+    if not participants:
+        participants = list(available)
+    from . import conn_settings
+    defs = conn_settings.effective()
+    default_min = int(defs.get("debate_min_rounds", 0) or 0)
+    default_max = defs.get("debate_max_rounds")
+    if default_max == 0:
+        default_max = 3
+    if default_max is None:
+        default_max = 3
+
+    def _opt_int(key: str, default: int | None) -> int | None:
+        val = raw.get(key)
+        if val is None or val == "":
+            return default
+        if isinstance(val, bool):
+            return default
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and val.strip().isdigit():
+            return int(val.strip())
+        return default
+
+    min_rounds = _opt_int("min_rounds", default_min)
+    if min_rounds is None or min_rounds < 0:
+        min_rounds = 0
+    if "max_rounds" in raw and raw.get("max_rounds") in (None, ""):
+        max_rounds: int | None = None
+    else:
+        max_rounds = _opt_int("max_rounds", default_max)
+        if max_rounds is not None and max_rounds < min_rounds:
+            max_rounds = max(min_rounds, default_max if isinstance(default_max, int) else 3)
+    if "min_effective_rounds" in raw and raw.get("min_effective_rounds") in (None, ""):
+        min_effective: int | None = None
+    else:
+        default_eff = 1 if (max_rounds is None or max_rounds >= 1) else None
+        min_effective = _opt_int("min_effective_rounds", default_eff)
+        if min_effective is not None:
+            if min_effective < 0:
+                min_effective = None
+            elif max_rounds is not None and min_effective > max_rounds:
+                min_effective = max_rounds
+    raw_mod = str(raw.get("moderator") or "").lstrip("@").strip()
+    moderator = raw_mod if raw_mod in participants else (proposer if proposer in participants else (participants[0] if participants else proposer))
+    try:
+        closer = _parse_closer(raw.get("closer"), participants)
+    except ValueError:
+        closer = "consensus"
+    blind_first = raw.get("blind_first")
+    if not isinstance(blind_first, bool):
+        blind_first = True
+    auto_start = bool(raw.get("auto_start") is True)
+    reason = str(raw.get("reason") or "").strip()[:300]
+    return {
+        "topic": topic,
+        "participants": participants,
+        "moderator": moderator,
+        "min_rounds": min_rounds,
+        "max_rounds": max_rounds,
+        "min_effective_rounds": min_effective,
+        "closer": closer,
+        "blind_first": blind_first,
+        "auto_start": auto_start,
+        "proposer": proposer,
+        "reason": reason,
+    }
+
+
+def mark_proposal(room, message_id: int, status: str, error: str = "") -> None:
+    if type(message_id) is not int or message_id < 0:
+        return
+    with room.lock:
+        proposals = room.meta.setdefault("debate_proposals", {})
+        entry: dict[str, Any] = {"status": status}
+        if error:
+            entry["error"] = str(error)[:240]
+        proposals[str(message_id)] = entry
+        while len(proposals) > 128:
+            del proposals[min(proposals, key=lambda k: int(k) if k.isdigit() else 0)]
+        room.save_meta()
+
+
+def dismiss_proposal(room, message_id: Any) -> None:
+    if type(message_id) is not int or not 0 <= message_id < len(room.messages):
+        raise ValueError("找不到该论道提案")
+    if not room.messages[message_id].get("debate_proposal"):
+        raise ValueError("该消息不包含论道提案")
+    mark_proposal(room, message_id, "dismissed")
 
 
 def parse_turn(raw):
@@ -69,6 +219,8 @@ def _new_checkpoint(stage, round_idx):
         "round": int(round_idx),
         "done": [],
         "ready": True,
+        "closer_ready": False,
+        "all_skipped": True,
         "substantive": False,
         "blind_results": {},
         "blind_posts": {},
@@ -85,6 +237,8 @@ def _copy_checkpoint(cp):
         "round": int(cp.get("round") or 0),
         "done": list(cp.get("done") or ()),
         "ready": bool(cp.get("ready", True)),
+        "closer_ready": bool(cp.get("closer_ready", False)),
+        "all_skipped": bool(cp.get("all_skipped", True)),
         "substantive": bool(cp.get("substantive", False)),
         "blind_results": {k: dict(v) for k, v in (cp.get("blind_results") or {}).items() if isinstance(v, dict)},
         "blind_posts": {k: [list(item) for item in (v or ())] for k, v in (cp.get("blind_posts") or {}).items()},
@@ -112,6 +266,7 @@ def snapshot(room):
     raw_status = value.get("status")
     value = dict(value)
     value.setdefault("min_effective_rounds", None)
+    value.setdefault("closer", "consensus")
     value["effective_rounds"] = int(value.get("effective_rounds") or 0)
     cp = _checkpoint_summary(value.get("checkpoint"))
     active = bool(room.state.get("debate_active"))
@@ -274,14 +429,20 @@ def start(room, data, device=""):
         moderator = data.get("moderator") or participants[0]
         if moderator not in participants:
             raise ValueError("主持人须为参辩 Agent")
+        closer = _parse_closer(data.get("closer"), participants)
         _protect_checkpoint(room, data)
         _flush_unpublished_blind(room, room.meta.get("debate"))
         room.meta["debate"] = {"topic": topic.strip(), "participants": list(participants), "moderator": moderator,
+                               "closer": closer,
                                "min_rounds": minimum, "max_rounds": maximum, "min_effective_rounds": min_effective,
                                "completed_rounds": 0, "effective_rounds": 0,
                                "phase_start_round": 0, "blind_first": bool(data.get("blind_first", True)),
                                "feedback": "", "status": "running", "speaker": None, "finish_requested": False,
                                "device": device, "checkpoint": None, "last_error": None}
+        prop_mid = data.get("proposal_message_id")
+        if type(prop_mid) is int and 0 <= prop_mid < len(room.messages):
+            proposals = room.meta.setdefault("debate_proposals", {})
+            proposals[str(prop_mid)] = {"status": "started"}
         room.save_meta()
         room.system_note("开始论道：" + topic.strip())
         _activate_debate_thread(room)
@@ -310,6 +471,11 @@ def continue_debate(room, data, device=""):
         moderator = data.get("moderator") or (prev.get("moderator") if prev.get("moderator") in participants else participants[0])
         if moderator not in participants:
             raise ValueError("主持人须为参辩 Agent")
+        if "closer" in data:
+            closer = _parse_closer(data.get("closer"), participants)
+        else:
+            prev_closer = prev.get("closer") or "consensus"
+            closer = prev_closer if prev_closer in ("consensus", "user") or prev_closer in participants else "consensus"
         _protect_checkpoint(room, data)
         _flush_unpublished_blind(room, room.meta.get("debate"))
         base = int(prev.get("completed_rounds", 0))
@@ -320,6 +486,7 @@ def continue_debate(room, data, device=""):
             "topic": prev["topic"],
             "participants": list(participants),
             "moderator": moderator,
+            "closer": closer,
             "min_rounds": base + add_min,
             "max_rounds": None if add_max is None else base + add_max,
             "min_effective_rounds": None if add_min_effective is None else base_effective + add_min_effective,
@@ -380,6 +547,11 @@ def resume(room, data=None, device=""):
             cp["failed_agents"] = []
         raw["participants"] = list(participants)
         raw["moderator"] = moderator
+        if "closer" in data:
+            raw["closer"] = _parse_closer(data.get("closer"), participants)
+        else:
+            prev_closer = raw.get("closer") or "consensus"
+            raw["closer"] = prev_closer if prev_closer in ("consensus", "user") or prev_closer in participants else "consensus"
         raw["checkpoint"] = cp
         raw["last_error"] = None
         raw["speaker"] = None
@@ -417,7 +589,40 @@ _PROBE_FOLLOWUP = (
 )
 
 
-def _blind_turn_prompt(state, rounds, require_substantive=False, finish_candidate=False):
+def _closer_clause(state, finish_candidate, ai=None):
+    closer = state.get("closer") or "consensus"
+    if not finish_candidate:
+        return (
+            "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言；跳过只表示你本轮无补充，不会让论道收尾。"
+            "本轮暂不接受提前收尾请求，即使你认为已经可以总结，也请继续讨论或跳过。需要查证可使用只读工具。"
+            % PASS
+        )
+    if closer == "user":
+        return (
+            "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言。"
+            "本场论道由用户手动决定何时收尾（或达上限自动总结），请专注讨论，无需输出提前总结标记。需要查证可使用只读工具。"
+            % PASS
+        )
+    if closer != "consensus":
+        if ai == closer:
+            return (
+                "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言。"
+                "你是本场论道的截至人：若你判断已可收尾，请在末尾另起一行写 %s，本轮结束后将进入最终总结。需要查证可使用只读工具。"
+                % (PASS, READY)
+            )
+        return (
+            "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言。"
+            "本场由 @%s 决定何时截至（若全员均无新增异议也会进入总结）。需要查证可使用只读工具。"
+            % (PASS, closer)
+        )
+    return (
+        "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言；若全员都没有新增异议，本场可能进入总结。"
+        "如果已经可以给出最终回答，在末尾另起一行写 %s。需要查证可使用只读工具。"
+        % (PASS, READY)
+    )
+
+
+def _blind_turn_prompt(state, rounds, require_substantive=False, finish_candidate=False, ai=None):
     head = (
         "【论道第 %d 轮（基于用户反馈独立表态）】议题：%s\n用户最新反馈：%s\n请结合用户最新反馈，独立说明你的立场和依据（本轮其他成员的观点将在全员完成后一并公开）。"
         % (rounds + 1, state["topic"], state["feedback"])
@@ -432,23 +637,10 @@ def _blind_turn_prompt(state, rounds, require_substantive=False, finish_candidat
             + "本轮处于强制深挖阶段，禁止跳过或提前结束。"
             "即便你认同大方向，也必须从边界条件、反例、隐含假设、失败风险或替代方案中找至少一个刁钻点展开补充或质疑。需要查证可使用只读工具。",
         )
-    if not finish_candidate:
-        return _with_ceiling(
-            state,
-            head
-            + "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言；跳过只表示你本轮无补充，不会让论道收尾。本轮暂不接受提前收尾请求，即使你认为已经可以总结，也请继续讨论或跳过。需要查证可使用只读工具。"
-            % PASS,
-        )
-    return _with_ceiling(
-        state,
-        head
-        + "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言；若全员都没有新增异议，本场可能进入总结。"
-        "如果已经可以给出最终回答，在末尾另起一行写 %s。需要查证可使用只读工具。"
-        % (PASS, READY),
-    )
+    return _with_ceiling(state, head + _closer_clause(state, finish_candidate, ai=ai))
 
 
-def _round_turn_prompt(state, rounds, require_substantive=False, finish_candidate=False):
+def _round_turn_prompt(state, rounds, require_substantive=False, finish_candidate=False, ai=None):
     head = "【论道第 %d 轮】议题：%s\n请针对已出现的观点提出反驳、补充或修正。" % (rounds + 1, state["topic"])
     if require_substantive:
         return _with_ceiling(
@@ -457,26 +649,15 @@ def _round_turn_prompt(state, rounds, require_substantive=False, finish_candidat
             + "本轮处于强制深挖阶段，禁止跳过或提前结束。"
             "即便没有明显异议，也必须从边界条件、反例、隐含假设、失败风险或替代路径中找至少一个刁钻点进行补充分析。需要查证可使用只读工具。",
         )
-    if not finish_candidate:
-        return _with_ceiling(
-            state,
-            head
-            + "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言；跳过只表示你本轮无补充，不会让论道收尾。本轮暂不接受提前收尾请求，即使你认为已经可以总结，也请继续讨论或跳过。需要查证可使用只读工具。"
-            % PASS,
-        )
-    return _with_ceiling(
-        state,
-        head
-        + "如果没有新的补充或异议，可直接只回复 %s 跳过本轮发言；若全员都没有新增异议，本场可能进入总结。"
-        "如果已经可以给出最终回答，在末尾另起一行写 %s。需要查证可使用只读工具。"
-        % (PASS, READY),
-    )
+    return _with_ceiling(state, head + _closer_clause(state, finish_candidate, ai=ai))
 
 
-def _publish_blind_results(room, participants, results, posts, rounds, require_substantive=False, already_published=(), allow_finish=False):
-    """Publish every unpublished blind-round reply and return (ready, has_substantive)."""
+def _publish_blind_results(room, participants, results, posts, rounds, require_substantive=False, already_published=(), allow_finish=False, closer="consensus"):
+    """Publish every unpublished blind-round reply and return (ready, has_substantive, closer_ready, all_skipped)."""
     ready = True
     has_substantive = False
+    closer_ready = False
+    all_skipped = True
     pub_set = set(already_published or ())
     for ai in participants:
         res = results.get(ai)
@@ -493,8 +674,28 @@ def _publish_blind_results(room, participants, results, posts, rounds, require_s
                                  duration=res.get("duration"))
         if not res["skipped"]:
             has_substantive = True
+            all_skipped = False
+        if ai == closer and res["ready"] and not require_substantive and allow_finish:
+            closer_ready = True
         ready = ready and (res["ready"] or res["skipped"]) and not require_substantive and allow_finish
-    return ready, has_substantive
+    return ready, has_substantive, closer_ready, all_skipped
+
+
+def _should_conclude_round(state, ready, closer_ready, all_skipped, require_substantive, finish_candidate):
+    if require_substantive or not finish_candidate or not _min_targets_met(state):
+        return False, ""
+    closer = state.get("closer") or "consensus"
+    if closer == "user":
+        return False, ""
+    if closer != "consensus" and closer in state.get("participants", []):
+        if closer_ready:
+            return True, "截至人 %s 已判定可总结，进入论道总结" % closer
+        if all_skipped:
+            return True, "本轮全员无新增异议，进入论道总结"
+        return False, ""
+    if ready:
+        return True, "本轮全员可总结或无新增异议，进入论道总结"
+    return False, ""
 
 
 def _wait_retry(room, delay):
@@ -583,11 +784,12 @@ def _run_turn_with_retry(room, ai, prompt, *, debate_summary=False, debate_defer
     return None, False, "%s 调用失败" % ai, False
 
 
-def _run_blind_workers(room, pending_ais, cp, turn, require_substantive, dispatch):
+def _run_blind_workers(room, pending_ais, cp, prompt_for, require_substantive, dispatch):
     failed_errors = {}
     errors_lock = threading.Lock()
 
     def _worker(ai):
+        turn = prompt_for(ai) if callable(prompt_for) else prompt_for
         res, ok, err, cancelled = _run_turn_with_retry(
             room, ai, turn, debate_defer=True, dispatch=dispatch
         )
@@ -655,6 +857,9 @@ def run(room):
                 finish_candidate = _finish_candidate(state, rounds, require_substantive)
             ready = True
             round_substantive = False
+            closer_ready = False
+            all_skipped = True
+            closer = state.get("closer") or "consensus"
             if is_blind:
                 with room.lock:
                     if room.state["debate_cancelled"]:
@@ -674,9 +879,16 @@ def run(room):
                     room.save_meta()
                 failed_errors = {}
                 if pending_ais:
-                    turn = _blind_turn_prompt(state, rounds, require_substantive=require_substantive,
-                                              finish_candidate=finish_candidate)
-                    failed_errors = _run_blind_workers(room, pending_ais, cp, turn, require_substantive, dispatch)
+                    failed_errors = _run_blind_workers(
+                        room,
+                        pending_ais,
+                        cp,
+                        lambda a, r=rounds, rs=require_substantive, fc=finish_candidate: _blind_turn_prompt(
+                            state, r, require_substantive=rs, finish_candidate=fc, ai=a
+                        ),
+                        require_substantive,
+                        dispatch,
+                    )
                 with room.lock:
                     room.state.pop("debate_blind_posts", None)
                     room.state.pop("debate_blind_done", None)
@@ -698,7 +910,7 @@ def run(room):
                         }
                         room.save_meta()
                         return
-                    ready, round_substantive = _publish_blind_results(
+                    ready, round_substantive, closer_ready, all_skipped = _publish_blind_results(
                         room,
                         participants,
                         cp["blind_results"],
@@ -707,6 +919,7 @@ def run(room):
                         require_substantive=require_substantive,
                         already_published=cp.get("published_agents"),
                         allow_finish=finish_candidate,
+                        closer=closer,
                     )
                     pub = list(cp.get("published_agents") or ())
                     for ai in participants:
@@ -725,13 +938,15 @@ def run(room):
                         cp["failed_agents"] = []
                     done_set = set(cp["done"])
                     ready = bool(cp.get("ready", True)) and finish_candidate
+                    closer_ready = bool(cp.get("closer_ready", False)) and finish_candidate
+                    all_skipped = bool(cp.get("all_skipped", True))
                     round_substantive = bool(cp.get("substantive", False))
                     room.save_meta()
-                turn = _round_turn_prompt(state, rounds, require_substantive=require_substantive,
-                                          finish_candidate=finish_candidate)
                 for ai in participants:
                     if ai in done_set:
                         continue
+                    turn = _round_turn_prompt(state, rounds, require_substantive=require_substantive,
+                                              finish_candidate=finish_candidate, ai=ai)
                     with room.lock:
                         if room.state["debate_cancelled"]:
                             return
@@ -774,11 +989,16 @@ def run(room):
                         room.system_note("%s 第 %d 轮%s" % (ai, rounds + 1, note))
                     else:
                         round_substantive = True
+                        all_skipped = False
+                    if ai == closer and is_ready and not require_substantive and finish_candidate:
+                        closer_ready = True
                     ready = ready and (is_ready or is_skipped) and not require_substantive and finish_candidate
                     with room.lock:
                         if ai not in cp["done"]:
                             cp["done"].append(ai)
                         cp["ready"] = ready
+                        cp["closer_ready"] = closer_ready
+                        cp["all_skipped"] = all_skipped
                         cp["substantive"] = round_substantive
                         cp["failed_agents"] = []
                         room.save_meta()
@@ -791,8 +1011,11 @@ def run(room):
                 state["checkpoint"] = None
                 state["last_error"] = None
                 room.save_meta()
-                if ready and _min_targets_met(state):
-                    room.system_note("本轮全员可总结或无新增异议，进入论道总结")
+                conclude, conclude_note = _should_conclude_round(
+                    state, ready, closer_ready, all_skipped, require_substantive, finish_candidate
+                )
+                if conclude:
+                    room.system_note(conclude_note)
                     break
         with room.lock:
             if room.state["debate_cancelled"]:

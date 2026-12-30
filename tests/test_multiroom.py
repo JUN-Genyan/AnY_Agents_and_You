@@ -149,14 +149,14 @@ class MultiRoom(unittest.TestCase):
 
     def test_purge_api_reports_sessions_that_need_manual_cleanup(self):
         room = R.rooms.create("需要手动清理", "", WD, participants=[])
-        room.meta["antigravity_session"] = "agy-session-1234"
+        room.meta["customcli_session"] = "custom-session-1234"
         room.save_meta()
         self.assertEqual(call("POST", "/api/rooms/delete", {"id": room.id})[0], 200)
         status, payload = call("POST", "/api/trash/purge", {"id": room.id})
         self.assertEqual(status, 200, payload)
-        self.assertEqual(payload["cleanup"], [{"room": "需要手动清理", "ai": "antigravity",
-                                               "session": "agy-session-1234", "status": "manual",
-                                               "message": "agy 端需要手动清理"}])
+        self.assertEqual(payload["cleanup"], [{"room": "需要手动清理", "ai": "customcli",
+                                               "session": "custom-session-1234", "status": "manual",
+                                               "message": "无清理接口，需要在 Agent 端手动清理"}])
 
 
     def test_invite_api_uses_host_defaults(self):

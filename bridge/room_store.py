@@ -772,6 +772,8 @@ def delete_sessions(title, sids):
         drv = spec.get("driver") or agent_id
         bins = [str(b).lower() for b in (spec.get("bin") or ())]
         is_opencode = agent_id == "opencode" or any(os.path.basename(b) in ("opencode", "opencode.exe", "opencode.cmd") for b in bins)
+        is_agy = agent_id == "antigravity" or any(os.path.basename(b) in ("agy", "agy.exe", "agy.cmd") for b in bins)
+        has_custom_del = isinstance((spec.get("session_ops") or {}).get("delete"), list) and bool((spec.get("session_ops") or {}).get("delete"))
         for sid in ids:
             try:
                 if drv == "claude" or agent_id == "claude":
@@ -789,9 +791,27 @@ def delete_sessions(title, sids):
                         status, message = "failed", "没删成（%s）" % why
                     else:
                         status, message = ("missing", why) if why else ("deleted", "已删除")
+                elif is_agy:
+                    ok, why = agents.delete_agy_session(sid, spec)
+                    if not ok:
+                        status, message = "failed", "没删成（%s）" % why
+                    else:
+                        status, message = ("missing", why) if why else ("deleted", "已删除")
+                elif drv == "bridge" and (spec.get("capabilities") or {}).get("delete_session"):
+                    ok, why = agents.delete_bridge_session(sid, spec)
+                    if not ok:
+                        status, message = "failed", "没删成（%s）" % why
+                    else:
+                        status, message = ("missing", why) if why else ("deleted", "已删除")
+                elif has_custom_del:
+                    ok, why = agents.delete_custom_cli_session(sid, spec)
+                    if not ok:
+                        status, message = "failed", "没删成（%s）" % why
+                    else:
+                        status, message = ("missing", why) if why else ("deleted", "已删除")
                 else:
                     status = "manual"
-                    message = "agy 端需要手动清理" if agent_id == "antigravity" else "无清理接口，需要在 Agent 端手动清理"
+                    message = "无清理接口，需要在 Agent 端手动清理"
             except Exception as error:
                 status, message = "failed", "没删成（%s）" % error
             results.append({"room": title, "ai": agent_id, "session": sid, "status": status, "message": message})

@@ -5,7 +5,7 @@
   <meta name="google" content="notranslate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070A0F">
-  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、80 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
+  <meta name="description" content="AnY CLI 终端使用文档：一键安装、全屏 TUI 与快捷键、84 个斜杠命令、全部命令行子命令、跨设备配对、JSON 脚本自动化与故障排查。">
   <title>CLI 终端使用文档 · AnY</title>
   <link rel="icon" href="assets/logo.svg?v=t2">
   <link rel="stylesheet" href="style.css?v=2.10.8">
@@ -190,13 +190,15 @@ any --help</code></pre>
           <h2 data-i18n-html="cli.s03Title">03 · 会话内 <code>/</code> 斜杠命令大全</h2>
           <p class="doc-note" data-i18n-html="cli.s03Note">在 TUI 输入框键入 <code>/</code> 自动展开实时筛选菜单，支持方向键选择、<kbd class="cli-kbd">Tab</kbd> 补全与中文别名；键入 <code>@</code> 可补全并同时点名多位成员。要发送以 <code>/</code> 开头的普通文本，请在开头多输入一个 <code>/</code>（例如输入 <code>//tmp</code> 会发送 <code>/tmp</code>）。</p>
 
-          <article class="doc-card" data-doc-block data-keywords="会话 项目 new resume project rename archive delete trash status find quit room">
+          <article class="doc-card" data-doc-block data-keywords="会话 项目 续接 导入 new resume project rename archive delete trash status find quit room continue-room import-session">
             <h3 data-i18n="cli.s03G1Title">会话与项目管理</h3>
             <div class="cli-table-wrap">
               <table class="cli-table">
                 <thead><tr><th data-i18n="cli.thCmd">命令与参数</th><th data-i18n="cli.thAlias">中文别名</th><th data-i18n="cli.thSummary">说明</th></tr></thead>
                 <tbody>
                   <tr data-doc-row><td><code>/new</code></td><td><code>/新建</code></td><td data-i18n="cli.cNew">新建会话，可选已有项目或填写工作目录</td></tr>
+                  <tr data-doc-row><td data-i18n-html="cli.cContinueRoomSig"><code>/continue-room [新标题]</code></td><td><code>/续接</code></td><td data-i18n="cli.cContinueRoom">从当前会话分支续接新建子会话，带入交接摘要并为各成员开启全新 1:1 原生会话</td></tr>
+                  <tr data-doc-row><td data-i18n-html="cli.cImportSessionSig"><code>/import-session [agent [session_id] [--fork]]</code></td><td><code>/导入会话</code></td><td data-i18n="cli.cImportSession">列举并导入本机 Harness 原生会话到 AnY（支持直接迁移或复制 Fork 导入）</td></tr>
                   <tr data-doc-row><td><code>/resume</code></td><td><code>/切换</code></td><td data-i18n="cli.cResume">按标题、项目或目录搜索并切换会话</td></tr>
                   <tr data-doc-row><td><code>/project</code></td><td><code>/项目</code></td><td data-i18n="cli.cProject">新建项目并绑定本地工作目录</td></tr>
                   <tr data-doc-row><td data-i18n-html="cli.cRenameSig"><code>/rename 新名称</code></td><td><code>/改名</code></td><td data-i18n="cli.cRename">修改当前会话标题</td></tr>
@@ -253,6 +255,8 @@ any --help</code></pre>
                   <tr data-doc-row><td data-i18n-html="cli.cRelaySig"><code>/relay 消息编号 成员</code></td><td>—</td><td data-i18n="cli.cRelay">允许一次接力。用 /status 查看请求</td></tr>
                   <tr data-doc-row><td data-i18n-html="cli.cAdoptSig"><code>/adopt 消息编号</code></td><td>—</td><td data-i18n="cli.cAdopt">采用已公开的补交并恢复论道。用 /status 查看候选</td></tr>
                   <tr data-doc-row><td><code>/debate-resume</code></td><td><code>/恢复论道</code></td><td data-i18n="cli.cDebateResume">从断点恢复未完成的论道，可调整参辩成员或直接由主持人总结</td></tr>
+                  <tr data-doc-row><td><code>/debate-accept</code></td><td><code>/采纳论道</code></td><td data-i18n="cli.cDebateAccept">确认并启动最近一条由 Agent 发起的论道提案（支持先编辑参数）</td></tr>
+                  <tr data-doc-row><td><code>/debate-dismiss</code></td><td><code>/取消提案</code></td><td data-i18n="cli.cDebateDismiss">忽略最近一条待确认的论道提案</td></tr>
                   <tr data-doc-row><td data-i18n-html="cli.cStopSig"><code>/stop [成员]</code></td><td><code>/停止</code>, <code>/停</code></td><td data-i18n="cli.cStop">停止指定成员或全部正在进行的回复</td></tr>
                   <tr data-doc-row><td data-i18n-html="cli.cRetrySig"><code>/retry [成员]</code></td><td><code>/重试</code></td><td data-i18n="cli.cRetry">重试失败的 AI 回复</td></tr>
                   <tr data-doc-row><td data-i18n-html="cli.cRecallSig"><code>/recall [消息ID]</code></td><td><code>/撤回消息</code></td><td data-i18n="cli.cRecall">撤回最近一条自己发出的消息</td></tr>
@@ -361,6 +365,8 @@ any --help</code></pre>
                   <tr data-doc-row><td><code>any contact key CONTACT_ID</code></td><td data-i18n="cli.scContactKey">为外部联系人生成接入密钥（再次执行会轮换替换旧密钥）</td></tr>
                   <tr data-doc-row><td data-i18n-html="cli.scRoomNewSig"><code>any room new "标题" [--project ID | --workdir 路径] [--agent ID]... [--share]</code></td><td data-i18n="cli.scRoomNew">新建会话、可选拉入多位成员并同步生成访客邀请链接</td></tr>
                   <tr data-doc-row><td><code>any room share ROOM_ID [--base URL] [--days 1..30] [--read-only | --trigger]</code></td><td data-i18n="cli.scRoomShare">为已有会话生成网页邀请链接，可控制只读/唤起 AI 权限与有效期（默认 7 天）</td></tr>
+                  <tr data-doc-row><td data-i18n-html="cli.scRoomContinueSig"><code>any room continue ROOM_ID [--title 标题] [--summary 摘要] [--archive] [--no-todos]</code></td><td data-i18n="cli.scRoomContinue">从已有会话续接创建独立子会话，保留目录与权限并刷新成员 1:1 原生会话</td></tr>
+                  <tr data-doc-row><td data-i18n-html="cli.scRoomImportSig"><code>any room import-providers</code> / <code>import-list &lt;agent&gt;</code> / <code>import &lt;agent&gt; &lt;sid&gt; [--mode direct|fork]</code></td><td data-i18n="cli.scRoomImport">查看可导入的 Harness 原生会话来源并直接迁移或复制 Fork 导入成为 AnY 会话</td></tr>
                 </tbody>
               </table>
             </div>
