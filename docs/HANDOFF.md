@@ -22,8 +22,8 @@
 
 ### 验证与多端状态
 
-- **本机 Windows 已验证**：`ruff check` 0 错误、`mypy` 0 错误、`node --check static/app-chat.js static/app-meeting.js` 通过、`packaging/check_runtime_abi.py` 通过；按单文件独立进程跑通 `test_debate`（26/26）、`test_debate_trigger`（6/6）、`test_room_continuation`（3/3）、`test_session_import`（5/5）、`test_adapters`（16/16）、`test_harness_bridge`（16/16）、`test_cli`、`test_multiroom`。
-- **多端与发布边界（诚实标注）**：桌面/Web、CLI/TUI、便携版共用本次 `bridge/` + `static/` + `index.html` 实现；成员连接端（`bridge/member.py`）与 MCP 外部工具（`import_to_any`）已同步。本轮未触发完整发布（「推」），因此 Windows 安装版/便携版/MSIX、macOS（Apple 芯片与 Intel）及 Linux 实机/CI 产物尚未重新构建与实机复验；本机 `claude.exe` 缺失，Claude `--fork-session` 真机子进程调用仅经单测与参数校验覆盖，未在本机实跑真实 Claude CLI。
+- **本机 Windows 已验证**：`ruff check` 0 错误、`mypy bridge bridge_boot.py`（113 文件）0 错误、`node --check` 与 `bundle-hot-restart.cjs` 通过、`packaging/check_runtime_abi.py` 与 `packaging/check_versions.py` 通过；`python tests/run_all.py` 全量 994 项单测 0 失败模块（含新增 `test_debate_trigger` 6/6、`test_room_continuation` 3/3、`test_session_import` 5/5，及更新的 `test_guard_mcp`、`test_multiroom`、`test_purge_part`、`test_cli_installer_and_website`、`test_meeting_navigation`、`test_logging_and_errors`）。
+- **多端与发布状态（诚实标注）**：已于同日以 **`AnY 2.11.0 / CLI 2.11.0`** 完成全平台正式发布（「推」，详见文末 `2026-12-30 23:25` 核验记录）；桌面/Web、TUI、CLI、便携版、成员连接端（`AnY-Member-2.11.0.zip`）、macOS 双架构（`arm64` / `x86_64`）及 Microsoft Store MSIX 均已同步构建与发布。仍需说明的边界：Windows 安装包未签名、macOS 为临时签名未公证、MSIX 已提交微软商店认证等待审核、Linux 沿用 CLI/源码渠道（无独立 Linux 桌面安装包）；本机 `claude.exe` 缺失，Claude `--fork-session` 真机子进程调用仅经单测与参数校验覆盖，未在本机实跑真实 Claude CLI。
 
 ## 本机连接横幅的立即重试（2026-12-29）
 
@@ -2114,24 +2114,33 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
 
 ## 2026-12-30 23:25：AnY 2.11.0 / CLI 2.11.0 自动化全平台发布与核验
 
-- **发布基线提交**：`d54c17e7ca3d99aa53d9f1226a5cf0e13628a83e`
+- **功能提交与发布基线**：功能提交 `eca485513fe6a4e483b61de97f75aa4e47323823` → 版本递增基线 `d54c17e7ca3d99aa53d9f1226a5cf0e13628a83e`（大改 `--bump minor`：`2.10.8 -> 2.11.0`，桌面运行时 `RUNTIME_ABI = 11` 保持不变）
 - **官网元数据提交**：`247135a169ef0c2cc12d0ee9ef2eff8947bb9ddb`
-- **本轮改动摘要**：发布续接会话（Plan A 父子独立子 Room）、Harness 原生会话导入与二三梯队适配（direct 迁移联删原会话 / fork 复制联删副本 / MCP import_to_any）、以及聊天 @agent 论道触发、截至人 closer 与内联可编辑提案卡；桌面/Web、TUI、CLI、便携版、成员连接端与 Microsoft Store MSIX 同步更新。
+- **本轮改动摘要**：发布续接会话（Plan A 父子独立子 Room + 上下文提醒 + 面包屑）、Harness 原生会话导入与二三梯队适配（`direct` 迁移联删原会话 / `fork` 复制联删副本 / `agy` 自动清理 / MCP `import_to_any`）、以及聊天 `@agent` 论道触发、截至人 `closer` 与内联可编辑提案卡；桌面/Web、TUI（84 条斜杠命令）、CLI、便携版、成员连接端与 Microsoft Store MSIX 同步更新。
 - **CI / Release 流水线**：
+  - 产品 CI（Windows / Ubuntu / macOS Apple 芯片 / macOS Intel）：`eca4855` run `52775829693` — PASS；`d54c17e` run `52776341475` — PASS
   - CLI 4-OS 校验 (`cli-v2.11.0`, `apple_runner=macos-26`): run `52776383068` — PASS
   - Bundle (`v2.11.0-bundle`): run `52776353634` — PUBLISHED
-  - Windows 构建 (`release-windows.yml`): run `52776391100`；发布 (`v2.11.0-unsigned-windows`): run `52778574229` — PUBLISHED（未签名，已验证升级与数据保留）
-  - macOS Electron 构建 (`build-macos.yml`, `macos-26` + Intel): run `52776400334`；发布 (`v2.11.0-macos-electron`): run `52778582903` — PUBLISHED（ad-hoc，未公证）
-  - Companion (`v2.11.0`): run `52778601512` — PUBLISHED
-  - Microsoft Store MSIX 认证 (`publish-store.yml`, `commit_submission=true`): run `52778608983` — SUBMITTED
+  - Windows 构建 (`release-windows.yml`): run `52776391100`；发布 (`v2.11.0-unsigned-windows`): run `52778574229` — PUBLISHED（未签名，已验证升级与数据保留；含便携版与成员连接端 `AnY-Member-2.11.0.zip`）
+  - macOS Electron 构建 (`build-macos.yml`, `macos-26` + Intel): run `52776400334`；发布 (`v2.11.0-macos-electron`): run `52778582903` — PUBLISHED（ad-hoc，未公证，arm64 + x86_64）
+  - Companion (`v2.11.0`，已取消 Pre-release 并标 **`Latest`**): run `52778601512` — PUBLISHED
+  - Microsoft Store MSIX 认证 (`publish-store.yml`, `commit_submission=true`): run `52778608983` — SUBMITTED（`AnY-2.11.0-win-x64.msix`：`183387294` bytes，`sha256: 424d35e20937779cb9b9751afc02a428ac9101ec8b6c257565dd8f3ab92887c2`；线上版本以微软审核为准）
   - GitHub Pages (`pages.yml`): run `52779507187` — DEPLOYED
 - **实测线上产物大小与 SHA-256**：
   - `AnY-Setup-2.11.0.exe`: `159547803` bytes, `sha256: e896f5d0d3dd06696427958e48c7b584a3bb522e17eb48dfdc9f3dd336a2850f`
+  - `AnY-Setup-2.11.0.exe.blockmap`: `149340` bytes, `sha256: 149113252bd544df068248c85af7ad421c1841e19a441f6e0b6a420696247390`
   - `AnY-Portable-2.11.0.exe`: `16975926` bytes, `sha256: 8114a229c3c51f9e6c05a950ac8c9082862c388fa07339264f1b3e7067c59341`
   - `AnY-App-2.11.0.zip`: `2276370` bytes, `sha256: 92d2e7f62da68ce90881128ef5c20a42799820657adf7d09506fa247c9a55916`
+  - `AnY-Member-2.11.0.zip`: `712460` bytes, `sha256: 3936dba38de4351d57bbba46a594ec69b01c9ac5ff979bae34f9d0ae9479ff8b`
   - `AnY-2.11.0-macOS-arm64.dmg`: `137943505` bytes, `sha256: 91ca9c2c75289afbad951bceb163fd727e7758f531bce0a2ee1d57c9bc065a07`
+  - `AnY-2.11.0-macOS-arm64.dmg.blockmap`: `128999` bytes, `sha256: b291025d1be3b7d49c8ea5fb184b65536b9303dd8248300bdc60ddc42bd9f5d0`
   - `AnY-2.11.0-macOS-x86_64.dmg`: `146126887` bytes, `sha256: cef62c309dd1068564d38a8f960d3246f618e92423428d0b5e762041f91c7f80`
+  - `AnY-2.11.0-macOS-x86_64.dmg.blockmap`: `136767` bytes, `sha256: e87a44018e4620eb45f8f97162c5df4b2c9cc2d9955b91397ea5fbe8a096e16e`
   - `AnY-2.11.0-macOS-Python.zip`: `3471288` bytes, `sha256: 5e5c116441661799ddb87712ca7a2c5444b136777c7349d7927dced394615b2d`
   - `AnY-MCP-2.11.0.zip`: `30429` bytes, `sha256: c1b101643e0cd85c200cd29745b228bfffc40099af685c37e4421c4eb007c686`
   - `any-cli-d54c17e7ca3d99aa53d9f1226a5cf0e13628a83e.tar.gz`: `1490478` bytes, `sha256: d64c34f3f98186595e640388dd585ef296d1547a40c2ef901ca5f47dc0c2b869`
-- **线上验证**：已核对 `update.json`、`cli-release.json`、`cli/current.json`、`downloads/manifest.json`、CLI 归档完整 SHA-256 与各下载链接字节数，与 GitHub Release 一致。
+- **线上验证与清理**：
+  - 独立核验 `update.json`（`2.11.0`、`runtime_abi: 11`）、`cli-release.json`、`cli/current.json`（commit `d54c17e`）、`downloads/manifest.json`、CLI 归档完整 SHA-256 与全部主下载链接 `HEAD Content-Length`，均与 GitHub Release 一致；官网中/英文 Windows 桌面端入口保持指向 Microsoft Store MSIX（`9NZST5K4R2LT`），并保留 GitHub 便携版备用链接与 `cli.html`（84 条斜杠命令）。
+  - 已运行 `python packaging/prune_releases.py` 核对「3 大改 + 7 小改」保留策略：`2.11.0` 属第 2 个大改版本（与 `2.9.0` 共 2 个大改，小改共 7 个 `2.10.8..2.10.1`），当前 33 个 Release（7.00 GB）与 44 个 Tag 均在配额内，待删除 0 项。
+  - 本机留包：`dist/AnY-Setup-2.11.0.exe`（`159547803` bytes，`sha256: e896f5d0d3dd06696427958e48c7b584a3bb522e17eb48dfdc9f3dd336a2850f`，已从官网下载并校验通过，旧包 `AnY-Setup-2.10.7.exe` 已移除）。
+  - **未完成/说明**：Linux 仍沿用 CLI/源码渠道（Ubuntu 产品 CI 与 CLI 4-OS 流水线均通过，无独立 Linux 桌面安装包）；Windows 安装包未签名、macOS 安装包未公证，MSIX 已提交认证等待微软审核，延续既有渠道。
