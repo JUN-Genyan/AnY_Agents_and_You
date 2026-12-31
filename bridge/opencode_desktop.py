@@ -28,6 +28,7 @@ import base64
 import hashlib
 import http.client
 import json
+import logging
 import os
 import secrets
 import signal
@@ -378,8 +379,8 @@ class OpenCodeClient:
         finally:
             try:
                 conn.close()
-            except Exception:
-                pass
+            except OSError as err:
+                logging.getLogger(__name__).debug("opencode sse close ignored: %s", err)
 
 
 class AnYMemberAPI:
@@ -744,8 +745,8 @@ class OpenCodeDesktopBridge:
                     if self.room and res.get("release"):
                         try:
                             self.api.post("release", {"room": self.room, "binding_token": self.binding_token}, timeout=5.0)
-                        except Exception:
-                            pass
+                        except OpenCodeError as err:
+                            self.log(f"释放回执未送达：{err}")
                     self.stop_event.set()
                     return
                 task = res.get("task")
@@ -766,8 +767,8 @@ class OpenCodeDesktopBridge:
             try:
                 body = {"room": self.room, "binding_token": self.binding_token} if self.room else {}
                 self.api.post("disconnect", body, timeout=3.0)
-            except Exception:
-                pass
+            except OpenCodeError as err:
+                self.log(f"断开通知未送达：{err}")
             self._connected = False
 
 
@@ -867,8 +868,8 @@ def main(argv: list[str] | None = None) -> int:
         if sig is not None:
             try:
                 signal.signal(sig, _handle_sig)
-            except Exception:
-                pass
+            except (ValueError, OSError) as err:
+                logging.getLogger(__name__).debug("signal registration skipped: %s", err)
 
     bridge.run_forever()
     return 0
