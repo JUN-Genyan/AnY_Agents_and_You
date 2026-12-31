@@ -1,6 +1,6 @@
 #define MyAppName "AnY"
 #ifndef MyAppVersion
-#define MyAppVersion "2.11.1"
+#define MyAppVersion "2.11.2"
 #endif
 #ifdef TEST_BUILD
 #define ShortcutName "AnY Installer Test"
