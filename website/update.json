@@ -1,34 +1,34 @@
 {
   "app": "AnY",
-  "version": "2.11.1",
-  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.11.1.exe",
-  "sha256": "b95f0d8eac54be65abe5cb59d64d4bafa69947211191881652d58627869a1377",
-  "size": 159556204,
-  "notes": "修复固定右侧栏窄窗顶栏与输入框溢出重叠问题；修复 Cursor 模型索引探测（DEC ANSI 转义、Windows .cmd/.ps1 解包、models 回退与未登录提示）；完善 CodeBuddy CLI/ACP/IDE 与 MCP 发现和预设支持。",
-  "windows_release": "v2.11.1-unsigned-windows",
-  "companion_version": "2.11.1",
-  "macos_version": "2.11.1",
-  "macos_release": "v2.11.1-macos-electron",
+  "version": "2.11.2",
+  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.11.2.exe",
+  "sha256": "67445475ed3efe51848d0558ec32c1636f76b1e087db5fd25efe34e001287e7c",
+  "size": 159580688,
+  "notes": "Inline system-bubble actions & config jumps, network-mode-first device pairing (cloud account pairing QR / custom domain / LAN), smarter LAN auto-detection with TUN filtering and port fallback, desktop standby/Cursor listening improvements with 30s stop cooldown, and distinct CLI failure pill state.",
+  "windows_release": "v2.11.2-unsigned-windows",
+  "companion_version": "2.11.2",
+  "macos_version": "2.11.2",
+  "macos_release": "v2.11.2-macos-electron",
   "runtime_abi": 11,
   "portable": {
-    "version": "2.11.1",
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.11.1.exe",
-    "sha256": "4076d751d99f52f73656b780b1fe6c81fad945d5a3c614769431b5ab65400bbd",
-    "size": 16983624
+    "version": "2.11.2",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.11.2.exe",
+    "sha256": "c47bd3d172ac7a7d1ee1031c5c6197814885cbdf0c965d22d283675ef9a6e80f",
+    "size": 16999929
   },
   "bundle": {
-    "version": "2.11.1",
+    "version": "2.11.2",
     "api_revision": 3,
     "runtime_abi": 11,
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.11.1.zip",
-    "sha256": "e17eca8b6d1820990efb45e8406d6c21d5bd43395f03906d22dfc28fe662962e",
-    "size": 2281225,
-    "notes": "适用于 ABI 11。终端可通过 any update 更新到 CLI 2.11.1。"
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.11.2.zip",
+    "sha256": "8bd4ae553a02004e7bc29c6be27a48aee9ccca3bf4d8e1f10dc45a2a5cc894f0",
+    "size": 2296185,
+    "notes": "适用于 ABI 11。终端可通过 any update 更新到 CLI 2.11.2。"
   },
   "blockmap": {
-    "version": "2.11.1",
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.11.1.exe.blockmap",
-    "sha256": "b23083031161bec9636d7e1f61af0708feb592f2000018297a4a5990fcabca11",
-    "size": 149374
+    "version": "2.11.2",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.11.2.exe.blockmap",
+    "sha256": "17a7d6a6b4a09d3a7194ea611f56d18c3b23167659f70331c9902836dc600659",
+    "size": 149460
   }
 }

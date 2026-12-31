@@ -1,5 +1,5 @@
 {
   "app": "AnY-CLI",
-  "version": "2.11.1",
-  "notes": "修复固定右侧栏窄窗顶栏与输入框溢出重叠问题；修复 Cursor 模型索引探测（DEC ANSI 转义、Windows .cmd/.ps1 解包、models 回退与未登录提示）；完善 CodeBuddy CLI/ACP/IDE 与 MCP 发现和预设支持。"
+  "version": "2.11.2",
+  "notes": "Network-mode-first device pairing (auto cloud pairing QR when gateway is unset, custom domain & LAN priority), LAN auto-detection fallback, and desktop standby improvements."
 }
