@@ -125,6 +125,24 @@ class PalTests(unittest.TestCase):
             found = _shared.find_command_with_dirs(f'"{grok_cmd}"', lambda _h: [])
             self.assertEqual(found, str(grok_cmd))
 
+            # Cursor cmd without extra backslash after %~dp0 unwraps directly to node + index.js
+            nobslash_cmd = cursor_dir / "cursor-agent.cmd"
+            nobslash_cmd.write_text('powershell -File "%~dp0cursor-agent.ps1" %*\n', encoding="utf-8")
+            with patch.object(_win32, "find_command_path", return_value=str(nobslash_cmd)):
+                self.assertEqual(
+                    _win32.resolve_command("cursor-agent"),
+                    [str(v_new / "node.exe"), str(v_new / "index.js")],
+                )
+
+            # Unwrappable .ps1 falls back to powershell -File instead of raw [ps1] (WinError 193)
+            bare_ps1 = root / "standalone.ps1"
+            bare_ps1.write_text("Write-Output ok\n", encoding="utf-8")
+            with patch.object(_win32, "find_command_path", return_value=str(bare_ps1)):
+                resolved_ps1 = _win32.resolve_command("standalone")
+            self.assertIsNotNone(resolved_ps1)
+            self.assertIn("-File", resolved_ps1)
+            self.assertEqual(resolved_ps1[-1], str(bare_ps1))
+
     def test_read_npm_prefix_dirs_picks_up_npmrc_and_env(self):
         from bridge.pal import _win32
 

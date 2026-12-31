@@ -7,8 +7,12 @@
     "cursor-agent",
     "%LOCALAPPDATA%\\cursor-agent\\cursor-agent.cmd",
     "%LOCALAPPDATA%\\cursor-agent\\cursor-agent.exe",
+    "%LOCALAPPDATA%\\cursor-agent\\cursor-agent.ps1",
     "%LOCALAPPDATA%\\cursor-agent\\agent.cmd",
-    "~/.local/bin/cursor-agent"
+    "%LOCALAPPDATA%\\cursor-agent\\agent.exe",
+    "%LOCALAPPDATA%\\cursor-agent\\agent.ps1",
+    "~/.local/bin/cursor-agent",
+    "~/.local/bin/agent"
   ],
   "verified": false,
   "note": "参数照 cursor-agent --help 抄的。--output-format json 的 JSON 形状已实测（result / session_id）；模型清单来自本机 cursor-agent --list-models，也可自定义模型 ID。",

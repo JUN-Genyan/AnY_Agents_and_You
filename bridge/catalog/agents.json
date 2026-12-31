@@ -250,9 +250,14 @@
         "paths": [
           "%LOCALAPPDATA%\\cursor-agent\\cursor-agent.cmd",
           "%LOCALAPPDATA%\\cursor-agent\\cursor-agent.exe",
+          "%LOCALAPPDATA%\\cursor-agent\\cursor-agent.ps1",
           "%LOCALAPPDATA%\\cursor-agent\\agent.cmd",
+          "%LOCALAPPDATA%\\cursor-agent\\agent.exe",
+          "%LOCALAPPDATA%\\cursor-agent\\agent.ps1",
           "%USERPROFILE%\\.local\\bin\\cursor-agent.cmd",
-          "%USERPROFILE%\\.local\\bin\\agent.cmd"
+          "%USERPROFILE%\\.local\\bin\\agent.cmd",
+          "~/.local/bin/cursor-agent",
+          "~/.local/bin/agent"
         ],
         "preset": "cursor",
         "verified": false
@@ -710,24 +715,87 @@
     },
     {
       "id": "codebuddy",
-      "label": "CodeBuddy CLI",
+      "label": "CodeBuddy",
+      "cli_label": "CodeBuddy CLI",
+      "desktop_label": "CodeBuddy IDE",
       "color": "#3b82f6",
+      "acp": {
+        "bin": [
+          "codebuddy",
+          "cbc"
+        ],
+        "args": [
+          "--acp"
+        ],
+        "verified": false
+      },
       "cli": {
         "driver": "cli",
         "bin": [
-          "codebuddy"
+          "codebuddy",
+          "cbc"
         ],
-        "args": {
-          "new": [
-            "-p",
-            "{prompt}"
-          ]
-        },
-        "parse": {
-          "type": "text"
-        },
-        "context": "full",
+        "paths": [
+          "%LOCALAPPDATA%\\codebuddy\\bin\\codebuddy.exe",
+          "%LOCALAPPDATA%\\codebuddy\\bin\\cbc.exe",
+          "%APPDATA%\\npm\\codebuddy.cmd",
+          "%APPDATA%\\npm\\cbc.cmd",
+          "~/.local/bin/codebuddy",
+          "~/.local/bin/cbc"
+        ],
+        "preset": "codebuddy",
         "verified": false
+      },
+      "desktop": {
+        "detect": [
+          "%LOCALAPPDATA%\\Programs\\CodeBuddy\\CodeBuddy.exe",
+          "%LOCALAPPDATA%\\Programs\\CodeBuddy CN\\CodeBuddy CN.exe",
+          "%LOCALAPPDATA%\\Programs\\CodeBuddy IDE\\CodeBuddy IDE.exe",
+          "%LOCALAPPDATA%\\Programs\\CodeBuddy IDE CN\\CodeBuddy IDE CN.exe",
+          "%ProgramFiles%\\CodeBuddy\\CodeBuddy.exe",
+          "%ProgramFiles%\\CodeBuddy CN\\CodeBuddy CN.exe",
+          "%LOCALAPPDATA%\\Programs\\WorkBuddy\\WorkBuddy.exe",
+          "/Applications/CodeBuddy.app",
+          "/Applications/CodeBuddy CN.app",
+          "/Applications/CodeBuddy IDE.app",
+          "~/Applications/CodeBuddy.app",
+          "~/Applications/CodeBuddy CN.app"
+        ],
+        "shortcuts": [
+          "CodeBuddy",
+          "CodeBuddy CN",
+          "CodeBuddy IDE",
+          "WorkBuddy"
+        ],
+        "uninstall": [
+          "CodeBuddy",
+          "WorkBuddy"
+        ]
+      },
+      "mcp": {
+        "id": "codebuddy",
+        "label": "CodeBuddy",
+        "kind": "json",
+        "path": "~/.codebuddy/.mcp.json",
+        "detect": [
+          "%LOCALAPPDATA%\\Programs\\CodeBuddy\\CodeBuddy.exe",
+          "%LOCALAPPDATA%\\Programs\\CodeBuddy CN\\CodeBuddy CN.exe",
+          "%LOCALAPPDATA%\\Programs\\CodeBuddy IDE\\CodeBuddy IDE.exe",
+          "%LOCALAPPDATA%\\Programs\\CodeBuddy IDE CN\\CodeBuddy IDE CN.exe",
+          "%ProgramFiles%\\CodeBuddy\\CodeBuddy.exe",
+          "%ProgramFiles%\\CodeBuddy CN\\CodeBuddy CN.exe",
+          "%LOCALAPPDATA%\\Programs\\WorkBuddy\\WorkBuddy.exe",
+          "/Applications/CodeBuddy.app",
+          "/Applications/CodeBuddy CN.app",
+          "/Applications/CodeBuddy IDE.app",
+          "~/Applications/CodeBuddy.app",
+          "~/Applications/CodeBuddy CN.app"
+        ],
+        "uninstall": [
+          "CodeBuddy",
+          "WorkBuddy"
+        ],
+        "restart": "重启 CodeBuddy"
       },
       "install_hint": "https://copilot.tencent.com"
     },

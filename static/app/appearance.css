@@ -186,22 +186,26 @@ html.any-desktop-electron {
     grid-column: 2;
     grid-row: 2;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto minmax(0, 1fr) auto auto;
     margin: var(--frame-inset);
     border: 1px solid var(--card-border);
     border-radius: 10px;
     box-shadow: var(--shadow-card);
+    overflow: hidden;
   }
   #mainCard > header.chat-toolbar {
     grid-area: auto;
     grid-column: 1;
     grid-row: 1;
+    min-width: 0;
     height: 48px;
     min-height: 48px;
     padding: 0 14px 0 16px;
     background: transparent;
     border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 6%, transparent);
     box-shadow: none;
+    overflow: hidden;
   }
   body.work #mainCard > header.chat-toolbar {
     border-bottom-color: color-mix(in srgb, var(--work) 38%, transparent);
@@ -289,6 +293,8 @@ body.chat-empty #mainCard > footer {
   bottom: auto;
   grid-column: 1;
   grid-row: 3 / 6;
+  min-width: 0;
+  max-width: 100%;
   z-index: 5;
   display: flex;
   flex-direction: column;
@@ -300,9 +306,12 @@ body.chat-empty #mainCard > footer {
   background: transparent;
   transform: none;
   pointer-events: none;
+  overflow: hidden;
 }
 body.chat-empty footer > * {
-  width: min(700px, calc(100% - 48px));
+  width: min(700px, 100%);
+  max-width: 100%;
+  min-width: 0;
   box-sizing: border-box;
   pointer-events: auto;
 }

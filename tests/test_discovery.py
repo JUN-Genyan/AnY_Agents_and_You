@@ -195,6 +195,24 @@ class TestDiscovery(unittest.TestCase):
         self.assertEqual(item["desktop_path"], str(cursor_exe))
         self.assertEqual(item["kind"], "both")
 
+    def test_codebuddy_catalog_detects_cli_acp_and_desktop_ide(self):
+        catalog = {row["id"]: row for row in discovery.load_catalog()}
+        self.assertIn("codebuddy", catalog)
+        entry = catalog["codebuddy"]
+        self.assertIn("cbc", entry["cli"]["bin"])
+        self.assertEqual(entry["acp"]["args"], ["--acp"])
+        self.assertIn("CodeBuddy", entry["desktop"]["uninstall"])
+        self.assertEqual(entry["mcp"]["id"], "codebuddy")
+        with patch.object(discovery, "_find_cli", return_value="C:/Users/u/AppData/Local/codebuddy/bin/codebuddy.exe"), \
+             patch.object(discovery, "_find_desktop", return_value="已安装（系统应用列表）"):
+            item = discovery._inspect_entry(entry, {"codebuddy ide"}, {}, {}, {}, set())
+        self.assertTrue(item["present"])
+        self.assertEqual(item["kind"], "both")
+        self.assertEqual(item["level"], "direct")
+        self.assertIn("acp", item["options"])
+        self.assertIn("cli", item["options"])
+        self.assertIn("mcp", item["options"])
+
     def test_qoder_catalog_and_prepare_upgrade_from_external_preset(self):
         catalog = discovery.load_catalog()
         by_id = {row["id"]: row for row in catalog}

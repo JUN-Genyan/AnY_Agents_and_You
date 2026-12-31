@@ -167,8 +167,10 @@
 .shortcut-row kbd { padding: 2px 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--soft); color: var(--fg); font: 11.5px/1.3 var(--mono); }
 
 /* D13-D18 Cockpit upgrades: Context Ring + Status Dot Header Roster Pills */
-.header-roster-pills { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; overflow: visible; flex: 0 1 auto; min-width: 0; }
+.header-roster-pills { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.header-roster-pills::-webkit-scrollbar { display: none; }
 .hr-pill {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -229,6 +231,7 @@
 .hr-name { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
 .hr-pill.is-disconnected { opacity: .78; }
 @media (max-width: 960px) { .header-roster-pills { display: none; } }
+@media (max-width: 1280px) { body.meeting-side-docked .header-roster-pills { display: none; } }
 
 /* Floating hover inspection card for header roster pills */
 .hr-popover {

@@ -1,0 +1,62 @@
+{
+  "id": "codebuddy",
+  "label": "CodeBuddy CLI",
+  "color": "#3b82f6",
+  "driver": "cli",
+  "bin": [
+    "codebuddy",
+    "cbc",
+    "%LOCALAPPDATA%\\codebuddy\\bin\\codebuddy.exe",
+    "%LOCALAPPDATA%\\codebuddy\\bin\\cbc.exe",
+    "%APPDATA%\\npm\\codebuddy.cmd",
+    "%APPDATA%\\npm\\cbc.cmd",
+    "~/.local/bin/codebuddy",
+    "~/.local/bin/cbc"
+  ],
+  "verified": false,
+  "note": "支持 CodeBuddy Code / WorkBuddy CLI 无头模式（-p --output-format json / --resume）及 ACP（codebuddy --acp）；模型读取自 ~/.codebuddy/settings.json 与 ~/.codebuddy/models.json，也可自定义模型 ID。",
+  "args": {
+    "base": [],
+    "model": [
+      "--model",
+      "{model}"
+    ],
+    "read": [
+      "--permission-mode",
+      "plan"
+    ],
+    "work": [
+      "--dangerously-skip-permissions"
+    ],
+    "new": [
+      "-p",
+      "--output-format",
+      "json"
+    ],
+    "resume": [
+      "-p",
+      "--output-format",
+      "json",
+      "--resume",
+      "{session}"
+    ]
+  },
+  "prompt": "stdin",
+  "parse": {
+    "type": "json",
+    "text": "result",
+    "session": "session_id"
+  },
+  "context": "delta",
+  "models": [],
+  "efforts": [],
+  "default": [
+    "",
+    ""
+  ],
+  "caps": {
+    "images": false,
+    "handoff": false,
+    "tools": false
+  }
+}

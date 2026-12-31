@@ -114,6 +114,7 @@ def platform_command_dirs(home: str) -> list[str]:
         os.path.join(local_app, "pnpm"),
         os.path.join(local_app, "Microsoft", "WinGet", "Links"),
         os.path.join(local_app, "cursor-agent"),
+        os.path.join(local_app, "codebuddy", "bin"),
     ])
     return paths
 
@@ -178,7 +179,7 @@ def installed_app_names(ttl: float = 30.0) -> frozenset[str]:
 
 _NODE_SCRIPT_EXTS = (".js", ".cjs", ".mjs")
 _CURSOR_VERSION_RE = re.compile(r"^(\d{4})\.(\d{1,2})\.(\d{1,2})(?:-(\d{2})-(\d{2})-(\d{2}))?-[a-f0-9]+$", re.IGNORECASE)
-_SHIM_TARGET_RE = re.compile(r'"(?:%dp0%|%~dp0|%SCRIPT_DIR%)\\([^"]+)"', re.IGNORECASE)
+_SHIM_TARGET_RE = re.compile(r'"(?:%dp0%|%~dp0|%SCRIPT_DIR%)\\?([^"]+)"', re.IGNORECASE)
 
 
 def _find_node_binary(shim_dir: str) -> str | None:
@@ -225,20 +226,45 @@ def _unwrap_ps1_node_launcher(ps1_path: str) -> list[str] | None:
         return None
     best_key: tuple[int, ...] = ()
     best_cmd: list[str] | None = None
+    fallback_mtime = -1.0
+    fallback_cmd: list[str] | None = None
     for entry in entries:
-        match = _CURSOR_VERSION_RE.match(entry)
-        if not match:
-            continue
         candidate_dir = os.path.join(versions_dir, entry)
+        if not os.path.isdir(candidate_dir):
+            continue
         node_bin = os.path.join(candidate_dir, "node.exe")
         index_js = os.path.join(candidate_dir, "index.js")
-        if not (os.path.isfile(node_bin) and os.path.isfile(index_js)):
+        cmd: list[str] | None = None
+        if os.path.isfile(node_bin) and os.path.isfile(index_js):
+            cmd = [node_bin, index_js]
+        else:
+            for native_exe in ("cursor-agent.exe", "agent.exe"):
+                native_path = os.path.join(candidate_dir, native_exe)
+                if os.path.isfile(native_path):
+                    cmd = [native_path]
+                    break
+        if not cmd:
             continue
-        ver_key = tuple(int(part or 0) for part in match.groups())
-        if ver_key > best_key:
-            best_key = ver_key
-            best_cmd = [node_bin, index_js]
-    return best_cmd
+        match = _CURSOR_VERSION_RE.match(entry)
+        if match:
+            ver_key = tuple(int(part or 0) for part in match.groups())
+            if ver_key > best_key:
+                best_key = ver_key
+                best_cmd = cmd
+        else:
+            try:
+                mt = os.path.getmtime(candidate_dir)
+            except OSError:
+                mt = 0.0
+            if mt >= fallback_mtime:
+                fallback_mtime = mt
+                fallback_cmd = cmd
+    return best_cmd or fallback_cmd
+
+
+def _ps1_command(ps1_path: str) -> list[str]:
+    pwsh = shutil.which("pwsh") or shutil.which("powershell") or "powershell.exe"
+    return [pwsh, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1_path]
 
 
 def _unwrap_batch_shim(shim_path: str) -> list[str]:
@@ -278,7 +304,7 @@ def resolve_command(
         return None
     lower = p.lower()
     if lower.endswith(".ps1"):
-        return _unwrap_ps1_node_launcher(p) or [p]
+        return _unwrap_ps1_node_launcher(p) or _ps1_command(p)
     if lower.endswith((".cmd", ".bat")):
         return _unwrap_batch_shim(p)
     return [p]

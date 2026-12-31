@@ -149,7 +149,7 @@ def _local_check(spec):
     if not cmd:
         raise ValueError("找不到程序。请先安装并登录该 Agent，再重新检测；也可选择自定义命令。")
     try:
-        result = subprocess.run(cmd + ["--version"], capture_output=True, timeout=8, **NO_WINDOW)
+        result = subprocess.run(cmd + ["--version"], stdin=subprocess.DEVNULL, capture_output=True, timeout=12, **NO_WINDOW)
     except subprocess.TimeoutExpired as e:
         raise ValueError("程序启动超时，请在终端确认该命令能正常运行") from e
     except OSError as e:

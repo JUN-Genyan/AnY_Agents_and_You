@@ -1,5 +1,24 @@
 # AnY 交接摘要
 
+## 窄窗布局溢出修复、Cursor 模型索引与 CodeBuddy 全量接入（2026-12-31）
+
+针对用户实测反馈的三项问题完成根因修复：
+
+1. **窄窗/固定右侧栏 UI 布局溢出重叠**：
+   - `static/app/appearance.css` 为 `#mainCard` 补齐 `grid-template-columns: minmax(0, 1fr)` 与 `overflow: hidden`（原缺失导致隐式列按顶部成员胶囊的 `min-content` 撑宽，使顶栏工作模式红线、成员胶囊与空会话居中输入框整块向右溢出并覆盖在固定右侧 `#side` 之上）；修正 `body.chat-empty footer > *` 宽度上限为 `min(700px, 100%)`。
+   - `static/app/layout.css`、`static/app/workbench.css`、`static/app/composer.css` 同步为顶栏与 `.header-roster-pills` 增加溢出裁剪/横向滚动（`<=1280px` 且固定右侧栏时自动隐藏顶栏冗余胶囊，保留标题最小宽度），输入框操作栏 `.composer-bar` 改为允许换行，弹出菜单按 `#mainCard` 宽度收敛。
+2. **Cursor 模型索引探测与 Windows 启动器修复**：
+   - `bridge/pal/_win32.py` 修复 `_SHIM_TARGET_RE` 以兼容不带额外反斜杠的 `"%~dp0cursor-agent.ps1"` 写法，扩充 `versions/` 目录回退查找（兼容命名变化与原生 exe），并将无法解包的 `.ps1` 安全包装为 `powershell -NoProfile -ExecutionPolicy Bypass -File` 避免 `[WinError 193]`。
+   - `bridge/model_catalog.py` 升级 `_ANSI_RE` 为完整 ECMA-48 CSI/OSC 清理（原正则未清理 Cursor Ink spinner 输出的 `\x1b[?25l` / `\x1b[?25h` 与盲文加载符），剥离 `(default)` / `(current)` 组合标记，为 `_run_probe` 与 `connections._local_check` 补齐 `stdin=subprocess.DEVNULL`，Cursor 探测支持 `--list-models` 失败自动回退 `models`（超时 25s）并在未登录/出错时透出可执行诊断提示（如 `cursor-agent login`）；`bridge/agents.py` 在 `cli-config.json` 为 `default` 时保留 `auto` 可用模型；`bridge/presets/cursor.json` 与 `bridge/catalog/agents.json` 补齐 `agent.exe` / `.ps1` / `~/.local/bin/agent` 路径。
+3. **CodeBuddy CLI / ACP / 桌面 IDE 发现与预设升级**：
+   - 新增 `bridge/presets/codebuddy.json`（支持 `codebuddy` / `cbc`、`%LOCALAPPDATA%\codebuddy\bin`、`npm` 与 `~/.local/bin`，支持 `-p --output-format json`、`--resume`、`--model`、`--permission-mode plan` / `--dangerously-skip-permissions`），并在 `bridge/catalog/agents.json` 补齐 ACP（`--acp`）、CodeBuddy IDE / CodeBuddy CN / WorkBuddy 桌面检测（路径 + 快捷方式 + 卸载表）及 MCP 宿主配置（`~/.codebuddy/.mcp.json`）。
+   - `bridge/pal/_win32.py` 将 `%LOCALAPPDATA%\codebuddy\bin` 加入扫描目录；`bridge/agents.py` 与 `bridge/model_catalog.py` 支持读取 `~/.codebuddy/settings.json` 与 `models.json`；`bridge/drivers.py` 将 `codebuddy` / `cbc` 加入长提示词 stdin 投递列表。
+
+### 验证与边界说明
+
+- **本机 Windows 已验证**：`ruff check` 0 错误、`mypy bridge bridge_boot.py`（113 源文件）0 错误、`packaging/check_runtime_abi.py` 与 `packaging/check_versions.py` 通过、`git diff --check` 通过；独立进程跑通 `test_pal`（15/15）、`test_model_catalog`（18/18）、`test_model_settings`（2/2）、`test_discovery`（13/13）、`test_connections`（16/16）、`test_logging_and_errors`（8/8）、`test_frontend_runtime`（46/46）、`test_meeting_navigation`（10/10）、`test_ui_ux_batch1~3`（30/30）、`test_app_bundle_build`（5/5）。
+- **多端与实机边界（诚实标注）**：本机未安装真实的 `cursor-agent` 与 `codebuddy` / CodeBuddy IDE，上述 CLI 输出解析、Windows 批处理/PS1 解包与 IDE 发现均经仿真单测覆盖，尚未在装有真实 Cursor CLI / CodeBuddy 的设备上做真机联调；本轮仅提交推送源码至 `main`，尚未触发 `2.11.1` 全平台构建与发布（「推」），Windows 安装版/便携版/MSIX、macOS 双架构与 Linux CLI 线上产物仍停留在 `2.11.0`。
+
 ## 续接会话、Harness 会话导入与论道 Harness 触发（2026-12-30）
 
 设计落盘：[docs/superpowers/specs/2026-12-30-continuation-import-debate-trigger-design.md](superpowers/specs/2026-12-30-continuation-import-debate-trigger-design.md) 与 [docs/HARNESS_ADAPTERS.md](HARNESS_ADAPTERS.md)。

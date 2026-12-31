@@ -25,6 +25,7 @@ CODEX_HOME = os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex")
 CODEX_CONFIG = os.path.join(CODEX_HOME, "config.toml")
 GROK_HOME = os.environ.get("GROK_HOME") or os.path.join(HOME, ".grok")
 CURSOR_HOME = os.environ.get("CURSOR_CONFIG_DIR") or os.path.join(HOME, ".cursor")
+CODEBUDDY_HOME = os.environ.get("CODEBUDDY_HOME") or os.path.join(HOME, ".codebuddy")
 OPENCODE_CONFIG_DIR = os.path.join(HOME, ".config", "opencode")
 
 
@@ -284,10 +285,15 @@ def cursor_local_models():
     if not isinstance(cfg, dict):
         return []
     candidates = []
+    saw_default = False
     for section in ("selectedModel", "model"):
         blk = cfg.get(section)
         if isinstance(blk, dict) and isinstance(blk.get("modelId"), str):
-            candidates.append(blk["modelId"].strip())
+            val = blk["modelId"].strip()
+            if val == "default":
+                saw_default = True
+            else:
+                candidates.append(val)
     for item in cfg.get("modelSelectionHistory") or []:
         if isinstance(item, str):
             candidates.append(item.strip())
@@ -295,6 +301,33 @@ def cursor_local_models():
     for m in candidates:
         if m and m != "default" and MODEL_RE.match(m) and m not in out:
             out.append(m)
+    if not out and saw_default:
+        out.append("auto")
+    return out
+
+
+def codebuddy_local_models():
+    """Read locally configured models from ~/.codebuddy/settings.json and models.json."""
+    out = []
+    settings = read_json(os.path.join(CODEBUDDY_HOME, "settings.json"), {}) or {}
+    if isinstance(settings, dict):
+        mobj = settings.get("model")
+        mval = (mobj.get("name") or mobj.get("id")) if isinstance(mobj, dict) else mobj
+        if isinstance(mval, str) and mval.strip() and MODEL_RE.match(mval.strip()):
+            out.append(mval.strip())
+    mcfg = read_json(os.path.join(CODEBUDDY_HOME, "models.json"), {}) or {}
+    items = mcfg.get("models") if isinstance(mcfg, dict) else (mcfg if isinstance(mcfg, list) else [])
+    if isinstance(items, list):
+        for item in items:
+            mid = item if isinstance(item, str) else (
+                (item.get("id") or item.get("name") or item.get("model")) if isinstance(item, dict) else ""
+            )
+            if isinstance(mid, str) and mid.strip() and MODEL_RE.match(mid.strip()) and mid.strip() not in out:
+                out.append(mid.strip())
+    elif isinstance(items, dict):
+        for mid in items:
+            if isinstance(mid, str) and mid.strip() and MODEL_RE.match(mid.strip()) and mid.strip() not in out:
+                out.append(mid.strip())
     return out
 
 
@@ -378,6 +411,8 @@ def model_options(ai):
         out = list(dict.fromkeys([s for s, _ in opencode_catalog()[0]] + explicit))
     elif ai == "cursor":
         out = list(dict.fromkeys(cursor_local_models() + explicit))
+    elif ai == "codebuddy":
+        out = list(dict.fromkeys(codebuddy_local_models() + explicit))
     else:
         out = list(explicit)
     d = ROOM_DEFAULTS[ai][0]

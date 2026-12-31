@@ -25,6 +25,7 @@ _WIN_CREATEPROCESS_CMD_LIMIT = 28000
 _STDIN_PRINT_AGENTS = frozenset({
     "cursor", "cursor-agent", "agent",
     "qoder", "qodercn", "qodercli", "qoderclicn",
+    "codebuddy", "cbc",
     "claude", "gemini",
 })
 

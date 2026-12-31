@@ -230,6 +230,13 @@ def cli_settings(pid, workdir=None):
             model = (mobj.get("name") if isinstance(mobj, dict) else mobj) or ""
             return str(model).strip(), ""
         return "", ""
+    if name in ("codebuddy", "cbc"):
+        cfg = read_json(os.path.join(agents.CODEBUDDY_HOME, "settings.json"), {})
+        if isinstance(cfg, dict):
+            mobj = cfg.get("model")
+            model = ((mobj.get("name") or mobj.get("id")) if isinstance(mobj, dict) else mobj) or ""
+            return str(model).strip(), ""
+        return "", ""
     if name == "aider":
         conf = os.path.expanduser("~/.aider.conf.yml")
         if os.path.isfile(conf):
@@ -501,8 +508,10 @@ def record_acp_options(room, pid, config_options):
     _store(_key(pid, room), result)
 
 
-_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
+_SPINNER_PREFIX_RE = re.compile(r"^[\u2800-\u28ff\s]+")
 _ZW_RE = re.compile(r"[\u200b-\u200d\ufeff]")
+_TRAILING_TAG_RE = re.compile(r"(?:\s*\((?:default|current)\))+\s*$", re.I)
 _DISPLAY_EFFORT_SUFFIX_RE = re.compile(r"-(extra-high|xhigh|high|medium|low|max|minimal|none)$", re.I)
 _MODEL_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{1,120}$")
 
@@ -535,7 +544,7 @@ _TRAILING_EFFORT_RE = re.compile(
 
 def _clean_model_label(label, fast=False):
     text = _ZW_RE.sub("", str(label or ""))
-    text = re.sub(r"\s*\(default\)\s*$", "", text, flags=re.I).strip()
+    text = _TRAILING_TAG_RE.sub("", text).strip()
     if not text:
         return ""
     text = _PAREN_EFFORT_RE.sub("", text).strip()
@@ -549,6 +558,7 @@ def _parse_cli_model_rows_with_default(stdout):
     default_token = ""
     for raw in (stdout or "").splitlines():
         line = _ZW_RE.sub("", _ANSI_RE.sub("", raw)).strip()
+        line = _SPINNER_PREFIX_RE.sub("", line).strip()
         if not line or line.startswith(("-", "=", "#", ">")):
             continue
         low = line.lower()
@@ -570,18 +580,18 @@ def _parse_cli_model_rows_with_default(stdout):
         if "\t" in line:
             parts = line.split("\t", 1)
             token = parts[0].strip().strip(",:;")
-            label = re.sub(r"\s*\(default\)\s*$", "", parts[1].strip(), flags=re.I).strip()
+            label = _TRAILING_TAG_RE.sub("", parts[1].strip()).strip()
         elif " - " in line:
             parts = line.split(" - ", 1)
             token = parts[0].strip().strip(",:;")
-            cand = re.sub(r"\s*\(default\)\s*$", "", parts[1].strip(), flags=re.I).strip()
-            if cand.lower() != "default":
+            cand = _TRAILING_TAG_RE.sub("", parts[1].strip()).strip()
+            if cand.lower() not in ("default", "current"):
                 label = cand
         else:
             parts = line.split(None, 1)
             token = parts[0].strip().strip(",:;")
             rest = parts[1].strip() if len(parts) > 1 else ""
-            if rest and not re.fullmatch(r"\((?:default|current)\)|\[.*\]", rest, re.I):
+            if rest and not re.fullmatch(r"(?:\((?:default|current)\)\s*)+|\[.*\]", rest, re.I):
                 continue
         if token.startswith("http"):
             continue
@@ -662,7 +672,7 @@ def _collapse_effort_variants(rows, default_token=""):
         if token not in efforts_by_model:
             models.append(token)
             efforts_by_model[token] = []
-        clean = re.sub(r"\s*\(default\)\s*$", "", label, flags=re.I).strip() if label else ""
+        clean = _TRAILING_TAG_RE.sub("", label).strip() if label else ""
         if clean:
             model_labels[token] = clean
         if default_token and token == default_token:
@@ -686,6 +696,7 @@ def _run_probe(exe, subargs, spec, room, timeout=10):
         env[str(k)] = str(v)
     return subprocess.run(
         list(exe) + list(subargs),
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -695,6 +706,25 @@ def _run_probe(exe, subargs, spec, room, timeout=10):
         env=env,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
     )
+
+
+def _probe_failure_hint(pid, proc=None, exc=None):
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return f"{pid} 查询模型列表超时，请先在终端确认已登录且网络可用后重试"
+    if exc is not None:
+        return f"{pid} 启动失败：{exc}"
+    if proc is None:
+        return ""
+    combined = "\n".join(filter(None, [getattr(proc, "stderr", "") or "", getattr(proc, "stdout", "") or ""]))
+    clean = _ZW_RE.sub("", _ANSI_RE.sub("", combined)).strip()
+    low = clean.lower()
+    if any(tok in low for tok in ("not logged in", "not authenticated", "authentication", "unauthorized", "login required", "api key", "run `agent login`", "cursor-agent login")):
+        return "Cursor CLI 尚未登录或凭证已失效，请先在终端执行 `cursor-agent login`（或 `agent login`）后点击「刷新模型索引」"
+    lines = [ln.strip() for ln in clean.splitlines() if ln.strip()]
+    tail = lines[-1][:180] if lines else ""
+    if getattr(proc, "returncode", 0):
+        return f"执行端查询模型失败（退出码 {proc.returncode}）" + (f"：{tail}" if tail else "")
+    return f"执行端未返回可识别的模型列表{('：' + tail) if tail else ''}"
 
 
 def _probe_cli_catalog(pid, spec, room):
@@ -786,14 +816,26 @@ def _probe_cli_catalog(pid, spec, room):
             res["effort_supported"] = True
         return res
     if names & {"cursor", "cursor-agent", "agent"}:
-        try:
-            proc = _run_probe(exe, ["--list-models"], spec, room, timeout=15)
-        except Exception:
-            return None
-        if proc.returncode != 0:
-            return None
-        rows, default_token = _parse_cli_model_rows_with_default(proc.stdout)
-        return _collapse_effort_variants(rows, default_token=default_token) if rows else None
+        last_err = ""
+        for subargs in (["--list-models"], ["models"]):
+            try:
+                proc = _run_probe(exe, subargs, spec, room, timeout=25)
+            except Exception as exc:
+                last_err = _probe_failure_hint(pid, exc=exc)
+                continue
+            combined_out = proc.stdout or ""
+            rows, default_token = _parse_cli_model_rows_with_default(combined_out)
+            proc_err = getattr(proc, "stderr", None) or ""
+            if not rows and proc_err:
+                rows, default_token = _parse_cli_model_rows_with_default(proc_err)
+            if rows:
+                return _collapse_effort_variants(rows, default_token=default_token)
+            last_err = _probe_failure_hint(pid, proc=proc)
+            if "尚未登录" in last_err:
+                break
+        if last_err:
+            raise ValueError(last_err)
+        return None
     if names & {"qoder", "qodercli", "qoderclicn", "qodercn"}:
         try:
             proc = _run_probe(exe, ["--list-models"], spec, room, timeout=25)
@@ -830,6 +872,14 @@ def _probe_cli_catalog(pid, spec, room):
         if local_m:
             return {"models": [local_m], "efforts_by_model": {}, "model_labels": {},
                     "default_model": local_m, "default_effort": local_e, "source": "本机 CLI 配置"}
+    if names & {"codebuddy", "cbc"}:
+        cb_models = agents.codebuddy_local_models()
+        local_m, local_e = cli_settings(pid, cwd)
+        if local_m and local_m not in cb_models:
+            cb_models.insert(0, local_m)
+        if cb_models:
+            return {"models": cb_models, "efforts_by_model": {}, "model_labels": {},
+                    "default_model": local_m or cb_models[0], "default_effort": local_e, "source": "本机 CodeBuddy 配置"}
     return None
 
 
@@ -1024,6 +1074,7 @@ def capabilities(room, pid):
         else "本机 Grok 缓存" if (pid == "grok" and base["models"])
         else "本机 OpenCode 配置" if (pid == "opencode" and base["models"])
         else "本机 Cursor 配置" if (pid == "cursor" and base["models"])
+        else "本机 CodeBuddy 配置" if (pid == "codebuddy" and base["models"])
         else "应用内 Agent 设置"
     )
     explicit = agents.user_explicit_models(spec)

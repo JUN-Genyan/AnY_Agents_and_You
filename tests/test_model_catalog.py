@@ -466,5 +466,57 @@ class ModelCatalog(unittest.TestCase):
         finally:
             agent_settings.save('antigravity', {'context_window': None}, saved['revision'])
 
+    def test_cursor_dec_ansi_models_fallback_and_auth_diagnostic(self):
+        import tempfile
+        from types import SimpleNamespace
+        presets = Path(__file__).resolve().parents[1] / 'bridge' / 'presets'
+        ansi_out = (
+            "\x1b[?25l⠋ Loading models...\r\x1b[2KAvailable models\n"
+            "\x1b[?25hauto - Auto (default)\n"
+            "composer-1 - Composer 1 (current)\n"
+            "gpt-5.3-codex-high - Codex 5.3 High (default) (current)\n"
+            "gpt-5.3-codex-low - Codex 5.3 Low\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cur_home = Path(tmp) / 'cursor'
+            cur_home.mkdir()
+            (cur_home / 'cli-config.json').write_text(json.dumps({'selectedModel': {'modelId': 'default'}}), encoding='utf-8')
+            cb_home = Path(tmp) / 'codebuddy'
+            cb_home.mkdir()
+            (cb_home / 'settings.json').write_text(json.dumps({'model': 'hunyuan-t1'}), encoding='utf-8')
+            (cb_home / 'models.json').write_text(json.dumps({'models': [{'id': 'deepseek-v3'}, 'glm-4.7']}), encoding='utf-8')
+            with patch.object(agents, 'CURSOR_HOME', cur_home), \
+                 patch.object(agents, 'CODEBUDDY_HOME', cb_home), \
+                 patch.object(registry, 'find_executable', return_value='C:/mock/tool.exe'):
+                ok, msg = registry.save_agent(json.loads((presets / 'cursor.json').read_text(encoding='utf-8')))
+                self.assertTrue(ok, msg)
+                ok, msg = registry.save_agent(json.loads((presets / 'codebuddy.json').read_text(encoding='utf-8')))
+                self.assertTrue(ok, msg)
+                self.r.set_members(['codex', 'cursor', 'codebuddy'], {'codex': {}, 'cursor': {}, 'codebuddy': {}})
+                # Local default -> auto fallback works even before live probe
+                self.assertEqual(agents.cursor_local_models(), ['auto'])
+                # First probe (--list-models) fails, fallback probe (models) succeeds with DEC ANSI codes
+                model_catalog.CACHE.clear()
+                with patch.object(model_catalog, '_run_probe', side_effect=[
+                    SimpleNamespace(returncode=1, stdout='', stderr='unknown flag --list-models'),
+                    SimpleNamespace(returncode=0, stdout=ansi_out, stderr=''),
+                ]):
+                    cur = model_catalog.refresh(self.r, 'cursor')
+                self.assertIn('auto', cur['models'])
+                self.assertIn('composer-1', cur['models'])
+                self.assertIn('gpt-5.3-codex', cur['models'])
+                self.assertEqual(cur['efforts_by_model']['gpt-5.3-codex'], ['low', 'high'])
+                self.assertEqual(cur['model_labels'].get('composer-1'), 'Composer 1')
+                # Unauthenticated cursor-agent surfaces actionable login guidance
+                model_catalog.CACHE.clear()
+                with patch.object(model_catalog, '_run_probe', return_value=SimpleNamespace(
+                    returncode=1, stdout='', stderr='Error: Not logged in. Please run `cursor-agent login`.'
+                )):
+                    cur_err = model_catalog.refresh(self.r, 'cursor')
+                self.assertIn('cursor-agent login', cur_err['error'])
+                # CodeBuddy reads ~/.codebuddy/settings.json + models.json
+                cb = model_catalog.refresh(self.r, 'codebuddy')
+                self.assertEqual(cb['models'], ['hunyuan-t1', 'deepseek-v3', 'glm-4.7'])
+
 
 if __name__=='__main__':unittest.main()
