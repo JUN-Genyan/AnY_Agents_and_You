@@ -276,12 +276,15 @@ def post_discovery_dismiss(self: "Handler", path, data):
 
 
 def post_settings_connection(self: "Handler", path, data):
+    pid = str(data.get("id") or "") or None
     snap = conn_settings.save(
         global_values=data.get("global") if isinstance(data.get("global"), dict) else None,
-        pid=str(data.get("id") or "") or None,
+        pid=pid,
         contact_values=data.get("contact") if isinstance(data.get("contact"), dict) else None,
         clear_contact=bool(data.get("clear_contact")),
+        merge=data.get("merge") is True,
     )
+    members.broker.sync_listeners(None if "global" in data else pid)
     return self._json(200, {"ok": True, "settings": snap})
 
 
@@ -289,7 +292,9 @@ def post_members_standby_stop(self: "Handler", path, data):
     pid = str(data.get("id") or "")
     if not pid:
         return self._json(400, {"error": "缺少成员 id"})
-    return self._json(200, members.broker.stop_standby(pid))
+    conn_settings.save(pid=pid, contact_values={"standby_enabled": 0}, merge=True)
+    members.broker.sync_listeners(pid)
+    return self._json(200, {"ok": True, "member": pid, "stopped": True})
 
 
 def post_contacts_key(self: "Handler", path, data):

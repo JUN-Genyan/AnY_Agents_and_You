@@ -151,18 +151,25 @@ PANEL_TOOLS = [
 ]
 
 
-def _has_panel(pid: str | tuple[str, str] | None) -> bool:
+def _panel_host(pid: str | tuple[str, str] | None) -> str:
     if not isinstance(pid, str):
-        return False
+        return ""
     spec = registry.get(pid) or {}
-    return bool(spec.get("driver") == "external" and spec.get("kind") != "user"
-                and (spec.get("desktop") or {}).get("host") == "antigravity")
+    if spec.get("driver") != "external" or spec.get("kind") == "user":
+        return ""
+    host = (spec.get("desktop") or {}).get("host")
+    return str(host) if host in ("antigravity", "cursor") else ""
 
 
 def _panel_call(pid: str, key: str, name: str, args: dict[str, Any]) -> str:
-    if not _has_panel(pid):
-        raise ToolError("请先在 AnY 中配置独立的 Antigravity 桌面成员")
+    host = _panel_host(pid)
+    if not host:
+        raise ToolError("请先在 AnY 中配置独立的桌面成员")
+    cursor = host == "cursor"
     if name == "any_desktop":
+        if cursor:
+            return "请在 Cursor 目标对话中打开 AnY 接听面板并确认开始。若未显示面板，请调用 any_standby。"
+
         return "在 Antigravity App 的会话侧栏打开「AnY 自动接听」，保持侧栏加载。无侧栏时可使用本机 CLI 直连。"
     try:
         if name == "desktop_task":
@@ -174,7 +181,7 @@ def _panel_call(pid: str, key: str, name: str, args: dict[str, Any]) -> str:
             if args.get("disconnect") is True:
                 result = members.handle(pid, key, "disconnect", {"worker": worker})
             else:
-                res = members.handle(pid, key, "standby", {"worker": worker, "device": "Antigravity 自动接听",
+                res = members.handle(pid, key, "standby", {"worker": worker, "device": "Cursor 自动接听" if cursor else "Antigravity 自动接听",
                                                             "timeout": 10, "allow_work": False})
                 # Keep task contents and leases out of the panel and chat notification.
                 result = {"status": res["status"], "task": (res.get("task") or {}).get("id")}
@@ -436,10 +443,11 @@ def handle_one(msg: Any, who: tuple[str, str] | str | None, key: str = "") -> di
     mid, meth, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
     if mid is None:
         return None   # 通知：notifications/initialized 之类
+    panel_host = _panel_host(who) if meth in ("initialize", "tools/list", "resources/list", "resources/read") else ""
     if meth == "initialize":
         want = str(params.get("protocolVersion") or "")
         caps: dict[str, Any] = {"tools": {"listChanged": False}, "prompts": {"listChanged": False}}
-        if _has_panel(who):
+        if panel_host:
             caps["resources"] = {"listChanged": False, "subscribe": False}
         return _result(mid, {"protocolVersion": want if want in VERSIONS else VERSIONS[0],
                              "capabilities": caps,
@@ -447,18 +455,23 @@ def handle_one(msg: Any, who: tuple[str, str] | str | None, key: str = "") -> di
     if meth == "ping":
         return _result(mid, {})
     if meth == "tools/list":
-        if _has_panel(who):
-            return _result(mid, {"tools": EXT_TOOLS + PANEL_TOOLS})
+        if panel_host:
+            tools = PANEL_TOOLS
+            if panel_host == "cursor":
+                panel = dict(PANEL_TOOLS[0], description="用户请求在 Cursor 中接听 AnY 时打开实验面板。只讨论，必须手动确认开始。",
+                             _meta={"ui": {"resourceUri": PANEL_URI}})
+                tools = [panel, *PANEL_TOOLS[1:]]
+            return _result(mid, {"tools": EXT_TOOLS + tools})
         return _result(mid, {"tools": ROOM_TOOLS if isinstance(who, tuple) else EXT_TOOLS})
-    if meth == "resources/list" and _has_panel(who):
+    if meth == "resources/list" and panel_host:
         return _result(mid, {"resources": [PANEL_RESOURCE]})
     if meth == "resources/read":
-        if params.get("uri") != PANEL_URI or not _has_panel(who):
+        if params.get("uri") != PANEL_URI or not panel_host:
             return _error(mid, -32002, "没有此资源")
         try:
             with open(os.path.join(HERE, "static", "desktop-listener.html"), encoding="utf-8") as stream:
                 return _result(mid, {"contents": [{"uri": PANEL_URI, "mimeType": PANEL_RESOURCE["mimeType"],
-                                                  "text": stream.read()}]})
+                                                  "text": stream.read().replace("__ANY_PANEL_HOST__", panel_host)}]})
         except OSError:
             return _error(mid, -32603, "自动接听面板缺失，请更新 AnY")
     if meth in ("resources/list", "resources/templates/list"):

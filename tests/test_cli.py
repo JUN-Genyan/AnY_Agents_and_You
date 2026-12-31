@@ -89,6 +89,17 @@ class CojamCliTest(unittest.TestCase):
             self.assertEqual(json.loads(result.stdout)["id"], 0)
         self.assertEqual(len(meeting.messages), 1)
 
+    def test_standby_settings_share_server_state(self):
+        def run(*options):
+            proc = self.command("contact", "standby", "cursor_desktop", "--json", *options)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            return json.loads(proc.stdout)
+        self.assertEqual(run("--minutes", "0", "--offline", "25")["minutes"], 0)
+        self.assertEqual(run("--listen", "off")["state"], "paused")
+        self.assertEqual(run()["offline"], 25)
+        self.assertEqual(run("--inherit")["minutes"], 480)
+        self.assertTrue(run()["enabled"])
+
     def test_external_contact_and_room_share_commands(self):
         def run(*args):
             result = self.command(*args)

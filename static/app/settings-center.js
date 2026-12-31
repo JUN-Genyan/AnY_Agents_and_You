@@ -217,7 +217,7 @@ function renderAgentsTab() {
       + '<button type="button" style="margin-left:auto" data-settings-agent="' + esc(a.id) + '">' + esc(_tr('配置', 'Configure')) + '</button></div></div>';
   }).join('');
   return '<div class="ext-toolbar"><p class="hint" style="margin:0">' + esc(_tr('本机与远端 Harness', 'Local & remote harnesses')) + (typeof helpTip === 'function' ? helpTip('harness-connect') : '') + '</p>'
-    + '<div class="ext-actions"><button type="button" id="settingsOpenHeartbeat">' + esc(_tr('连接与心跳', 'Connections & Heartbeat')) + '</button><button type="button" class="pri" id="settingsAddAgent">' + esc(_tr('＋ 扫描与接入 Harness', '+ Scan & Connect Harness')) + '</button></div></div>'
+    + '<div class="ext-actions"><button type="button" id="settingsOpenHeartbeat">' + esc(_tr('连接与自动响应', 'Connection & auto-reply')) + '</button><button type="button" id="settingsDebateDefaults">' + esc(_tr('论道默认轮数','Debate defaults')) + '</button><button type="button" class="pri" id="settingsAddAgent">' + esc(_tr('＋ 扫描与接入 Harness', '+ Scan & Connect Harness')) + '</button></div></div>'
     + '<div class="ext-list">' + (rows(active) || '<p class="hint">' + esc(_tr('尚未接入 Agent。', 'No agents connected yet.')) + '</p>') + '</div>'
     + (presets.length ? '<details class="connection-advanced"><summary>' + esc(_tr('其他预置 Agent（' + presets.length + '）', 'Other Preset Agents (' + presets.length + ')')) + '</summary><div class="ext-list">' + rows(presets) + '</div></details>' : '')
     + (typeof isLocalWorkspace === 'function' && isLocalWorkspace() ? '<details class="connection-advanced" id="settingsWorkerDetails"><summary>' + esc(_tr('执行设备（挂载远端 Agent）', 'Worker Devices (Remote Agents)')) + '</summary><p class="hint">' + esc(_tr('本机执行 ID：', 'Local Host ID: ')) + '<code id="connHostIdentity">' + esc(_tr('读取中…', 'Loading…')) + '</code></p><div id="connWorkerDevices"><p class="hint">' + esc(_tr('展开后加载执行设备…', 'Expand to load worker devices…')) + '</p></div></details>' : '');
@@ -1056,6 +1056,8 @@ async function bindSettingsTab(tab) {
     const pushSettingsAgentsBack = () => {
       if (typeof pushModalBack === 'function') pushModalBack(() => openAppSettings('agents'));
     };
+    const rounds = document.getElementById('settingsDebateDefaults');
+    if (rounds) rounds.onclick = () => { pushSettingsAgentsBack(); openConnectionSettingsModal('', true); };
     const hb = document.getElementById('settingsOpenHeartbeat');
     if (hb) hb.onclick = () => { if (typeof openConnectionSettingsModal === 'function') { pushSettingsAgentsBack(); openConnectionSettingsModal(); } };
     const add = document.getElementById('settingsAddAgent');

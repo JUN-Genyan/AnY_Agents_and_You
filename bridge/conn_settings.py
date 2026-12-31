@@ -18,19 +18,21 @@ from .common import read_json, write_json
 # 名称: (默认, 最小, 最大)。单位都是秒，standby_max / idle_reap 是分钟。
 FIELDS = {
     "heartbeat_interval": (10, 3, 120),      # 连接端多久发一次心跳
-    "offline_after": (60, 15, 600),          # 多久没收到任何请求就算掉线
+    "offline_after": (0, 0, 600),            # 0 自动：普通连接端 60 秒，MCP 180 秒
+    "standby_enabled": (1, 0, 1),            # 本机许可，与宿主是否实际开启接听分开
     "long_poll": (20, 5, 55),                # 成员连接端单次领取任务最长等多久
     "standby_poll": (55, 5, 55),             # MCP 待命单次领取最长等多久（每次返回 = agent 一轮调用）
     "task_timeout_discuss": (1800, 30, 14400),   # 讨论模式一轮总上限
     "task_timeout_work": (7200, 30, 14400),      # 干活模式一轮总上限
     "reconnect": (1, 0, 1),                  # 掉线后自动重连：1 开 / 0 关
     "reconnect_max": (60, 2, 600),           # 重连退避上限
-    "standby_max": (120, 5, 1440),           # MCP 待命最长多少分钟后自动结束
+    "standby_max": (480, 0, 1440),           # 0 表示不限时
     "idle_reap": (15, 1, 240),               # 本机常驻进程（ACP 等）空闲多少分钟后回收
     "debate_min_rounds": (1, 0, 20),         # 论道默认最少轮数（0 = 不设下限）
     "debate_max_rounds": (3, 0, 50),         # 论道默认最多轮数（0 = 不限）
 }
 LABELS = {
+    "standby_enabled": "允许桌面自动接听",
     "heartbeat_interval": "心跳间隔（秒）",
     "offline_after": "多久算掉线（秒）",
     "long_poll": "连接端单次领取等待（秒）",
@@ -71,10 +73,14 @@ def _clean(values: object, partial: bool = False) -> dict[str, int]:
             raw = int(raw)
         try:
             num = int(float(raw))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             if not partial:
                 out[key] = default
             continue
+        if num < 0 and key in ("offline_after", "standby_max"):
+            num = default
+        if num:
+            low = {"offline_after": 15, "standby_max": 5}.get(key, low)
         out[key] = max(low, min(high, num))
     return out
 
@@ -138,12 +144,18 @@ def snapshot():
             "fields": {k: {"default": d, "min": lo, "max": hi, "label": LABELS[k]} for k, (d, lo, hi) in FIELDS.items()}}
 
 
-def save(global_values=None, pid=None, contact_values=None, clear_contact=False):
+def save(global_values=None, pid=None, contact_values=None, clear_contact=False, merge=False):
     """保存设置并把 rev 加一（连接端看到 rev 变了就更新参数）。返回新的 snapshot。"""
     with _lock:
         data = _load()
         new = {"rev": data["rev"] + 1, "global": dict(data["global"]),
                "contacts": {k: dict(v) for k, v in data["contacts"].items()}}
+        if merge:
+            # Partial form / CLI updates. Null removes just that override.
+            if isinstance(global_values, dict):
+                global_values = {**data["global"], **global_values}
+            if pid and isinstance(contact_values, dict):
+                contact_values = {**data["contacts"].get(pid, {}), **contact_values}
         if global_values is not None:
             new["global"] = _clean(global_values, partial=True)
         if pid:
@@ -162,10 +174,14 @@ def save(global_values=None, pid=None, contact_values=None, clear_contact=False)
     return snapshot()
 
 
-def member_config(pid):
+def offline_seconds(pid=None, transport="connector"):
+    return get("offline_after", pid) or (180 if transport == "standby" else 60)
+
+
+def member_config(pid, transport="connector"):
     """下发给成员连接端 / 待命端的那份。"""
     s = effective(pid)
-    return {"rev": rev(), "heartbeat_interval": s["heartbeat_interval"], "offline_after": s["offline_after"],
+    return {"rev": rev(), "heartbeat_interval": s["heartbeat_interval"], "offline_after": offline_seconds(pid, transport),
             "long_poll": s["long_poll"], "standby_poll": s["standby_poll"],
             "reconnect": bool(s["reconnect"]), "reconnect_max": s["reconnect_max"],
             "standby_max": s["standby_max"]}

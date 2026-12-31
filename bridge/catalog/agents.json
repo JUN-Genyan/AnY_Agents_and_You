@@ -268,7 +268,11 @@
           "%LOCALAPPDATA%\\Programs\\Cursor\\Cursor.exe",
           "%ProgramFiles%\\Cursor\\Cursor.exe",
           "/Applications/Cursor.app",
-          "~/Applications/Cursor.app"
+          "~/Applications/Cursor.app",
+          "/usr/share/cursor/cursor",
+          "/opt/Cursor/cursor",
+          "/opt/cursor/cursor",
+          "/usr/bin/cursor"
         ],
         "shortcuts": [
           "Cursor"
@@ -287,7 +291,11 @@
           "%LOCALAPPDATA%\\Programs\\Cursor\\Cursor.exe",
           "%ProgramFiles%\\Cursor\\Cursor.exe",
           "/Applications/Cursor.app",
-          "~/Applications/Cursor.app"
+          "~/Applications/Cursor.app",
+          "/usr/share/cursor/cursor",
+          "/opt/Cursor/cursor",
+          "/opt/cursor/cursor",
+          "/usr/bin/cursor"
         ],
         "restart": "重启 Cursor"
       },

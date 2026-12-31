@@ -27,9 +27,9 @@ MAX_SESSION_ID_LEN = 200
 REVOCATION_STATES = ("revoked_pending_ack", "revoked", "stop_pending_ack", "stopped")
 
 
-def ttl(pid: str) -> int:
+def ttl(pid: str, transport: str = "connector") -> int:
     try:
-        return int(conn_settings.get("offline_after", pid))
+        return int(conn_settings.offline_seconds(pid, transport))
     except Exception:
         return WORKER_TTL
 ID = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
@@ -182,14 +182,17 @@ class Broker:
             # 普通「自动响应端」仍然只给 Harness 成员，避免把本机 CLI 误当成远程执行端。
             if spec["driver"] != "external" and transport != "standby":
                 raise MemberError("只有 Harness 成员可以领取自动响应任务", 403)
-            if old and old["digest"] == fingerprint(key) and old["id"] != worker and time.time() - old["seen"] < ttl(pid):
+            if transport == "standby" and not conn_settings.get("standby_enabled", pid):
+                raise MemberError("桌面自动接听已关闭", 403)
+            if (old and old["digest"] == fingerprint(key) and old["id"] != worker
+                    and (self._available(pid, old, time.time()) or self._claimed(pid, old))):
                 raise MemberError("此联系人已有自动响应端；不同 Harness 请分别添加为成员")
             if old and (old["id"] != worker or old["digest"] != fingerprint(key)):
                 for task in self.tasks.values():
                     if task["member"] == pid and (not scope or task["room"] == scope) and task["state"] in ("queued", "claimed"):
                         self._state(task, "cancelled", "执行端已更换，旧任务不会重复执行")
             now = time.time()
-            started = old.get("started", now) if (old and old["id"] == worker and old["digest"] == fingerprint(key)) else now
+            started = old.get("started", now) if (old and not old.get("expired") and old["id"] == worker and old["digest"] == fingerprint(key)) else now
             self.workers[slot] = {"id": worker, "member": pid, "room": scope,
                                  "native_session": str(data.get("native_session") or ""),
                                  "digest": fingerprint(key), "seen": now, "started": started,
@@ -205,28 +208,64 @@ class Broker:
                 with self.condition:
                     self.workers.pop(slot, None)
                 raise MemberError(str(error), 409) from error
-        cfg = conn_settings.member_config(pid)
+        cfg = conn_settings.member_config(pid, transport)
         return {"ok": True, "member": pid, "protocol": 1, "heartbeat_interval": cfg["heartbeat_interval"],
                 "execution_instance": worker,
                 "settings": cfg, "settings_rev": cfg["rev"], **registration}
+
+    def _claimed(self, pid: str, worker: dict[str, Any]) -> bool:
+        return any(t["member"] == pid and t["state"] == "claimed" and t["worker"] == worker["id"]
+                   and t["digest"] == worker["digest"]
+                   and (t["room"] if t.get("binding_version") is not None else "") == worker.get("room", "")
+                   for t in self.tasks.values())
+
+    @staticmethod
+    def _expires(pid: str, worker: dict[str, Any] | None) -> float | None:
+        if worker and worker.get("transport") == "standby":
+            minutes = conn_settings.get("standby_max", pid)
+            if minutes:
+                return float(worker["started"] + minutes * 60)
+        return None
+
+    def _available(self, pid: str, worker: dict[str, Any], now: float) -> bool:
+        if worker.get("transport") == "standby":
+            until = self._expires(pid, worker)
+            if worker.get("expired") or not conn_settings.get("standby_enabled", pid) or (until and now >= until):
+                return False
+        return now - float(worker["seen"]) < ttl(pid, worker.get("transport", "connector"))
 
     def status(self, pid: str, room: str | None = None) -> dict[str, Any]:
         digest = current_digest(pid)
         with self.condition:
             w = self.workers.get((pid, room)) if room else self.workers.get(pid)
-            if not room and (not w or w["digest"] != digest or time.time() - w["seen"] >= ttl(pid)):
-                w = next((value for slot, value in self.workers.items() if isinstance(slot, tuple) and slot[0] == pid
-                          and value["digest"] == digest and time.time() - value["seen"] < ttl(pid)), None)
-            live_worker = w if (w and digest == w["digest"] and time.time() - w["seen"] < ttl(pid)) else None
+            now = time.time()
+            if not room and (not w or w["digest"] != digest or not self._available(pid, w, now)):
+                scoped = [value for slot, value in self.workers.items() if isinstance(slot, tuple)
+                          and slot[0] == pid and value["digest"] == digest]
+                if scoped:
+                    w = next((value for value in scoped if self._available(pid, value, now)), w or scoped[0])
+            if w and w["digest"] != digest:
+                w = None
+            live_worker = w if w and self._available(pid, w, now) else None
+            until = self._expires(pid, w)
+            busy = bool(w and self._claimed(pid, w))
+            paused = not conn_settings.get("standby_enabled", pid)
+            state = ("executing" if live_worker else "unconfirmed") if busy else (
+                "listening" if live_worker else "paused" if paused else "expired" if w and (w.get("expired") or (until and now >= until))
+                else "offline" if w else "waiting")
             transport = live_worker.get("transport", "connector") if live_worker else ""
             standby = bool(live_worker and transport == "standby")
             roundtrip_at = (self.roundtrips.get(pid) or {}).get(transport, 0.0) if live_worker else 0.0
             return {"automatic": bool(live_worker), "standby": standby, "transport": transport,
+                    "listener_state": state, "executing": busy, "standby_until": until,
+                    "last_seen": w.get("seen") if w else None, "standby_enabled": not paused,
                     "worker": live_worker["id"] if live_worker else "",
                     "device": live_worker["device"] if live_worker else "", "workdir": live_worker["workdir"] if live_worker else "",
                     "allow_work": bool(live_worker and live_worker["allow_work"]),
                     "roundtrip": bool(roundtrip_at), "roundtrip_at": roundtrip_at or None,
-                    "label": "MCP 待命中" if standby else ("自动响应已连接" if live_worker else "等待成员开启自动响应")}
+                    "label": {"paused": "桌面接听已关闭", "expired": "待命已到期", "executing": "正在执行任务",
+                              "unconfirmed": "执行状态待确认，仍在等待原任务回复", "offline": "接听已中断"}.get(
+                                  state, "MCP 待命中" if standby else ("自动响应已连接" if live_worker else "等待成员开启自动响应"))}
 
     def _valid(self, task: dict[str, Any]) -> bool:
         # Do not acquire a room lock while holding the broker lock.
@@ -249,6 +288,10 @@ class Broker:
         scope = room.id if bound["channel"] == "desktop" else ""
         status = self.status(pid, scope or None)
         if not status["automatic"]:
+            if status["listener_state"] == "paused":
+                return False, Unclaimed("已关闭桌面接听。请在联系人「连接与自动响应」中允许接听，再在桌面软件中开启。"), session, []
+            if status["listener_state"] == "unconfirmed":
+                return False, "仍在等待原任务回复，暂不重复派发。", session, []
             if ((registry.get(pid) or {}).get("desktop") or {}).get("host") == "antigravity" and not scope:
                 return False, "请在 Antigravity App 的会话侧栏打开「AnY 自动接听」，或改用本机 CLI 联系人。", session, []
             return False, Unclaimed("%s 尚未开启自动响应；请在该软件里输入 /any_standby（或调用 ai-bridge 的 any_standby 工具）开启待命，或运行成员连接端。" % pid), session, []
@@ -265,6 +308,10 @@ class Broker:
         digest = current_digest(pid)
         now = time.time()
         with self.condition:
+            assigned = self.workers.get((pid, scope) if scope else pid)
+            if (not assigned or assigned["id"] != status["worker"] or assigned["digest"] != digest
+                    or not self._available(pid, assigned, now)):
+                return False, Unclaimed("此会话未接听或执行端已更换，请检查连接。"), session, []
             if getattr(room, "turn_recalled", lambda _: False)(pid) or getattr(room, "turn_revoked", lambda _: False)(pid):
                 return False, "", session, []
             # Bound both active jobs and retained completions.
@@ -278,7 +325,7 @@ class Broker:
                     self.tasks.pop(tid)
             tid = secrets.token_urlsafe(18)
             task = {"id": tid, "room": room.id, "member": pid, "state": "queued", "created": now, "updated": now,
-                    "reason": "", "digest": digest, "epoch": room.job_tag(pid), "worker": None,
+                    "reason": "", "digest": digest, "epoch": room.job_tag(pid), "worker": None, "transport": status["transport"],
                     "payload": {"protocol": 1, "id": tid, "room": room.id, "member": pid, "title": room.title(),
                                 "goal": room.goal(), "prompt": prompt, "session": session or "", "mode": mode,
                                 "board": [dict(b) for b in room.meta.get("board", [])],
@@ -295,9 +342,9 @@ class Broker:
                 task["binding_version"] = bound["version"]
                 task["payload"]["execution"].update(location="desktop", binding_version=bound["version"], worker=bound["worker"])
             task["execution_id"] = getattr(room, "state", {}).get("active_executions", {}).get(pid, {}).get("execution_id", "")
+            task["deadline"] = now + timeout_for(mode, pid)[1]
             self.tasks[tid] = task
             self._state(task, "queued")
-        end = now + timeout_for(mode, pid)[1]
         while True:
             valid = self._valid(task)
             revoked = not valid and getattr(room, "turn_revoked", lambda _: False)(pid)
@@ -319,14 +366,18 @@ class Broker:
                     return result["ok"], result["text"], result.get("session") or session, []
                 if task["state"] in ("cancelled", "failed", *REVOCATION_STATES):
                     return False, task["reason"] or "成员任务已取消", session, []
-                if not valid or not online or time.time() >= end:
+                # MCP hosts can be silent for an entire model turn. Only the original
+                # lease may still reply. Never offer new tasks on a stale heartbeat.
+                waiting_reply = task["state"] == "claimed" and task.get("transport") == "standby"
+                timed_out = time.time() >= task["deadline"]
+                if not valid or (not online and not waiting_reply) or timed_out:
                     if revoked:
                         self._revoke(task)
                         return False, task["reason"], session, []
                     if not valid and task["state"] == "claimed":
                         self._stop(task)
                         return False, task["reason"], session, []
-                    reason = "成员权限或会话状态已变更" if not valid else "成员连接中断，任务已停止；不会自动重复执行" if not online else "成员任务超时"
+                    reason = "成员权限或会话状态已变更" if not valid else "成员任务超时" if timed_out else "成员连接中断，任务已停止；不会自动重复执行"
                     if valid and task["state"] == "queued" and not task["worker"]:
                         reason = Unclaimed(reason)
                     self._state(task, "cancelled", reason)
@@ -363,7 +414,7 @@ class Broker:
         task = self._task(pid, key, args)
         with self.condition:
             registered = self._registered(pid, args["worker"], key)
-            if task["state"] != "claimed" or time.time() - registered["seen"] >= ttl(pid):
+            if task["state"] != "claimed" or time.time() >= task["deadline"] or time.time() - registered["seen"] >= ttl(pid, "standby"):
                 raise MemberError("侧栏任务已结束", 410)
             return {"worker": args["worker"], "task": dict(task["payload"], lease=args["lease"])}
 
@@ -383,10 +434,10 @@ class Broker:
             if not _key_is_current(pid, key):
                 raise MemberError("接入密钥已失效", 401)
             with self.condition:
-                if pid in self.standby_stopped:
+                w = self.workers.get((pid, scope) if scope else pid)
+                if pid in self.standby_stopped and (not w or w.get("transport") == "standby"):
                     return {"task": None, "stopped": True, "settings_rev": conn_settings.rev()}
                 # Authorization can acquire a room lock, so perform it outside the broker lock.
-                w = self.workers.get((pid, scope) if scope else pid)
             w = self._registered(pid, worker_id, key, scope, str(data.get("binding_token") or ""))
             if scope:
                 from . import execution, room as R
@@ -395,6 +446,12 @@ class Broker:
                 if row.get("target") == "cli":
                     return {"task": None, "release": True, "settings_rev": conn_settings.rev()}
             with self.condition:
+                if w.get("transport") == "standby":
+                    if not conn_settings.get("standby_enabled", pid):
+                        return {"task": None, "stopped": True, "settings_rev": conn_settings.rev()}
+                    until = self._expires(pid, w)
+                    if until and time.time() >= until:
+                        return {"task": None, "expired": True, "settings_rev": conn_settings.rev()}
                 w["seen"] = time.time()
                 candidates = [t for t in self.tasks.values() if t["member"] == pid and
                               (t["room"] == scope if scope else t.get("binding_version") is None) and t["state"] in ("queued", "claimed")]
@@ -402,6 +459,12 @@ class Broker:
                 if not self._valid(task):
                     continue
                 with self.condition:
+                    if self.workers.get((pid, scope) if scope else pid) is not w or not self._available(pid, w, time.time()):
+                        break
+                    if w.get("transport") == "standby" and self._claimed(pid, w):
+                        break
+                    if task["transport"] != w.get("transport") or time.time() >= task["deadline"]:
+                        continue
                     if task["state"] not in ("queued", "claimed"):
                         continue
                     workspace = task["payload"].get("workspace_binding")
@@ -461,7 +524,7 @@ class Broker:
                 if task["result"] != result:
                     raise MemberError("任务已完成，不能用不同结果覆盖")
                 return {"ok": True, "duplicate": True}
-            if task["state"] != "claimed":
+            if task["state"] != "claimed" or time.time() >= task["deadline"]:
                 raise MemberError("任务已经停止，迟到的回复不会进入会话", 410)
             task["result"] = result
             self._state(task, "completed")
@@ -561,7 +624,18 @@ class Broker:
                     self._state(task, "cancelled", "成员已断开连接")
         return {"ok": True}
 
-    def stop_standby(self, pid: str) -> dict[str, Any]:
+    def sync_listeners(self, pid: str | None = None) -> None:
+        """Apply the owner's preferences immediately, including to pending polls."""
+        with self.condition:
+            targets = {w["member"] for w in self.workers.values() if w.get("transport") == "standby"}
+            for member in ({pid} if pid else targets | set(self.standby_stopped)):
+                if conn_settings.get("standby_enabled", member):
+                    self.standby_stopped.pop(member, None)
+                else:
+                    self.stop_standby(member, all_transports=False)
+            self.condition.notify_all()
+
+    def stop_standby(self, pid: str, *, all_transports: bool = True) -> dict[str, Any]:
         now = time.time()
         with self.condition:
             self.standby_stopped[pid] = now
@@ -569,12 +643,11 @@ class Broker:
             for old, at in list(self.standby_stopped.items()):
                 if now - at >= STANDBY_STOP_COOLDOWN:
                     self.standby_stopped.pop(old, None)
-            self.workers.pop(pid, None)
-            for slot in list(self.workers):
-                if isinstance(slot, tuple) and slot[0] == pid:
+            for slot, w in list(self.workers.items()):
+                if w["member"] == pid and (all_transports or w.get("transport") == "standby"):
                     self.workers.pop(slot, None)
             for task in self.tasks.values():
-                if task["member"] == pid and task["state"] in ("queued", "claimed"):
+                if task["member"] == pid and (all_transports or task.get("transport") == "standby") and task["state"] in ("queued", "claimed"):
                     self._state(task, "cancelled", "AnY 端已停止此成员的待命状态")
             self.condition.notify_all()
         return {"ok": True, "member": pid, "stopped": True, "resume_after": STANDBY_STOP_COOLDOWN}
@@ -583,11 +656,13 @@ class Broker:
         scope = str(data.get("room") or "")
         worker = str(data.get("worker") or ("standby-" + fingerprint(key + scope)[:16]))
         with self.condition:
+            if not conn_settings.get("standby_enabled", pid):
+                return {"status": "stopped", "member": pid, "worker": worker,
+                        "next_step": "已关闭桌面接听，请停止调用。可在联系人基础设置中重新允许接听。"}
             stopped_at = self.standby_stopped.get(pid)
             if stopped_at is not None:
                 left = int(STANDBY_STOP_COOLDOWN - (time.time() - stopped_at))
                 if left > 0:
-                    self.workers.pop(pid, None)
                     return {"status": "stopped", "member": pid, "worker": worker, "resume_after": left,
                             "next_step": "AnY 端已停止待命（%d 分钟内不会恢复）。请停止循环调用 any_standby 并告知用户待命已结束。" % max(1, left // 60)}
                 self.standby_stopped.pop(pid, None)
@@ -611,22 +686,21 @@ class Broker:
         scoped_fields: dict[str, Any] = {
             k: registration[k] for k in ("binding_token", "binding_version") if k in registration
         }
-        with self.condition:
-            w = self.workers.get((pid, scope) if scope else pid)
-            max_sec = conn_settings.get("standby_max", pid) * 60
-            if w and time.time() - w.get("started", time.time()) > max_sec:
-                self.workers.pop((pid, scope) if scope else pid, None)
-                return {"status": "expired", "member": pid, "worker": worker,
-                        "next_step": "已达到 AnY 设定的最长待命时长（%d 分钟），请结束待命并告知用户。" % conn_settings.get("standby_max", pid)}
         poll = data.get("timeout", conn_settings.get("standby_poll", pid))
         res = self.receive(pid, key, {"worker": worker, "timeout": poll, "room": scope,
                                     "binding_token": registration.get("binding_token") or data.get("binding_token")})
+        if res.get("expired"):
+            with self.condition:
+                slot = (pid, scope) if scope else pid
+                w = self.workers.get(slot)
+                if w and w["id"] == worker:
+                    w["expired"] = True
+            return {"status": "expired", "member": pid, "worker": worker,
+                    "next_step": "已达到最长待命时长，请结束循环并告知用户。"}
         if res.get("release"):
             return {"status": "release", "room": scope, "worker": worker, **scoped_fields,
                     "next_step": "停止接单，调用 release_session(room, worker, binding_token) 释放原生会话，然后结束待命。"}
         if res.get("stopped"):
-            with self.condition:
-                self.workers.pop((pid, scope) if scope else pid, None)
             left = int(STANDBY_STOP_COOLDOWN - (time.time() - self.standby_stopped.get(pid, 0)))
             return {"status": "stopped", "member": pid, "worker": worker, "resume_after": max(0, left),
                     "next_step": "AnY 端已停止待命，请停止循环调用 any_standby 并告知用户待命已结束。"}
@@ -649,7 +723,7 @@ class Broker:
             "worker": worker,
             "room": scope, **scoped_fields,
             "settings_rev": res.get("settings_rev"),
-            "next_step": "暂无数新任务；请不要输出多余文字，立即再次调用 any_standby 继续待命。",
+            "next_step": "暂无新任务；请不要输出多余文字，立即再次调用 any_standby 继续待命。",
         }
 
     def board(self, pid: str, key: str, data: dict[str, Any]) -> dict[str, Any]:

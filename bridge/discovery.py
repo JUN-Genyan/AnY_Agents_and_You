@@ -196,6 +196,14 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
     present = has_direct or has_desktop
 
     conn = conn_cat.get(pid) or {}
+    desktop_pid = pid
+    if pid == "cursor" and host_id == pid and (spec or {}).get("driver") == "cli":
+        candidate = specs.get("cursor_desktop") or {}
+        if candidate.get("driver") == "external" and (candidate.get("desktop") or {}).get("host") == pid:
+            desktop_pid = "cursor_desktop"
+    desktop_spec = specs.get(desktop_pid) or {}
+    desktop_conn = conn_cat.get(desktop_pid) or {}
+    member_status = {}
 
     # ---- 候选适配器（主模型）；level/via/options 只是它的兼容视图 ----
     standby_live = False
@@ -203,10 +211,10 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
     standby_roundtrip = False
     if host_id and (has_desktop or has_direct or mcp_installed):
         from . import members
-        member_status = members.broker.status(pid)
+        member_status = members.broker.status(desktop_pid)
         # mcp-standby 候选的就绪只看 standby 传输自己的心跳；
         # connector 传输的心跳证明的是成员连接端那条路，不能借给待命候选。
-        member_live = bool(spec and spec.get("enabled") and member_status["automatic"])
+        member_live = bool(desktop_spec.get("enabled") and member_status["automatic"])
         standby_live = bool(member_live and member_status.get("standby"))
         standby_roundtrip = bool(standby_live and member_status.get("roundtrip"))
 
@@ -225,7 +233,7 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
             cands.append(adapters.candidate(adapters.GENERIC_CLI, _cli_candidate_state("cli", spec, conn),
                                             capabilities=adapters.cli_capabilities(args, parse)))
     if host_id and (has_desktop or has_direct or mcp_installed):
-        if spec and spec.get("enabled") and spec.get("driver") == "external":
+        if desktop_spec.get("enabled") and desktop_spec.get("driver") == "external" and (standby_live or desktop_conn.get("has_key")):
             mcp_state = adapters.READY if standby_live else adapters.CONFIGURED
         elif mcp_installed:
             mcp_state = adapters.CONFIGURED
@@ -249,7 +257,7 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
     cli_configured = bool(spec and spec.get("enabled") and spec.get("driver") in ("claude", "codex", "acp", "cli")
                           and (spec.get("user") or spec.get("settings_fields") or conn.get("state") in ("ready", "failed", "configured")))
     cli_via = "acp" if via == "acp" else (cli_drv if cli_drv in ("claude", "codex") else ("acp" if acp_exe else ("cli" if cli_exe else "")))
-    desktop_configured = bool(mcp_installed or (spec and spec.get("driver") == "external" and conn.get("has_key")))
+    desktop_configured = bool(mcp_installed or (desktop_spec.get("driver") == "external" and desktop_conn.get("has_key")))
 
     if level == "direct":
         connected = cli_connected
@@ -301,7 +309,9 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
         "cli_configured": cli_configured,
         "desktop_standby": standby_live,
         "desktop_configured": desktop_configured,
-        "desktop_recent": bool(conn.get("mcp_recent")),
+        "desktop_recent": bool(desktop_conn.get("mcp_recent")),
+        "desktop_member": desktop_pid,
+        "listener_state": member_status.get("listener_state"),
         "level": level,
         "via": via,
         "options": options,
@@ -466,6 +476,7 @@ def scan():
         items.extend(_scan_bridge_items(specs, conn_cat, dismissed))
         # 用户自己在 agents.d 里加的自定义 Agent 也列进发现结果
         listed = {x["id"] for x in items}
+        listed.update(x["desktop_member"] for x in items if x.get("desktop_member") and x.get("present"))
         for pid, s in specs.items():
             if pid in catalog_ids or pid in listed or s.get("kind") == "user" or not s.get("user"):
                 continue
@@ -633,6 +644,8 @@ def prepare(pid, via=None):
         if not ok:
             raise ValueError(error)
     if chosen == "mcp":
+        if pid == "cursor" and current and current.get("driver") == "cli":
+            pid = agent_settings.prepare_desktop(pid, agent_settings.view(pid)["revision"])
         config = agent_settings.view(pid)
         desktop = dict(config["values"].get("desktop") or {})
         desktop["host"] = desktop.get("host") or item.get("mcp_host") or ""
@@ -756,6 +769,8 @@ def connect(pid, via=None, replace_key=False):
                       "state":"awaiting_standby","ready":False,
                       "standby_prompt":"/any_standby",
                       "standby_instruction":"请调用 any_standby，按会议室给出的会话接管参数连接。"}
+            if config["values"]["desktop"].get("host") == "cursor":
+                result.update(standby_instruction=message)
             if config["values"]["desktop"].get("host") == "antigravity":
                 result.update(standby_prompt="", standby_instruction=message, state="awaiting_connection")
         else:

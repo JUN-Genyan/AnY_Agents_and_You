@@ -515,6 +515,14 @@ sensitive: false
 - `developer`：transport、协议版本、manifest、capability probe、验证证据、debug logging；
 - `never`：lease、binding token、一次性 challenge、当前任务状态等运行时数据。
 
+## 2026-12-31 接听与任务状态
+
+桌面接听许可、总时长、掉线判定、成员连接端重连开关、讨论与干活的任务上限移入基础设置。单次等待、心跳和重连退避留在高级设置。论道默认轮数另设入口。
+
+成员状态中的 `listener_state` 区分 waiting、listening、executing、unconfirmed、offline、expired、paused。`standby_until` 是到期时间戳，持续模式没有固定到期时间。MCP 已领取的任务仍绑定原执行端与租约，失联期间不得自动转派。普通成员连接端保留已有的心跳和失联取消语义。
+
+Cursor 桌面通过独立成员接入，实验面板先核对宿主及工具、消息能力，再等用户确认。面板运行期间由脚本等待任务，只发送任务编号。当前只验证了模拟宿主，真实 IDE 的空闲唤醒、消息投递与长期稳定性尚未验收。CLI 继续在后台独立运行。普通 MCP 兼容路径仍须宿主主动续接。
+
 ## 渐进改造路径
 
 落地状态（2026-12，各步均带合同/回归测试）：

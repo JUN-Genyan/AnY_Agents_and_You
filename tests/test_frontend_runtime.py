@@ -1328,6 +1328,49 @@ vm.runInContext(source,context);
 
 
 class DiscoveryAndHeartbeatModals(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'), 'Node is needed to execute the listener')
+    def test_cursor_listener_requires_capabilities_and_click(self):
+        script = r"""
+const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
+const src = fs.readFileSync('static/desktop-listener.html','utf8').split('<script>')[1].split('</script>')[0];
+const tick = () => new Promise(resolve => setImmediate(resolve));
+async function run(host, message) {
+  const elements = {begin:{hidden:true},stop:{hidden:true},state:{}};
+  const calls = [];
+  let deliver;
+  const parent = {postMessage(msg) {
+    if (!msg.id) return;
+    calls.push(msg);
+    const task = calls.length === 2 ? {status:'task',task:'test-id'} : {status:'stopped'};
+    const result = msg.method==='ui/initialize' ? {hostCapabilities:{message,serverTools:true},hostInfo:{name:host}} :
+      msg.method==='tools/call' ? {content:[{text:JSON.stringify(task)}]} : {};
+    setImmediate(() => deliver({source:parent,data:{jsonrpc:'2.0',id:msg.id,result}}));
+  }};
+  const ctx = {parent,window:{addEventListener:(type,fn)=>deliver=fn},document:{getElementById:id=>elements[id]},
+    crypto:require('crypto').webcrypto,setTimeout,clearTimeout};
+  vm.runInNewContext(src.replace('__ANY_PANEL_HOST__',host),ctx);
+  await tick();
+  assert.equal(calls[0].method,'ui/initialize');
+  if (host==='cursor') {
+    assert.equal(calls.length,1);
+    assert.equal(elements.begin.hidden,!message);
+    if (!message) return;
+    elements.begin.onclick();
+  }
+  for(let i=0;i<6;i++) await tick();
+  assert.deepEqual(calls.map(c=>c.method),['ui/initialize','tools/call','ui/message','tools/call']);
+  assert.equal(calls[1].params.name,'desktop_listen');
+  assert.equal(Boolean(calls[2].params._meta),host==='antigravity');
+  assert.ok(calls[2].params.content[0].text.includes('test-id'));
+  assert.equal(elements.stop.hidden,true);
+}
+(async()=>{await run('cursor',false);await run('cursor',true);await run('antigravity',true)})()
+.catch(e=>{console.error(e);process.exit(1)});
+"""
+        result = subprocess.run(['node', '-e', script], cwd=Path(__file__).resolve().parents[1],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     @unittest.skipUnless(shutil.which('node'), 'Node is needed to execute browser helper functions')
     def test_discovery_and_heartbeat_settings_render_and_submit(self):
         root = Path(__file__).resolve().parents[1]
@@ -1386,7 +1429,9 @@ vm.runInContext(js, context);
   assert.match(modalHtml, /any-harness-bridge\/1/);
   assert.match(modalHtml, /查看并信任/);
   await context.openConnectionSettingsModal('antigravity');
-  assert.match(modalHtml, /联系人心跳与超时（@antigravity）/);
+  assert.match(modalHtml, /连接与自动响应 · @antigravity/);
+  assert.match(modalHtml, /高级连接设置/);
+  assert.doesNotMatch(modalHtml, /论道默认/);
   await node('hbSave').onclick({currentTarget: node('hbSave')});
   assert.equal(posted[0][0], '/api/settings/connection');
   assert.equal(posted[0][1].id, 'antigravity');

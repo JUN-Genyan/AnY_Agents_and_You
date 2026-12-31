@@ -427,13 +427,16 @@ function updateConnectionEvidence(w) {
   const box = document.getElementById('connEvidence'); if (!box) return;
   let status = w.status || {state: 'unchecked', label: ['external','user'].includes(w.type) ? tr('等待生成连接配置', 'Waiting to generate connection config') : tr('尚未验证', 'Not verified yet')};
   const member = w.member || (agCat.members || {})[w.id];
-  if (member && member.standby) status = {state:'connected', label:tr('MCP 待命中', 'MCP Standing By'), detail:tr('设备：', 'Device: ') + member.device + (member.roundtrip ? tr(' · 已验证闭环', ' · Verified') : '')};
+  if (member && ['unconfirmed','paused','expired','offline'].includes(member.listener_state)) {
+    status = {state:'pending', label:member.label, detail:member.listener_state === 'unconfirmed'
+      ? tr('请勿重复派发。','Do not resend.') : tr('请先允许桌面接听，再回到桌面软件开启。','Allow listening, then start it in the desktop app.')};
+  } else if (member && member.standby) status = {state:'connected', label:tr('MCP 待命中', 'MCP Standing By'), detail:tr('设备：', 'Device: ') + member.device + (member.roundtrip ? tr(' · 已验证闭环', ' · Verified') : '')};
   else if (w.type === 'external' && member && member.automatic) status = {state:'connected', label:tr('自动响应已连接', 'Auto-Reply Connected'), detail:tr('设备：', 'Device: ') + member.device};
   else if (w.type === 'external' && status.state === 'connected') status = {...status, label:tr('消息通道已连接', 'Channel Connected'), detail:tr('自动响应需打开接听侧栏、/any_standby 或成员连接端。', 'Enable auto-reply via listener sidebar, /any_standby, or Member Connector.')};
   const good = ['ready','connected'].includes(status.state) && !(w.type === 'external' && w.memberMode !== 'manual' && !(member && member.automatic));
   const extraBtns = [];
   if (member && member.standby) extraBtns.push('<button type="button" id="connStopStandby">' + tr('停止待命', 'Stop Standby') + '</button>');
-  if (w.id && w.type !== 'user' && w.type !== 'mydevice') extraBtns.push('<button type="button" id="connCustomHb">' + tr('自定义此联系人的心跳与超时', 'Custom Heartbeat & Timeout') + '</button>');
+  if (w.id && w.type !== 'user' && w.type !== 'mydevice') extraBtns.push('<button type="button" id="connCustomHb">' + tr('连接与自动响应', 'Connection & auto-reply') + '</button>');
   box.className = 'connection-evidence ' + (good ? 'success' : status.state === 'failed' ? 'failure' : 'pending');
   box.innerHTML = '<b>' + (good ? '✓ ' : '○ ') + esc(status.label) + '</b><p>' + esc(status.detail || (status.state === 'connected' ? tr('已收到认证连接', 'Authenticated') + (status.client ? ' · ' + status.client : '') : ['external','user'].includes(w.type) ? tr('等待对方连接（自动更新）。', 'Waiting for connection (auto-updates).') : '')) + '</p>' + (extraBtns.length ? '<div class="btns" style="justify-content:flex-start;margin-top:8px">' + extraBtns.join('') + '</div>' : '');
   const stopBtn = document.getElementById('connStopStandby');
@@ -477,7 +480,7 @@ function splitDiscoveryColumns(detected, membersMap) {
 
   for (const item of list) {
     if (!item || !item.id) continue;
-    const member = members[item.id] || {};
+    const member = members[item.desktop_member || item.id] || {};
     const isBridge = item.level === 'bridge';
     const isDesktop = isBridge || item.has_desktop === true || item.level === 'mcp' || ['desktop', 'both'].includes(item.kind);
     const isCli = !isBridge && (item.has_cli === true || item.level === 'direct' || ['cli', 'both'].includes(item.kind));
@@ -490,6 +493,12 @@ function splitDiscoveryColumns(detected, membersMap) {
         else if (binfo.trusted) { badgeText = tr('待配对', 'Pair Ready'); badgeTone = 'warn'; rank = 1; }
         else { badgeText = tr('查看并信任', 'Review & Trust'); badgeTone = 'warn'; rank = 1; }
         detail = binfo.endpoint || 'any-harness-bridge/1';
+      } else if (['paused','unconfirmed','expired','offline'].includes(member.listener_state || item.listener_state)) {
+        badgeText = member.label || tr('需要恢复接听','Listening needs attention');
+        badgeTone = 'warn'; rank = 1;
+        detail = (member.listener_state || item.listener_state) === 'unconfirmed'
+          ? tr('仍在等原任务回复，请勿重复派发。','Waiting for the original reply. Do not resend.')
+          : tr('查看连接与自动响应设置，按提示恢复接听。','Review Connection & auto-reply settings.');
       } else if (member.standby || item.desktop_standby) {
         badgeText = tr('MCP 待命中', 'MCP Standby'); badgeTone = 'ok'; rank = 0;
         detail = tr('已收到接听心跳，可按会话授权响应', 'Listener heartbeat active; ready to respond in authorized rooms');
@@ -751,7 +760,7 @@ function renderBridgeTrustView(item, disc) {
   };
 }
 
-async function openConnectionSettingsModal(contactId = '') {
+async function openConnectionSettingsModal(contactId = '', debateOnly = false) {
   stopConnectionWizard();
   document.body.classList.remove('nav-open');
   const canBack = typeof hasModalBack === 'function' && hasModalBack();
@@ -766,34 +775,61 @@ async function openConnectionSettingsModal(contactId = '') {
   const pid = contactId || '';
   const fields = snap.fields || {};
   const fieldEnLabels = {
+    standby_enabled: 'Allow desktop listening',
     heartbeat_interval: 'Heartbeat interval (s)',
     offline_after: 'Offline threshold (s)',
     long_poll: 'Long-poll timeout (s)',
     standby_poll: 'Standby poll interval (s)',
-    standby_max: 'Standby max duration (s)',
+    standby_max: 'Standby duration (min)',
     task_timeout_discuss: 'Discuss mode task timeout (s)',
     task_timeout_work: 'Work mode task timeout (s)',
     reconnect: 'Auto-reconnect on disconnect',
     reconnect_max: 'Max reconnect backoff (s)',
-    idle_reap: 'Idle session reap timeout (s)',
+    idle_reap: 'Idle session reap timeout (min)',
     debate_min_rounds: 'Default debate min rounds',
     debate_max_rounds: 'Default debate max rounds',
   };
   const current = pid ? {...snap.global, ...((snap.contacts || {})[pid] || {})} : (snap.global || {});
   const hasOverride = pid && snap.contacts && snap.contacts[pid] && Object.keys(snap.contacts[pid]).length > 0;
-  const order = ['heartbeat_interval', 'offline_after', 'long_poll', 'standby_poll', 'standby_max', 'task_timeout_discuss', 'task_timeout_work', 'reconnect', 'reconnect_max', 'idle_reap', 'debate_min_rounds', 'debate_max_rounds'];
-  const inputsHtml = order.filter(k => fields[k]).map(k => {
-    const f = fields[k];
-    const lbl = fieldEnLabels[k] ? tr(f.label, fieldEnLabels[k]) : f.label;
-    if (k === 'reconnect') {
-      return '<label>' + esc(lbl) + '<select data-hb-field="' + k + '"><option value="1"' + (current[k] ? ' selected' : '') + '>' + tr('开启', 'Enabled') + '</option><option value="0"' + (!current[k] ? ' selected' : '') + '>' + tr('关闭', 'Disabled') + '</option></select></label>';
+  const overrides = (snap.contacts || {})[pid] || {};
+  const member = pid && typeof agCat !== 'undefined' && agCat.members?.[pid];
+  const basic = debateOnly ? ['debate_min_rounds','debate_max_rounds'] :
+    ['standby_enabled','standby_max','offline_after','reconnect','task_timeout_discuss','task_timeout_work'];
+  const advanced = ['heartbeat_interval','long_poll','standby_poll','reconnect_max','idle_reap'];
+  const options = {
+    standby_enabled: [[1,tr('允许','Allow')],[0,tr('关闭并停止接听','Disable and stop')]],
+    reconnect: [[1,tr('开启','On')],[0,tr('关闭','Off')]],
+    standby_max: [[0,tr('持续待命，直到手动停止','Until stopped')],[30,tr('30 分钟','30 min')], ...[1,2,4,8,24].map(n => [60*n,n+tr(' 小时',' h')])],
+    offline_after: [[0,tr('自动 · 桌面 180 秒，连接端 60 秒','Auto · desktop 180s, connector 60s')], ...[60,120,180,300,600].map(n => [n,n+tr(' 秒',' s')])],
+  };
+  const grid = keys => '<div class="hb-grid">' + keys.filter(k => fields[k]).map(k => {
+    const f = fields[k], v = current[k] ?? f.default;
+    const title = k === 'reconnect' ? tr('成员连接端自动重连','Connector auto-reconnect') : tr(f.label, fieldEnLabels[k] || f.label);
+    const tag = pid && Object.hasOwn(overrides,k) ? ' <small class="hint">'+tr('已自定义','Custom')+'</small>' : '';
+    const min = k === 'standby_max' ? 5 : k === 'offline_after' ? 15 : f.min;
+    const input = (attr, hidden) => '<input type="number" '+attr+'="'+k+'" min="'+min+'" max="'+f.max+'" step="1" required value="'+esc(attr === 'data-hb-custom' && !v ? min : v)+'"'+(hidden?' hidden disabled':'')+' aria-label="'+esc(title)+'">';
+    let control;
+    if (options[k]) {
+      const custom = ['standby_max','offline_after'].includes(k);
+      const known = options[k].some(([n]) => n === v);
+      const choices = custom ? [...options[k], ['custom',tr('自定义','Custom')]] : options[k];
+      control = '<select data-hb-field="'+k+'" aria-label="'+esc(title)+'">'+choices.map(([n,t]) =>
+        '<option value="'+n+'"'+(n === v || (!known && n === 'custom')?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select>'
+        + (custom ? input('data-hb-custom',known) : '');
+    } else {
+      control = input('data-hb-field',false);
     }
-    return '<label>' + esc(lbl) + ' <small class="hint">(' + f.min + '–' + f.max + tr('，默认 ', ', default ') + f.default + ')</small><input type="number" data-hb-field="' + k + '" min="' + f.min + '" max="' + f.max + '" value="' + esc(current[k]) + '"></label>';
-  }).join('');
+    return '<div class="hb-field"><span>'+esc(title)+tag+'</span>'+control+'</div>';
+  }).join('')+'</div>';
+  const title = debateOnly ? tr('论道默认轮数','Debate defaults') : tr('连接与自动响应','Connection & auto-reply');
+  const expiry = member?.standby && member.standby_until ? ' · '+tr('预计结束 ','Ends ')+new Date(member.standby_until*1000).toLocaleString() : '';
+  const active = member?.label ? '<p class="hb-state">'+esc(member.label + expiry)+'</p>' : '';
   showModal('<div id="connSettingsModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="hbBack">' + tr('← 返回', '← Back') + '</button>' : '') + '<span class="eyebrow">' + tr('AnY 统一管控', 'AnY Control Plane') + '</span><button id="hbClose" aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div>'
-    + '<h3>' + (pid ? tr('联系人心跳与超时（@', 'Contact Heartbeat & Timeouts (@') + esc(pid) + tr('）', ')') : tr('全局连接与心跳设置', 'Global Connection & Heartbeat Settings')) + '</h3>'
-    + '<p class="hint">' + tr('修改后将在下次心跳自动同步。', 'Syncs automatically on the next heartbeat.') + (pid ? (hasOverride ? tr(' · 当前独立配置', ' · Custom override') : tr(' · 继承全局', ' · Inheriting global')) : '') + '</p>'
-    + '<div class="hb-grid">' + inputsHtml + '</div>'
+    + '<h3>'+title+(pid ? ' · @'+esc(pid) : '')+'</h3>' + active
+    + (debateOnly ? '' : '<p class="hint">'+(pid ? tr('未自定义的项目跟随全局设置。','Unchanged options inherit global settings.') : tr('这些默认值适用于未单独设置的联系人。','These defaults apply unless a contact has an override.'))+'</p>')
+    + grid(basic)
+    + (debateOnly ? '' : '<p class="hint">'+tr('允许接听后，请在桌面软件中开启接听。普通 MCP 待命可能消耗模型额度，持续时间取决于宿主。关闭接听会停止当前桌面任务。','Start listening in the desktop app after enabling it. MCP standby may use model credits and depends on the host. Disabling stops active desktop tasks.')+'</p>'
+      + '<details class="connection-advanced"><summary>'+tr('高级连接设置','Advanced connection settings')+'</summary>'+grid(advanced)+'</details>')
     + '<p id="hbError" role="alert"></p>'
     + '<div class="btns"><button type="button" id="hbCancel">' + tr('取消', 'Cancel') + '</button>'
     + (pid && hasOverride ? '<button type="button" id="hbReset">' + tr('恢复继承全局设置', 'Reset to Global Defaults') + '</button>' : '')
@@ -801,20 +837,39 @@ async function openConnectionSettingsModal(contactId = '') {
   if (canBack && document.getElementById('hbBack')) document.getElementById('hbBack').onclick = () => popModalBack();
   document.getElementById('hbClose').onclick = hideModal;
   document.getElementById('hbCancel').onclick = finish;
+  mbox.querySelectorAll('[data-hb-custom]').forEach(input => {
+    const select = input.previousElementSibling;
+    select.onchange = () => {
+      input.hidden = input.disabled = select.value !== 'custom';
+      if (!input.hidden) input.focus();
+    };
+  });
   const resetBtn = document.getElementById('hbReset');
   if (resetBtn) resetBtn.onclick = async () => {
-    await post('/api/settings/connection', {id: pid, clear_contact: true});
+    if (current.standby_enabled && !snap.global.standby_enabled && !confirm(tr('全局接听已关闭。恢复继承将停止桌面任务，继续？','Global listening is disabled. Stop desktop tasks and inherit?'))) return;
+    const [ok, res] = await post('/api/settings/connection', {id: pid, clear_contact: true});
+    if (!ok) { document.getElementById('hbError').textContent = res?.error || tr('恢复失败','Reset failed'); return; }
     await refreshContacts();
     finish();
   };
   document.getElementById('hbSave').onclick = async e => {
     const btn = e.currentTarget;
-    btn.disabled = true;
     const values = {};
-    mbox.querySelectorAll('[data-hb-field]').forEach(inp => {
-      values[inp.dataset.hbField] = Number(inp.value);
-    });
-    const body = pid ? {id: pid, contact: values} : {global: values};
+    for (const field of mbox.querySelectorAll('[data-hb-field]')) {
+      const k = field.dataset.hbField;
+      const input = field.value === 'custom' ? field.nextElementSibling : field;
+      if (input.checkValidity && !input.checkValidity()) {
+        if (input.closest('details')) input.closest('details').open = true;
+        input.reportValidity();
+        return;
+      }
+      const value = Number(input.value);
+      if (value !== current[k]) values[k] = pid && value === snap.global[k] ? null : value;
+    }
+    if (!Object.keys(values).length) { finish(); return; }
+    if (Object.hasOwn(values, 'standby_enabled') && (values.standby_enabled ?? snap.global.standby_enabled) === 0 && !confirm(tr('关闭接听将停止受影响的桌面任务，确定继续？','Stop affected desktop tasks and disable listening?'))) return;
+    btn.disabled = true;
+    const body = pid ? {id: pid, contact: values, merge:true} : {global: values, merge:true};
     const [savedOk, res] = await post('/api/settings/connection', body);
     btn.disabled = false;
     if (!savedOk) {

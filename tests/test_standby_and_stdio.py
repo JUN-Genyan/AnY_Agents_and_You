@@ -281,6 +281,98 @@ class TestStandbyAndPrompts(unittest.TestCase):
         self.assertEqual(box2["task"]["mode"], "work")
         self.assertTrue(box2["task"]["allow_work"])
 
+    def test_silent_turn_preserves_original_lease_and_no_redelivery(self):
+        from bridge import conn_settings
+        pid = "ide-agent"
+        broker = members.broker
+        conn_settings.save(pid=pid, contact_values={"offline_after": 60})
+        self._standby(self.key)
+        answers = []
+        thread = threading.Thread(target=lambda answers=answers: answers.append(
+            drivers.call(pid, "long turn", None, (), "discuss", self.room)), daemon=True)
+        thread.start()
+        data = self._standby(self.key, timeout=3)
+        task = data["task"]
+        args = dict(worker=data["worker"], task=task["id"], lease=task["lease"], ok=True, text="one reply")
+        with broker.condition:
+            broker.workers[pid]["seen"] -= 181
+            broker.condition.notify_all()
+        thread.join(.6)
+        self.assertTrue(thread.is_alive())
+        st = broker.status(pid)
+        self.assertFalse(st["automatic"])
+        self.assertEqual(st["listener_state"], "unconfirmed")
+        with self.assertRaises(members.MemberError):
+            broker.standby(pid, self.key, {"worker": "new-worker", "timeout": 0})
+        self.assertEqual(self._standby(self.key)["status"], "idle")
+        with self.assertRaises(members.MemberError):
+            broker.complete(pid, self.key, dict(args, lease="wrong"))
+        self.assertFalse(broker.complete(pid, self.key, args)["duplicate"])
+        thread.join(3)
+        self.assertEqual(answers[0][:2], (True, "one reply"))
+        self.assertTrue(broker.complete(pid, self.key, args)["duplicate"])
+
+    def test_stop_and_deadline_still_reject_silent_replies(self):
+        pid = "ide-agent"
+        broker = members.broker
+        for action in ("stop", "deadline"):
+            broker.standby_stopped.clear()
+            self._standby(self.key)
+            answers = []
+            thread = threading.Thread(target=lambda answers=answers: answers.append(
+                drivers.call(pid, "long turn", None, (), "discuss", self.room)), daemon=True)
+            thread.start()
+            data = self._standby(self.key, timeout=3)
+            tid = data["task"]["id"]
+            with broker.condition:
+                broker.workers[pid]["seen"] -= 181
+                if action == "stop":
+                    broker.stop_standby(pid)
+                else:
+                    broker.tasks[tid]["deadline"] = time.time() - 1
+                args = dict(worker=data["worker"], task=tid, lease=data["task"]["lease"], ok=True, text="late")
+                with self.assertRaises(members.MemberError):
+                    broker.complete(pid, self.key, args)
+                broker.condition.notify_all()
+            thread.join(3)
+            self.assertFalse(answers[0][0])
+            if action == "deadline":
+                self.assertEqual(answers[0][1], "成员任务超时")
+
+    def test_expiry_unlimited_and_persistent_disable(self):
+        from bridge import conn_settings
+        pid = "ide-agent"
+        self._standby(self.key)
+        broker = members.broker
+        broker.workers[pid]["started"] -= 481 * 60
+        self.assertEqual(broker.status(pid)["listener_state"], "expired")
+        self.assertEqual(self._standby(self.key)["status"], "expired")
+        self.assertEqual(self._standby(self.key)["status"], "idle")
+        conn_settings.save(pid=pid, contact_values={"standby_max": 0})
+        broker.workers[pid]["started"] -= 5 * 86400
+        self.assertEqual(self._standby(self.key)["status"], "idle")
+        self.assertIsNone(broker.status(pid)["standby_until"])
+        conn_settings.save(pid=pid, contact_values={"standby_enabled": 0}, merge=True)
+        broker.sync_listeners(pid)
+        members.broker = members.Broker()
+        self.assertEqual(self._standby(self.key)["status"], "stopped")
+        conn_settings.save(pid=pid, contact_values={"standby_enabled": 1}, merge=True)
+        self.assertEqual(self._standby(self.key)["status"], "idle")
+        self.assertEqual(conn_settings.get("standby_max", pid), 0)
+
+    def test_cursor_panel_is_separate_and_has_no_vendor_target(self):
+        registry.save_agent({"id": "ide-agent", "driver": "external", "enabled": True,
+                             "desktop": {"host": "cursor"}})
+        def rpc(method, **params):
+            return mcp.handle_http(json.dumps({"jsonrpc":"2.0","id":1,"method":method,
+                                               "params":params}), self.key)[1]["result"]
+        panel = next(t for t in rpc("tools/list")["tools"] if t["name"] == "any_desktop")
+        self.assertNotIn("com.google.antigravity/ui", panel["_meta"])
+        resource = rpc("resources/read", uri=mcp.PANEL_URI)["contents"][0]["text"]
+        self.assertIn("const cursor = 'cursor'", resource)
+        self.assertNotIn(self.key, resource)
+        self.assertFalse(members.broker.status("ide-agent")["automatic"])
+
     def test_stop_standby_cooldown_is_sticky(self):
         """点了停止待命后，循环里的 any_standby 不能马上把它复活。"""
         members.broker.stop_standby("ide-agent")

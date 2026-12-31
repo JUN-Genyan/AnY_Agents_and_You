@@ -4,8 +4,10 @@
   "letter": "C",
   "color": "#7c3aed",
   "driver": "external",
-  "detect": ["%LOCALAPPDATA%\\Programs\\cursor\\Cursor.exe", "%ProgramFiles%\\Cursor\\Cursor.exe", "/Applications/Cursor.app/Contents/MacOS/Cursor", "~/Applications/Cursor.app/Contents/MacOS/Cursor"],
+  "desktop": {"host": "cursor"},
+  "default_join": false,
+  "detect": ["%LOCALAPPDATA%\\Programs\\cursor\\Cursor.exe", "%ProgramFiles%\\Cursor\\Cursor.exe", "/Applications/Cursor.app/Contents/MacOS/Cursor", "~/Applications/Cursor.app/Contents/MacOS/Cursor", "/usr/share/cursor/cursor", "/opt/Cursor/cursor", "/opt/cursor/cursor", "/usr/bin/cursor"],
   "shortcuts": ["Cursor"],
-  "note": "检测到 Cursor 桌面应用；如需直接自动运行，需另外检测到受支持的 Cursor Agent CLI。",
+  "note": "桌面接听需在 Cursor 中开启。后台独立执行请使用 Cursor CLI。",
   "context": "full"
 }

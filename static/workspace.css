@@ -143,3 +143,9 @@
 .creation-actions{position:sticky;bottom:-1px;background:var(--bar);padding:10px 0 3px;z-index:1;border-top:1px solid var(--line)}
 .creation-actions #nStatus{margin:0 0 8px;overflow-wrap:anywhere}
 .creation-actions .btns{margin-top:0;flex-wrap:wrap}
+
+.hb-field{min-width:0;font-size:13px;color:var(--fg)}
+.hb-field [hidden]{display:none}
+.hb-state{font-size:13px;padding:9px 12px;border-inline-start:3px solid currentColor;background:color-mix(in srgb,currentColor 5%,transparent)}
+#connSettingsModal summary{font-size:14px;color:var(--fg)}
+@media(max-width:600px){.hb-grid{grid-template-columns:minmax(0,1fr)}#connSettingsModal .btns{flex-wrap:wrap}}

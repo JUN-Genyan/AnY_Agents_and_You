@@ -31,7 +31,10 @@ class TestConnSettings(unittest.TestCase):
         snap = conn_settings.snapshot()
         self.assertEqual(snap["rev"], 0)
         self.assertEqual(snap["global"]["heartbeat_interval"], 10)
-        self.assertEqual(snap["global"]["offline_after"], 60)
+        self.assertEqual(snap["global"]["offline_after"], 0)
+        self.assertEqual(conn_settings.member_config("ide")["offline_after"], 60)
+        self.assertEqual(conn_settings.member_config("ide", "standby")["offline_after"], 180)
+        self.assertEqual(snap["global"]["standby_max"], 480)
 
         saved = conn_settings.save(global_values={"heartbeat_interval": 1, "offline_after": 9999, "reconnect": False})
         self.assertEqual(saved["rev"], 1)
@@ -49,6 +52,16 @@ class TestConnSettings(unittest.TestCase):
 
         conn_settings.save(pid="cursor", clear_contact=True)
         self.assertEqual(conn_settings.get("heartbeat_interval", "cursor"), 15)
+
+    def test_partial_updates_inherit_independently(self):
+        conn_settings.save(global_values={"debate_min_rounds": 4, "offline_after": 20})
+        conn_settings.save(pid="ide", contact_values={"standby_max": 0}, merge=True)
+        conn_settings.save(global_values={"offline_after": 90}, merge=True)
+        self.assertEqual(conn_settings.get("offline_after", "ide"), 90)
+        self.assertEqual(conn_settings.get("debate_min_rounds"), 4)
+        self.assertEqual(conn_settings.get("standby_max", "ide"), 0)
+        conn_settings.save(pid="ide", contact_values={"standby_max": None}, merge=True)
+        self.assertEqual(conn_settings.get("standby_max", "ide"), 480)
 
     def test_member_config_and_ttl(self):
         conn_settings.save(pid="antigravity", contact_values={"offline_after": 25, "heartbeat_interval": 6})

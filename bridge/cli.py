@@ -106,6 +106,13 @@ def _add_collaboration_commands(commands):
     c_show = contact_actions.add_parser("show", help=tr("查看单个外部联系人详情与接入阶段", "Show details and onboarding stage of an external contact"))
     c_show.add_argument("id", help=tr("联系人 ID", "Contact ID"))
     c_show.add_argument("--json", action="store_true")
+    standby = contact_actions.add_parser("standby", help=tr("查看或设置桌面接听许可和时长", "Inspect or configure desktop listening"))
+    standby.add_argument("id", help=tr("联系人 ID 或 global", "Contact ID or global"))
+    standby.add_argument("--minutes", type=int, help=tr("5–1440 分钟，0 持续待命", "5–1440 minutes, 0 for unlimited"))
+    standby.add_argument("--offline", type=int, help=tr("15–600 秒，0 自动", "15–600 seconds, 0 for auto"))
+    standby.add_argument("--listen", choices=("on", "off"), help=tr("允许接听或停止桌面任务", "Allow listening or stop desktop tasks"))
+    standby.add_argument("--inherit", action="store_true", help=tr("这三项跟随全局", "Inherit these three settings"))
+    standby.add_argument("--json", action="store_true")
     c_conn = contact_actions.add_parser("connect", help=tr("一键创建/重连外部 Agent 并输出可执行接入命令", "Create or reconnect an external Agent and print its onboarding command"))
     c_conn.add_argument("target", help=tr("外部 Agent 名称或已有联系人 ID", "External Agent name or existing contact ID"))
     c_conn.add_argument("--room", default="", help=tr("顺便加入的会话 ID", "Room ID to join automatically"))
@@ -730,7 +737,11 @@ def _group_discovery_items(detected):
             status = (tr("已验证", "Verified") if item.get("connected") else tr("待信任/配对", "Pending trust/pairing")) if is_bridge else (
                 tr("MCP 待命中", "MCP standing by") if item.get("desktop_standby") else tr("MCP 已连接，未接听", "MCP connected, idle") if item.get("desktop_recent") else (
                     tr("已配置", "Configured") if (item.get("desktop_configured") or item.get("mcp_configured") or item.get("mcp_installed")) else tr("未配置", "Not configured")))
-            desktop.append({"id": pid, "label": item.get("desktop_label") or item.get("label") or pid, "status": status,
+            if not is_bridge:
+                status = {"paused": tr("桌面接听已关闭", "Listening disabled"), "expired": tr("待命已到期", "Standby expired"),
+                          "unconfirmed": tr("执行状态待确认", "Execution unconfirmed"), "offline": tr("接听已中断", "Disconnected"),
+                          "executing": tr("正在执行任务", "Executing")}.get(str(item.get("listener_state") or ""), status)
+            desktop.append({"id": item.get("desktop_member") or pid, "label": item.get("desktop_label") or item.get("label") or pid, "status": status,
                             "via": "bridge" if is_bridge else "mcp",
                             "path": item.get("desktop_path") or (item.get("bridge") or {}).get("endpoint") or ""})
         if is_cli and pid not in seen_cli:
@@ -757,7 +768,8 @@ def _run_agents(client, args):
         return client.call("/api/agents/config", {"id": pid, "revision": rev, "changes": {"context_window": raw_win}})
     if args.verify:
         pid = args.verify
-        client.call("/api/discovery/prepare", {"id": pid})
+        if pid != "cursor_desktop":
+            client.call("/api/discovery/prepare", {"id": pid})
         return client.call("/api/contacts/check", {"id": pid})
     disc = client.call("/api/discovery/scan", {}) if args.scan else client.call("/api/discovery")
     grouped = _group_discovery_items(disc.get("detected") or [])
@@ -1602,6 +1614,41 @@ def _main_impl(argv, saved_lang):
                             f"{row['id']:<26} {row['label']:<16} [{badge}]  阶段：{stage_lbl}",
                             f"{row['id']:<26} {row['label']:<16} [{badge}]  stage: {stage_lbl}",
                         ))
+                    return 0
+            elif act == "standby":
+                pid = "" if args.id == "global" else args.id
+                changes = {}
+                for field, number, low, high in (("standby_max", args.minutes, 5, 1440), ("offline_after", args.offline, 15, 600)):
+                    if number is not None:
+                        if number != 0 and not low <= number <= high:
+                            raise CliError(f"{field}: 0 / {low}–{high}")
+                        changes[field] = number
+                if args.listen:
+                    changes["standby_enabled"] = int(args.listen == "on")
+                if args.inherit:
+                    if changes or not pid:
+                        raise CliError(tr("请单独对联系人使用 --inherit", "Use --inherit alone for a contact"))
+                    changes = dict.fromkeys(("standby_enabled", "standby_max", "offline_after"))
+                path = "/api/settings/connection"
+                if changes:
+                    body = {"id": pid, "contact": changes} if pid else {"global": changes}
+                    snap = client.call(path, dict(body, merge=True))["settings"]
+                else:
+                    snap = client.call(path)
+                values = {**snap["global"], **snap["contacts"].get(pid, {})}
+                status = client.call("/api/contacts/status", {"id": pid})["member"] if pid else {}
+                result = {"id": args.id, "enabled": bool(values["standby_enabled"]), "minutes": values["standby_max"],
+                          "offline": values["offline_after"], "state": status.get("listener_state"),
+                          "until": status.get("standby_until")}
+                if not args.json:
+                    duration = str(result["minutes"]) + tr(" 分钟", " min") if result["minutes"] else tr("持续", "unlimited")
+                    offline = str(result["offline"]) + "s" if result["offline"] else tr("自动", "auto")
+                    permission = tr("允许", "allowed") if result["enabled"] else tr("关闭", "off")
+                    print(f"{args.id} · {permission} · {duration} · {tr('掉线判定', 'offline')} {offline}")
+                    if pid:
+                        print(tr(status["label"], status["listener_state"]))
+                        if result["enabled"] and not status["automatic"] and not status.get("executing"):
+                            print(tr("请在桌面软件中开启接听。", "Start listening in the desktop app."))
                     return 0
             elif act == "show":
                 all_rows = (client.call("/api/contacts/status") or {}).get("contacts") or []

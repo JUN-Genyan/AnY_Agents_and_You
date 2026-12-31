@@ -78,6 +78,26 @@ class AgentSettings(unittest.TestCase):
             self.assertEqual(access.identify(new_key), target)
             self.assertEqual(access.identify(key), "antigravity")
 
+    def test_cursor_scan_preserves_cli_and_sets_up_the_desktop_member(self):
+        from bridge import discovery
+        desktop = {"host": "cursor", "path": sys.executable, "mcp_path": str(Path(DATA, "cursor-panel.json"))}
+        registry.save_agent(dict(self.spec, id="cursor", desktop=desktop))
+        key = access.credential("cursor")
+        saved = {"id": "cursor", "present": True, "options": ["cli","mcp"], "via": "cli", "has_desktop": True}
+        with patch.dict(discovery._state, items=[saved]), patch("bridge.model_catalog.capabilities", return_value={}):
+            prepared = discovery.prepare("cursor", "mcp")
+            target = prepared["id"]
+            self.assertEqual(target, "cursor_desktop")
+            self.assertEqual(discovery.prepare("cursor", "mcp")["id"], target)
+            self.assertEqual(self.config(target)["values"]["desktop"], desktop)
+            self.assertEqual(registry.get("cursor")["driver"], "cli")
+            self.assertFalse(registry.get(target)["default_join"])
+            message = agent_settings.install_mcp(target, False, self.config(target)["revision"])
+            self.assertIn("any_desktop", message)
+            self.assertIn("any_standby", message)
+            self.assertEqual(access.identify(key), "cursor")
+            self.assertEqual(call("/api/members/standby/stop", {"id": target}, key=key)[0], 403)
+
     def test_reopen_edit_preserves_driver_parser_env_and_session(self):
         room = R.rooms.create('settings session', '', DATA, participants=['editable'])
         room.meta['editable_session'] = 'native-session'
@@ -279,6 +299,11 @@ assert.equal(changes.label,'Renamed');assert.deepEqual(changes.default,['reasoni
 const html=ctx.agentSettingsMarkup(config);
 const agy={...config,id:'antigravity',cli_available:true,hosts:[{id:'antigravity'}],values:{...v,desktop:{host:'antigravity'}}};
 const desktop=ctx.agentSettingsMarkup(agy,{mode:'desktop'});
+assert.ok(desktop.includes('agentHeartbeatBtn') && desktop.indexOf('agentHeartbeatBtn')<desktop.indexOf('agentAdvancedDetails'));
+const cursor=ctx.agentSettingsMarkup({...config,id:'cursor_desktop',driver:'external',hosts:[{id:'cursor'}]},{mode:'desktop'});
+assert.match(cursor,/复制接听指令/);
+assert.match(cursor,/any_desktop/);
+assert.match(cursor,/any_standby/);
 assert.match(desktop,/配置独立桌面成员/);
 assert.match(desktop,/本机 CLI 已就绪/);
 assert.doesNotMatch(desktop,/等待待命心跳/);

@@ -20,7 +20,7 @@ FRESH_SECONDS = 90   # 默认值；实际 = 1.5 × AnY「连接与心跳」里�
 def fresh_seconds(pid=None):
     try:
         from . import conn_settings
-        return int(conn_settings.get("offline_after", pid) * 1.5)
+        return int(conn_settings.offline_seconds(pid) * 1.5)
     except Exception:
         return FRESH_SECONDS
 

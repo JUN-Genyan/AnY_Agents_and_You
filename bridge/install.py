@@ -61,7 +61,8 @@ HOSTS: list[dict[str, Any]] = [
      # 只认真正的 Cursor 程序文件；~/.cursor 目录不算（cursor-agent CLI 也会创建它）
      "detect": [os.path.join(HOME, "AppData", "Local", "Programs", "cursor", "Cursor.exe"),
                 os.path.join(HOME, "AppData", "Local", "Programs", "Cursor", "Cursor.exe"),
-                "/Applications/Cursor.app", os.path.join(HOME, "Applications", "Cursor.app")],
+                "/Applications/Cursor.app", os.path.join(HOME, "Applications", "Cursor.app"),
+                "/usr/share/cursor/cursor", "/opt/Cursor/cursor", "/opt/cursor/cursor", "/usr/bin/cursor"],
      # 装在别处的 Cursor（比如 D:\cursor）只能靠系统应用列表认出来
      "uninstall": ["cursor"],
      "restart": "重启 Cursor"},

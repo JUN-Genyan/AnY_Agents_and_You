@@ -15,6 +15,7 @@ button{font:inherit;border-radius:8px;background:transparent;color:inherit;paddi
 <h1 data-i18n-en="AnY Auto-Listen">AnY 自动接听</h1>
 <strong id="state" role="status" data-i18n-en="Connecting…">正在连接…</strong>
 <p data-i18n-en="Keep open to receive discussion tasks from invited sessions.">保持侧栏打开以接收讨论任务（仅讨论）。</p>
+<button type="button" id="begin" hidden data-i18n-en="Start listening in this chat">在本对话开始接听</button>
 <button type="button" id="stop" hidden data-i18n-en="Stop Listening">停止接听</button>
 <script>
 'use strict';
@@ -34,6 +35,7 @@ if (isEn && typeof document !== 'undefined') {
   document.querySelectorAll?.('[data-i18n-en]')?.forEach(n => { n.textContent = n.dataset.i18nEn; });
 }
 const state = document.getElementById('state'), stop = document.getElementById('stop');
+const cursor = '__ANY_PANEL_HOST__' === 'cursor';
 const pending = new Map(), worker = 'panel-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join('');
 let seq = 0, running = false, lastTask = '';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -82,9 +84,17 @@ async function start() {
     appInfo:{name:'any-desktop-listener',version:'1.0.0'}, appCapabilities:{}});
   send({method:'ui/notifications/initialized'});
   const caps = info.hostCapabilities || {};
-  if (!caps.serverTools || !caps.message || !/antigravity/i.test(info.hostInfo?.name || '')) {
-    finish(tr('请在支持消息发送的 Antigravity App 会话侧栏打开，或使用 AnY 的 CLI 直连。', 'Open this panel in an Antigravity App sidebar that supports messaging, or use AnY CLI direct mode.'));
+  const expected = cursor ? /cursor/i : /antigravity/i;
+  if (!caps.serverTools || !caps.message || !expected.test(info.hostInfo?.name || '')) {
+    finish(tr('此窗口无法通过面板接听。请在目标对话中调用 any_standby，或选择后台 CLI。', 'Panel listening unavailable. Call any_standby in the intended chat or select the background CLI.'));
     return;
+  }
+  if (cursor) {
+    const begin = document.getElementById('begin');
+    begin.hidden = false;
+    state.textContent = tr('实验功能。受邀会议的任务会发到当前对话，可能消耗模型额度。请保持面板打开。', 'Experimental. Tasks from invited rooms will be sent to this chat and may use model credits. Keep the panel open.');
+    await new Promise(resolve => { begin.onclick = resolve; });
+    begin.hidden = true;
   }
   running = true;
   stop.hidden = false;
@@ -102,7 +112,7 @@ async function start() {
     if (!data.task) { await sleep(250); continue; }
     if (data.task === lastTask) { await sleep(3000); continue; }
     lastTask = data.task;
-    await request('ui/message', {role:'user', _meta:{'com.google.antigravity/message':{target:'new'}},
+    await request('ui/message', {role:'user', ...(cursor ? {} : {_meta:{'com.google.antigravity/message':{target:'new'}}}),
       content:[{type:'text', text:tr('请调用 ai-bridge 的 desktop_task，参数 task 为 ', 'Call ai-bridge desktop_task with task=') + data.task +
         tr('。若已失效请停止。只讨论，不执行命令或改文件。按返回的 task.prompt 作答，用返回的 worker、task.id 和 task.lease 调用 reply_task 提交一次（ok=true，text 为回复），然后结束本次对话。', '. Stop if expired. Discuss only — do not run commands or edit files. Answer the returned task.prompt, submit once via reply_task using the returned worker, task.id, and task.lease (ok=true, text=<reply>), then finish.')}]});
   }

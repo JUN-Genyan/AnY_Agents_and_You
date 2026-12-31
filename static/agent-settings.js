@@ -74,16 +74,23 @@ function desktopEvidence(config, status, member) {
   const isAgy = config.values.desktop?.host === 'antigravity';
   const panel = isAgy && config.driver === 'external';
   const direct = ['cli','acp','claude','codex'].includes(config.driver);
+  if (!direct && member.listener_state === 'unconfirmed') return ['pending', tr('执行状态待确认','Waiting for execution status'), tr('仍在等原任务回复，请勿重复派发。','Still awaiting the original reply. Do not resend.')];
+  if (!direct && member.listener_state === 'paused') return ['pending', tr('桌面接听已关闭','Listening disabled'), tr('在「连接与自动响应」中允许接听，再回到桌面软件开启。','Allow listening under Connection & auto-reply, then start it in the desktop app.')];
+  if (!direct && member.listener_state === 'expired') return ['pending', tr('待命已到期','Standby expired'), tr('请在桌面软件中重新开启接听。','Restart listening in the desktop app.')];
+  if (!direct && member.executing) return ['ok', tr('正在执行任务','Executing a task'), tr('等待桌面成员回复。','Waiting for the desktop reply.')];
   if (member.standby && !direct) {
     return ['ok', tr('MCP 正在接听', 'MCP Listening'), tr('已收到接听心跳，可以在受邀会话中 @', 'Listener heartbeat active. You can @') + config.id + tr('。', ' in invited sessions.')];
   }
   const title = status.mcp_recent ? tr('MCP 已连接', 'MCP Connected') : status.has_key ? tr('已有接入密钥', 'Access Token Ready') : tr('配置桌面 MCP', 'Configure Desktop MCP');
   if (direct) {
+    if (config.id === 'cursor') return ['pending', title, tr('要在 Cursor 内接听，请配置独立桌面成员。CLI 在后台独立运行，已有会话保持不变。','Set up a separate desktop member for Cursor. CLI runs independently and existing sessions stay unchanged.')];
     const hint = config.cli_available
       ? tr('本机 CLI 已就绪，写入 MCP 不会接管现有 CLI 会话。', 'Local CLI ready; MCP does not take over CLI sessions.')
       : tr('需先安装并登录对应 CLI。', 'Install and sign in to the CLI first.');
     return ['pending', title, hint];
   }
+  if (config.values.desktop?.host === 'cursor') return ['pending', title + tr(' · 未接听',' · Idle'),
+    tr('在 Cursor 目标对话中调用 any_desktop，打开实验面板后选择开始接听。未显示面板时，调用 any_standby。后台独立执行可选 Cursor CLI。','Call any_desktop in the target Cursor chat and start the experimental panel. If unavailable, call any_standby. Cursor CLI runs separately.')];
   if (panel) return ['pending', title + (status.mcp_recent ? tr(' · 未接听', ' · Idle') : ''),
     tr('写入后在 Antigravity 侧栏打开「AnY 自动接听」（仅讨论）。', 'Open "AnY Auto-Listen" in Antigravity sidebar (Discuss only).')];
   return ['pending', title, tr('写入后重启桌面软件并运行 /any_standby。', 'Restart desktop app and run /any_standby.')];
@@ -138,13 +145,14 @@ function agentSettingsMarkup(config, options = {}) {
       + '</div>'
     : '';
 
-  const agyLocal = local && config.id === 'antigravity' && desktop.host === 'antigravity';
+  const separateDesktop = local && ['antigravity','cursor'].includes(config.id) && desktop.host === config.id;
   const heroActions = mode === 'desktop'
     ? '<div class="hc-hero-actions">'
       + (status.has_key || config.desktop_entry ? '<label class="agent-check hc-replace-key"><input type="checkbox" id="agentReplaceKey">'+(status.has_key?tr('更换已有接入密钥', 'Rotate existing access token'):tr('备份并替换已有的 ai-bridge 连接', 'Backup & replace existing ai-bridge entry'))+'</label>' : '')
       + '<div class="btns" style="justify-content:flex-start;margin:0">'
-      + (agyLocal ? '<button type="button" id="agentDesktopMember" class="pri">'+tr('配置独立桌面成员', 'Set Up Separate Desktop Member')+'</button>' : '')
-      + '<button type="button" id="agentApplyMcp" class="'+(agyLocal?'':'pri')+'">'+(agyLocal ? tr('仅写入本机联系人 MCP', 'Write Local Contact MCP Only') : status.has_key ? tr('重新写入 MCP 配置', 'Rewrite MCP Config') : tr('一键写入 MCP 配置', 'Write MCP Config'))+'</button>'
+      + (separateDesktop ? '<button type="button" id="agentDesktopMember" class="pri">'+tr('配置独立桌面成员', 'Set Up Separate Desktop Member')+'</button>' : '')
+      + '<button type="button" id="agentApplyMcp" class="'+(separateDesktop?'':'pri')+'">'+(separateDesktop ? tr('仅写入本机联系人 MCP', 'Write Local Contact MCP Only') : status.has_key ? tr('重新写入 MCP 配置', 'Rewrite MCP Config') : tr('一键写入 MCP 配置', 'Write MCP Config'))+'</button>'
+      + (config.driver === 'external' && desktop.host === 'cursor' ? '<button type="button" id="agentCopyListen">'+tr('复制接听指令','Copy listening prompt')+'</button>' : '')
       + '<button type="button" id="agentStopStandby"'+(isStandby?'':' hidden')+'>'+tr('停止待命', 'Stop Standby')+'</button>'
       + '<button type="button" id="agentAssignRoom">'+tr('分配到会话…', 'Assign to Session…')+'</button>'
       + '</div></div>'
@@ -206,7 +214,6 @@ function agentSettingsMarkup(config, options = {}) {
     + '<h5>'+tr('已有会话', 'Existing Sessions')+'</h5><div id="agentJoinedRooms">'+tr('正在读取…', 'Loading…')+'</div>'
     + '<div class="btns" style="justify-content:flex-start;margin-top:12px">'
     + '<button type="button" id="agentConnectionGuide">'+tr('打开完整连接向导', 'Open Full Connection Wizard')+'</button>'
-    + '<button type="button" id="agentHeartbeatBtn">'+tr('心跳与超时设置', 'Heartbeat & Timeouts')+'</button>'
     + '</div></div>';
 
   const drvLabel = typeof driverLabel === 'function' ? driverLabel(config.driver) : (AG_DRV[config.driver] || config.driver);
@@ -229,6 +236,7 @@ function agentSettingsMarkup(config, options = {}) {
     + httpBasicFields
     + cliBasicFields
     + desktopBasicFields
+    + '<div class="hc-field-block"><button type="button" id="agentHeartbeatBtn">'+tr('连接与自动响应', 'Connection & auto-reply')+'</button></div>'
     + '<div class="hc-two-col">'
     + '<div><label for="agentDefaultModelChoice">'+tr('默认模型', 'Default Model')+'</label><select id="agentDefaultModelChoice">'+defaultModel.options+'</select>'
     + '<div id="agentCustomModel"'+(defaultModel.showCustom?'':' hidden')+'>'+agentInput('agentDefaultModel',tr('自定义模型 ID', 'Custom Model ID'),v.default[0] || defaultModel.selected,'placeholder="'+esc(tr('填写模型 ID', 'Enter model ID'))+'"')+'</div></div>'
@@ -468,7 +476,7 @@ function bindAgentSettings(config, opts = {}) {
     if(!get('agentDesktopHost') || !get('agentMcpPath')) return;
     const host=(config.hosts||[]).find(h=>h.id===get('agentDesktopHost').value);
     get('agentMcpPath').disabled=!!host && host.kind==='claude';
-    if(get('agentDesktopMember')) get('agentDesktopMember').hidden = host?.id !== 'antigravity';
+    if(get('agentDesktopMember')) get('agentDesktopMember').hidden = host?.id !== config.id;
     if(get('agentMcpPathHint')) get('agentMcpPathHint').textContent=host && host.kind==='claude'?tr('通过 Claude CLI 管理 MCP，无需指定路径。', 'Managed via Claude CLI.'):'';
   };
   if(get('agentDesktopHost')) {
@@ -622,6 +630,11 @@ function bindAgentSettings(config, opts = {}) {
     }
   };
 
+  if (get('agentCopyListen')) get('agentCopyListen').onclick = async () => {
+    const prompt = tr('请调用 ai-bridge 的 any_desktop 打开 AnY 接听面板。没有面板时，请告诉我如何用 any_standby 待命。','Call ai-bridge any_desktop to open the AnY listening panel. If unavailable, tell me how to use any_standby.');
+    const copied = typeof copyText === 'function' && await copyText(prompt);
+    message(copied ? tr('已复制，请粘贴到 Cursor 的目标对话。','Paste into the intended Cursor chat.') : prompt);
+  };
   if (get('agentStopStandby')) get('agentStopStandby').onclick = async () => {
     const [ok, result] = await post('/api/members/standby/stop', { id: config.id });
     message(ok ? tr('待命已停止。', 'Standby stopped.') : result.error || tr('停止失败', 'Failed to stop'));
@@ -652,10 +665,11 @@ function bindAgentSettings(config, opts = {}) {
   if (get('agentConnectionGuide')) get('agentConnectionGuide').onclick = openWizard;
   if (get('agentQuickConnWizard')) get('agentQuickConnWizard').onclick = openWizard;
 
-  if (get('agentHeartbeatBtn')) get('agentHeartbeatBtn').onclick = () => {
+  if (get('agentHeartbeatBtn')) get('agentHeartbeatBtn').onclick = async () => {
     if (typeof openConnectionSettingsModal !== 'function') return;
+    if (!await canLeave(tr('放弃未保存的修改并打开连接设置？','Discard unsaved changes and open connection settings?')) || !current()) return;
     if (typeof setModalBeforeClose === 'function') setModalBeforeClose(null);
-    if (typeof pushModalBack === 'function') pushModalBack(() => openAgentSettings(config.id, root.dataset.hcMode || opts.mode, true));
+    if (typeof pushModalBack === 'function') pushModalBack(() => openAgentSettings(config.id, root.dataset.hcMode || opts.mode));
     openConnectionSettingsModal(config.id);
   };
 
@@ -695,7 +709,7 @@ async function openAgentManager() {
   const {active,presets}=groupAgentSettings(CONTACTS,agCat);
   const agentRows=agents=>agents.map(a=>'<div class="agent-room-row"><span><b>'+esc(a.label)+'</b><small>'+esc(a.enabled?contactStatusLabel(a):tr('未找到程序，可修改路径', 'Program not found — edit path'))+'</small></span><button type="button" data-agent-settings="'+esc(a.id)+'">'+tr('配置', 'Configure')+'</button></div>').join('');
   showModal('<div id="agentManager"><div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="agentManagerBack">'+tr('← 返回', '← Back')+'</button>':'')+'<div><span class="eyebrow">'+tr('应用设置', 'Settings')+'</span><h3>'+tr('Agent 与连接', 'Agents & Connections')+(typeof helpTip==='function'?helpTip('harness-connect'):'')+'</h3></div><button id="agentManagerClose" aria-label="'+esc(tr('关闭设置', 'Close settings'))+'">×</button></div>'
-    +'<div class="agent-manager-tools">'+(local?'<button id="contactsScan" class="pri">'+tr('扫描与接入 Harness', 'Scan & Connect Harness')+'</button>':'')+'<button id="connSettingsBtn">'+tr('连接与心跳', 'Connection & Heartbeat')+'</button></div>'
+    +'<div class="agent-manager-tools">'+(local?'<button id="contactsScan" class="pri">'+tr('扫描与接入 Harness', 'Scan & Connect Harness')+'</button>':'')+'<button id="connSettingsBtn">'+tr('连接与自动响应', 'Connection & auto-reply')+'</button></div>'
     +'<h4>'+tr('我的 Agent ', 'My Agents ')+'<span class="badge">'+active.length+'</span></h4>'
     +(agentRows(active)||'<p class="nav-empty">'+tr('还没有接入 Agent。', 'No agents connected yet.')+'</p>')
     +(presets.length?'<details class="connection-advanced"><summary>'+tr('其他预置（', 'Other Presets (')+presets.length+tr('）', ')')+'</summary>'+agentRows(presets)+'</details>':'')
