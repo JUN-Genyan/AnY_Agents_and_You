@@ -18,7 +18,7 @@ import urllib.request
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from . import cloud_account, common, network_settings
+from . import cloud_account, common, network_settings, sanitize
 
 logger = common.get_logger(__name__)
 
@@ -58,10 +58,22 @@ _STATE: dict[str, Any] = {
     "slug": "",
     "region": "",
     "last_error": "",
+    "public_error_code": "",
+    "public_error_message": "",
     "connected_at": 0,
+    "last_connected_at": 0,
 }
 _LAST_STABLE_URL = ""
 _LAST_STABLE_SLUG = ""
+_PUBLIC_STATES = frozenset({
+    "disabled",
+    "signed_out",
+    "connecting",
+    "connected",
+    "reconnecting",
+    "unreachable",
+    "unavailable",
+})
 
 
 def _set_state(**kwargs: Any) -> None:
@@ -72,6 +84,8 @@ def _set_state(**kwargs: Any) -> None:
             _LAST_STABLE_URL = str(kwargs["public_url"])
         if kwargs.get("slug"):
             _LAST_STABLE_SLUG = str(kwargs["slug"])
+        if kwargs.get("connected_at"):
+            _STATE["last_connected_at"] = int(kwargs["connected_at"])
 
 
 def _clear_stable_url() -> None:
@@ -84,8 +98,53 @@ def _clear_stable_url() -> None:
 
 
 def status() -> dict[str, Any]:
+    """Internal connection state for backend transport consumers."""
     with _LOCK:
         return dict(_STATE)
+
+
+def sanitize_public_status(raw: dict[str, Any] | None, *, cloud_signed_in: bool | None = None) -> dict[str, Any]:
+    """Build strictly minimized public relay status for UI/API/CLI without infra leaks."""
+    src = raw if isinstance(raw, dict) else {}
+    enabled = bool(src.get("enabled"))
+    raw_state = str(src.get("state") or "").strip().lower()
+    if not raw_state:
+        raw_state = "signed_out" if cloud_signed_in is False else ("connecting" if enabled else "disabled")
+    err_code = str(src.get("public_error_code") or "").strip()
+    err_msg = str(src.get("public_error_message") or "").strip()
+    raw_err = str(src.get("last_error") or "").strip()
+    if raw_err and (not err_code or not err_msg):
+        err_state, inferred_code, inferred_msg = sanitize.classify_relay_error(raw_err)
+        err_code = err_code or inferred_code
+        err_msg = err_msg or inferred_msg
+        if raw_state in ("error", "failed") and err_state:
+            raw_state = err_state
+    if raw_state not in _PUBLIC_STATES:
+        raw_state = "unreachable" if raw_state in ("error", "failed") else ("disabled" if not enabled else "reconnecting")
+    if cloud_signed_in is False and enabled:
+        raw_state = "signed_out"
+    connected = raw_state == "connected"
+    if connected:
+        err_code = ""
+        err_msg = ""
+    last_conn = int(src.get("last_connected_at") or src.get("connected_at") or 0)
+    can_reconnect = bool(enabled and raw_state != "signed_out")
+    return {
+        "enabled": enabled,
+        "state": raw_state,
+        "connected": connected,
+        "can_reconnect": can_reconnect,
+        "last_connected_at": last_conn,
+        "public_error_code": err_code,
+        "public_error_message": err_msg,
+        "service_type": "official_relay",
+        "managed": True,
+    }
+
+
+def public_status(*, cloud_signed_in: bool | None = None) -> dict[str, Any]:
+    """Return minimized, sanitized public relay status safe for display layers."""
+    return sanitize_public_status(status(), cloud_signed_in=cloud_signed_in)
 
 
 def public_url() -> str:
@@ -120,7 +179,7 @@ def reconnect() -> dict[str, Any]:
     if active is not None:
         active.close()
     _WAKE.set()
-    return status()
+    return public_status()
 
 
 def _resolve_proxy(target_host: str, scheme: str) -> tuple[str, str, int, str] | None:
@@ -745,7 +804,7 @@ def _prewarm_public_url(url: str) -> None:
         with urllib.request.urlopen(req, timeout=15):
             pass
     except Exception as exc:
-        logger.debug("Cloud relay TLS prewarm skipped: %s", exc)
+        logger.debug("Cloud relay TLS prewarm skipped: %s", sanitize.redact_text(exc, extra_hosts=(url,)))
 
 
 def _maintain_tunnel(
@@ -785,28 +844,66 @@ def _maintain_tunnel(
 def _supervisor(local_port: int, stop_event: threading.Event) -> None:
     global _ACTIVE_CLIENT
     backoff_idx = 0
+    consecutive_failures = 0
     while not stop_event.is_set():
         _WAKE.clear()
         _FORCE_RECONNECT.clear()
         if not _should_run():
+            consecutive_failures = 0
             if not cloud_account.is_signed_in():
                 _clear_stable_url()
-                _set_state(enabled=False, state="signed_out", last_error="", connected_at=0)
+                _set_state(
+                    enabled=False,
+                    state="signed_out",
+                    last_error="",
+                    public_error_code="RELAY_AUTH_EXPIRED",
+                    public_error_message=sanitize.relay_state_message("signed_out"),
+                    connected_at=0,
+                )
             else:
-                _set_state(enabled=False, state="disabled", last_error="", connected_at=0)
+                _set_state(
+                    enabled=False,
+                    state="disabled",
+                    last_error="",
+                    public_error_code="",
+                    public_error_message="",
+                    connected_at=0,
+                )
             _WAKE.wait(timeout=1.0)
             continue
 
-        _set_state(enabled=True, state="connecting", last_error="")
+        _set_state(
+            enabled=True,
+            state="connecting" if consecutive_failures == 0 else "reconnecting",
+            last_error="",
+        )
         code, lease = cloud_account.relay_request("relay_lease", {}, timeout=12.0)
         if code != 200 or not isinstance(lease, dict) or not lease.get("lease_token") or not lease.get("tunnel_url"):
             err = str(lease.get("error") or f"http_{code}") if isinstance(lease, dict) else f"http_{code}"
             if code == 401 or err == "signed_out":
+                consecutive_failures = 0
                 _clear_stable_url()
-                _set_state(enabled=False, state="signed_out", last_error="", connected_at=0)
+                _set_state(
+                    enabled=False,
+                    state="signed_out",
+                    last_error="",
+                    public_error_code="RELAY_AUTH_EXPIRED",
+                    public_error_message=sanitize.relay_state_message("signed_out"),
+                    connected_at=0,
+                )
                 _WAKE.wait(timeout=1.0)
                 continue
-            _set_state(enabled=True, state="reconnecting", last_error=err, connected_at=0)
+            consecutive_failures += 1
+            err_state, err_code, err_msg = sanitize.classify_relay_error(err, http_status=code)
+            pub_state = err_state if (err_state == "unavailable" or consecutive_failures >= 2) else "reconnecting"
+            _set_state(
+                enabled=True,
+                state=pub_state,
+                last_error=sanitize.redact_text(err)[:120],
+                public_error_code=err_code,
+                public_error_message=err_msg,
+                connected_at=0,
+            )
             delay = _BACKOFFS[min(backoff_idx, len(_BACKOFFS) - 1)] * random.uniform(0.85, 1.15)
             backoff_idx = min(backoff_idx + 1, len(_BACKOFFS) - 1)
             _WAKE.wait(timeout=delay)
@@ -830,6 +927,8 @@ def _supervisor(local_port: int, stop_event: threading.Event) -> None:
             with _LOCK:
                 _ACTIVE_CLIENT = tunnel
             backoff_idx = 0
+            consecutive_failures = 0
+            now_ts = int(time.time())
             _set_state(
                 enabled=True,
                 state="connected",
@@ -837,13 +936,16 @@ def _supervisor(local_port: int, stop_event: threading.Event) -> None:
                 slug=slug,
                 region=region,
                 last_error="",
-                connected_at=int(time.time()),
+                public_error_code="",
+                public_error_message="",
+                connected_at=now_ts,
+                last_connected_at=now_ts,
             )
             try:
                 from . import workspace_access
                 workspace_access.trigger_sync_async()
             except Exception as exc:
-                logger.debug("Workspace host sync after relay connect skipped: %s", exc)
+                logger.debug("Workspace host sync after relay connect skipped: %s", sanitize.redact_text(exc))
             threading.Thread(target=_prewarm_public_url, args=(pub_url,), daemon=True, name="any-relay-prewarm").start()
             maint_thread = threading.Thread(
                 target=_maintain_tunnel,
@@ -854,8 +956,19 @@ def _supervisor(local_port: int, stop_event: threading.Event) -> None:
             maint_thread.start()
             tunnel.serve_forever()
         except Exception as exc:
-            logger.debug("Cloud relay tunnel error: %s", exc)
-            _set_state(enabled=True, state="reconnecting", last_error=str(exc)[:120], connected_at=0)
+            consecutive_failures += 1
+            safe_exc = sanitize.redact_text(exc, extra_hosts=(tunnel_url, tunnel_host, pub_url))
+            err_state, err_code, err_msg = sanitize.classify_relay_error(str(exc))
+            pub_state = err_state if (err_state == "unavailable" or consecutive_failures >= 2) else "reconnecting"
+            logger.debug("Cloud relay tunnel error (%s): %s", err_code, safe_exc)
+            _set_state(
+                enabled=True,
+                state=pub_state,
+                last_error=safe_exc[:120],
+                public_error_code=err_code,
+                public_error_message=err_msg,
+                connected_at=0,
+            )
         finally:
             session_stop.set()
             with _LOCK:
@@ -871,7 +984,7 @@ def _supervisor(local_port: int, stop_event: threading.Event) -> None:
                         from . import workspace_access
                         workspace_access.trigger_sync_async()
                 except Exception as exc:
-                    logger.debug("Cloud relay offline notify skipped: %s", exc)
+                    logger.debug("Cloud relay offline notify skipped: %s", sanitize.redact_text(exc))
 
         if exiting:
             continue

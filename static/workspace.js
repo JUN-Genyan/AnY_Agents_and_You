@@ -2,12 +2,12 @@
 var tr=(zh,en)=>(typeof window!=='undefined'&&typeof window.anyTr==='function'?window.anyTr(zh,en):(typeof globalThis!=='undefined'&&typeof globalThis.anyTr==='function'?globalThis.anyTr(zh,en):zh));
 const wsAlert=(m,o)=>typeof uiAlert==='function'?uiAlert(m,o):(alert(m),Promise.resolve());
 const wsConfirm=(m,o)=>typeof uiConfirm==='function'?uiConfirm(m,o):Promise.resolve(confirm(m));
-async function postWithDeviceApproval(path,body){
-  const result=await post(path,body);
+async function postWithDeviceApproval(path,body,opts){
+  const result=await post(path,body,opts);
   if(!result[1]?.approval_required||typeof uiPrompt!=='function')return result;
   const approval=await uiPrompt(tr('输入在主机设备设置中生成的审批密钥。','Enter the approval key generated in Host Device Settings.'),{title:tr('确认隔离干活权限','Confirm Isolated Work Permission'),inputType:'password'});
   if(!approval)return [false,{error:tr('未提交审批密钥','Approval key not provided')}];
-  return post(path,{...body,approval_key:approval.trim()});
+  return post(path,{...body,approval_key:approval.trim()},opts);
 }
 function createAnYDesktop(win){
   const target=win||(typeof window!=='undefined'?window:globalThis);
@@ -178,40 +178,101 @@ function contactChannelLabel(a){
   return a.driver==='http'?tr('HTTP 服务','HTTP Service'):tr('本机程序','Local CLI');
 }
 let contactListMarkup='';
+let activeContactGroup='all';
 function isConnectedContact(a){
   if(!a)return false;
   if(a.kind==='user'||!a.builtin)return true;
-  const c=(agCat.connections||{})[a.id]||{},m=(agCat.members||{})[a.id]||{};
+  const c=(agCat?.connections||{})[a.id]||{},m=(agCat?.members||{})[a.id]||{};
   return Boolean(m.standby||m.automatic||c.state==='ready'||c.state==='verified'||c.verified);
 }
+function contactCategory(a){
+  if(!a)return 'local_ai';
+  if(a.kind==='user')return 'human';
+  const m=(agCat?.members||{})[a.id]||{};
+  if(a.driver==='external'||a.identity_kind==='shared_agent'||a.share_id||m.transport==='member'||m.transport==='desktop')return 'remote_ai';
+  return 'local_ai';
+}
+function contactOnlineTone(a,detectedOnly){
+  if(detectedOnly)return 'is-online';
+  if(!a.enabled)return 'is-offline';
+  const c=(agCat?.connections||{})[a.id]||{},m=(agCat?.members||{})[a.id]||{};
+  if(a.kind==='user')return c.state==='waiting'?'is-pending':'is-online';
+  if(a.driver==='external')return (m.automatic||m.standby)?'is-online':'is-pending';
+  return 'is-online';
+}
 function contactRowMarkup(a,detectedOnly){
-  const kindText=a.kind==='user'?tr('成员','Member'):(a.driver==='external'?tr('会外接入','External'):tr('AI 助手','AI Agent'));
-  const statusText=detectedOnly?tr('本机检出 · 待首次对话','Detected locally · ready on first chat'):(a.enabled?contactStatusLabel(a):tr('未找到程序','Program not found'));
-  return '<li class="contact-row'+(detectedOnly?' is-detected':'')+'"><button data-contact-open="'+esc(a.id)+'"><span class="avatar" style="--c:'+(a.kind==='user'?'var(--accent)':esc(a.color))+'">'+esc(a.letter)+'</span><span>'+esc(a.label)+'<small>@'+esc(a.id)+' · '+esc(kindText)+'</small><small class="contact-channel">↳ '+esc(contactChannelLabel(a))+' · '+esc(statusText)+'</small></span></button>'+'<button class="contact-delete" data-contact-delete="'+esc(a.id)+'" aria-label="'+esc(tr('删除联系人 ','Delete contact ')+a.label)+'" title="'+esc(tr('删除联系人','Delete contact'))+'">×</button></li>';
+  const cat=contactCategory(a);
+  const kindText=cat==='human'?tr('真人联系人','Human'):(cat==='remote_ai'?tr('远程 AI','Remote AI'):tr('本机 AI','Local AI'));
+  const statusText=detectedOnly?tr('本机可用 · 待首次对话','Available locally'):(a.enabled?contactStatusLabel(a):tr('未找到程序','Unavailable'));
+  const tone=contactOnlineTone(a,detectedOnly);
+  const source=contactChannelLabel(a);
+  return '<li class="contact-row'+(detectedOnly?' is-detected':'')+'" data-contact-id="'+esc(a.id)+'"><button type="button" data-contact-open="'+esc(a.id)+'" data-contact-id="'+esc(a.id)+'"><span class="avatar" style="--c:'+(a.kind==='user'?'var(--accent)':esc(a.color))+'">'+esc(a.letter)+'</span><span>'+esc(a.label)+'<small>@'+esc(a.id)+' · '+esc(kindText)+'</small><small class="contact-channel"><span class="contact-status-dot '+tone+'" aria-hidden="true"></span>'+esc(statusText)+' · '+esc(source)+'</small></span></button>'+'<button type="button" class="contact-more-btn" data-contact-more="'+esc(a.id)+'" aria-label="'+esc(tr('更多操作：','More actions: ')+a.label)+'" title="'+esc(tr('更多操作','More actions'))+'">⋯</button></li>';
 }
 function drawContacts(){
   const box=document.getElementById('contactList');
+  const tabsEl=document.getElementById('contactGroupTabs');
   const all=CONTACTS.filter(a=>a.enabled||a.user&&!['cli','acp','claude','codex'].includes(a.driver));
-  const connected=all.filter(isConnectedContact);
-  const detected=all.filter(a=>!isConnectedContact(a));
+  const contactsViewOpen=!document.getElementById('contactsSection')?.hidden;
+  const q=contactsViewOpen?(document.getElementById('navSearch')?.value||'').trim().toLowerCase():'';
+  const humans=all.filter(a=>contactCategory(a)==='human');
+  const localAis=all.filter(a=>contactCategory(a)==='local_ai');
+  const remoteAis=all.filter(a=>contactCategory(a)==='remote_ai');
+  const pendingCount=all.filter(a=>{
+    const c=(agCat?.connections||{})[a.id]||{},m=(agCat?.members||{})[a.id]||{};
+    return (a.kind==='user'&&c.state==='waiting')||(a.driver==='external'&&!m.automatic&&!m.standby);
+  }).length;
+  const groups=[
+    ['all',tr('全部','All'),all.length],
+    ...(humans.length?[['human',tr('真人','People'),humans.length]]:[]),
+    ...(localAis.length?[['local_ai',tr('本机 AI','Local AI'),localAis.length]]:[]),
+    ...(remoteAis.length?[['remote_ai',tr('远程 AI','Remote AI'),remoteAis.length]]:[]),
+    ...(pendingCount?[['pending',tr('待接入','Pending'),pendingCount]]:[]),
+  ];
+  if(!groups.some(([k])=>k===activeContactGroup))activeContactGroup='all';
+  if(tabsEl){
+    if(groups.length>1){
+      tabsEl.hidden=false;
+      tabsEl.innerHTML=groups.map(([k,lbl,n])=>'<button type="button" role="tab" data-contact-group="'+k+'" aria-selected="'+String(activeContactGroup===k)+'">'+esc(lbl)+' '+n+'</button>').join('');
+      if(typeof tabsEl.querySelectorAll==='function'){
+        tabsEl.querySelectorAll('button[data-contact-group]').forEach(btn=>{
+          btn.onclick=()=>{activeContactGroup=btn.dataset.contactGroup;contactListMarkup='';drawContacts()};
+        });
+      }
+    }else{
+      tabsEl.hidden=true;tabsEl.innerHTML='';
+    }
+  }
+  let filtered=all.filter(a=>{
+    if(activeContactGroup==='human')return contactCategory(a)==='human';
+    if(activeContactGroup==='local_ai')return contactCategory(a)==='local_ai';
+    if(activeContactGroup==='remote_ai')return contactCategory(a)==='remote_ai';
+    if(activeContactGroup==='pending'){
+      const c=(agCat?.connections||{})[a.id]||{},m=(agCat?.members||{})[a.id]||{};
+      return (a.kind==='user'&&c.state==='waiting')||(a.driver==='external'&&!m.automatic&&!m.standby);
+    }
+    return true;
+  });
+  if(q){
+    filtered=filtered.filter(a=>((a.label||'')+' '+(a.id||'')+' '+contactChannelLabel(a)).toLowerCase().includes(q));
+  }
+  const connected=filtered.filter(isConnectedContact);
+  const detected=filtered.filter(a=>!isConnectedContact(a));
   let html='';
-  if(connected.length){
-    html+='<li class="contact-group-heading">'+tr('已接入联系人 ','Connected Contacts ')+'<span>'+connected.length+'</span></li>'+connected.map(a=>contactRowMarkup(a,false)).join('');
-  }
+  if(connected.length)html+=connected.map(a=>contactRowMarkup(a,false)).join('');
   if(detected.length){
-    html+='<li class="contact-group-heading">'+tr('本机已检测 ','Detected Locally ')+'<span>'+detected.length+'</span></li>'+detected.map(a=>contactRowMarkup(a,true)).join('');
+    html+='<li class="contact-group-heading">'+tr('本机检出（首次对话即启用）','Detected Locally (ready on first chat)')+' <span>'+detected.length+'</span></li>'+detected.map(a=>contactRowMarkup(a,true)).join('');
   }
-  if(!html)html='<li class="nav-empty">'+tr('暂无联系人','No contacts yet')+'</li>';
+  if(!html)html='<li class="nav-empty">'+(q?tr('没有匹配的联系人','No matching contacts'):tr('暂无联系人，点击上方「添加联系人」开始','No contacts yet — click "Add Contact" above'))+'</li>';
   if(html!==contactListMarkup){
     const scroll=box.scrollTop;const active=document.activeElement;
-    const id=active&&active.dataset&&(active.dataset.contactOpen||active.dataset.contactDelete);
-    const deleting=active&&active.dataset&&!!active.dataset.contactDelete;
+    const id=active&&active.dataset&&(active.dataset.contactOpen||active.dataset.contactMore);
+    const more=active&&active.dataset&&!!active.dataset.contactMore;
     box.innerHTML=html;contactListMarkup=html;box.scrollTop=scroll;
-    if(id){const buttons=box.querySelectorAll('button');const target=[...buttons].find(b=>(deleting?b.dataset.contactDelete:b.dataset.contactOpen)===id);if(target)target.focus({preventScroll:true})}
+    if(id){const buttons=box.querySelectorAll('button');const target=[...buttons].find(b=>(more?b.dataset.contactMore:b.dataset.contactOpen)===id);if(target)target.focus({preventScroll:true})}
   }
   const countEl=document.getElementById('contactCount');
-  countEl.textContent=connected.length?String(connected.length):(detected.length?String(detected.length):'');
-  countEl.title=connected.length&&detected.length?(tr('已接入 ','Connected: ')+connected.length+tr(' 位，本机另检出 ',' · Detected locally: ')+detected.length+tr(' 个程序','')):(detected.length?(tr('本机检出 ','Detected locally: ')+detected.length+tr(' 个可用程序',' tool(s)')):'');
+  countEl.textContent=all.length?String(all.length):'';
+  countEl.title=all.length?(tr('共 ','Total: ')+all.length+tr(' 位联系人',' contact(s)')):'';
 }
 function drawRoomIdentity(){
   if(typeof window!=='undefined'&&window.anyWorkspaceDir?.isRemoteActive?.())return;
@@ -467,7 +528,16 @@ function drawRooms(){
 }
 // The server supplies resolved project IDs, including migrated folder groups.
 function legacyProject(wd){return (PROJECTS.find(p=>p.workdir===wd)||{}).id||''}
-const collapsedProjects=new Set();
+const COLLAPSED_PROJECTS_KEY='any_collapsed_projects';
+const collapsedProjects=(()=>{
+  try{
+    const arr=JSON.parse(localStorage.getItem(COLLAPSED_PROJECTS_KEY)||'[]');
+    return new Set(Array.isArray(arr)?arr.filter(x=>typeof x==='string'):[]);
+  }catch(e){return new Set()}
+})();
+function saveCollapsedProjects(){
+  try{localStorage.setItem(COLLAPSED_PROJECTS_KEY,JSON.stringify([...collapsedProjects]))}catch(e){}
+}
 async function pollRooms(){try{const r=await fetch('/api/rooms',{cache:'no-store'});if(!r.ok)throw Error(tr('读取项目失败','Failed to load projects'));const j=await r.json();ROOMS=j.rooms||[];PROJECTS=j.projects||[];const m=seenMap();ROOMS.forEach(r=>{if(m[r.id]==null)m[r.id]=r.count});try{localStorage.setItem('rt_seen',JSON.stringify(m))}catch(e){}drawRooms();return j}catch(e){return null}}
 function attachWorkspaceFolderPicker(inputId){
   const input=document.getElementById(inputId);if(!input)return;
@@ -976,13 +1046,85 @@ function openContactPolicy(id){
     if(rid===RID){await loadState();await goBack();}
   };
 }
-document.getElementById('contactsAdd').onclick=()=>startConnectionWizard();
+function openAddContactMenu(anchor){
+  const menu=document.getElementById('cmenu');
+  if(!menu){startConnectionWizard();return}
+  menu.innerHTML='';
+  const addBtn=(label,fn)=>{
+    const b=document.createElement('button');
+    b.type='button';b.setAttribute('role','menuitem');b.textContent=label;
+    b.onclick=()=>{closeSidebarMenu();fn()};
+    menu.appendChild(b);
+  };
+  addBtn(tr('添加真人好友','Add Friend (Human)'),()=>{
+    if(window.anyAgentShares?.openFriends)window.anyAgentShares.openFriends();
+    else startConnectionWizard('','person');
+  });
+  addBtn(tr('接入本机 / 远程 AI','Connect Local or Remote AI'),()=>startConnectionWizard('','ai'));
+  addBtn(tr('外部 AI 接入与探针验证','External AI Wizard & Probe'),()=>{
+    if(window.anyContactsWizard?.open)window.anyContactsWizard.open();
+    else startConnectionWizard('','ai');
+  });
+  const sep=document.createElement('div');sep.className='cm-sep';menu.appendChild(sep);
+  addBtn(tr('查看好友与共享申请','View Requests & Shares'),()=>{
+    if(window.anyAgentShares?.openFriends)window.anyAgentShares.openFriends();
+    else if(window.anyAgentShares?.openApprovals)window.anyAgentShares.openApprovals();
+    else startConnectionWizard();
+  });
+  const rect=anchor.getBoundingClientRect();
+  menu.classList.add('on');
+  placeSidebarMenu(menu,rect.left,rect.bottom+4);
+}
+function openContactMoreMenu(contact,anchor){
+  const menu=document.getElementById('cmenu');
+  if(!menu||!contact)return;
+  menu.innerHTML='';
+  const addBtn=(label,fn,cls='')=>{
+    const b=document.createElement('button');
+    b.type='button';b.setAttribute('role','menuitem');b.textContent=label;
+    if(cls)b.className=cls;
+    b.onclick=()=>{closeSidebarMenu();void fn()};
+    menu.appendChild(b);
+  };
+  addBtn(tr('查看详情与连接','Details & Connection'),()=>openConnection(contact.id));
+  if(contact.driver==='external'&&contact.kind!=='user'){
+    addBtn(tr('测试连接（环回探针）','Test Connection (Probe)'),()=>{
+      if(window.anyContactsWizard?.open)window.anyContactsWizard.open(contact.id);
+      else openConnection(contact.id);
+    });
+  }
+  if(RID&&!window.anyWorkspaceDir?.isRemoteActive?.()&&S&&!(S.participants||[]).includes(contact.id)){
+    addBtn(tr('邀请加入当前会话','Invite to Current Session'),()=>openAgents());
+  }
+  const sep=document.createElement('div');sep.className='cm-sep';menu.appendChild(sep);
+  addBtn(tr('删除 / 撤销接入','Remove / Revoke'),async()=>{
+    if(!await wsConfirm(tr('确定移除联系人「','Remove contact "')+(contact.label||contact.id)+tr('」吗？将从所有会话移除并撤销其接入凭证，历史聊天记录会保留。','"? It will be removed from all sessions and its access credentials revoked, while chat history is kept.'),{title:tr('移除联系人','Remove Contact'),confirmText:tr('确认移除','Remove'),danger:true}))return;
+    const [ok,j]=await post('/api/agents/remove',{id:contact.id});
+    if(!ok)return await wsAlert(j.error||tr('删除失败','Remove failed'),{title:tr('移除失败','Remove Failed')});
+    await refreshContacts();if(RID)await loadState();
+  },'danger');
+  const rect=anchor.getBoundingClientRect();
+  menu.classList.add('on');
+  placeSidebarMenu(menu,rect.right,rect.bottom+4);
+}
+document.getElementById('contactsAdd').onclick=e=>openAddContactMenu(e.currentTarget);
 if(document.getElementById('agentSettingsBtn'))document.getElementById('agentSettingsBtn').onclick=()=>openAgentManager();
-document.getElementById('contactList').onclick=async e=>{const del=e.target.closest('[data-contact-delete]');if(del){const id=del.dataset.contactDelete,contact=CONTACTS.find(a=>a.id===id);if(!await wsConfirm(tr('删除联系人 ','Delete contact ')+(contact?contact.label:id)+tr('？将自动从所有会话移除，接入密钥失效，历史消息保留。','? It will be removed from all sessions and its access token revoked, while chat history is kept.'),{title:tr('删除联系人','Delete Contact'),confirmText:tr('删除','Delete'),danger:true}))return;del.disabled=true;const [ok,j]=await post('/api/agents/remove',{id});if(!ok){del.disabled=false;return await wsAlert(j.error||tr('删除失败','Delete failed'),{title:tr('删除失败','Delete Failed')})}await refreshContacts();if(RID)await loadState();return}const b=e.target.closest('[data-contact-open]');if(b)openConnection(b.dataset.contactOpen)};
+document.getElementById('contactList').onclick=e=>{
+  const more=e.target.closest('[data-contact-more]');
+  if(more){
+    e.stopPropagation();
+    const contact=CONTACTS.find(a=>a.id===more.dataset.contactMore);
+    if(contact)openContactMoreMenu(contact,more);
+    return;
+  }
+  const b=e.target.closest('[data-contact-open]');
+  if(b)openConnection(b.dataset.contactOpen);
+};
 document.getElementById('projectAdd').onclick=()=>openProject();
 const NAV_COLLAPSE_KEY='any_nav_collapsed';
 const LEGACY_NAV_COLLAPSE_KEY='cojam_nav_collapsed';
-const isDesktopNav=()=>typeof matchMedia==='function'&&matchMedia('(min-width:850px)').matches;
+const desktopNavMedia=typeof matchMedia==='function'?matchMedia('(min-width:850px)'):null;
+const isDesktopNav=()=>typeof matchMedia==='function'?Boolean(matchMedia('(min-width:850px)').matches):true;
 function setNavCollapsed(collapsed){
   const on=!!collapsed;
   document.body.classList.toggle('nav-collapsed',on);
@@ -992,11 +1134,21 @@ function setNavCollapsed(collapsed){
   if(c)c.setAttribute('aria-expanded',String(!on));
   if(r&&'inert' in r)r.inert=isDesktopNav()&&on;
 }
+// Section 11.4: clean responsive transitions across 850px without leaving #rooms inert or nav-open stuck.
+desktopNavMedia?.addEventListener?.('change',()=>{
+  const r=document.getElementById('rooms');
+  if(isDesktopNav()){
+    document.body.classList.remove('nav-open');
+    if(r&&'inert' in r)r.inert=document.body.classList.contains('nav-collapsed');
+  }else{
+    if(r&&'inert' in r)r.inert=false;
+  }
+});
 try{if((localStorage.getItem(NAV_COLLAPSE_KEY)||localStorage.getItem(LEGACY_NAV_COLLAPSE_KEY))==='1')setNavCollapsed(true)}catch(e){}
 document.getElementById('navToggle').onclick=()=>isDesktopNav()?setNavCollapsed(false):document.body.classList.toggle('nav-open');
 document.getElementById('navClose').onclick=()=>isDesktopNav()?setNavCollapsed(true):document.body.classList.remove('nav-open');
 document.getElementById('navShade').onclick=()=>document.body.classList.remove('nav-open');
-document.getElementById('roomList').addEventListener('click',e=>{const add=e.target.closest('[data-project-new]'),edit=e.target.closest('[data-project-edit]'),toggle=e.target.closest('[data-project-toggle]');if(add)openNew(false,add.dataset.projectNew);if(edit){const project=PROJECTS.find(p=>p.id===edit.dataset.projectEdit);if(project)openProject(project)}if(toggle){const id=toggle.dataset.projectToggle;collapsedProjects.has(id)?collapsedProjects.delete(id):collapsedProjects.add(id);drawRooms()}if(e.target.closest('a[data-id]'))document.body.classList.remove('nav-open')});
+document.getElementById('roomList').addEventListener('click',e=>{const add=e.target.closest('[data-project-new]'),edit=e.target.closest('[data-project-edit]'),toggle=e.target.closest('[data-project-toggle]');if(add)openNew(false,add.dataset.projectNew);if(edit){const project=PROJECTS.find(p=>p.id===edit.dataset.projectEdit);if(project)openProject(project)}if(toggle){const id=toggle.dataset.projectToggle;collapsedProjects.has(id)?collapsedProjects.delete(id):collapsedProjects.add(id);if(typeof saveCollapsedProjects==='function')saveCollapsedProjects();drawRooms()}if(e.target.closest('a[data-id]'))document.body.classList.remove('nav-open')});
 
 function bindRoomDrag(list){
   let source=null,highlight=null;
@@ -1046,7 +1198,7 @@ function bindRoomDrag(list){
     endDrag();
     const [ok,result]=await post('/api/rooms/move',{id,project});
     if(!ok)return await wsAlert(result.error||tr('移动失败','Failed to move session'),{title:tr('移动失败','Move Failed')});
-    collapsedProjects.delete(project);
+    collapsedProjects.delete(project);if(typeof saveCollapsedProjects==='function')saveCollapsedProjects();
     if(typeof RID!=='undefined'&&RID===id&&typeof S!=='undefined'&&S)S.project=project;
     await pollRooms();
   });
@@ -1055,16 +1207,29 @@ bindRoomDrag(document.getElementById('roomList'));
 
 const navSearch=document.getElementById('navSearch');
 const navSessionsButton=document.getElementById('navSessionsButton'),navContactsButton=document.getElementById('navContactsButton');
+function syncNavSearchPlaceholder(contactsOpen){
+  if(!navSearch)return;
+  navSearch.placeholder=contactsOpen?tr('搜索联系人或成员','Search contacts or members'):tr('搜索项目、会话或设备','Search projects, sessions, or devices');
+  navSearch.setAttribute('aria-label',navSearch.placeholder);
+}
 function showContactsNav(show){
   document.getElementById('navSessions').hidden=show;
   document.getElementById('contactsSection').hidden=!show;
   navSessionsButton.setAttribute('aria-pressed',String(!show));
   navContactsButton.setAttribute('aria-pressed',String(show));
+  syncNavSearchPlaceholder(show);
+  if(show){if(typeof contactListMarkup!=='undefined')contactListMarkup='';if(typeof drawContacts==='function')drawContacts();}
+  else{if(typeof drawRooms==='function')drawRooms();if(typeof window!=='undefined')window.anyWorkspaceDir?.renderDirectory?.();}
 }
 navSessionsButton.onclick=()=>showContactsNav(false);
 navContactsButton.onclick=()=>showContactsNav(true);
-navSearch.addEventListener('input',drawRooms);
-navSearch.addEventListener('keydown',e=>{if(e.key==='Escape'){navSearch.value='';drawRooms();navSearch.blur()}});
+const handleNavSearch=()=>{
+  const contactsOpen=!document.getElementById('contactsSection')?.hidden;
+  if(contactsOpen){if(typeof contactListMarkup!=='undefined')contactListMarkup='';if(typeof drawContacts==='function')drawContacts();}
+  else{if(typeof drawRooms==='function')drawRooms();if(typeof window!=='undefined')window.anyWorkspaceDir?.renderDirectory?.();}
+};
+navSearch.addEventListener('input',handleNavSearch);
+navSearch.addEventListener('keydown',e=>{if(e.key==='Escape'){navSearch.value='';handleNavSearch();navSearch.blur()}});
 (function wireRoomFilterControls(){
   const btn=document.getElementById('roomFilterBtn');
   const panel=document.getElementById('roomFilterPanel');
@@ -1074,6 +1239,7 @@ navSearch.addEventListener('keydown',e=>{if(e.key==='Escape'){navSearch.value=''
     if(navSearch&&navSearch.value)navSearch.value='';
     saveRoomFilters();
     drawRooms();
+    window.anyWorkspaceDir?.renderDirectory?.();
   };
   if(btn){
     btn.addEventListener('click',()=>{
@@ -1125,9 +1291,8 @@ document.addEventListener('keydown',e=>{
   const key=e.key.toLowerCase();
   if(key==='k'){
     e.preventDefault();
-    if(isDesktopNav())setNavCollapsed(false);else document.body.classList.add('nav-open');
-    showContactsNav(false);
     if(typeof openCommandPalette==='function'&&typeof showModal==='function'){openCommandPalette();return;}
+    if(isDesktopNav())setNavCollapsed(false);else document.body.classList.add('nav-open');
     navSearch.focus();navSearch.select();
   }else if(key==='b'){
     e.preventDefault();
@@ -1159,7 +1324,7 @@ function syncNavButtonTitles(){
 }
 syncNavButtonTitles();
 if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
-  window.addEventListener('any:lang-changed',()=>{syncNavButtonTitles();contactListMarkup='';drawContacts();drawRooms();});
+  window.addEventListener('any:lang-changed',()=>{syncNavButtonTitles();syncNavSearchPlaceholder(!document.getElementById('contactsSection')?.hidden);contactListMarkup='';drawContacts();drawRooms();});
 }
 
 function placeSidebarMenu(menu,x,y){
@@ -1179,7 +1344,7 @@ async function moveRoomToProject(roomId,targetProjectId){
   if(!targetProjectId||targetProjectId===currentProject)return false;
   const [ok,result]=await post('/api/rooms/move',{id:roomId,project:targetProjectId});
   if(!ok){await wsAlert((result&&result.error)||tr('移动失败','Failed to move session'),{title:tr('移动失败','Move Failed')});return false}
-  collapsedProjects.delete(targetProjectId);
+  collapsedProjects.delete(targetProjectId);if(typeof saveCollapsedProjects==='function')saveCollapsedProjects();
   if(typeof RID!=='undefined'&&RID===roomId&&typeof S!=='undefined'&&S)S.project=targetProjectId;
   await pollRooms();
   return true;
@@ -1244,6 +1409,7 @@ bindRoomContextMenu(document.getElementById('roomList'));
 
 function openCommandPalette(){
   if(typeof showModal!=='function')return;
+  const projMap=new Map((PROJECTS||[]).map(p=>[p.id,p.name]));
   const actions=[
     {id:'act:new',label:tr('新建会话','New Session'),hint:'Ctrl+N',run:()=>{hideModal();openNew()}},
     {id:'act:mode',label:tr('切换讨论 / 干活模式','Toggle Discuss / Work Mode'),hint:'/mode',run:()=>{hideModal();if(typeof toggleMode==='function')toggleMode()}},
@@ -1253,15 +1419,36 @@ function openCommandPalette(){
     {id:'act:nav',label:tr('展开 / 收起左侧栏','Toggle Left Sidebar'),hint:'Ctrl+B',run:()=>{hideModal();if(isDesktopNav())setNavCollapsed(!document.body.classList.contains('nav-collapsed'));else document.body.classList.toggle('nav-open')}},
     {id:'act:settings',label:tr('打开设置','Open Settings'),hint:'Ctrl+,',run:()=>{hideModal();document.getElementById('openSettingsBtn')?.click()}},
   ];
-  const roomItems=(ROOMS||[]).filter(r=>!r.archived).map(r=>({
-    id:'room:'+r.id,label:tr('会话 · ','Session · ')+r.title,hint:r.id===RID?tr('当前','Current'):tr('切换','Switch'),run:()=>{hideModal();if(typeof switchRoom==='function')switchRoom(r.id)},
+  const projectItems=(PROJECTS||[]).map(p=>({
+    id:'proj:'+p.id,
+    label:tr('项目 · ','Project · ')+p.name,
+    hint:tr('本机','Local'),
+    run:()=>{hideModal();showContactsNav(false);collapsedProjects.delete(p.id);if(typeof saveCollapsedProjects==='function')saveCollapsedProjects();drawRooms();openNew(false,p.id)},
   }));
-  const all=[...roomItems,...actions];
-  showModal('<div class="cmd-palette"><input id="cmdPalInput" type="search" placeholder="'+esc(tr('搜索会话或命令…','Search sessions or commands…'))+'" aria-label="'+esc(tr('命令面板','Command palette'))+'"><div id="cmdPalList" class="cmd-pal-list" role="listbox"></div></div>');
+  const roomItems=(ROOMS||[]).filter(r=>!r.archived).map(r=>{
+    const pName=projMap.get(r.project)||(r.standalone?tr('独立会话','Standalone'):'');
+    const isCur=!window.anyWorkspaceDir?.isRemoteActive?.()&&r.id===RID;
+    return {
+      id:'local-room:'+r.id,
+      label:r.title+(pName?' · '+pName:''),
+      hint:isCur?tr('本机 · 当前','Local · Current'):tr('本机','Local'),
+      run:()=>{hideModal();if(typeof switchRoom==='function')switchRoom(r.id)},
+    };
+  });
+  const remoteSearch=window.anyWorkspaceDir?.getSearchItems?.()||{items:[],offlineCount:0};
+  const contactItems=(CONTACTS||[]).filter(c=>c.enabled).map(c=>({
+    id:'contact:'+c.id,
+    label:tr('联系人 · ','Contact · ')+(c.label||c.id)+' (@'+c.id+')',
+    hint:c.kind==='user'?tr('真人','Human'):(c.driver==='external'?tr('远程 AI','Remote AI'):tr('本机 AI','Local AI')),
+    run:()=>{hideModal();openConnection(c.id)},
+  }));
+  const all=[...roomItems,...remoteSearch.items,...projectItems,...contactItems,...actions];
+  const offlineNote=remoteSearch.offlineCount>0?'<p class="hint" style="margin:6px 2px 0;font-size:11.5px">'+esc(tr('注：'+remoteSearch.offlineCount+' 台离线或未授权设备的会话不在搜索范围内。','Note: sessions on '+remoteSearch.offlineCount+' offline or unauthorized device(s) are excluded.'))+'</p>':'';
+  showModal('<div class="cmd-palette"><input id="cmdPalInput" type="search" placeholder="'+esc(tr('搜索项目、会话、设备、联系人或命令…','Search projects, sessions, devices, contacts, or commands…'))+'" aria-label="'+esc(tr('全局搜索','Global search'))+'"><div id="cmdPalList" class="cmd-pal-list" role="listbox"></div>'+offlineNote+'</div>');
   const inp=document.getElementById('cmdPalInput'),list=document.getElementById('cmdPalList');
   let filtered=all,active=0;
   const paint=()=>{
-    list.innerHTML=filtered.slice(0,18).map((it,i)=>'<button type="button" class="cmd-pal-item'+(i===active?' active':'')+'" data-pal-idx="'+i+'"><span>'+esc(it.label)+'</span><kbd>'+esc(it.hint)+'</kbd></button>').join('')||'<p class="hint">'+tr('没有匹配的会话或命令。','No matching sessions or commands.')+'</p>';
+    list.innerHTML=filtered.slice(0,22).map((it,i)=>'<button type="button" class="cmd-pal-item'+(i===active?' active':'')+'" data-pal-idx="'+i+'"><span>'+esc(it.label)+'</span><kbd>'+esc(it.hint)+'</kbd></button>').join('')||'<p class="hint">'+tr('没有匹配的项目、会话、设备或联系人。','No matching projects, sessions, devices, or contacts.')+'</p>';
   };
   list.onclick=e=>{const b=e.target.closest('[data-pal-idx]');if(b&&filtered[+b.dataset.palIdx])filtered[+b.dataset.palIdx].run()};
   inp.oninput=()=>{
@@ -1270,8 +1457,8 @@ function openCommandPalette(){
     active=0;paint();
   };
   inp.onkeydown=e=>{
-    if(e.key==='ArrowDown'){e.preventDefault();if(filtered.length){active=(active+1)%Math.min(18,filtered.length);paint()}}
-    else if(e.key==='ArrowUp'){e.preventDefault();if(filtered.length){active=(active-1+Math.min(18,filtered.length))%Math.min(18,filtered.length);paint()}}
+    if(e.key==='ArrowDown'){e.preventDefault();if(filtered.length){active=(active+1)%Math.min(22,filtered.length);paint()}}
+    else if(e.key==='ArrowUp'){e.preventDefault();if(filtered.length){active=(active-1+Math.min(22,filtered.length))%Math.min(22,filtered.length);paint()}}
     else if(e.key==='Enter'){e.preventDefault();if(filtered[active])filtered[active].run()}
   };
   paint();inp.focus();

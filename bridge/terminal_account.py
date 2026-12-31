@@ -107,7 +107,7 @@ class AccountScreen(ModalScreen):
                       border: $any-border $any-border-color; background: $any-modal-bg; padding: 1 2; }
     #account-heading { text-style: bold; color: $text; }
     #account-host, #account-help, #account-device-list { color: $text-muted; height: auto; }
-    #account-tabs, #account-actions { height: auto; margin-top: 1; }
+    #account-tabs, #account-actions { height: auto; margin-top: 1; overflow-x: auto; }
     #account-dialog Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1; }
     #account-tabs Button { background: $any-tab-bg; color: $any-tab-fg; border: none; }
     #account-tabs Button.active, #account-tabs Button:focus {
@@ -137,6 +137,8 @@ class AccountScreen(ModalScreen):
         self.caps = {}
         self.busy = False
         self.cancelled = False
+        self.login_cancelled = False
+        self.oauth_expired_provider = ""
         self.pending_email = ""
         self.provider = ""
         self.group = "overview"
@@ -172,6 +174,9 @@ class AccountScreen(ModalScreen):
             yield OptionList(id="account-sharing-list", compact=True)
             with Horizontal(id="account-actions"):
                 yield Button(tr("登录", "Sign in"), id="account-login", variant="primary", compact=True)
+                yield Button(tr("重发验证码", "Resend code"), id="account-resend", compact=True)
+                yield Button(tr("修改邮箱", "Edit email"), id="account-edit-email", compact=True)
+                yield Button(tr("重新生成链接", "Regenerate link"), id="account-retry-oauth", variant="primary", compact=True)
                 yield Button(tr("退出账号", "Sign out"), id="account-logout", compact=True)
                 yield Button(tr("关闭", "Close"), id="account-close", compact=True)
             yield Static("", id="account-help", markup=False)
@@ -264,6 +269,15 @@ class AccountScreen(ModalScreen):
             else tr("发送验证码", "Send code") if email
             else tr("登录", "Sign in")
         )
+        resend = self.query_one("#account-resend", Button)
+        resend.display = show_login and email and bool(self.pending_email)
+        resend.disabled = self.busy
+        edit_email = self.query_one("#account-edit-email", Button)
+        edit_email.display = show_login and email and bool(self.pending_email)
+        edit_email.disabled = self.busy
+        retry_oauth = self.query_one("#account-retry-oauth", Button)
+        retry_oauth.display = show_login and bool(self.oauth_expired_provider) and not self.busy
+        retry_oauth.disabled = self.busy
         logout = self.query_one("#account-logout", Button)
         logout.display = overview and self.account_status == "signed_in"
         logout.disabled = self.busy
@@ -493,6 +507,8 @@ class AccountScreen(ModalScreen):
     def provider_selected(self, event):
         if self.busy or self.pending_email:
             return
+        self.oauth_expired_provider = ""
+        self.login_cancelled = False
         self.provider = event.option.id
         self.update_controls()
         if self.provider == "email":
@@ -530,12 +546,66 @@ class AccountScreen(ModalScreen):
         self.update_controls()
 
     @on(Button.Pressed, "#account-close")
+    def close_button_pressed(self):
+        if self.busy:
+            self.cancelled = True
+            self.login_cancelled = True
+            self.feedback(tr("正在结束账号操作…", "Cancelling account operation…"))
+        else:
+            self.dismiss()
+
     def action_close(self):
+        # Esc cancels only the active login attempt or pending email step, never closing the whole modal abruptly.
+        if self.busy and self.provider:
+            self.login_cancelled = True
+            self.feedback(tr("正在取消本次登录尝试…", "Cancelling active sign-in attempt…"))
+            return
+        if self.pending_email and not self.busy:
+            self.edit_email_pressed()
+            return
         if self.busy:
             self.cancelled = True
             self.feedback(tr("正在结束账号操作…", "Cancelling account operation…"))
         else:
             self.dismiss()
+
+    @on(Button.Pressed, "#account-edit-email")
+    def edit_email_pressed(self):
+        if self.busy:
+            return
+        self.pending_email = ""
+        self.query_one("#account-code", Input).clear()
+        self.feedback(tr("已返回修改邮箱。", "Returned to edit email address."))
+        self.update_controls()
+        self.query_one("#account-email", Input).focus()
+
+    @on(Button.Pressed, "#account-resend")
+    def resend_email_pressed(self):
+        if self.busy or not self.pending_email:
+            return
+        self.busy = True
+        self.update_controls()
+        self._resend_code()
+
+    @work
+    async def _resend_code(self):
+        try:
+            consent = self.caps.get("consent_version")
+            await account_request(self.client, "email_send", consent=consent, email=self.pending_email)
+            self.feedback(tr("已重新发送验证码，请检查邮箱。", "Verification code resent. Please check your email."))
+        except CliError as error:
+            self.feedback(str(error))
+        finally:
+            self.finish_action()
+
+    @on(Button.Pressed, "#account-retry-oauth")
+    def retry_oauth_pressed(self):
+        if self.busy or not self.oauth_expired_provider:
+            return
+        self.provider = self.oauth_expired_provider
+        self.oauth_expired_provider = ""
+        self.login_cancelled = False
+        self.submit_login()
 
     @on(Button.Pressed, "#account-login")
     @on(Input.Submitted, "#account-code")
@@ -544,6 +614,8 @@ class AccountScreen(ModalScreen):
         provider = self.provider
         if self.busy or not provider:
             return
+        self.login_cancelled = False
+        self.oauth_expired_provider = ""
         self.busy = True
         self.update_controls()
         self.login(provider)
@@ -581,6 +653,7 @@ class AccountScreen(ModalScreen):
                 with suppress(CliError):
                     self.account_status, self.caps = await account_state(self.client)
                 self.pending_email = ""
+                self.oauth_expired_provider = ""
                 self.provider = ""
                 self.query_one("#account-email", Input).clear()
                 self.query_one("#account-code", Input).clear()
@@ -592,15 +665,23 @@ class AccountScreen(ModalScreen):
 
     def finish_action(self):
         self.busy = False
+        was_login_cancelled = self.login_cancelled
+        self.login_cancelled = False
         if self.group == "overview" and self.account_status != "signed_in":
             self.query_one("#account-device-list", Static).update("")
             self.query_one("#account-revoke-list").display = False
         if self.cancelled:
             self.dismiss()
         else:
+            if was_login_cancelled and self.account_status != "signed_in":
+                self.provider = ""
+                self.feedback(tr("已取消本次登录，可重新选择登录方式。", "Sign-in attempt cancelled. Choose a sign-in method to retry."))
             self.update_controls()
             if self.pending_email:
                 self.query_one("#account-code", Input).focus()
+            elif was_login_cancelled:
+                with suppress(Exception):
+                    self.query_one("#account-provider", OptionList).focus()
             self.on_account_changed()
 
     async def email_login(self, consent):
@@ -618,7 +699,7 @@ class AccountScreen(ModalScreen):
             raise CliError(tr("请输入邮箱。", "Please enter your email address."))
         await account_request(self.client, "email_send", consent=consent, email=email)
         self.pending_email = email
-        self.feedback(tr("验证码已发送，请检查邮箱。", "Verification code sent. Please check your email."))
+        self.feedback(tr("验证码已发送，请检查邮箱。未收到可点「重发验证码」。", "Verification code sent. Use 'Resend code' if not received."))
         return None
 
     async def browser_login(self, provider, consent):
@@ -630,18 +711,23 @@ class AccountScreen(ModalScreen):
         attempt = start.get("attempt")
         if not attempt:
             raise CliError(tr("无法发起浏览器授权。", "Unable to start browser authorization."))
-        if not self.cancelled:
-            self.feedback(device_instructions(start) + tr("  Esc 取消", "  Esc Cancel"))
+        if not self.cancelled and not self.login_cancelled:
+            self.feedback(device_instructions(start) + tr("  Esc 取消本次尝试", "  Esc Cancel attempt"))
         clock = asyncio.get_running_loop().time
         deadline = clock() + 300
         try:
-            while not self.cancelled and clock() < deadline:
+            while not self.cancelled and not self.login_cancelled and clock() < deadline:
                 result = await account_request(self.client, "oauth_poll", attempt=attempt)
-                if result.get("status") != "pending":
+                status = result.get("status")
+                if status == "expired":
+                    self.oauth_expired_provider = provider
+                    raise CliError(tr("登录链接已过期，可点击「重新生成链接」重试。", "Sign-in link expired. Click 'Regenerate link' to retry."))
+                if status != "pending":
                     return result
                 await asyncio.sleep(3)
-            if not self.cancelled:
-                raise CliError(ERRORS["oauth_expired"])
+            if not self.cancelled and not self.login_cancelled:
+                self.oauth_expired_provider = provider
+                raise CliError(tr("登录链接已过期，可点击「重新生成链接」重试。", "Sign-in link expired. Click 'Regenerate link' to retry."))
         finally:
             with suppress(CliError):
                 await account_request(self.client, "oauth_cancel", attempt=attempt)

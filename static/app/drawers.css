@@ -227,10 +227,10 @@
 @media (max-width: 849px) {
   #navToggle,
   #menu {
-    width: 32px;
-    height: 32px;
-    min-width: 32px;
-    min-height: 32px;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
     margin-top: 0 !important;
     border: 0;
     border-radius: 8px;
@@ -242,6 +242,15 @@
   #menu:hover {
     background: var(--bg-hover);
     color: var(--text-primary, var(--fg));
+  }
+}
+@media (max-width: 680px) {
+  #navToggle,
+  #menu {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 

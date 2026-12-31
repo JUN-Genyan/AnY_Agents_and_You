@@ -1,5 +1,26 @@
 # AnY 交接摘要
 
+## AnY 2.10.4 / CLI 2.10.4（分支 `fix/full-stack-ux-reliability`）· 全端交互、工作台布局、新手体验与运行可靠性专项整改（2026-12-31）
+
+基线 `origin/main` `d8d375e` · 独立工作分支 `fix/full-stack-ux-reliability`（未合并 `main`、未发版） · `RUNTIME_ABI = 10`（因新增 `bridge/sanitize.py` 从 `9` 升级至 `10`，已同步 `packaging/runtime_abi_lock.json`） · [整改跟踪清单](UX_RELIABILITY_RECTIFICATION_2026-12-27.md)
+
+本轮在独立工作分支完成了全端 P0–P2 专项整改（第 2–19 节），同步覆盖桌面核心/Electron 壳、Web 工作台/手机端、便携版共享静态前端、CLI/TUI 及成员连接端：
+
+- **P0 官方云中继信息保护（第 2 节）**：新增统一脱敏模块 `bridge/sanitize.py` 并接入日志管线与错误分类；清理 Web 设置中心、连接页、配对页、CLI 与 TUI 中所有官方中继 IP/区域/节点名/原始异常与复制按钮；重构官方云中继 7 态产品级卡片与错误编号；引入显式 `entry_source` / `is_official_relay` 字段区分官方托管与用户自建服务；最小化公开状态接口并支持可配置官方网关域名与不透明邀请路由（`ANY_PUBLIC_GATEWAY_URL`）。
+- **P0 会话切换一致性、创建幂等、核心重连与任务停止（第 3–6 节）**：建立 `roomApi(rid, act)` 显式目标、`AbortController` 取消旧请求、切换期发送/快捷键/附件拦截与切房回退；`/api/rooms/new` 支持 `client_request_id` 幂等与 `GET /api/rooms/create-status` 恢复及前端阶段等待提示；补齐 Electron `powerMonitor` 休眠唤醒、原位重连横幅、`ROUNDTABLE_NATIVE_LAUNCH=1` 与 Web 端核心重启后无感刷新 `RT_TOKEN`（`window.refreshOwnerToken`）；抑制私有 `step_update.thinking` 输出，明确本地终止/停止接收/远端未确认语义并自动清理重启死任务。
+- **P1/P2 工作台、跨设备、新手体验、非 Git、论道与 CLI 同步（第 7–19 节）**：统一左侧单滚动主机导航树（本机展开、离线设备默认收起且不泄露地址）、联系人分组与 6 类操作分离、右侧合并可展开成员卡片与顶部更多菜单、手机端 10 尺寸与 125%/150% 缩放适配（`390×844` 空输入区 `124px`、阅读区 `72.2%`、触控 `44×44px`、全尺寸零横向溢出）、以设备为中心的设备管理与单设备 `ws_*` 撤权、跨设备 `allow_ai`/`excluded_projects`/`private_rooms` 闭环、首次空白欢迎页与 5 态教程/15 术语/7 组同义词、附件独立状态机与 AI 安全文件卡片（禁用 `file://` 直链）、非 Git 友好提示与隔离安全测试目录（绝不自动 `git init`）及非 Git 文件改动记录、多 AI 论道 `>= max_rounds` 原子收敛、无 GUI Linux CLI 设备码续生成与 CJK 宽度对齐。
+
+### 验证结果
+
+- **自动化门禁全绿**：`python3 tests/run_all.py` **91 个测试模块 / 976 项用例，5 项跳过，0 个失败模块**（含新增 `tests/test_rectification_full.py` 12/12）；`ruff check bridge bridge_boot.py` 0 错误；`mypy bridge bridge_boot.py`（112 源文件）0 错误；`packaging/check_runtime_abi.py` 与 `packaging/check_versions.py` 通过；`node --test cloud/relay/relay.test.mjs` 4/4 通过；21 份变更 JS/CJS 资产 `node --check` 全部通过。
+- **真实浏览器与无 GUI Linux CLI 验收**：基于独立隔离数据目录与受控测试桩在真实 Chromium（Playwright）与 `env -u DISPLAY` Linux 终端跑通 17/17 项核心闭环检查（0 `pageerror`，含 30 次连续快速切房、创建等待、运行/停止、核心重启并轮换 `RT_TOKEN` 无感恢复、10 尺寸+缩放几何与 CLI 网络/设备/无头登录），并在 `_local/reports/rectification-2026-12-27/`（gitignored，未入库）留存并人工逐张核验 17 张脱敏截图。
+
+### 未完成与仍需部署/跨端验证项
+
+- **官方云中继生产域名与不透明网关部署**：源码侧已清理展示层、接口层与日志，但生产环境目前仍为 `*.sslip.io`；彻底隐藏底层网络端点与浏览器地址栏域名需运维绑定自有官方域名并部署边缘反代/不透明邀请网关。
+- **Windows / macOS 原生桌面打包与烟测**：本轮在 Linux VM 完成源码整改与自动化/Web/CLI 实测；合入前需在 GitHub Actions Windows、macOS Apple Silicon 与 macOS Intel Runner 上执行 Electron 原生打包、睡眠唤醒与安装包烟测（注意 `RUNTIME_ABI` 已升至 `10`，发版需完整安装包而非仅热更包）。
+- **公网真实双机/实体手机/真实 OAuth 与邮箱人工 E2E**：待部署/发版窗口由维护者使用真实测试账号完成最终跨网联调。
+
 ## AnY 2.8.98 / CLI 2.8.88 · CLI 全屏终端全命令键盘交互化与生产云端上线发布（2026-12-22）
 
 [交互改造提交 4b320d8](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/4b320d8bc5afb8a78c4638df498be87ef26f2f7a) · [去重修复与发布标签 6c8b781](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/6c8b781853e7564b112cb780e902703ee1f33307) · [官网清单 4216fd1](https://github.com/lugen4570-hash/AnY_Agents_and_You/commit/4216fd1cd4a8577e4a1f45426925cc2e8caee1a6) · [下载页](https://lugen4570-hash.github.io/AnY_Agents_and_You/download.html)

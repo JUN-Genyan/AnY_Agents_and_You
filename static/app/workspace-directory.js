@@ -7,13 +7,38 @@
     ? window.esc(value)
     : String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])));
 
+  const EXPANDED_HOSTS_KEY = 'any.ws.expanded_hosts.v1';
+  const HOST_ALIASES_KEY = 'any.ws.host_aliases.v1';
+  const loadJsonSet = key => {
+    try {
+      const arr = JSON.parse(localStorage.getItem(key) || '[]');
+      return new Set(Array.isArray(arr) ? arr.filter(x => typeof x === 'string') : []);
+    } catch (_) { return new Set(); }
+  };
+  const saveJsonSet = (key, set) => {
+    try { localStorage.setItem(key, JSON.stringify([...set])); } catch (_) {}
+  };
+  const loadHostAliases = () => {
+    try {
+      const obj = JSON.parse(localStorage.getItem(HOST_ALIASES_KEY) || '{}');
+      return obj && typeof obj === 'object' ? obj : {};
+    } catch (_) { return {}; }
+  };
+  const saveHostAliases = map => {
+    try { localStorage.setItem(HOST_ALIASES_KEY, JSON.stringify(map)); } catch (_) {}
+  };
+
   let directoryData = null;
-  let activeFilterHost = 'all';
-  let activeRemote = null; // { hostId, hostLabel, roomId, roomTitle, scope, accountScope, cursor, earliest, hasMore, gen, pendingRequestId, pendingText }
+  let activeRemote = null; // { hostId, hostLabel, roomId, roomTitle, scope, accountScope, cursor, earliest, hasMore, loading, revoked, running, queued, gen, pendingRequestId, pendingText }
   let remoteGen = 0;
   let remotePollTimer = 0;
   let dirPollTimer = 0;
   let loadingDir = false;
+  let restoredHashOnce = false;
+  const expandedHosts = loadJsonSet(EXPANDED_HOSTS_KEY);
+  const hostAliases = loadHostAliases();
+  const hostCatalogLoading = new Set();
+  const hostCatalogErrors = new Map();
 
   const draftStorageKey = (accountScope, hostId, roomId) =>
     `any.ws.draft.${encodeURIComponent(accountScope || 'local')}.${encodeURIComponent(hostId)}.${encodeURIComponent(roomId)}`;
@@ -36,13 +61,30 @@
     }
   }
 
+  function displayHostName(host) {
+    if (!host) return '';
+    const custom = hostAliases[host.host_id];
+    if (custom && String(custom).trim()) return String(custom).trim();
+    return host.label || host.host_id;
+  }
+
+  function formatRelativeTime(ts) {
+    const n = Number(ts || 0);
+    if (!n) return '';
+    const diff = Math.max(0, Math.floor(Date.now() / 1000 - n));
+    if (diff < 60) return tr('刚刚活跃', 'Active just now');
+    if (diff < 3600) return tr(Math.floor(diff / 60) + ' 分钟前', Math.floor(diff / 60) + 'm ago');
+    if (diff < 86400) return tr(Math.floor(diff / 3600) + ' 小时前', Math.floor(diff / 3600) + 'h ago');
+    return tr(Math.floor(diff / 86400) + ' 天前', Math.floor(diff / 86400) + 'd ago');
+  }
+
   function syncSidebarHeaderLabels(section) {
     if (!section) return;
     const titleSpan = section.querySelector('.rh > span:first-child');
-    if (titleSpan) titleSpan.textContent = tr('其他设备上的会话', 'Sessions on Other Devices');
+    if (titleSpan) titleSpan.textContent = tr('其他设备', 'Other Devices');
     const refreshBtn = section.querySelector('#remoteDirRefresh');
     if (refreshBtn) {
-      refreshBtn.title = tr('刷新同账号主机', 'Refresh hosts on this account');
+      refreshBtn.title = tr('刷新同账号设备列表', 'Refresh devices on this account');
       refreshBtn.textContent = loadingDir ? tr('刷新中…', 'Refreshing…') : tr('刷新', 'Refresh');
     }
   }
@@ -60,9 +102,8 @@
     section.className = 'projects-section remote-hosts-section';
     section.hidden = true;
     section.innerHTML =
-      '<div class="rh"><span>' + escHtml(tr('其他设备上的会话', 'Sessions on Other Devices')) + '</span>'
-      + '<span class="project-actions"><button type="button" id="remoteDirRefresh" title="' + escHtml(tr('刷新同账号主机', 'Refresh hosts on this account')) + '">' + escHtml(tr('刷新', 'Refresh')) + '</button></span></div>'
-      + '<div id="remoteHostFilter" class="remote-host-filter" hidden></div>'
+      '<div class="rh"><span>' + escHtml(tr('其他设备', 'Other Devices')) + '</span>'
+      + '<span class="project-actions"><button type="button" id="remoteDirRefresh" title="' + escHtml(tr('刷新同账号设备列表', 'Refresh devices on this account')) + '">' + escHtml(tr('刷新', 'Refresh')) + '</button></span></div>'
       + '<div id="remoteSearchHint" class="hint remote-search-hint" hidden></div>'
       + '<ul class="rl" id="remoteRoomList"></ul>';
     navSessions.appendChild(section);
@@ -96,13 +137,15 @@
     }
     document.body.classList.add('is-remote-workspace');
     const mode = activeRemote.scope?.sharing_mode || 'view_only';
-    const modeLabel = mode === 'view_post'
-      ? (activeRemote.scope?.allow_ai ? tr('可发言 · 可唤起 AI', 'Can post · AI enabled') : tr('可发言 · 仅人工', 'Can post · No AI trigger'))
-      : tr('仅查看历史', 'View history only');
+    const modeLabel = activeRemote.revoked
+      ? tr('访问已撤销', 'Access revoked')
+      : mode === 'view_post'
+        ? (activeRemote.scope?.allow_ai ? tr('实时远程 · 可发言与唤起 AI', 'Live remote · Post & AI') : tr('实时远程 · 仅人类发言', 'Live remote · Human posts'))
+        : tr('实时远程 · 仅查看', 'Live remote · View only');
     banner.hidden = false;
     banner.innerHTML =
       '<div class="remote-banner-main">'
-      + '<strong>' + escHtml(tr('跨设备会话 · ', 'Remote Session · ') + activeRemote.hostLabel) + '</strong>'
+      + '<strong>' + escHtml(activeRemote.hostLabel) + '</strong>'
       + '<span class="remote-scope-pill">' + escHtml(modeLabel) + '</span>'
       + (errorText ? '<span class="remote-banner-err">' + escHtml(errorText) + '</span>' : '')
       + '</div>'
@@ -119,7 +162,7 @@
   function openTrustModal(host) {
     if (typeof window.showModal !== 'function') return;
     window.showModal(
-      '<h3>' + escHtml(tr('验证设备信任 · ', 'Verify Device Trust · ') + (host.label || host.host_id)) + '</h3>'
+      '<h3>' + escHtml(tr('验证设备信任 · ', 'Verify Device Trust · ') + displayHostName(host)) + '</h3>'
       + '<p class="hint">' + escHtml(tr('首次跨设备访问需通过邮箱验证码确认设备信任。', 'Verify device trust via email code for first-time access.')) + '</p>'
       + '<div class="field-row"><label for="wsTrustCode">' + escHtml(tr('邮箱验证码', 'Email Verification Code')) + '</label><input id="wsTrustCode" inputmode="numeric" autocomplete="one-time-code" placeholder="' + escHtml(tr('输入验证码', 'Verification code')) + '"></div>'
       + '<p id="wsTrustStatus" class="hint" role="status"></p>'
@@ -162,6 +205,8 @@
           return;
         }
         window.hideModal?.();
+        expandedHosts.add(host.host_id);
+        saveJsonSet(EXPANDED_HOSTS_KEY, expandedHosts);
         await fetchDirectory(true);
       } finally {
         verifyBtn.disabled = false;
@@ -169,101 +214,245 @@
     };
   }
 
+  async function loadHostCatalog(hostId, force = false) {
+    const host = (directoryData?.hosts || []).find(h => h.host_id === hostId);
+    if (!host) return;
+    if (hostCatalogLoading.has(hostId)) return;
+    if (!force && host.catalog_loaded && Array.isArray(host.rooms) && host.rooms.length) return;
+    hostCatalogLoading.add(hostId);
+    hostCatalogErrors.delete(hostId);
+    renderDirectory();
+    try {
+      const resp = await fetch('/api/workspace/remote/' + encodeURIComponent(hostId) + '/catalog', { cache: 'no-store' });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        hostCatalogErrors.set(hostId, data.error || tr('无法加载该设备的会话列表，请稍后重试。', 'Unable to load sessions from this device.'));
+        if (data.error_code === 'TRUST_REQUIRED') host.status = 'trust_required';
+        else if (resp.status === 503 || resp.status === 502) host.status = 'unreachable';
+      } else {
+        host.status = data.status || 'online';
+        host.projects = Array.isArray(data.projects) ? data.projects : [];
+        host.rooms = Array.isArray(data.rooms) ? data.rooms : [];
+        if (data.scope) host.scope = data.scope;
+        host.catalog_loaded = true;
+      }
+    } catch (_) {
+      hostCatalogErrors.set(hostId, tr('连接超时，请检查该设备是否在线。', 'Connection timed out — check if this device is online.'));
+    } finally {
+      hostCatalogLoading.delete(hostId);
+      renderDirectory();
+    }
+  }
+
+  function openHostDetailsModal(host) {
+    if (typeof window.showModal !== 'function') return;
+    const statusMap = {
+      online: tr('在线', 'Online'),
+      offline: tr('离线', 'Offline'),
+      trust_required: tr('需要信任验证', 'Trust verification required'),
+      sharing_disabled: tr('未开启跨设备共享', 'Sharing disabled'),
+      unreachable: tr('暂时无法连接', 'Temporarily unreachable'),
+      frozen: tr('访问已冻结', 'Access frozen'),
+      revoked: tr('访问已撤销', 'Access revoked'),
+    };
+    const routeLabel = host.is_official_relay
+      ? tr('官方云中继（托管安全连接）', 'Official Cloud Relay (managed)')
+      : (host.route_source === 'self_hosted' ? tr('自建地址', 'Self-hosted endpoint') : tr('同账号路由', 'Account route'));
+    const scopeText = host.sharing_mode === 'view_post'
+      ? (host.allow_ai ? tr('允许查看、发言与唤起 AI', 'View, post & trigger AI') : tr('允许查看与发言（不唤起 AI）', 'View & post (no AI)'))
+      : host.sharing_mode === 'view_only'
+        ? tr('仅允许查看历史', 'View history only')
+        : tr('未开放跨设备访问', 'Cross-device access off');
+    window.showModal(
+      '<div class="connection-heading"><h3>' + escHtml(displayHostName(host)) + '</h3><button type="button" data-modal-close aria-label="' + escHtml(tr('关闭', 'Close')) + '">×</button></div>'
+      + '<div class="settings-group">'
+      + '<p><b>' + escHtml(tr('状态：', 'Status: ')) + '</b>' + escHtml(statusMap[host.status] || host.status) + '</p>'
+      + (host.platform ? '<p><b>' + escHtml(tr('系统类型：', 'Platform: ')) + '</b>' + escHtml(host.platform) + '</p>' : '')
+      + (host.last_seen_at ? '<p><b>' + escHtml(tr('最近活跃：', 'Last active: ')) + '</b>' + escHtml(formatRelativeTime(host.last_seen_at)) + '</p>' : '')
+      + '<p><b>' + escHtml(tr('连接方式：', 'Route: ')) + '</b>' + escHtml(routeLabel) + '</p>'
+      + '<p><b>' + escHtml(tr('授权范围：', 'Access Scope: ')) + '</b>' + escHtml(scopeText) + '</p>'
+      + '<p class="hint">' + escHtml(tr('说明：跨设备访问为实时在线连接；该设备离线时不会在本地自动同步完整工作区文件。', 'Note: Cross-device sessions use live remote access. Offline devices are not mirrored locally.')) + '</p>'
+      + '</div>'
+      + '<div class="btns">'
+      + '<button type="button" id="hostDetRefresh">' + escHtml(tr('重新检查连接', 'Check Connection')) + '</button>'
+      + '<button type="button" id="hostDetDevices">' + escHtml(tr('打开设备管理', 'Device Management')) + '</button>'
+      + '<button type="button" class="pri" data-modal-close>' + escHtml(tr('关闭', 'Close')) + '</button>'
+      + '</div>'
+    );
+    document.getElementById('hostDetRefresh').onclick = async () => {
+      window.hideModal?.();
+      await fetchDirectory(true);
+      if (host.status === 'online') void loadHostCatalog(host.host_id, true);
+    };
+    document.getElementById('hostDetDevices').onclick = () => {
+      window.hideModal?.();
+      window.AnYHarness?.openAppSettings?.('personal');
+    };
+  }
+
+  function openHostMenu(host, anchorBtn) {
+    const menu = document.getElementById('cmenu');
+    if (!menu) return;
+    menu.innerHTML = '';
+    const close = () => { menu.classList.remove('on'); };
+    const addBtn = (label, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.textContent = label;
+      b.onclick = () => { close(); void fn(); };
+      menu.appendChild(b);
+    };
+    addBtn(tr('刷新该设备', 'Refresh Device'), async () => {
+      await fetchDirectory(true);
+      if (expandedHosts.has(host.host_id)) await loadHostCatalog(host.host_id, true);
+    });
+    addBtn(tr('设置本地备注', 'Set Local Nickname'), async () => {
+      const current = hostAliases[host.host_id] || host.label || '';
+      const next = await window.uiPrompt?.(tr('为这台设备设置仅在本机显示的备注名（留空恢复原名）：', 'Set a local nickname for this device (leave blank to reset):'), {
+        title: tr('设备备注', 'Device Nickname'),
+        defaultValue: current,
+      });
+      if (next === null || next === undefined) return;
+      const trimmed = String(next).trim().slice(0, 40);
+      if (trimmed && trimmed !== host.label) hostAliases[host.host_id] = trimmed;
+      else delete hostAliases[host.host_id];
+      saveHostAliases(hostAliases);
+      renderDirectory();
+    });
+    addBtn(tr('查看设备详情', 'Device Details'), () => openHostDetailsModal(host));
+    if (host.status === 'trust_required') {
+      addBtn(tr('验证设备信任', 'Verify Device Trust'), () => openTrustModal(host));
+    }
+    const sep = document.createElement('div');
+    sep.className = 'cm-sep';
+    menu.appendChild(sep);
+    addBtn(tr('管理访问权限', 'Manage Access Permissions'), () => window.AnYHarness?.openAppSettings?.('personal'));
+    addBtn(tr('打开设备管理', 'Open Device Management'), () => window.AnYHarness?.openAppSettings?.('personal'));
+
+    const rect = anchorBtn.getBoundingClientRect();
+    menu.classList.add('on');
+    if (typeof window.placeMessageTools === 'function') {
+      window.placeMessageTools(menu, rect.right, rect.bottom + 4);
+    } else {
+      menu.style.left = Math.max(8, Math.min(rect.left, (window.innerWidth || 800) - 180)) + 'px';
+      menu.style.top = Math.max(8, Math.min(rect.bottom + 4, (window.innerHeight || 600) - 180)) + 'px';
+    }
+  }
+
   function renderDirectory() {
     const section = ensureSidebarSection();
     if (!section) return;
     const remoteHosts = (directoryData?.hosts || []).filter(h => h && !h.is_local);
-    const signedIn = Boolean(directoryData?.signed_in);
     const cloudError = String(directoryData?.cloud_error || '').trim();
-    if (!remoteHosts.length && !signedIn && !cloudError) {
+    // Section 7.2: when there are 0 remote devices, do not show an empty split area.
+    if (!remoteHosts.length && !cloudError) {
       section.hidden = true;
       return;
     }
     section.hidden = false;
-    const filterEl = document.getElementById('remoteHostFilter');
     const listEl = document.getElementById('remoteRoomList');
     const hintEl = document.getElementById('remoteSearchHint');
     const searchVal = (document.getElementById('navSearch')?.value || '').trim().toLowerCase();
     if (!remoteHosts.length) {
-      if (filterEl) filterEl.hidden = true;
       if (hintEl) hintEl.hidden = true;
       if (listEl) {
-        listEl.innerHTML = '<li class="remote-host-empty hint">'
-          + escHtml(cloudError || tr('暂无其他在线设备', 'No other online devices'))
-          + '</li>';
+        listEl.innerHTML = '<li class="remote-host-offline-note"><span>' + escHtml(cloudError) + '</span></li>';
       }
       return;
     }
 
-    if (filterEl) {
-      if (remoteHosts.length > 1) {
-        filterEl.hidden = false;
-        const buttons = [['all', tr('全部设备', 'All Devices')], ...remoteHosts.map(h => [h.host_id, h.label || h.host_id])];
-        filterEl.innerHTML = buttons.map(([id, label]) =>
-          '<button type="button" data-remote-filter="' + escHtml(id) + '" aria-pressed="' + String(activeFilterHost === id) + '">' + escHtml(label) + '</button>'
-        ).join('');
-        filterEl.querySelectorAll('button[data-remote-filter]').forEach(btn => {
-          btn.onclick = () => { activeFilterHost = btn.dataset.remoteFilter; renderDirectory(); };
-        });
-      } else {
-        filterEl.hidden = true;
-        activeFilterHost = 'all';
-      }
+    // Count duplicate display names to append non-sensitive disambiguators (platform / recent activity).
+    const nameCounts = new Map();
+    for (const h of remoteHosts) {
+      const nm = displayHostName(h);
+      nameCounts.set(nm, (nameCounts.get(nm) || 0) + 1);
     }
 
-    const visibleHosts = activeFilterHost === 'all' ? remoteHosts : remoteHosts.filter(h => h.host_id === activeFilterHost);
-    const hasOffline = visibleHosts.some(h => h.status !== 'online');
+    // Sort: online hosts first, then recently seen.
+    const ordered = [...remoteHosts].sort((a, b) => {
+      const ao = a.status === 'online' ? 0 : 1;
+      const bo = b.status === 'online' ? 0 : 1;
+      if (ao !== bo) return ao - bo;
+      return (Number(b.last_seen_at) || 0) - (Number(a.last_seen_at) || 0);
+    });
+
+    const hasOffline = ordered.some(h => h.status !== 'online');
     if (hintEl) {
       hintEl.hidden = !(searchVal && hasOffline);
       if (searchVal && hasOffline) {
-        hintEl.textContent = tr('部分主机当前离线、未验证或未开启共享，搜索结果不含其会话。', 'Some hosts are offline, unverified, or not sharing, so their sessions are excluded from search results.');
+        hintEl.textContent = tr('离线或未授权设备的会话不在当前搜索范围内。', 'Sessions on offline or unauthorized devices are excluded from search.');
       }
     }
 
     if (!listEl) return;
-    const statusMap = {
-      online: tr('在线', 'Online'),
-      offline: tr('离线', 'Offline'),
-      trust_required: tr('需信任验证', 'Trust required'),
-      sharing_disabled: tr('未开启共享', 'Sharing off'),
-      client_too_old: tr('电脑端需更新', 'Update required'),
-      frozen: tr('访问已冻结', 'Access frozen'),
-      revoked: tr('访问已撤销', 'Access revoked'),
-      unreachable: tr('暂不可达', 'Unreachable'),
+    const statusInfo = st => {
+      if (st === 'online') return ['is-online', tr('在线', 'Online')];
+      if (st === 'trust_required') return ['is-warn', tr('待验证', 'Verify')];
+      if (st === 'sharing_disabled') return ['', tr('未共享', 'Off')];
+      if (st === 'unreachable') return ['is-warn', tr('暂不可达', 'Unreachable')];
+      if (st === 'revoked' || st === 'frozen') return ['is-warn', tr('已撤权', 'Revoked')];
+      return ['', tr('离线', 'Offline')];
     };
 
     const chunks = [];
-    for (const host of visibleHosts) {
-      const badge = statusMap[host.status] || host.status;
-      const scopeTag = host.status === 'online'
-        ? (host.sharing_mode === 'view_only' ? tr(' · 只读', ' · Read-only') : tr(' · 可发言', ' · Can post'))
-        : '';
+    for (const host of ordered) {
+      const name = displayHostName(host);
+      const isDup = (nameCounts.get(name) || 0) > 1;
+      const disambig = isDup ? (host.platform || formatRelativeTime(host.last_seen_at) || '') : '';
+      const [pillCls, pillText] = statusInfo(host.status);
+      const isActiveHost = Boolean(activeRemote && activeRemote.hostId === host.host_id);
+      const projMap = new Map((host.projects || []).map(p => [p.id, p.name || p.id]));
+      const allRooms = (host.rooms || []).filter(r => !r.archived);
+      const matchedRooms = searchVal
+        ? allRooms.filter(r => (String(r.title || '') + ' ' + String(projMap.get(r.project) || '') + ' ' + name).toLowerCase().includes(searchVal))
+        : allRooms;
+      const hostNameMatch = searchVal && name.toLowerCase().includes(searchVal);
+      if (searchVal && !hostNameMatch && !matchedRooms.length) continue;
+
+      const isExpanded = isActiveHost || (searchVal && matchedRooms.length > 0) || expandedHosts.has(host.host_id);
+      const chevron = isExpanded ? '⌄' : '›';
+
       chunks.push(
-        '<li class="remote-host-group">'
-        + '<div class="remote-host-head"><strong>' + escHtml(host.label || host.host_id) + '</strong>'
-        + '<span class="remote-host-badge is-' + escHtml(host.status) + '">' + escHtml(badge + scopeTag) + '</span></div>'
+        '<li class="remote-host-group" data-remote-host-group="' + escHtml(host.host_id) + '">'
+        + '<div class="remote-host-row">'
+        + '<button type="button" class="remote-host-toggle" data-host-toggle="' + escHtml(host.host_id) + '" aria-expanded="' + String(isExpanded) + '" title="' + escHtml(name) + '">'
+        + '<span class="remote-host-chevron" aria-hidden="true">' + chevron + '</span>'
+        + '<span class="remote-host-name">' + escHtml(name) + '</span>'
+        + (disambig ? '<span class="remote-host-sub">' + escHtml(disambig) + '</span>' : '')
+        + '<span class="remote-host-pill ' + pillCls + '"><span class="dot" aria-hidden="true"></span>' + escHtml(pillText) + '</span>'
+        + '</button>'
+        + '<button type="button" class="remote-host-more" data-host-more="' + escHtml(host.host_id) + '" aria-label="' + escHtml(tr('更多操作：', 'More actions: ') + name) + '" title="' + escHtml(tr('更多操作', 'More actions')) + '">⋯</button>'
+        + '</div>'
       );
-      if (host.status === 'trust_required') {
-        chunks.push(
-          '<div class="remote-host-note"><p class="hint">' + escHtml(tr('首次跨设备访问需要验证这台设备。', 'Verify this device before accessing its sessions remotely.')) + '</p>'
-          + '<button type="button" class="pri remote-trust-btn" data-trust-host="' + escHtml(host.host_id) + '">' + escHtml(tr('验证信任', 'Verify Trust')) + '</button></div>'
-        );
-      } else if (host.status !== 'online') {
-        chunks.push('<p class="hint remote-host-note">' + escHtml(host.error || tr('暂不可查看会话', 'Sessions unavailable')) + '</p>');
-      } else {
-        const projMap = new Map((host.projects || []).map(p => [p.id, p.name || p.id]));
-        const rooms = (host.rooms || []).filter(r => {
-          if (r.archived) return false;
-          if (!searchVal) return true;
-          const hay = (String(r.title || '') + ' ' + String(projMap.get(r.project) || '') + ' ' + String(host.label || '')).toLowerCase();
-          return hay.includes(searchVal);
-        });
-        if (!rooms.length) {
-          chunks.push('<p class="hint remote-host-note">' + escHtml(searchVal ? tr('无匹配会话', 'No matching sessions') : tr('暂无可见会话', 'No visible sessions')) + '</p>');
+
+      if (isExpanded) {
+        chunks.push('<div class="remote-host-body">');
+        if (host.status === 'trust_required') {
+          chunks.push(
+            '<div class="remote-host-offline-note"><span>' + escHtml(tr('首次访问需验证信任', 'Verify device trust first')) + '</span>'
+            + '<button type="button" class="pri" data-trust-host="' + escHtml(host.host_id) + '">' + escHtml(tr('验证', 'Verify')) + '</button></div>'
+          );
+        } else if (host.status !== 'online') {
+          const seenTxt = formatRelativeTime(host.last_seen_at);
+          const brief = seenTxt ? tr('最近在线：' + seenTxt, 'Last online: ' + seenTxt) : (host.status === 'sharing_disabled' ? tr('未开启跨设备共享', 'Cross-device sharing off') : tr('设备当前离线', 'Device currently offline'));
+          chunks.push(
+            '<div class="remote-host-offline-note"><span>' + escHtml(brief) + '</span>'
+            + '<button type="button" data-host-check="' + escHtml(host.host_id) + '">' + escHtml(tr('检查连接', 'Check')) + '</button></div>'
+          );
+        } else if (hostCatalogLoading.has(host.host_id)) {
+          chunks.push('<div class="remote-host-offline-note"><span>' + escHtml(tr('正在加载会话…', 'Loading sessions…')) + '</span></div>');
+        } else if (hostCatalogErrors.has(host.host_id)) {
+          chunks.push(
+            '<div class="remote-host-offline-note"><span>' + escHtml(hostCatalogErrors.get(host.host_id)) + '</span>'
+            + '<button type="button" data-host-retry="' + escHtml(host.host_id) + '">' + escHtml(tr('重试', 'Retry')) + '</button></div>'
+          );
+        } else if (!matchedRooms.length) {
+          chunks.push('<div class="remote-host-offline-note"><span>' + escHtml(searchVal ? tr('无匹配会话', 'No matching sessions') : tr('暂无已授权会话', 'No authorized sessions')) + '</span></div>');
         } else {
           const grouped = new Map();
-          for (const r of rooms) {
-            const pName = projMap.get(r.project) || tr('独立会话', 'Standalone Sessions');
+          for (const r of matchedRooms) {
+            const pName = projMap.get(r.project) || tr('独立会话', 'Standalone');
             if (!grouped.has(pName)) grouped.set(pName, []);
             grouped.get(pName).push(r);
           }
@@ -281,20 +470,118 @@
             }
           }
         }
+        chunks.push('</div>');
       }
       chunks.push('</li>');
     }
-    listEl.innerHTML = chunks.join('');
+
+    listEl.innerHTML = chunks.join('') || (searchVal ? '<li class="remote-host-offline-note"><span>' + escHtml(tr('无匹配的远程设备或会话', 'No matching remote devices or sessions')) + '</span></li>' : '');
+
+    listEl.querySelectorAll('button[data-host-toggle]').forEach(btn => {
+      btn.onclick = () => {
+        const hid = btn.dataset.hostToggle;
+        const host = ordered.find(h => h.host_id === hid);
+        if (expandedHosts.has(hid)) {
+          expandedHosts.delete(hid);
+        } else {
+          expandedHosts.add(hid);
+          if (host && host.status === 'online' && (!host.catalog_loaded || !(host.rooms || []).length)) {
+            void loadHostCatalog(hid, false);
+          }
+        }
+        saveJsonSet(EXPANDED_HOSTS_KEY, expandedHosts);
+        renderDirectory();
+      };
+    });
+    listEl.querySelectorAll('button[data-host-more]').forEach(btn => {
+      btn.onclick = event => {
+        event.stopPropagation();
+        const host = ordered.find(h => h.host_id === btn.dataset.hostMore);
+        if (host) openHostMenu(host, btn);
+      };
+    });
+    listEl.querySelectorAll('[data-remote-host-group]').forEach(li => {
+      li.addEventListener('contextmenu', event => {
+        if (event.target.closest('a[data-remote-room]')) return;
+        const host = ordered.find(h => h.host_id === li.dataset.remoteHostGroup);
+        const btn = li.querySelector('button[data-host-more]');
+        if (host && btn) {
+          event.preventDefault();
+          openHostMenu(host, btn);
+        }
+      });
+    });
     listEl.querySelectorAll('button[data-trust-host]').forEach(btn => {
-      const host = visibleHosts.find(h => h.host_id === btn.dataset.trustHost);
+      const host = ordered.find(h => h.host_id === btn.dataset.trustHost);
       if (host) btn.onclick = () => openTrustModal(host);
+    });
+    listEl.querySelectorAll('button[data-host-check]').forEach(btn => {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        await fetchDirectory(true);
+      };
+    });
+    listEl.querySelectorAll('button[data-host-retry]').forEach(btn => {
+      btn.onclick = () => void loadHostCatalog(btn.dataset.hostRetry, true);
     });
     listEl.querySelectorAll('a[data-remote-host]').forEach(a => {
       a.onclick = event => {
         event.preventDefault();
+        document.body.classList.remove('nav-open');
         openRemoteRoom(a.dataset.remoteHost, a.dataset.remoteRoom);
       };
     });
+  }
+
+  function focusHost(idOrLabel) {
+    const query = String(idOrLabel || '').trim().toLowerCase();
+    const hosts = (directoryData?.hosts || []).filter(h => h && !h.is_local);
+    const target = hosts.find(h =>
+      String(h.host_id || '').toLowerCase() === query ||
+      String(h.label || '').toLowerCase() === query ||
+      displayHostName(h).toLowerCase() === query
+    );
+    if (!target) return false;
+    if (typeof window.showContactsNav === 'function') window.showContactsNav(false);
+    expandedHosts.add(target.host_id);
+    saveJsonSet(EXPANDED_HOSTS_KEY, expandedHosts);
+    renderDirectory();
+    if (target.status === 'online') void loadHostCatalog(target.host_id, false);
+    const el = document.querySelector('[data-remote-host-group="' + CSS.escape(target.host_id) + '"]');
+    el?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    return true;
+  }
+
+  function getSearchItems() {
+    const hosts = (directoryData?.hosts || []).filter(h => h && !h.is_local);
+    const items = [];
+    let offlineCount = 0;
+    for (const h of hosts) {
+      const hName = displayHostName(h);
+      if (h.status !== 'online') offlineCount++;
+      items.push({
+        id: 'host:' + h.host_id,
+        kind: 'host',
+        label: tr('设备 · ', 'Device · ') + hName,
+        hint: h.status === 'online' ? tr('在线', 'Online') : tr('离线', 'Offline'),
+        run: () => { window.hideModal?.(); focusHost(h.host_id); },
+      });
+      if (h.status === 'online' && Array.isArray(h.rooms)) {
+        const pMap = new Map((h.projects || []).map(p => [p.id, p.name || p.id]));
+        for (const r of h.rooms) {
+          if (r.archived) continue;
+          const pName = pMap.get(r.project) || tr('独立会话', 'Standalone');
+          items.push({
+            id: 'remote:' + h.host_id + ':' + r.id,
+            kind: 'remote-room',
+            label: (r.title || r.id) + ' · ' + pName,
+            hint: hName,
+            run: () => { window.hideModal?.(); openRemoteRoom(h.host_id, r.id); },
+          });
+        }
+      }
+    }
+    return { items, offlineCount };
   }
 
   async function fetchDirectory(force = false) {
@@ -306,7 +593,7 @@
       refreshBtn.textContent = tr('刷新中…', 'Refreshing…');
     }
     try {
-      const resp = await fetch('/api/workspace/directory' + (force ? '?refresh=1' : ''), { cache: 'no-store' });
+      const resp = await fetch('/api/workspace/directory' + (force ? '?refresh=1' : '?lazy=1'), { cache: 'no-store' });
       if (!resp.ok) return directoryData;
       const data = await resp.json();
       const prevScope = directoryData?.account_scope;
@@ -315,6 +602,20 @@
         closeRemoteRoom();
       }
       renderDirectory();
+      if (!restoredHashOnce && location.hash.startsWith('#remote/')) {
+        restoredHashOnce = true;
+        const parts = location.hash.slice('#remote/'.length).split('/');
+        if (parts.length >= 2) {
+          const hid = decodeURIComponent(parts[0]);
+          const rid = decodeURIComponent(parts.slice(1).join('/'));
+          const host = (data.hosts || []).find(h => h.host_id === hid);
+          if (host && host.status === 'online') {
+            expandedHosts.add(hid);
+            void loadHostCatalog(hid, false);
+            openRemoteRoom(hid, rid);
+          }
+        }
+      }
       return data;
     } catch (_) {
       return directoryData;
@@ -361,40 +662,69 @@
     }
   }
 
+  let remoteFetchAbort = null;
+
   async function pollRemoteRoom() {
     const state = activeRemote;
     if (!state) return;
     const gen = state.gen;
+    if (remoteFetchAbort) { try { remoteFetchAbort.abort(); } catch (_) {} }
+    const ac = new AbortController();
+    remoteFetchAbort = ac;
     const url = '/api/workspace/remote/' + encodeURIComponent(state.hostId)
       + '/rooms/' + encodeURIComponent(state.roomId)
       + '/messages?' + (state.cursor > 0 ? 'since=' + state.cursor + '&limit=50' : 'limit=50');
     try {
-      const resp = await fetch(url, { cache: 'no-store' });
+      const resp = await fetch(url, { cache: 'no-store', signal: ac.signal });
       const data = await resp.json().catch(() => ({}));
-      if (!activeRemote || activeRemote.gen !== gen) return;
+      if (!activeRemote || activeRemote.gen !== gen || ac.signal.aborted) return;
       if (!resp.ok) {
-        renderRemoteBanner(data.error || tr('远程主机不可用（HTTP ' + resp.status + '）', 'Remote host unavailable (HTTP ' + resp.status + ')'));
+        state.loading = false;
+        if (resp.status === 403 || data.error_code === 'ROOM_FORBIDDEN' || data.error_code === 'REVOKED') {
+          state.revoked = true;
+          state.scope = { sharing_mode: 'revoked', allow_ai: false };
+          syncRemoteComposerState();
+          renderRemoteBanner(data.error || tr('这台设备的访问权限已被收回，无法继续查看或发言。', 'Access to this remote workspace has been revoked.'));
+          void refreshDirectory();
+        } else {
+          renderRemoteBanner(data.error || tr('远程主机不可用（HTTP ' + resp.status + '）', 'Remote host unavailable (HTTP ' + resp.status + ')'));
+        }
         return;
       }
+      state.loading = false;
+      state.revoked = false;
       if (data.scope) state.scope = data.scope;
-      if (data.room?.title) {
-        state.roomTitle = data.room.title;
+      if (data.capabilities) state.capabilities = data.capabilities;
+      if (data.room?.title || data.title) {
+        state.roomTitle = data.room?.title || data.title;
         const titleEl = document.getElementById('title');
         if (titleEl) titleEl.textContent = state.roomTitle;
       }
+      state.running = Array.isArray(data.running) ? data.running : [];
+      state.queued = Number(data.queued || 0);
       const msgs = Array.isArray(data.messages) ? data.messages : [];
       if (state.earliest === null && msgs.length) {
         state.earliest = Number(msgs[0].id || 0);
         state.hasMore = Boolean(data.has_more);
       }
+      const wasInitial = state.cursor === 0;
       renderRemoteMessageList(msgs, { prepend: false });
       if (typeof data.next === 'number' && data.next > state.cursor) state.cursor = data.next;
-      syncRemoteComposerState();
-      renderRemoteBanner('');
-    } catch (_) {
-      if (activeRemote && activeRemote.gen === gen) {
-        renderRemoteBanner(tr('远程主机连接中断，本机服务仍正常运行。', 'Connection to remote host interrupted. Local service is still running.'));
+      if (wasInitial && typeof window.restoreRoomScroll === 'function') {
+        window.restoreRoomScroll('remote:' + state.hostId + ':' + state.roomId);
       }
+      syncRemoteComposerState();
+      const runningNote = state.running.length
+        ? tr('远端成员正在处理：', 'Remote members active: ') + state.running.join(tr('、', ', ')) + (state.queued ? tr(' · 排队 ' + state.queued + ' 条', ' · ' + state.queued + ' queued') : '')
+        : (state.queued ? tr('远端排队 ' + state.queued + ' 条', state.queued + ' queued on remote host') : '');
+      renderRemoteBanner(runningNote);
+    } catch (err) {
+      if (err?.name === 'AbortError' || !activeRemote || activeRemote.gen !== gen) return;
+      state.loading = false;
+      syncRemoteComposerState();
+      renderRemoteBanner(tr('远程主机连接中断，本机服务仍正常运行。', 'Connection to remote host interrupted. Local service is still running.'));
+    } finally {
+      if (remoteFetchAbort === ac) remoteFetchAbort = null;
     }
   }
 
@@ -421,7 +751,7 @@
 
   const REMOTE_HIDDEN_IDS = [
     'headerRosterPills', 'quick', 'replyTargets', 'modeTag',
-    'sideToggleBtn', 'status', 'composerTargetHint',
+    'sideToggleBtn', 'status', 'composerTargetHint', 'nonGitBanner',
     'clip', 'composerModeBtn', 'composerExtBtn', 'debateBtn', 'composerModelBtn',
   ];
 
@@ -442,8 +772,12 @@
       }
     }
     if (active) {
+      document.body?.classList?.remove('work');
       const pop = document.getElementById('headerRosterPopover');
       if (pop) pop.hidden = true;
+      const cpop = document.getElementById('composerPopover');
+      if (cpop) cpop.hidden = true;
+      if (typeof window.closeComposerSlashMenu === 'function') window.closeComposerSlashMenu();
       const side = document.getElementById('side');
       if (side && side.classList?.contains('open') && typeof window.setMeetingSide === 'function') {
         window.setMeetingSide(false);
@@ -456,18 +790,37 @@
     const sendBtn = document.getElementById('send');
     if (!activeRemote || !taEl) return;
     syncRemoteChrome(true);
-    const canPost = activeRemote.scope?.sharing_mode === 'view_post';
-    taEl.disabled = !canPost;
-    taEl.placeholder = canPost
-      ? tr('向 ' + activeRemote.hostLabel + ' 发言…', 'Post to ' + activeRemote.hostLabel + '…')
-      : tr('当前仅查看，无法发言', 'View-only mode');
+    const canPost = !activeRemote.revoked && !activeRemote.loading && activeRemote.scope?.sharing_mode === 'view_post';
+    const allowAi = canPost && Boolean(activeRemote.scope?.allow_ai || activeRemote.capabilities?.ai);
+    taEl.disabled = activeRemote.revoked || activeRemote.scope?.sharing_mode !== 'view_post';
+    taEl.placeholder = activeRemote.loading
+      ? tr('正在打开远程会话…', 'Opening remote session…')
+      : activeRemote.revoked
+        ? tr('访问权限已被收回', 'Access revoked')
+        : canPost
+          ? (allowAi
+            ? tr('向 ' + activeRemote.hostLabel + ' 发言（允许触发 AI 回复）…', 'Post to ' + activeRemote.hostLabel + ' (AI replies enabled)…')
+            : tr('向 ' + activeRemote.hostLabel + ' 发言（仅记录人类消息）…', 'Post to ' + activeRemote.hostLabel + ' (human message only)…'))
+          : tr('当前仅查看，无法发言', 'View-only mode');
     if (sendBtn) sendBtn.disabled = !canPost;
   }
 
   function openRemoteRoom(hostId, roomId) {
     const host = (directoryData?.hosts || []).find(h => h.host_id === hostId);
     const room = (host?.rooms || []).find(r => r.id === roomId);
-    if (typeof window.saveDraft === 'function' && !activeRemote) window.saveDraft();
+    if (activeRemote) {
+      const curTa = document.getElementById('ta');
+      if (curTa) saveRemoteDraft(activeRemote, curTa.value);
+      if (typeof window.saveRoomScroll === 'function') {
+        window.saveRoomScroll('remote:' + activeRemote.hostId + ':' + activeRemote.roomId);
+      }
+    } else {
+      if (typeof window.saveDraft === 'function') window.saveDraft();
+      if (window.RID && typeof window.saveRoomScroll === 'function') {
+        window.saveRoomScroll('local:' + window.RID);
+      }
+    }
+    if (remoteFetchAbort) { try { remoteFetchAbort.abort(); } catch (_) {} remoteFetchAbort = null; }
     clearInterval(remotePollTimer);
     activeRemote = {
       hostId,
@@ -479,33 +832,57 @@
       cursor: 0,
       earliest: null,
       hasMore: false,
+      loading: true,
+      revoked: false,
+      running: [],
+      queued: 0,
       gen: ++remoteGen,
       pendingRequestId: '',
       pendingText: '',
     };
+    try {
+      const targetHash = '#remote/' + encodeURIComponent(hostId) + '/' + encodeURIComponent(roomId);
+      if (location.hash !== targetHash) history.replaceState(history.state, '', location.pathname + location.search + targetHash);
+    } catch (_) {}
+    document.body?.classList?.remove('no-room');
     const titleEl = document.getElementById('title');
     if (titleEl) titleEl.textContent = activeRemote.roomTitle;
     const ctxEl = document.getElementById('roomContext');
-    if (ctxEl) { ctxEl.hidden = false; ctxEl.textContent = activeRemote.hostLabel + tr(' · 跨设备会话', ' · Remote Session'); }
+    if (ctxEl) { ctxEl.hidden = false; ctxEl.textContent = activeRemote.hostLabel + tr(' · 跨设备实时访问', ' · Live Remote Access'); }
+    const feedEl = document.getElementById('feed');
+    if (feedEl) feedEl.innerHTML = '<div class="workspace-empty" role="status"><p>' + escHtml(tr('正在打开「' + activeRemote.hostLabel + ' · ' + activeRemote.roomTitle + '」…', 'Opening "' + activeRemote.hostLabel + ' · ' + activeRemote.roomTitle + '"…')) + '</p></div>';
+    const pendEl = document.getElementById('pend');
+    if (pendEl) pendEl.style.display = 'none';
+    const quoteEl = document.getElementById('quote');
+    if (quoteEl) quoteEl.classList.remove('on');
     const taEl = document.getElementById('ta');
     if (taEl) taEl.value = loadRemoteDraft(activeRemote);
     syncRemoteComposerState();
-    renderRemoteBanner('');
+    renderRemoteBanner(tr('正在建立远程会话连接…', 'Connecting to remote session…'));
     renderDirectory();
     void pollRemoteRoom();
     remotePollTimer = setInterval(() => {
-      if (!document.hidden && activeRemote) void pollRemoteRoom();
+      if (!document.hidden && activeRemote && !activeRemote.revoked) void pollRemoteRoom();
     }, 2200);
   }
 
-  function closeRemoteRoom() {
+  function closeRemoteRoom(opts) {
     if (!activeRemote) return;
     const taEl = document.getElementById('ta');
     if (taEl) saveRemoteDraft(activeRemote, taEl.value);
+    if (typeof window.saveRoomScroll === 'function') {
+      window.saveRoomScroll('remote:' + activeRemote.hostId + ':' + activeRemote.roomId);
+    }
+    if (remoteFetchAbort) { try { remoteFetchAbort.abort(); } catch (_) {} remoteFetchAbort = null; }
     clearInterval(remotePollTimer);
     remotePollTimer = 0;
     activeRemote = null;
     remoteGen++;
+    try {
+      if (location.hash.startsWith('#remote/')) {
+        history.replaceState(history.state, '', location.pathname + location.search);
+      }
+    } catch (_) {}
     if (taEl) {
       taEl.disabled = false;
       taEl.placeholder = tr('有什么新想法？@ 指定成员，/ 命令与技能…', 'Type a message… @ to mention, / for commands & skills');
@@ -515,8 +892,9 @@
     syncRemoteChrome(false);
     renderRemoteBanner('');
     renderDirectory();
+    if (opts && opts.skipLocalSwitch) return;
     if (typeof window.switchRoom === 'function' && window.RID) {
-      window.switchRoom(window.RID, true);
+      window.switchRoom(window.RID, true, false, { forceReset: true });
     } else if (typeof window.restoreDraft === 'function') {
       window.restoreDraft();
     }
@@ -525,7 +903,7 @@
   async function sendRemoteMessage() {
     const state = activeRemote;
     const taEl = document.getElementById('ta');
-    if (!state || !taEl) return;
+    if (!state || !taEl || state.loading || state.revoked) return;
     const text = taEl.value.trim();
     if (!text) return;
     if (state.scope?.sharing_mode !== 'view_post') {
@@ -539,13 +917,22 @@
     state.pendingText = text;
     const sendBtn = document.getElementById('send');
     if (sendBtn) sendBtn.disabled = true;
+    const triggerAi = Boolean(state.scope?.allow_ai || state.capabilities?.ai);
     try {
       const [ok, res] = await window.post(
         '/api/workspace/remote/' + encodeURIComponent(state.hostId) + '/rooms/' + encodeURIComponent(state.roomId) + '/send',
-        { text, request_id: reqId }
+        { text, request_id: reqId, trigger_ai: triggerAi }
       );
       if (!activeRemote || activeRemote.gen !== state.gen) return;
       if (!ok) {
+        if (res?.status === 403 || res?.error_code === 'ROOM_FORBIDDEN' || res?.error_code === 'REVOKED') {
+          state.revoked = true;
+          state.scope = { sharing_mode: 'revoked', allow_ai: false };
+          syncRemoteComposerState();
+          renderRemoteBanner(res?.error || tr('访问权限已被收回，无法发送消息。草稿已保留。', 'Access revoked — message not sent; draft kept.'));
+          void refreshDirectory();
+          return;
+        }
         renderRemoteBanner(res?.error || tr('发送结果未确认，保留草稿以便安全重试。', 'Delivery unconfirmed; draft kept so you can safely retry.'));
         return;
       }
@@ -557,7 +944,8 @@
         renderRemoteMessageList([res.message], { prepend: false });
         if (typeof res.message.id === 'number') state.cursor = Math.max(state.cursor, res.message.id + 1);
       }
-      renderRemoteBanner('');
+      renderRemoteBanner(triggerAi ? tr('消息已发送，正在等待远程主机成员回复…', 'Sent — waiting for remote host reply…') : '');
+      setTimeout(() => { if (activeRemote === state) void pollRemoteRoom(); }, 400);
     } finally {
       if (sendBtn && activeRemote === state) syncRemoteComposerState();
     }
@@ -610,6 +998,9 @@
 
   window.anyWorkspaceDir = {
     refresh: (force = true) => fetchDirectory(force),
+    renderDirectory,
+    focusHost,
+    getSearchItems,
     openRemoteRoom,
     closeRemoteRoom,
     isRemoteActive: () => Boolean(activeRemote),

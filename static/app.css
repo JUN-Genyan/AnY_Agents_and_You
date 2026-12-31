@@ -480,8 +480,13 @@ textarea{flex:1;min-width:0;font-size:15px;font-family:inherit;line-height:1.5;p
 .any-dialog-msg{margin:0 0 14px;font-size:14px;line-height:1.58;color:var(--mut);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .any-dialog-field:empty{display:none}
 .any-dialog-field{margin:0 0 16px}
-.any-dialog-input{width:100%;box-sizing:border-box;font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg);outline:none}
-.any-dialog-input:focus{border-color:var(--btn)}
+.any-dialog-input{width:100%;box-sizing:border-box;font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg)}
+.any-dialog-input:focus-visible{border-color:var(--btn);outline:2px solid color-mix(in srgb,var(--btn) 35%,transparent);outline-offset:1px}
+button:focus-visible,select:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid color-mix(in srgb,var(--accent,#3b82f6) 65%,transparent);outline-offset:2px}
+.connection-heading{display:flex;align-items:center;gap:10px;margin:0 0 12px}
+.connection-heading h3{margin:0;flex:1;min-width:0;line-height:1.35}
+.connection-heading > button[aria-label]{flex:none;width:32px;height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--mut);font-size:18px;line-height:1;cursor:pointer}
+.connection-heading > button[aria-label]:hover{background:var(--hover);color:var(--fg);border-color:var(--line)}
 .any-dialog-input.multiline{min-height:84px;resize:vertical;line-height:1.5}
 .any-dialog-btns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 .any-dialog-btn{font-size:13.5px;font-weight:600;padding:7px 16px;border:1px solid var(--line);background:var(--bar);color:var(--fg);border-radius:9px}

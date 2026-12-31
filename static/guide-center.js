@@ -7,6 +7,49 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
 
   const PROGRESS_KEY = 'any_guide_progress_v1';
 
+  // 15 plain-language glossary terms (Section 14.4)
+  const GLOSSARY_TERMS = [
+    { term: 'Harness', zh: 'AI 执行外壳（如 Claude Code / Codex CLI）', en: 'AI execution runner (e.g. Claude Code / Codex CLI)', desc: '把底层大模型变成能读文件、跑命令、按步骤干活的本地或远程执行工具。', descEn: 'Wraps an AI model into a runner that can read files, run commands, and complete multi-step work.' },
+    { term: 'CLI', zh: '命令行工具', en: 'Command-Line Interface', desc: '在终端窗口里通过文字命令操作 AnY 或 AI 工具的方式，适合无桌面服务器和脚本流程。', descEn: 'Text-based terminal interface for controlling AnY or AI tools, ideal for headless servers and automation.' },
+    { term: 'ACP', zh: '常驻协作协议', en: 'Agent Client Protocol', desc: '让本机 AI 执行端保持常驻并与 AnY 持续收发进度与授权请求的标准通信协议。', descEn: 'Persistent protocol letting local AI runners stream live progress and approval requests to AnY.' },
+    { term: 'MCP', zh: '扩展工具协议', en: 'Model Context Protocol', desc: '给 AI 外挂浏览器、数据库、文档等工具的标准接口，可在会话的「扩展」中按需开关。', descEn: 'Standard plugin protocol that connects AIs to external tools, databases, or browsers.' },
+    { term: '上下文', zh: '当前对话记忆窗口', en: 'Context Window', desc: 'AI 在当前这一轮实际能“看到”的历史消息与文件内容总量；越满越容易遗忘早期细节，可通过 /compact 压缩。', descEn: 'How much conversation and file content the AI can currently hold in working memory; use /compact when nearly full.' },
+    { term: 'Token', zh: '文本计量单位', en: 'Token', desc: '模型计费与计算上下文长度的基本片段（约等于 1 个英文词或 1–2 个汉字）。', descEn: 'Basic text unit used by AI models for context limits and usage accounting.' },
+    { term: '模型', zh: '具体推理引擎版本', en: 'Model', desc: '执行端背后调用的 AI 版本，不同模型在速度、推理深度和额度消耗上有所区别。', descEn: 'The specific AI model powering an agent, trading off speed, reasoning depth, and cost.' },
+    { term: '思考强度', zh: '推理深度档位', en: 'Reasoning Effort', desc: '控制支持深度思考的模型在回答前投入多少分析步骤；越高越严谨但耗时更长。', descEn: 'Controls how deeply a reasoning model analyzes a problem before responding.' },
+    { term: '主机', zh: '运行 AnY 核心的电脑', en: 'Host', desc: '保存你的项目目录、本地会话数据并真正运行本地 AI 工具的那台电脑（本机或你授权的其他电脑）。', descEn: 'The computer running AnY Core, holding your local project files and running local AI tools.' },
+    { term: '中继', zh: '跨网安全转发通道', en: 'Relay', desc: '当手机或另一台电脑与主机不在同一局域网时，帮助已授权设备安全访问主机的托管通道。', descEn: 'Managed forwarding channel allowing authorized devices to reach your host across different networks.' },
+    { term: '工作目录', zh: 'AI 允许查看和修改的文件夹', en: 'Working Directory', desc: '会话绑定的本地项目目录；仅讨论模式只读不改文件，干活模式才允许在此目录下写入。', descEn: 'The local folder bound to a session; Discuss mode is read-only while Work mode allows edits inside it.' },
+    { term: 'Git 快照', zh: '按步改动记录与一键撤回', en: 'Git Snapshot', desc: '在 Git 仓库中自动记录 AI 每一步的文件改动，方便查看差异并按步撤回；非 Git 目录无法自动撤回。', descEn: 'Tracks each AI edit step inside a Git repository so you can inspect diffs and undo step by step.' },
+    { term: '仅讨论', zh: '只读不改文件的安全模式', en: 'Discuss Mode', desc: '适合头脑风暴、方案评审和查资料，AI 不能修改你的代码或执行破坏性命令。', descEn: 'Read-only brainstorming and review mode where AIs cannot modify workspace files.' },
+    { term: '干活模式', zh: '允许 AI 修改文件与执行命令', en: 'Work Mode', desc: '授权 AI 在工作目录内编写代码、创建文件或运行测试，高风险操作会先弹窗征求你的确认。', descEn: 'Authorizes AIs to edit files and run commands in the working directory with approval gates for risky actions.' },
+    { term: '多 AI 论道', zh: '多模型独立观点 + 交叉讨论 + 总结', en: 'Multi-AI Debate', desc: '让多位 AI 先盲发独立意见、再多轮互评反驳，最后由你指定的总结成员沉淀可执行结论。', descEn: 'Structured blind round-1 answers followed by cross-critique rounds and a final chair synthesis.' },
+  ];
+
+  const GUIDE_SYNONYMS = [
+    ['论坛', '辩论', '讨论', '多模型讨论', '论道', 'debate', 'forum'],
+    ['代理', '智能体', 'ai助手', '成员', 'agent', 'harness'],
+    ['添加ai', '添加 ai', '连接模型', '接入工具', '接入', 'quickstart', 'connect'],
+    ['手机连接', '扫码', '远程访问', '二维码', '设备管理', 'devices', 'mobile', 'qr'],
+    ['踢下线', '注销设备', '下线', '登录设备', 'devices', 'revoke', 'logout'],
+    ['撤回', '恢复', '备份', '快照', '改动', 'undo', 'snapshot', 'safety'],
+    ['服务器', '电脑', '其他设备', '主机', '连接', 'devices', 'host', 'remote'],
+  ];
+
+  function expandQueryTokens(rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return [];
+    const tokens = [q];
+    for (const group of GUIDE_SYNONYMS) {
+      if (group.some(word => q.includes(word) || word.includes(q))) {
+        for (const alias of group) {
+          if (!tokens.includes(alias)) tokens.push(alias);
+        }
+      }
+    }
+    return tokens;
+  }
+
   function htmlEsc(str) {
     return String(str == null ? '' : str)
       .replace(/&/g, '&amp;')
@@ -32,7 +75,9 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
     return isEn(lang) ? (en || zh) : zh;
   }
 
-  // ===== Progress Persistence =====
+  // ===== Progress Persistence (5 states: unseen / viewed / in_progress / completed / skipped) =====
+  const STATES_KEY = 'any_guide_states_v1';
+
   function getDefaultStorage() {
     try {
       return typeof localStorage !== 'undefined' ? localStorage : null;
@@ -45,6 +90,34 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
     return { visitedModules: [], completedTours: [], lastModuleId: '' };
   }
 
+  function loadGuideMeta(storage) {
+    const store = storage || getDefaultStorage();
+    if (!store) return { moduleStates: {}, lastSteps: {} };
+    try {
+      const raw = store.getItem(STATES_KEY);
+      if (!raw) return { moduleStates: {}, lastSteps: {} };
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return { moduleStates: {}, lastSteps: {} };
+      return {
+        moduleStates: parsed.moduleStates && typeof parsed.moduleStates === 'object' ? Object.assign({}, parsed.moduleStates) : {},
+        lastSteps: parsed.lastSteps && typeof parsed.lastSteps === 'object' ? Object.assign({}, parsed.lastSteps) : {},
+      };
+    } catch (e) {
+      return { moduleStates: {}, lastSteps: {} };
+    }
+  }
+
+  function saveGuideMeta(meta, storage) {
+    const store = storage || getDefaultStorage();
+    if (!store) return;
+    try {
+      store.setItem(STATES_KEY, JSON.stringify({
+        moduleStates: meta?.moduleStates && typeof meta.moduleStates === 'object' ? meta.moduleStates : {},
+        lastSteps: meta?.lastSteps && typeof meta.lastSteps === 'object' ? meta.lastSteps : {},
+      }));
+    } catch (e) {}
+  }
+
   function loadGuideProgress(storage) {
     const store = storage || getDefaultStorage();
     if (!store) return emptyProgress();
@@ -54,12 +127,8 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return emptyProgress();
       return {
-        visitedModules: Array.isArray(parsed.visitedModules)
-          ? [...new Set(parsed.visitedModules.map(String))]
-          : [],
-        completedTours: Array.isArray(parsed.completedTours)
-          ? [...new Set(parsed.completedTours.map(String))]
-          : [],
+        visitedModules: Array.isArray(parsed.visitedModules) ? [...new Set(parsed.visitedModules.map(String))] : [],
+        completedTours: Array.isArray(parsed.completedTours) ? [...new Set(parsed.completedTours.map(String))] : [],
         lastModuleId: typeof parsed.lastModuleId === 'string' ? parsed.lastModuleId : '',
       };
     } catch (e) {
@@ -79,10 +148,54 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
     } catch (e) {}
   }
 
+  function getModuleState(progress, moduleId, storage) {
+    const meta = loadGuideMeta(storage);
+    const st = progress?.moduleStates?.[moduleId] || meta.moduleStates?.[moduleId];
+    if (['unseen', 'viewed', 'in_progress', 'completed', 'skipped'].includes(st)) return st;
+    if (progress?.completedTours?.includes(moduleId)) return 'completed';
+    if (progress?.visitedModules?.includes(moduleId)) return 'viewed';
+    return 'unseen';
+  }
+
+  function setModuleState(moduleId, state, storage) {
+    if (!moduleId || !['unseen', 'viewed', 'in_progress', 'completed', 'skipped'].includes(state)) {
+      return loadGuideProgress(storage);
+    }
+    const prog = loadGuideProgress(storage);
+    const meta = loadGuideMeta(storage);
+    meta.moduleStates[moduleId] = state;
+    if (state !== 'unseen' && !prog.visitedModules.includes(moduleId)) prog.visitedModules.push(moduleId);
+    if (state === 'completed' && !prog.completedTours.includes(moduleId)) prog.completedTours.push(moduleId);
+    if (state !== 'completed') prog.completedTours = prog.completedTours.filter(id => id !== moduleId);
+    prog.lastModuleId = moduleId;
+    saveGuideMeta(meta, storage);
+    saveGuideProgress(prog, storage);
+    return prog;
+  }
+
+  function getModuleLastStep(moduleId, storage) {
+    const meta = loadGuideMeta(storage);
+    return Number(meta.lastSteps?.[moduleId]) || 0;
+  }
+
+  function setModuleLastStep(moduleId, step, storage) {
+    if (!moduleId) return;
+    const meta = loadGuideMeta(storage);
+    meta.lastSteps[moduleId] = Math.max(0, Number(step) || 0);
+    saveGuideMeta(meta, storage);
+  }
+
   function markModuleVisited(moduleId, storage) {
     if (!moduleId) return loadGuideProgress(storage);
     const prog = loadGuideProgress(storage);
     if (!prog.visitedModules.includes(moduleId)) prog.visitedModules.push(moduleId);
+    // Opening a module marks it "viewed" ONLY — never promotes to "completed".
+    const cur = getModuleState(prog, moduleId, storage);
+    if (cur === 'unseen') {
+      const meta = loadGuideMeta(storage);
+      meta.moduleStates[moduleId] = 'viewed';
+      saveGuideMeta(meta, storage);
+    }
     prog.lastModuleId = moduleId;
     saveGuideProgress(prog, storage);
     return prog;
@@ -92,6 +205,11 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
     if (!tourId) return loadGuideProgress(storage);
     const prog = loadGuideProgress(storage);
     if (!prog.completedTours.includes(tourId)) prog.completedTours.push(tourId);
+    if (GUIDE_MODULES.some(m => m.id === tourId)) {
+      const meta = loadGuideMeta(storage);
+      meta.moduleStates[tourId] = 'completed';
+      saveGuideMeta(meta, storage);
+    }
     saveGuideProgress(prog, storage);
     return prog;
   }
@@ -100,14 +218,15 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
     const store = storage || getDefaultStorage();
     if (store) {
       try { store.removeItem(PROGRESS_KEY); } catch (e) {}
+      try { store.removeItem(STATES_KEY); } catch (e) {}
     }
     return emptyProgress();
   }
 
-  // ===== Filtering =====
+  // ===== Filtering (with Synonym Expansion + Glossary Match) =====
   function filterGuideModules(query, lang) {
-    const q = String(query || '').trim().toLowerCase();
-    if (!q) return GUIDE_MODULES.slice();
+    const tokens = expandQueryTokens(query);
+    if (!tokens.length) return GUIDE_MODULES.slice();
     return GUIDE_MODULES.filter(mod => {
       const hay = [
         mod.id,
@@ -124,7 +243,16 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
         ...((mod.tutorial && mod.tutorial.stepsEn) || []),
         ...(mod.demoSteps || []).flatMap(s => [s.label, s.labelEn, s.caption, s.captionEn]),
       ].join(' ').toLowerCase();
-      return hay.includes(q);
+      return tokens.some(tok => hay.includes(tok));
+    });
+  }
+
+  function filterGlossaryTerms(query) {
+    const tokens = expandQueryTokens(query);
+    if (!tokens.length) return GLOSSARY_TERMS.slice();
+    return GLOSSARY_TERMS.filter(item => {
+      const hay = [item.term, item.zh, item.en, item.desc, item.descEn].join(' ').toLowerCase();
+      return tokens.some(tok => hay.includes(tok));
     });
   }
 
@@ -984,22 +1112,37 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
       }
     }
 
+    function stateMeta(st) {
+      const map = {
+        unseen: ['', pick(lang, '未查看', 'Unseen'), ''],
+        viewed: ['○', pick(lang, '已浏览', 'Viewed'), ' is-visited'],
+        in_progress: ['◐', pick(lang, '进行中', 'In Progress'), ' is-progress'],
+        completed: ['✓', pick(lang, '已完成', 'Completed'), ' is-toured'],
+        skipped: ['–', pick(lang, '已跳过', 'Skipped'), ' is-skipped'],
+      };
+      return map[st] || map.unseen;
+    }
+
     function renderAll() {
       if (destroyed) return;
       destroyDemo();
       progress = markModuleVisited(selectedId);
 
       const filtered = filterGuideModules(searchQuery, lang);
+      const glossaryMatches = filterGlossaryTerms(searchQuery);
       const currentMod = filtered.find(m => m.id === selectedId) || filtered[0] || GUIDE_MODULES[0];
       if (currentMod) selectedId = currentMod.id;
 
-      const visitedCount = progress.visitedModules.filter(id => GUIDE_MODULES.some(m => m.id === id)).length;
+      const completedCount = GUIDE_MODULES.filter(m => getModuleState(progress, m.id) === 'completed').length;
+      const viewedCount = GUIDE_MODULES.filter(m => ['viewed', 'in_progress', 'completed'].includes(getModuleState(progress, m.id))).length;
+      const curState = getModuleState(progress, currentMod.id);
+      const [, curStateLabel] = stateMeta(curState);
 
       const navItemsHtml = filtered.length
         ? filtered.map(m => {
             const active = m.id === currentMod.id;
-            const visited = progress.visitedModules.includes(m.id);
-            const toured = progress.completedTours.includes(m.id);
+            const st = getModuleState(progress, m.id);
+            const [icon, label, cls] = stateMeta(st);
             return (
               '<button type="button" class="guide-nav-item' + (active ? ' is-active' : '') + '" data-guide-mod="' + htmlEsc(m.id) + '" aria-current="' + (active ? 'true' : 'false') + '">'
               + '<span class="guide-nav-num">' + htmlEsc(m.order) + '</span>'
@@ -1007,13 +1150,18 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
               +   '<b>' + htmlEsc(pick(lang, m.title, m.titleEn)) + '</b>'
               +   '<small>' + htmlEsc(pick(lang, m.badge, m.badgeEn)) + '</small>'
               + '</span>'
-              + '<span class="guide-nav-status' + (toured ? ' is-toured' : (visited ? ' is-visited' : '')) + '" title="'
-              + htmlEsc(toured ? pick(lang, '已完成界面导览', 'Tour completed') : (visited ? pick(lang, '已浏览', 'Viewed') : '')) + '">'
-              + (toured ? '★' : (visited ? '✓' : '')) + '</span>'
+              + '<span class="guide-nav-status' + cls + '" title="' + htmlEsc(label) + '">' + icon + '</span>'
               + '</button>'
             );
           }).join('')
-        : '<div class="guide-empty-search">' + htmlEsc(pick(lang, '没有匹配的功能教程，换个关键词试试。', 'No matching tutorials. Try another keyword.')) + '</div>';
+        : '<div class="guide-empty-search">'
+          + '<p>' + htmlEsc(pick(lang, '没有直接匹配的专题。你可以试试这些常用主题：', 'No direct module match. Try one of these popular topics:')) + '</p>'
+          + '<div class="guide-chip-list">'
+          + '<button type="button" class="guide-cmd-chip" data-guide-suggest="论道">' + htmlEsc(pick(lang, '多 AI 论道', 'Multi-AI Debate')) + '</button>'
+          + '<button type="button" class="guide-cmd-chip" data-guide-suggest="接入">' + htmlEsc(pick(lang, '接入 AI 成员', 'Connect AI')) + '</button>'
+          + '<button type="button" class="guide-cmd-chip" data-guide-suggest="设备">' + htmlEsc(pick(lang, '手机与跨设备', 'Devices & Remote')) + '</button>'
+          + '<button type="button" class="guide-cmd-chip" data-guide-suggest="撤回">' + htmlEsc(pick(lang, '快照与撤回', 'Snapshots & Undo')) + '</button>'
+          + '</div></div>';
 
       const stepsPillsHtml = currentMod.demoSteps.map((st, idx) =>
         '<button type="button" role="tab" class="guide-step-pill' + (idx === 0 ? ' is-active' : '') + '" data-demo-step-btn="' + idx + '" aria-selected="' + String(idx === 0) + '">'
@@ -1025,12 +1173,22 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
       const tutShortcuts = pick(lang, currentMod.tutorial.shortcuts, currentMod.tutorial.shortcutsEn);
       const tutCommands = currentMod.tutorial.commands || [];
 
+      const glossaryHtml = '<details class="guide-glossary" id="guideGlossary"' + (searchQuery.trim() && glossaryMatches.length ? ' open' : '') + '>'
+        + '<summary>' + htmlEsc(pick(lang, '常用术语速查（' + glossaryMatches.length + ' / ' + GLOSSARY_TERMS.length + '）', 'Plain-Language Glossary (' + glossaryMatches.length + ' / ' + GLOSSARY_TERMS.length + ')')) + '</summary>'
+        + '<div class="guide-glossary-grid">'
+        + (glossaryMatches.length
+          ? glossaryMatches.map(item =>
+              '<div class="guide-glossary-item"><b>' + htmlEsc(item.term) + '</b><small>' + htmlEsc(pick(lang, item.zh, item.en)) + '</small><p>' + htmlEsc(pick(lang, item.desc, item.descEn)) + '</p></div>'
+            ).join('')
+          : '<p class="hint">' + htmlEsc(pick(lang, '未匹配到术语，请尝试搜索「Harness」「上下文」「中继」「干活模式」等关键词。', 'No matching terms. Try Harness, Context, Relay, or Work Mode.')) + '</p>')
+        + '</div></details>';
+
       container.innerHTML =
         '<div class="guide-center">'
         + '<div class="guide-toolbar">'
-        +   '<label class="guide-search-wrap"><input type="search" id="guideSearchInput" value="' + htmlEsc(searchQuery) + '" placeholder="' + htmlEsc(pick(lang, '搜索功能、命令或关键词（如 论道、/undo、设备）…', 'Search features, commands, or keywords…')) + '"></label>'
+        +   '<label class="guide-search-wrap"><input type="search" id="guideSearchInput" value="' + htmlEsc(searchQuery) + '" placeholder="' + htmlEsc(pick(lang, '搜索功能、术语或同义词（如 论坛、扫码、踢下线、撤回）…', 'Search features, terms, or synonyms…')) + '"></label>'
         +   '<div class="guide-toolbar-right">'
-        +     '<span class="guide-progress-pill">' + htmlEsc(pick(lang, '已了解 ', 'Viewed ')) + visitedCount + ' / ' + GUIDE_MODULES.length + '</span>'
+        +     '<span class="guide-progress-pill">' + htmlEsc(pick(lang, '已完成 ' + completedCount + '/' + GUIDE_MODULES.length + ' · 已浏览 ' + viewedCount, 'Completed ' + completedCount + '/' + GUIDE_MODULES.length + ' · Viewed ' + viewedCount)) + '</span>'
         +     '<button type="button" class="subtle" data-guide-action="reset-progress">' + htmlEsc(pick(lang, '重置', 'Reset')) + '</button>'
         +     '<button type="button" class="pri" data-guide-action="quick-tour">' + htmlEsc(pick(lang, '▶ 新手全景导览', '▶ Quick UI Tour')) + '</button>'
         +   '</div>'
@@ -1040,13 +1198,15 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
         +   '<section class="guide-detail">'
         +     '<div class="guide-detail-head">'
         +       '<div class="guide-detail-title">'
-        +         '<span class="guide-badge">' + htmlEsc(pick(lang, currentMod.badge, currentMod.badgeEn)) + '</span>'
+        +         '<span class="guide-badge">' + htmlEsc(pick(lang, currentMod.badge, currentMod.badgeEn)) + ' · ' + htmlEsc(curStateLabel) + '</span>'
         +         '<h4>' + htmlEsc(pick(lang, currentMod.title, currentMod.titleEn)) + '</h4>'
         +         '<p>' + htmlEsc(pick(lang, currentMod.summary, currentMod.summaryEn)) + '</p>'
         +       '</div>'
         +       '<div class="guide-detail-actions">'
         +         '<button type="button" class="pri" data-guide-action="feature-tour">' + htmlEsc(pick(lang, '在界面上带我走一遍', 'Walk Me Through UI')) + '</button>'
         +         '<button type="button" data-guide-action="deep-action">' + htmlEsc(pick(lang, currentMod.deepAction.label, currentMod.deepAction.labelEn)) + '</button>'
+        +         (curState !== 'completed' ? '<button type="button" data-guide-action="mark-done">' + htmlEsc(pick(lang, '标记已完成', 'Mark Complete')) + '</button>' : '')
+        +         (curState !== 'skipped' && curState !== 'completed' ? '<button type="button" class="subtle" data-guide-action="mark-skip">' + htmlEsc(pick(lang, '跳过本节', 'Skip')) + '</button>' : '')
         +       '</div>'
         +     '</div>'
         +     '<div class="guide-stage" id="guideStage">'
@@ -1083,6 +1243,7 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
         +       (currentMod.id === 'quickstart'
           ? '<div class="guide-live-check"><h5>' + htmlEsc(pick(lang, '当前会话就绪自检', 'Live Room Readiness Check')) + '</h5><div id="guideLiveOnboardMount"></div></div>'
           : '')
+        +       glossaryHtml
         +     '</div>'
         +   '</section>'
         + '</div></div>';
@@ -1093,7 +1254,8 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
         if (liveMount) opts.renderLiveOnboarding(liveMount);
       }
 
-      // Wire demo controller
+      // Restore saved demo step for this module if any
+      const savedStep = getModuleLastStep(currentMod.id);
       demoCtrl = createDemoController({
         stepCount: currentMod.demoSteps.length,
         reducedMotion,
@@ -1104,10 +1266,15 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
             destroyDemo();
             return;
           }
+          if (st.step > 0 && getModuleState(progress, currentMod.id) === 'viewed') {
+            progress = setModuleState(currentMod.id, 'in_progress');
+          }
+          setModuleLastStep(currentMod.id, st.step);
           renderStageAndCaption(currentMod, st);
         },
       });
-      renderStageAndCaption(currentMod, demoCtrl.getState());
+      if (savedStep > 0 && savedStep < currentMod.demoSteps.length) demoCtrl.goTo(savedStep);
+      else renderStageAndCaption(currentMod, demoCtrl.getState());
 
       // Keyboard ArrowUp / ArrowDown navigation on sidebar list
       const sidebarEl = container.querySelector('.guide-sidebar');
@@ -1147,6 +1314,12 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
       }
 
       container.onclick = e => {
+        const sugBtn = e.target.closest('[data-guide-suggest]');
+        if (sugBtn) {
+          searchQuery = sugBtn.dataset.guideSuggest || '';
+          renderAll();
+          return;
+        }
         const modBtn = e.target.closest('[data-guide-mod]');
         if (modBtn) {
           selectModule(modBtn.dataset.guideMod);
@@ -1172,6 +1345,12 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
         if (act === 'reset-progress') {
           progress = resetGuideProgress();
           renderAll();
+        } else if (act === 'mark-done') {
+          progress = setModuleState(currentMod.id, 'completed');
+          renderAll();
+        } else if (act === 'mark-skip') {
+          progress = setModuleState(currentMod.id, 'skipped');
+          renderAll();
         } else if (act === 'quick-tour') {
           startTour('quick', {
             lang,
@@ -1179,6 +1358,9 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
             onReturnToGuide: () => opts.openTab?.('tutorial'),
           });
         } else if (act === 'feature-tour') {
+          if (getModuleState(progress, currentMod.id) !== 'completed') {
+            progress = setModuleState(currentMod.id, 'in_progress');
+          }
           startTour(currentMod.id, {
             lang,
             onCloseModal: opts.onCloseModal,
@@ -1203,12 +1385,18 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
 
   const api = {
     GUIDE_MODULES,
+    GLOSSARY_TERMS,
     QUICK_TOUR_STEPS,
     filterGuideModules,
+    filterGlossaryTerms,
     createDemoController,
     createSpotlightController,
     loadGuideProgress,
     saveGuideProgress,
+    getModuleState,
+    setModuleState,
+    getModuleLastStep,
+    setModuleLastStep,
     markModuleVisited,
     markTourCompleted,
     resetGuideProgress,

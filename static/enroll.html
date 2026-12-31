@@ -155,7 +155,10 @@ async function clientId() {
 }
 el('name').value = defaultName();
 const isInAppWebView = /MicroMessenger|DingTalk|QQ\//i.test(navigator.userAgent || '');
-el('address').textContent = tr('主机：', 'Host: ') + location.origin
+const isManagedRelayOrigin = /\.(?:sslip|nip)\.io$/i.test(location.hostname || '');
+el('address').textContent = (isManagedRelayOrigin
+  ? tr('连接通道：AnY 官方安全远程通道', 'Channel: AnY Official Secure Remote Relay')
+  : tr('主机：', 'Host: ') + location.origin)
   + (isInAppWebView ? tr(' · 建议在系统浏览器中打开', ' · Open in system browser') : '');
 el('name-field').hidden = Boolean(deviceLink || quickMode);
 if (recovering) {

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .. import contacts_social
+from .. import cloud_account, contacts_social
 from ..contacts_social import SocialError
 
 if TYPE_CHECKING:
@@ -46,13 +46,15 @@ def handle_post(self: "Handler", path: str) -> bool:
     if not (path.startswith("/api/social/") or path in ("/api/contacts/onboard", "/api/contacts/probe", "/api/contacts/revoke")):
         return False
 
-    # Directed invite redemption is called by the invited friend (with their cloud bearer token), NOT the host owner.
+    # Directed invite redemption is called by the invited friend (with their cloud bearer token), NOT anonymous guests.
     if path == "/api/social/invites/redeem":
         data = self._read_json()
         if data is None:
             return True
         auth = (self.headers.get("Authorization") or "").strip()
         bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else str(data.get("cloud_token") or "").strip()
+        if not bearer and data.get("use_local_account") and self._from_browser() and self._is_host_owner():
+            bearer = cloud_account.active_token()
         try:
             res = contacts_social.redeem_directed_invite(
                 str(data.get("code") or ""),

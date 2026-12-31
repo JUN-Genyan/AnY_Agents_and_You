@@ -185,6 +185,78 @@ def hostname_privacy_hint(url: str | None) -> dict | None:
     return None
 
 
+def test_self_hosted_endpoint(url: str, timeout: float = 5.0) -> dict:
+    """Probe a user-configured self-hosted/LAN/custom-domain endpoint without leaking internal relay info."""
+    import time
+    import urllib.error
+    import urllib.request
+
+    cleaned = clean_base_url(url)
+    if not cleaned:
+        raise NetworkSettingsError(400, "请先填写要测试的自建服务地址")
+    started = time.monotonic()
+    target = cleaned.rstrip("/") + "/api/server/info"
+    req = urllib.request.Request(target, headers={"Accept": "application/json"}, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            code = getattr(resp, "status", 200)
+            body = resp.read(8192).decode("utf-8", "replace")
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            is_any = '"AI Bridge"' in body or '"AnY"' in body
+            return {
+                "ok": 200 <= code < 400,
+                "reachable": True,
+                "is_any": is_any,
+                "status_code": int(code),
+                "latency_ms": elapsed_ms,
+                "url": cleaned,
+                "message": "连接测试成功，检测到 AnY 服务。" if is_any else f"地址可达（HTTP {code}），请确认已正确转发到 AnY 端口。",
+            }
+    except urllib.error.HTTPError as err:
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        return {
+            "ok": False,
+            "reachable": True,
+            "is_any": False,
+            "status_code": int(err.code),
+            "latency_ms": elapsed_ms,
+            "url": cleaned,
+            "message": f"服务器返回 HTTP {err.code}，请检查反向代理或访问控制配置。",
+        }
+    except Exception:
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        return {
+            "ok": False,
+            "reachable": False,
+            "is_any": False,
+            "status_code": 0,
+            "latency_ms": elapsed_ms,
+            "url": cleaned,
+            "message": "无法连接到该地址，请检查域名解析、端口转发、防火墙或证书配置。",
+        }
+
+
+def _resolve_entry_source(
+    *,
+    mode: str,
+    custom_base_url: str,
+    lan_url: str | None,
+    tailscale_url: str | None,
+    tailscale_serve_url: str | None,
+) -> str:
+    if mode == "local_only":
+        return "local_only"
+    if mode == "cloud_relay":
+        return "official_relay"
+    if mode == "custom_domain":
+        return "custom_domain" if custom_base_url else "none"
+    if tailscale_serve_url or tailscale_url:
+        return "tailscale"
+    if lan_url:
+        return "lan"
+    return "none"
+
+
 def snapshot(
     *,
     lan_url: str | None = None,
@@ -194,18 +266,22 @@ def snapshot(
     cloud_signed_in: bool = False,
     legacy_relay_opt_in: bool = False,
 ) -> dict:
+    from . import cloud_relay
+
     cfg = load()
-    relay_info = dict(relay_status) if isinstance(relay_status, dict) else {
-        "enabled": False,
-        "state": "signed_out" if not cloud_signed_in else "disabled",
+    raw_relay = dict(relay_status) if isinstance(relay_status, dict) else {
+        "enabled": cfg["mode"] == "cloud_relay" and cloud_signed_in,
+        "state": "signed_out" if not cloud_signed_in else ("connecting" if cfg["mode"] == "cloud_relay" else "disabled"),
         "public_url": "",
         "slug": "",
         "region": "",
         "last_error": "",
         "connected_at": 0,
     }
-    relay_url = str(relay_info.get("public_url") or "")
-    preferred = preferred_public_base(
+    relay_url = str(raw_relay.get("public_url") or "")
+    relay_public = cloud_relay.sanitize_public_status(raw_relay, cloud_signed_in=cloud_signed_in)
+    is_official = cfg["mode"] == "cloud_relay"
+    internal_preferred = preferred_public_base(
         lan_url=lan_url,
         tailscale_url=tailscale_url,
         tailscale_serve_url=tailscale_serve_url,
@@ -213,17 +289,30 @@ def snapshot(
         cloud_signed_in=cloud_signed_in,
         settings=cfg,
     )
+    # Never expose official managed relay tunnel URL in ordinary UI/API status snapshots.
+    public_preferred = "" if is_official else internal_preferred
+    entry_ready = bool(relay_public.get("connected") or (is_official and relay_url and cloud_signed_in)) if is_official else bool(public_preferred)
+    entry_source = _resolve_entry_source(
+        mode=cfg["mode"],
+        custom_base_url=cfg["custom_base_url"],
+        lan_url=lan_url,
+        tailscale_url=tailscale_url,
+        tailscale_serve_url=tailscale_serve_url,
+    )
     return {
         "mode": cfg["mode"],
         "mode_explicit": bool(cfg.get("mode_explicit")),
+        "entry_source": entry_source,
+        "is_official_relay": is_official,
+        "preferred_entry_ready": entry_ready,
         "custom_base_url": cfg["custom_base_url"],
-        "preferred_public_base": preferred,
+        "preferred_public_base": public_preferred,
         "lan_url": lan_url,
         "tailscale_url": tailscale_url,
         "tailscale_serve_url": tailscale_serve_url,
-        "hostname_hint": hostname_privacy_hint(preferred or tailscale_serve_url or tailscale_url),
+        "hostname_hint": None if is_official else hostname_privacy_hint(public_preferred or tailscale_serve_url or tailscale_url),
         "cloud_relay_ready": True,
-        "cloud_relay": relay_info,
+        "cloud_relay": relay_public,
         "legacy_relay_opt_in": bool(legacy_relay_opt_in),
         "modes": [
             {
@@ -246,8 +335,8 @@ def snapshot(
             },
             {
                 "id": "cloud_relay",
-                "label": "AnY 加密云中继",
-                "desc": "免配置公网直连，全程 TLS 加密中转",
+                "label": "官方云中继",
+                "desc": "免配置公网安全访问，全程 TLS 加密中转",
                 "available": True,
             },
         ],

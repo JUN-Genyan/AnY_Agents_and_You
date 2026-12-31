@@ -383,19 +383,51 @@ body.work .chat-toolbar{box-shadow:none}
 .nav-switch button:hover{color:var(--fg)}
 .nav-switch button[aria-pressed=true]{background:var(--bg-active,var(--soft));border-color:var(--line);color:var(--fg);box-shadow:inset 3px 0 0 var(--accent)}
 #rooms .nav-pane{display:flex;flex:1 1 0;flex-direction:column;gap:8px;min-height:0;overflow:hidden}
+#rooms #navSessions{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;gap:6px;padding-right:2px}
 #rooms .nav-pane[hidden]{display:none}
 #rooms .nav-new,#rooms .nav-search{margin:0;width:100%;min-height:36px;border-radius:10px}
 #rooms .nav-new{justify-content:flex-start;padding:6px 12px;box-shadow:none;min-height:36px}
 #rooms .nav-search{padding:6px 10px}
-#rooms .projects-section{display:flex;flex:1 1 0;flex-direction:column;min-height:0;overflow:hidden;padding:0}
+#rooms #navSessions .projects-section{display:flex;flex:0 0 auto;flex-direction:column;min-height:auto;overflow:visible;padding:0}
+#rooms #navSessions .remote-hosts-section{margin-top:6px;padding-top:8px;border-top:1px solid var(--line)}
 #rooms .projects-section>.rh,#rooms .contacts-section>.rh{padding:2px 4px 6px;flex:none;font-size:11.5px;color:var(--mut)}
-#rooms #roomList,#rooms #contactList{min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain;margin:0}
+#rooms #roomList{min-height:auto;max-height:none;overflow:visible;margin:0}
+#rooms #remoteRoomList{min-height:auto;max-height:none;overflow:visible;margin:0;padding:0;list-style:none}
+#rooms #contactList{flex:1 1 0;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain;margin:0}
 #rooms .contacts-section{margin:0;padding:0;border:0}
 #rooms .contacts-section .rh-actions{width:auto}
 #rooms #contactList button{padding:8px 6px}
-#rooms #contactList .contact-delete{padding:0}
+#rooms #contactList .contact-delete,#rooms #contactList .contact-more-btn{padding:0;flex:none;width:28px;height:28px;border:0;background:transparent;border-radius:6px;color:var(--mut);font-size:15px;display:inline-flex;align-items:center;justify-content:center}
+#rooms #contactList .contact-more-btn:hover{background:var(--hover);color:var(--fg)}
 #rooms #contactList small:not(.contact-channel){display:block}
-#rooms .nav-foot{gap:6px;margin-top:8px;padding:8px 2px 0}
+.contact-group-tabs{display:flex;flex-wrap:wrap;gap:4px;padding:0 2px 4px;flex:none}
+.contact-group-tabs button{border:1px solid var(--line);background:transparent;color:var(--mut);border-radius:999px;padding:3px 9px;font-size:11.5px;cursor:pointer;line-height:1.4}
+.contact-group-tabs button[aria-selected=true]{background:var(--soft);border-color:var(--accent);color:var(--fg);font-weight:600}
+.contact-status-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:middle;background:var(--faint)}
+.contact-status-dot.is-online{background:#2d9b6f}
+.contact-status-dot.is-pending{background:#d99026}
+.remote-host-group{margin:2px 0;list-style:none}
+.remote-host-row{display:flex;align-items:center;gap:4px;min-height:32px;border-radius:8px;padding:2px 4px}
+.remote-host-row:hover{background:var(--hover)}
+.remote-host-toggle{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--fg);text-align:left;padding:3px 4px;cursor:pointer;font:500 12.5px var(--font)}
+.remote-host-chevron{flex:none;font-size:11px;color:var(--mut);width:12px;text-align:center}
+.remote-host-name{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.remote-host-sub{flex:none;font-size:11px;color:var(--mut);max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.remote-host-pill{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--mut);white-space:nowrap}
+.remote-host-pill .dot{width:6px;height:6px;border-radius:50%;background:var(--faint);display:inline-block}
+.remote-host-pill.is-online{color:#2d9b6f}
+.remote-host-pill.is-online .dot{background:#2d9b6f}
+.remote-host-pill.is-warn{color:#b87814}
+.remote-host-pill.is-warn .dot{background:#d99026}
+.remote-host-more{flex:none;width:24px;height:24px;border:0;background:transparent;color:var(--mut);border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:14px}
+.remote-host-more:hover{background:var(--soft);color:var(--fg)}
+.remote-host-body{padding:2px 0 6px 18px}
+.remote-host-offline-note{margin:2px 4px 4px;font-size:11.5px;color:var(--mut);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.remote-host-offline-note button{padding:3px 8px;font-size:11.5px;border-radius:6px}
+.create-status-box{margin:10px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.create-status-line{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:500}
+.create-status-box .btns{margin-top:8px;justify-content:flex-start}
+#rooms .nav-foot{gap:6px;margin-top:8px;padding:8px 2px 0;flex:none}
 #rooms .nav-foot .nav-settings-btn{margin:0;padding:6px 10px;min-height:32px;background:transparent;border-color:transparent;border-radius:8px;font-size:12px}
 #rooms .nav-foot .nav-settings-btn:hover{background:var(--hover);border-color:transparent}
 #rooms .nav-foot #quitApp,#rooms .nav-foot #updateApp{min-height:32px;padding:5px 10px;border-radius:8px;font-size:12px}

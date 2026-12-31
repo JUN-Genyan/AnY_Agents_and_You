@@ -102,7 +102,10 @@
 .field-row label{font-size:13px;color:var(--mut)}
 .field-row input,.field-row select,#appGlobalInstructions,#appResponseLanguage,#appDefaultMode{box-sizing:border-box;width:100%;max-width:640px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:9px 10px;font:inherit}
 #appGlobalInstructions{resize:vertical;min-height:126px;line-height:1.55}
-button.danger{border-color:color-mix(in srgb,#d45757 50%,var(--line));color:#c94545}
+button.danger{border-color:color-mix(in srgb,#d45757 50%,var(--line));color:#b93232;background:color-mix(in srgb,#d45757 7%,var(--bar))}
+button.danger:hover:not(:disabled){background:color-mix(in srgb,#d45757 15%,var(--bar));border-color:#c94545}
+html[data-theme="dark"] button.danger{color:#f58a82;border-color:color-mix(in srgb,#f58a82 48%,var(--line));background:color-mix(in srgb,#f58a82 10%,var(--bar))}
+html[data-theme="dark"] button.danger:hover:not(:disabled){background:color-mix(in srgb,#f58a82 18%,var(--bar))}
 body.ui-text-small{font-size:14px}
 body.ui-text-small .msg{font-size:13px;line-height:1.68}
 body.ui-text-small input,body.ui-text-small textarea,body.ui-text-small button,body.ui-text-small select{font-size:13px}
@@ -145,14 +148,23 @@ body.ui-high-contrast button,body.ui-high-contrast input,body.ui-high-contrast t
 .remote-qr-body:has(.remote-qr-box[hidden]) .remote-qr-side { width:100%; }
 .remote-qr-visual { min-width:0; }
 .remote-qr-status { overflow-wrap:anywhere; }
+.ws-scope-block { margin-top: 8px; }
+.ws-scope-block h5 { margin: 6px 0 4px; font-size: 12px; color: var(--mut); }
 @media(max-width:680px) {
-  #mbox #appSettingsModal { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); height:82dvh; min-height:0; }
-  #mbox #appSettingsModal .settings-nav { display:none; }
+  #mbox #appSettingsModal { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); height:84dvh; min-height:0; }
+  #mbox #appSettingsModal .settings-nav {
+    display:flex; flex-direction:column; padding:10px 14px 4px; border-right:0; border-bottom:1px solid var(--line); max-height:140px; overflow:auto;
+  }
+  #mbox #appSettingsModal .settings-nav .settings-nav-title { display:none; }
+  #mbox #appSettingsModal .settings-nav .settings-nav-group { display:none; }
+  #mbox #appSettingsModal .settings-nav:has(#settingsSearch:not(:placeholder-shown)) .settings-nav-group:not([hidden]) { display:block; }
+  #mbox #settingsSearch { margin-bottom:0; }
   #mbox #settingsSection { display:block !important; margin:0; flex:1; min-width:0; width:auto; min-height:40px; }
   #mbox .settings-head h3 { display:none; }
-  #mbox .settings-head { padding:8px 16px; }
-  #mbox #appSettingsModal .settings-body { padding:14px 16px 20px; }
-  #mbox .settings-save-bar { bottom:-20px; margin:14px -16px -20px; padding:10px 16px; }
+  #mbox .settings-head { padding:8px 14px; }
+  #mbox #appSettingsModal .settings-body { padding:14px 14px 20px; }
+  #mbox .settings-save-bar { bottom:-20px; margin:14px -14px -20px; padding:10px 14px; }
+  .agent-check, .contact-pick { align-items:flex-start; line-height:1.5; }
 }
 
 /* Host navigation stays in the toolbar on desktop and below the composer on phones. */
@@ -198,18 +210,91 @@ body.ui-high-contrast button,body.ui-high-contrast input,body.ui-high-contrast t
     border-top:1px solid var(--line);
   }
   #mobileWorkbench button {
-    display:flex; flex:1; min-height:52px; align-items:center; justify-content:center;
-    flex-direction:column; gap:3px; padding:4px; background:none; border:0; font-size:11px;
+    display:flex; flex:1; min-height:50px; align-items:center; justify-content:center;
+    flex-direction:column; gap:2px; padding:4px; background:none; border:0; font-size:11px;
     color:var(--mut); position:relative;
   }
   #mobileWorkbench button[aria-current], #mobileWorkbench button:active { color:var(--fg); font-weight:600; }
-  #mobileWorkbench .ui-icon { width:20px; height:20px; }
+  #mobileWorkbench .ui-icon { width:19px; height:19px; }
   body:has(#devicePendingBanner:not([hidden]), #navToggle.attn, .awaiting-confirmation) [data-panel="inbox"]::after {
     content:""; position:absolute; top:7px; left:calc(50% + 8px); background:#c56833;
     width:7px; height:7px; border-radius:50%; box-shadow:0 0 0 2px var(--bg-card);
   }
-  body:not(.compact-input):not(.chat-empty) #mainCard > footer { padding-bottom:8px; }
-  body.chat-empty:not(.compact-input) #mainCard > footer { bottom:calc(56px + env(safe-area-inset-bottom)); }
+  body:not(.compact-input):not(.chat-empty) #mainCard > footer { padding-bottom:6px; }
+  body.chat-empty:not(.compact-input) #mainCard > footer { bottom:calc(54px + env(safe-area-inset-bottom)); }
   #hostSwitcher { max-width:25vw; }
   .host-actions button, .host-row button { min-height:42px; }
+}
+@media (max-width:680px) {
+  /* Mobile top bar: [Menu] Session Title (+optional 2nd line) [Details], never truncating title to 1 char */
+  .chat-toolbar {
+    display:flex !important;
+    align-items:center;
+    gap:6px;
+    padding:6px 8px;
+    min-height:52px;
+  }
+  .chat-toolbar .room-heading {
+    flex:1 1 auto;
+    min-width:0;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    gap:1px;
+    overflow:hidden;
+  }
+  .chat-toolbar #title {
+    font-size:15px;
+    font-weight:600;
+    line-height:1.25;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    min-width:0;
+  }
+  .chat-toolbar #roomContext:not([hidden]) {
+    display:block;
+    font-size:11.5px;
+    color:var(--mut);
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  .chat-toolbar #replyTargets,
+  .chat-toolbar #hostSwitcher,
+  .chat-toolbar #modeTag,
+  .chat-toolbar #wd {
+    display:none !important;
+  }
+  /* Mobile empty composer target: 96-140px height, >=65% reading area on 390x844, preserving 44x44 tap targets */
+  #mainCard > footer {
+    padding:4px 10px 6px !important;
+  }
+  #mainCard > footer .quick {
+    margin:0 0 4px !important;
+    gap:5px !important;
+  }
+  #mainCard > footer .quick button {
+    height:24px !important;
+    min-height:24px !important;
+    padding:0 9px !important;
+    font-size:12px !important;
+  }
+  #mainCard > footer .composer-box {
+    padding:4px 8px 4px !important;
+    border-radius:14px !important;
+  }
+  #mainCard > footer .composer-input-row {
+    padding:0 !important;
+  }
+  #mainCard > footer #ta {
+    min-height:30px !important;
+    padding:4px 4px 2px !important;
+    line-height:1.4 !important;
+  }
+  #mainCard > footer .composer-bar {
+    min-height:44px !important;
+    margin-top:2px !important;
+    padding:0 !important;
+  }
 }

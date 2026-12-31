@@ -463,22 +463,31 @@ def turn_secs(self: "Room", ai):
 
 def push_live(self: "Room", ai, res):
     """Keep user-visible commentary for the current turn and its final reply."""
+    now = time.time()
     if "answer_delta" in res:
         with self.lock:
             entry = self.live.get(ai)
             if entry is not None and not self.turn_recalled(ai) and ai not in self.state["stopped"]:
                 item = res["answer_item"]
                 previous = entry.get("answer", "") if entry.get("answer_item") == item else ""
-                entry.update(answer_item=item, answer=(previous + res["answer_delta"])[-12000:])
+                entry.update(answer_item=item, answer=(previous + res["answer_delta"])[-12000:],
+                             last_activity_at=now, time=datetime.now().strftime("%H:%M:%S"))
                 self.events.change(self.id, "live")
         return
     with self.lock:
         t = res.pop("live", None)
         tool = res.pop("tool", None)
+        edit_path = res.pop("edit_path", None)
         entry = self.live.get(ai)
         if entry is None or self.turn_recalled(ai) or ai in self.state["stopped"]:
             return
+        entry["last_activity_at"] = now
         self.events.change(self.id, "live")
+        if edit_path:
+            obs = entry.setdefault("observed_files", [])
+            ep = str(edit_path).strip()
+            if ep and ep not in obs:
+                obs.append(ep)
         if tool and (title := tool.strip()[:300]) and title != entry.get("last_tool"):
             entry["last_tool"] = title
             details = entry.get("details", "")
@@ -486,6 +495,13 @@ def push_live(self: "Room", ai, res):
             entry["latest"] = ""
             entry["text"] = title
             entry["time"] = datetime.now().strftime("%H:%M:%S")
+            # Detect file-write tool calls (Write / Edit / Patch) without fabricating paths
+            m_file = re.search(r"(?:Write|Edit|MultiEdit|Patch|apply_patch|写入|修改|创建)[^\n`'\"/\\]*?([A-Za-z0-9_./\\-]+\.[A-Za-z0-9]{1,10})", title)
+            if m_file:
+                obs = entry.setdefault("observed_files", [])
+                cand = m_file.group(1)
+                if cand not in obs:
+                    obs.append(cand)
         if not t or not (t := t.strip()):
             return
         previous, latest = entry.get("details", ""), entry.get("latest", "")
@@ -840,7 +856,7 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
             ok, out, new_sid = res[0], res[1], res[2]
             edits = res[3] if len(res) > 3 else []
             if self.turn_recalled(ai) or self.turn_revoked(ai):
-                if pre is not None:
+                if pre is not None or edits:
                     self.record_step(ai, pre, edits, t0, time.time(), execution_id=row["execution_id"])
                 return
             with self.lock:
@@ -856,7 +872,7 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                 if not rejected:
                     model_catalog.result(self, ai, model_revision, ok, out, new_sid)
             if rejected:
-                if pre is not None:
+                if pre is not None or edits:
                     self.record_step(ai, pre, edits, t0, time.time(), execution_id=row["execution_id"])
                 if debate_outcome is not None:
                     debate_outcome.update(stopped=True, retryable=False, error="%s 已被中止" % ai)
@@ -898,7 +914,7 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                     return out
                 else:
                     # Commit the evidence before handle_message can enqueue a relay.
-                    if pre is not None:
+                    if pre is not None or edits:
                         self.record_step(ai, pre, edits, t0, time.time(), execution_id=row["execution_id"])
                     self.handle_message(ai, out, source=source, execution_id=row["execution_id"])
             else:
@@ -906,7 +922,7 @@ def process_job(self: "Room", ai, tag, user=False, *, debate_prompt=None, debate
                     with self.lock:
                         self.meta[ai + "_session"] = new_sid
                         self.save_meta()
-                step = self.record_step(ai, pre, edits, t0, time.time(), execution_id=row["execution_id"]) if pre is not None else None
+                step = self.record_step(ai, pre, edits, t0, time.time(), execution_id=row["execution_id"]) if (pre is not None or edits) else None
                 if debate_outcome is not None:
                     debate_outcome.update(
                         stopped=bool(was_stopped),
@@ -977,25 +993,37 @@ def _retain_queued_replies(self: "Room", keep):
 def _interrupt_turns(self: "Room", running, targets, revoked=False):
     from . import acp
     from .members import broker
-    broker.cancel(self.id, targets, revoked=revoked)
+    broker_res = broker.cancel(self.id, targets, revoked=revoked) or {}
+    local_stopped: list[str] = []
+    remote_unconfirmed: list[str] = list(broker_res.get("pending_ack") or [])
     for ai in running:
+        if execution.remote(self, ai):
+            if ai not in remote_unconfirmed:
+                remote_unconfirmed.append(ai)
+            continue
         proc = self.procs.get(ai)
-        if proc is not None and proc.poll() is None:
-            kill_tree(proc)
+        if proc is not None:
+            if proc.poll() is None:
+                kill_tree(proc)
+            if proc.poll() is not None:
+                local_stopped.append(ai)
         if ai == "codex":
             agents.stop_codex(self)
+            if ai not in local_stopped:
+                local_stopped.append(ai)
         acp.stop(self, ai)
+    return {"local_stopped": local_stopped, "remote_unconfirmed": remote_unconfirmed}
 
 
-def stop_ais(self: "Room", targets=None):
-    """用户按"停"：targets 里正在跑的 AI 连同它起的命令（git push 之类）一起杀掉，它们排着的全部作废；别的 AI、别的会议不受影响。
-    返回给人看的描述。"""
+def stop_ais_detail(self: "Room", targets=None) -> dict:
+    """Stop selected/all members and return structured confirmation (local stopped vs remote unconfirmed)."""
     targets = [a for a in (self.ais if targets is None else targets) if a in self.ais]
     with self.lock:
         if self.state.get("debate_active") and set(targets).intersection(self.meta["debate"]["participants"]):
             self.cancel_debate()
         for a in targets:
             self.state["epoch"][a] = self.state["epoch"].get(a, 0) + 1     # 已经排上的（队列里、等锁的）开跑时对不上计数，自己放弃
+        cleared_pending = sum(1 for job in self.pending if job[0] in targets)
         self.pending[:] = [job for job in self.pending if job[0] not in targets]
         self._retain_queued_replies(lambda job: job[0] not in targets)
         running = [a for a in targets if a in self.state["running"] or "compact:" + a in self.state["running"]]
@@ -1007,26 +1035,54 @@ def stop_ais(self: "Room", targets=None):
                 p["requests"] = {k: v for k, v in p["requests"].items() if a not in (k, v["caller"])}
             for row in self.meta.get("execution_log", []):
                 if row["member_session_id"] == a and row["result"] == "pending":
-                    row.update(execution="unknown", result="rejected", stop_requested=True)
+                    is_remote = execution.remote(self, a)
+                    row.update(
+                        execution="unconfirmed_remote" if is_remote else "unknown",
+                        result="rejected",
+                        stop_requested=True,
+                        remote_unconfirmed=is_remote,
+                        stop_message="已停止接收结果，执行端是否结束尚未确认。" if is_remote else "已请求停止本机进程并拒收结果。",
+                    )
                     self.meta.setdefault("last_stop", {})[a] = row
         self.save_meta()
         for a in targets:
             self.state["force_work"].discard(a)
         self.interrupting.update(targets)
+    outcome: dict = {"local_stopped": [], "remote_unconfirmed": []}
     try:
         detached_jobs.cancel_jobs(self, targets)
-        self._interrupt_turns(running, targets)
+        outcome = self._interrupt_turns(running, targets) or outcome
     finally:
         with self.turn_ready:
             self.interrupting.difference_update(targets)
             self.turn_ready.notify_all()
     who = "、".join(targets)
+    remote_unc = outcome.get("remote_unconfirmed") or []
+    local_stopped = outcome.get("local_stopped") or []
     if running:
-        msg = "已请求停止 %s，排队已清除，后续结果将拒收。上游是否停止和用量待确认，已作的修改不会自动撤销。" % "、".join(running)
+        if remote_unc:
+            msg = (
+                "已停止接收 %s 的结果，排队已清除；远程/外部执行端（%s）是否结束尚未确认，已作的修改不会自动撤销。"
+                % ("、".join(running), "、".join(remote_unc))
+            )
+        else:
+            msg = "已请求停止 %s，排队已清除，后续结果将拒收。上游是否停止和用量待确认，已作的修改不会自动撤销。" % "、".join(running)
     else:
         msg = "你按了停（%s）：排着的都清掉了。" % who
     self.add_message("系统", msg)
-    return msg
+    return {
+        "msg": msg,
+        "running": running,
+        "local_stopped": local_stopped,
+        "remote_unconfirmed": remote_unc,
+        "cleared_queued": cleared_pending,
+    }
+
+
+def stop_ais(self: "Room", targets=None):
+    """用户按"停"：targets 里正在跑的 AI 连同它起的命令（git push 之类）一起杀掉，它们排着的全部作废；别的 AI、别的会议不受影响。
+    返回给人看的描述。"""
+    return self.stop_ais_detail(targets)["msg"]
 
 
 def abort_blind_peers(self: "Room", others, failed_ai):

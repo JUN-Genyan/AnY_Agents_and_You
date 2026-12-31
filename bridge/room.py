@@ -428,6 +428,7 @@ class Room:
     _retain_queued_replies = room_runner._retain_queued_replies
     _interrupt_turns = room_runner._interrupt_turns
     stop_ais = room_runner.stop_ais
+    stop_ais_detail = room_runner.stop_ais_detail
     abort_blind_peers = room_runner.abort_blind_peers
     set_handoff = room_runner.set_handoff
     can_handoff = room_runner.can_handoff

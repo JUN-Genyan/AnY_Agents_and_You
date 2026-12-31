@@ -424,7 +424,7 @@ export function createRelayServer(options) {
     if (host === baseDomain) {
       if (req.method === 'GET' && req.url === '/healthz') {
         res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify({ ok: true, region }));
+        res.end(JSON.stringify({ ok: true }));
         return;
       }
       res.writeHead(404, { 'Content-Type': 'application/json' });

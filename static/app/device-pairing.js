@@ -125,11 +125,11 @@ async function renderDeviceSetup(w) {
   const custom = document.getElementById('connDeviceCustomBase');
   const hint = document.getElementById('connDeviceBaseHint');
   const options = [];
-  if (w.info && w.info.preferred_public_base && w.info.network_mode === 'cloud_relay') {
-    options.push([w.info.preferred_public_base, tr('AnY 加密云中继', 'AnY Encrypted Cloud Relay')]);
+  if (w.info && (w.info.is_official_relay || w.info.network_mode === 'cloud_relay') && (w.info.preferred_entry_ready || w.info.cloud_relay?.connected)) {
+    options.push(['__official_relay__', tr('官方云中继（安全远程通道）', 'Official Cloud Relay (Secure Remote)')]);
   }
   if (w.info && w.info.custom_base_url && w.info.network_mode === 'custom_domain') {
-    options.push([w.info.custom_base_url, tr('自定义域名', 'Custom domain')]);
+    options.push([w.info.custom_base_url, tr('自建域名', 'Self-hosted domain')]);
   }
   if (w.info && w.info.tailscale_serve_url) options.push([w.info.tailscale_serve_url, tr('Tailscale HTTPS', 'Tailscale HTTPS')]);
   if (w.info && w.info.lan_url) {
@@ -144,7 +144,10 @@ async function renderDeviceSetup(w) {
       : tr('Tailscale', 'Tailscale');
     options.push([w.info.tailscale_url, label]);
   }
-  options.sort((a, b) => (b[0].startsWith('https://') ? 1 : 0) - (a[0].startsWith('https://') ? 1 : 0));
+  options.sort((a, b) => {
+    const score = v => (v === '__official_relay__' ? 2 : v.startsWith('https://') ? 1 : 0);
+    return score(b[0]) - score(a[0]);
+  });
   options.push([connectionBrowserOrigin(), tr('当前地址', 'Current address')]);
   const deduped = [];
   const seenBase = new Set();
@@ -368,7 +371,10 @@ function deviceStatusText(device) {
 function renderOwnerDevicesList(box, devices, rooms, options) {
   if (!box) return;
   const opts = options || {};
-  const list = Array.isArray(devices) ? devices : [];
+  const list = [...(Array.isArray(devices) ? devices : [])].sort((a, b) => {
+    const score = d => (d?.current ? 4 : 0) + (d?.online ? 2 : 0) + (d?.expired ? -1 : 0);
+    return score(b) - score(a) || Number(b?.last_seen || 0) - Number(a?.last_seen || 0);
+  });
   const local = deviceCanManageLocally();
   const manage = local || (typeof agCat !== 'undefined' && agCat?.manage_collaboration === true);
   const roomHint = count => count ? tr('已授权 ' + count + ' 个会话派活', 'Dispatch allowed in ' + count + ' session(s)') : tr('未授权已有会话派活', 'No existing sessions authorized');
@@ -378,15 +384,16 @@ function renderOwnerDevicesList(box, devices, rooms, options) {
     const grantedCount = Array.isArray(device.dispatch_rooms) ? device.dispatch_rooms.length : 0;
     const badges = [
       device.current ? badge(tr('当前设备', 'This device'), true) : '',
-      device.personal ? badge(tr('受信任个人设备', 'Trusted personal device'), true) : '',
-      device.read_only ? badge(tr('只读', 'Read-only')) : badge(device.default_dispatch ? tr('新会话默认派活', 'Auto-dispatch new sessions') : tr('新会话需授权', 'Approval needed for new sessions'), !!device.default_dispatch),
+      device.online && !device.expired ? badge(tr('● 在线', '● Online'), true) : '',
+      device.personal ? badge(tr('✓ 允许访问本机', '✓ Local host access'), true) : badge(tr('受限访问', 'Restricted access')),
+      device.read_only ? badge(tr('仅查看', 'Read-only')) : badge(device.default_dispatch ? tr('✓ 允许 AI 派活', '✓ AI dispatch allowed') : tr('AI 派活需授权', 'AI dispatch per-session'), !!device.default_dispatch),
       device.read_only ? '' : badge(roomHint(grantedCount), grantedCount > 0),
     ].filter(Boolean).join('');
-    const actions = '<button type="button" data-device-config="' + esc(device.id) + '">' + esc(tr('配置', 'Configure')) + '</button>'
-      + (device.current ? '' : '<button type="button" data-device-revoke="' + esc(device.id) + '"' + (manage ? '' : ' disabled title="' + esc(tr('需要设备管理权限', 'Requires device management permission')) + '"') + '>' + esc(tr('撤销', 'Revoke')) + '</button>');
+    const actions = '<button type="button" data-device-config="' + esc(device.id) + '">' + esc(tr('管理权限', 'Permissions')) + '</button>'
+      + (device.current ? '' : '<button type="button" class="danger" data-device-revoke="' + esc(device.id) + '"' + (manage ? '' : ' disabled title="' + esc(tr('需要设备管理权限', 'Requires device management permission')) + '"') + '>' + esc(tr('撤销授权', 'Revoke')) + '</button>');
     return '<div class="connection-device"><div class="connection-device-main"><div class="connection-device-title"><b>' + esc(device.label) + '</b><div class="connection-device-badges">' + badges + '</div></div><small>'
       + esc(deviceStatusText(device)) + '</small></div><div class="connection-device-actions">' + actions + '</div></div>';
-  }).join('') || '<p class="hint">' + esc(tr('还没有接入其他设备。', 'No other devices connected yet.')) + '</p>');
+  }).join('') || '<p class="hint">' + esc(tr('还没有已授权访问本机的其他设备。', 'No other devices authorized for this host yet.')) + '</p>');
   if (typeof box.querySelectorAll !== 'function') return;
   box.querySelectorAll('[data-device-config]').forEach(button => {
     button.onclick = () => {
@@ -398,7 +405,8 @@ function renderOwnerDevicesList(box, devices, rooms, options) {
   });
   box.querySelectorAll('[data-device-revoke]').forEach(button => {
     button.onclick = () => {
-      if (typeof opts.onRevoke === 'function') opts.onRevoke(button.dataset.deviceRevoke);
+      const target = list.find(item => item.id === button.dataset.deviceRevoke);
+      if (typeof opts.onRevoke === 'function') opts.onRevoke(button.dataset.deviceRevoke, target);
     };
   });
 }
@@ -534,11 +542,20 @@ function renderDeviceList(w) {
       if (typeof pushModalBack === 'function') pushModalBack(() => restoreConnectionWizard(snapshot));
       openOwnerDeviceConfig(device, w.rooms || []);
     },
-    onRevoke: id => revokeDevice(w, id),
+    onRevoke: (id, dev) => revokeDevice(w, id, dev),
   });
 }
-async function revokeDevice(w, id) {
-  if (!await connConfirm(tr('撤销后，这台设备下次请求就会失去完整界面。继续？', 'Once revoked, this device will lose access on its next request. Continue?'), {title:tr('撤销设备', 'Revoke Device'),confirmText:tr('撤销设备', 'Revoke Device'),danger:true})) return;
+async function revokeDevice(w, id, device) {
+  const target = device || (w.devices || []).find(d => d.id === id);
+  const name = target?.label || id;
+  const seen = target?.last_seen ? new Date(target.last_seen * 1000).toLocaleString() : tr('暂无记录', 'No recent activity');
+  if (!await connConfirm(
+    tr(
+      '目标设备：' + name + '\n最近活跃：' + seen + '\n操作影响：撤销后该设备将立即失去访问本机工作台的权限，但不影响其本地数据或云账号登录。继续？',
+      'Target device: ' + name + '\nLast active: ' + seen + '\nImpact: Immediately revokes this device\'s access to this host (does not sign out its cloud account or delete local data). Continue?'
+    ),
+    {title:tr('撤销设备访问授权', 'Revoke Device Access'),confirmText:tr('确认撤销', 'Revoke Access'),danger:true}
+  )) return;
   const [ok, data] = await post('/api/devices/revoke', {id});
   if (!ok) return wizardError(data.error || tr('撤销失败', 'Revoke failed'));
   const [listOk, listing] = await connectionGet('/api/devices');
@@ -557,21 +574,24 @@ async function generateDeviceCode(w) {
   if (nameInput) w.form.deviceName = nameInput.value;
   if (baseSelect) w.base = baseSelect.value === '__custom__'
     ? document.getElementById('connDeviceCustomBase').value.trim().replace(/\/+$/, '') : baseSelect.value;
-  try {
-    const url = new URL(w.base);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw 0;
-  } catch (e) { wizardError(tr('请填写完整的服务根地址，例如 https://example.ts.net', 'Enter a full root service URL, e.g. https://example.ts.net')); return; }
+  const usingOfficialRelay = w.base === '__official_relay__';
+  if (!usingOfficialRelay) {
+    try {
+      const url = new URL(w.base);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw 0;
+    } catch (e) { wizardError(tr('请填写完整的服务根地址，例如 https://example.ts.net', 'Enter a full root service URL, e.g. https://example.ts.net')); return; }
+  }
   setConnectionBusy(w, true);
   try {
     const [ok, data] = await post(personal ? '/api/devices/code' : '/api/devices/link', {
-      label: connectionDeviceName(w.form.deviceName), base: w.base,
+      label: connectionDeviceName(w.form.deviceName), base: usingOfficialRelay ? '' : w.base,
       personal,
       ...(quick ? {quick: true} : {}),
       ttl_seconds: duration === 'never' ? null : Number(duration),
       default_dispatch: Boolean(document.getElementById('connDeviceDefaultDispatch')?.checked),
     });
     if (!ok) throw Error(data.error || tr('生成失败', 'Generation failed'));
-    const issue = connectionBaseWarning(w.base);
+    const issue = usingOfficialRelay ? '' : connectionBaseWarning(w.base);
     const box = document.getElementById('connDeviceResult');
     box.innerHTML = quick ? '<p id="connDeviceLinkStatus">' + esc(tr('10 分钟内扫码即可直接进入 AnY，免确认。上一个直连码已作废。', 'Scan within 10 minutes to enter AnY directly without confirmation. Any previous quick code has been invalidated.')) + '</p>'
       + '<div class="connection-link-row"><input id="connDeviceUrl" readonly aria-label="' + esc(tr('设备接入链接', 'Device connection link')) + '"><button id="connDeviceCopy">' + esc(tr('复制接入链接', 'Copy Link')) + '</button></div>'
@@ -602,7 +622,10 @@ async function generateDeviceCode(w) {
       };
       box.append(cancel);
     }
-    document.getElementById('connDeviceUrl').value = data.url || '';
+    const displayUrl = (data.is_official_relay && !data.uses_official_gateway)
+      ? tr('官方云中继安全链接已就绪（请扫码或点击复制）', 'Official Cloud Relay link ready (scan QR or click Copy)')
+      : (data.url || '');
+    document.getElementById('connDeviceUrl').value = displayUrl;
     w.deviceCopied = false;
     document.getElementById('connDeviceCopy').onclick = async event => {
       await copyText(data.url || ''); w.deviceCopied = true; event.target.textContent = tr('已复制', 'Copied');

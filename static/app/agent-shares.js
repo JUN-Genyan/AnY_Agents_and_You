@@ -261,50 +261,171 @@
 
   async function openFriends() {
     if (typeof window.showModal !== 'function') return;
-    const [ok, res] = await apiGet('/api/social/friends');
+    const [[ok, res], [invOk, invRes]] = await Promise.all([
+      apiGet('/api/social/friends'),
+      apiGet('/api/social/invites'),
+    ]);
     const friends = (ok && res.friends) || [];
     const incoming = (ok && res.incoming_requests) || [];
+    const outgoing = (ok && (res.outgoing_requests || res.sent_requests)) || [];
+    const blocked = (ok && (res.blocked || res.blocks)) || [];
+    const localInvites = (invOk && Array.isArray(invRes.local)) ? invRes.local.filter(i => !i.revoked) : [];
     const errHint = ok ? '' : '<p class="hint">' + escHtml(res?.error || tr('请先登录 AnY 云账号以管理好友。', 'Sign in to your AnY Cloud account to manage friends.')) + '</p>';
 
     window.showModal(
       '<div id="friendsModal">'
       + '<div class="connection-heading"><h3>' + escHtml(tr('云账号好友与定向邀请', 'Cloud Friends & Directed Invites')) + '</h3><button type="button" data-modal-close aria-label="' + escHtml(tr('关闭', 'Close')) + '">×</button></div>'
       + errHint
-      + '<div class="hc-input-inline"><input id="frAddTarget" placeholder="' + escHtml(tr('输入对方用户名 (@handle) 或账号 ID', 'Enter handle (@handle) or account ID')) + '"><button type="button" class="pri" id="frSendBtn">' + escHtml(tr('发送好友申请', 'Send Request')) + '</button></div>'
+      + '<div class="hc-input-inline">'
+      + '<input id="frAddTarget" placeholder="' + escHtml(tr('输入对方用户名 (@handle) 或账号 ID', 'Enter handle (@handle) or account ID')) + '">'
+      + '<button type="button" id="frLookupBtn">' + escHtml(tr('查找', 'Lookup')) + '</button>'
+      + '<button type="button" class="pri" id="frSendBtn">' + escHtml(tr('发送好友申请', 'Send Request')) + '</button>'
+      + '</div>'
+      + '<div id="frLookupResult" class="hint" aria-live="polite"></div>'
       + (incoming.length
-        ? '<h4>' + escHtml(tr('待处理好友申请（' + incoming.length + '）', 'Incoming Requests (' + incoming.length + ')')) + '</h4>'
+        ? '<h4>' + escHtml(tr('收到的好友申请（' + incoming.length + '）', 'Incoming Requests (' + incoming.length + ')')) + '</h4>'
           + incoming.map(r => '<div class="agent-room-row"><span><b>' + escHtml(r.display_name || r.handle || r.from_account) + '</b><small>' + escHtml(r.message || tr('请求加为好友', 'Sent a friend request')) + '</small></span>'
             + '<div class="btns" style="margin:0"><button type="button" class="pri" data-fr-acc="' + escHtml(r.id) + '">' + escHtml(tr('同意', 'Accept')) + '</button><button type="button" data-fr-rej="' + escHtml(r.id) + '">' + escHtml(tr('拒绝', 'Decline')) + '</button></div></div>').join('')
         : '')
+      + (outgoing.length
+        ? '<h4>' + escHtml(tr('已发出的好友申请（' + outgoing.length + '）', 'Sent Requests (' + outgoing.length + ')')) + '</h4>'
+          + outgoing.map(r => '<div class="agent-room-row"><span><b>' + escHtml(r.display_name || r.handle || r.to_account || r.target) + '</b><small>' + escHtml(tr('等待对方同意', 'Waiting for approval')) + '</small></span>'
+            + '<div class="btns" style="margin:0"><button type="button" data-fr-withdraw="' + escHtml(r.id) + '">' + escHtml(tr('撤回', 'Withdraw')) + '</button></div></div>').join('')
+        : '')
       + '<h4>' + escHtml(tr('我的好友（' + friends.length + '）', 'My Friends (' + friends.length + ')')) + '</h4>'
       + (friends.length
-        ? friends.map(f => '<div class="agent-room-row"><span><b>' + escHtml(f.display_name || f.handle || f.account_id) + '</b><small>@' + escHtml(f.handle || f.account_id) + '</small></span>'
-          + '<div class="btns" style="margin:0">'
-          + '<button type="button" data-fr-share="' + escHtml(f.handle || f.account_id) + '">' + escHtml(tr('共享 Agent', 'Share Agent')) + '</button>'
-          + (window.RID ? '<button type="button" data-fr-inv="' + escHtml(f.handle || f.account_id) + '">' + escHtml(tr('邀请进本房', 'Invite to Room')) + '</button>' : '')
-          + '</div></div>').join('')
+        ? friends.map(f => {
+            const label = f.display_name || f.handle || f.account_id;
+            const handle = f.handle || f.account_id;
+            return '<div class="agent-room-row"><span><b>' + escHtml(label) + '</b><small>@' + escHtml(handle) + '</small></span>'
+              + '<div class="btns" style="margin:0">'
+              + '<button type="button" data-fr-share="' + escHtml(handle) + '">' + escHtml(tr('共享 Agent', 'Share Agent')) + '</button>'
+              + (window.RID ? '<button type="button" data-fr-inv="' + escHtml(handle) + '">' + escHtml(tr('邀请进本房', 'Invite to Room')) + '</button>' : '')
+              + '<button type="button" class="danger" data-fr-remove="' + escHtml(f.account_id || handle) + '" data-fr-name="' + escHtml(label) + '">' + escHtml(tr('移除', 'Remove')) + '</button>'
+              + '<button type="button" class="danger" data-fr-block="' + escHtml(f.account_id || handle) + '" data-fr-name="' + escHtml(label) + '">' + escHtml(tr('拉黑', 'Block')) + '</button>'
+              + '</div></div>';
+          }).join('')
         : '<p class="hint">' + escHtml(tr('暂无好友。', 'No friends yet.')) + '</p>')
+      + (localInvites.length
+        ? '<h4>' + escHtml(tr('已发出的定向房间邀请（' + localInvites.length + '）', 'Sent Directed Room Invites (' + localInvites.length + ')')) + '</h4>'
+          + localInvites.map(inv => '<div class="agent-room-row"><span><b>' + escHtml(inv.to_label || inv.to_account || inv.id) + '</b><small>'
+            + escHtml((inv.room_label || inv.room_id || '') + (inv.redeemed_at ? tr(' · 已使用', ' · Used') : (inv.expires ? tr(' · 有效至 ', ' · Valid until ') + fmtTime(inv.expires) : '')))
+            + '</small></span><div class="btns" style="margin:0">'
+            + '<button type="button" class="danger" data-dinv-revoke="' + escHtml(inv.id) + '" data-dinv-label="' + escHtml(inv.to_label || inv.to_account || inv.id) + '">' + escHtml(tr('撤销邀请', 'Revoke')) + '</button>'
+            + '</div></div>').join('')
+        : '')
+      + (blocked.length
+        ? '<details style="margin-top:10px"><summary>' + escHtml(tr('黑名单（' + blocked.length + '）', 'Blocked Accounts (' + blocked.length + ')')) + '</summary>'
+          + blocked.map(b => '<div class="agent-room-row"><span><b>' + escHtml(b.display_name || b.handle || b.account_id || b) + '</b></span>'
+            + '<button type="button" data-fr-unblock="' + escHtml(b.account_id || b) + '">' + escHtml(tr('取消拉黑', 'Unblock')) + '</button></div>').join('')
+          + '</details>'
+        : '')
       + '<details style="margin-top:12px"><summary>' + escHtml(tr('兑换好友发来的定向房间邀请码（dinv_…）', 'Redeem a directed room invite code (dinv_…)')) + '</summary>'
       + '<div class="hc-input-inline" style="margin-top:8px"><input id="frRedeemCode" placeholder="' + escHtml(tr('粘贴 dinv_ 邀请码', 'Paste dinv_ invite code')) + '"><button type="button" id="frRedeemBtn">' + escHtml(tr('兑换', 'Redeem')) + '</button></div></details>'
       + '<p id="frStatus" class="hint" role="status"></p>'
       + '<div class="btns">'
-      + '<button type="button" id="frExtWizard">' + escHtml(tr('外部 Agent 接入向导', 'External Agent Wizard')) + '</button>'
+      + '<button type="button" id="frExtWizard">' + escHtml(tr('接入远程 AI（外部 Agent）', 'Connect Remote AI')) + '</button>'
       + '<button type="button" data-modal-close>' + escHtml(tr('关闭', 'Close')) + '</button>'
       + '</div></div>'
     );
 
     const stEl = document.getElementById('frStatus');
+    const lookupEl = document.getElementById('frLookupResult');
+    const confirmDanger = async (message, title, confirmText) => {
+      if (typeof window.uiConfirm === 'function') {
+        return await window.uiConfirm(message, { title, confirmText, danger: true });
+      }
+      return window.confirm(message);
+    };
+    const lookupBtn = document.getElementById('frLookupBtn');
+    if (lookupBtn) {
+      lookupBtn.onclick = async () => {
+        const query = (document.getElementById('frAddTarget')?.value || '').trim();
+        if (!query) return;
+        lookupBtn.disabled = true;
+        if (lookupEl) lookupEl.textContent = tr('正在查找账号…', 'Looking up account…');
+        const [lOk, lRes] = await window.post('/api/social/lookup', { query });
+        lookupBtn.disabled = false;
+        if (!lOk) {
+          if (lookupEl) lookupEl.textContent = lRes?.error || tr('查找失败', 'Lookup failed');
+          return;
+        }
+        if (lRes?.found && lRes.user) {
+          const u = lRes.user;
+          if (lookupEl) lookupEl.textContent = tr('找到账号：', 'Found: ') + (u.display_name || u.handle || u.account_id) + (u.handle ? ' (@' + u.handle + ')' : '');
+        } else if (lookupEl) {
+          lookupEl.textContent = tr('未找到匹配账号或对方已关闭搜索。', 'No matching account found or user disabled lookup.');
+        }
+      };
+    }
     document.getElementById('frSendBtn').onclick = async () => {
       const target = (document.getElementById('frAddTarget')?.value || '').trim();
       if (!target) return;
       const [sOk, sRes] = await window.post('/api/social/friends/request', { target });
       stEl.textContent = sOk ? tr('已发送好友申请。', 'Friend request sent.') : (sRes?.error || tr('发送失败', 'Failed to send'));
+      if (sOk) openFriends();
     };
     document.querySelectorAll('[data-fr-acc]').forEach(b => {
       b.onclick = async () => { await window.post('/api/social/friends/accept', { request_id: b.dataset.frAcc }); openFriends(); };
     });
     document.querySelectorAll('[data-fr-rej]').forEach(b => {
       b.onclick = async () => { await window.post('/api/social/friends/reject', { request_id: b.dataset.frRej }); openFriends(); };
+    });
+    document.querySelectorAll('[data-fr-withdraw]').forEach(b => {
+      b.onclick = async () => {
+        const [wOk, wRes] = await window.post('/api/social/friends/withdraw', { request_id: b.dataset.frWithdraw });
+        if (!wOk) { stEl.textContent = wRes?.error || tr('撤回失败', 'Failed to withdraw'); return; }
+        openFriends();
+      };
+    });
+    document.querySelectorAll('[data-fr-remove]').forEach(b => {
+      b.onclick = async () => {
+        const name = b.dataset.frName || b.dataset.frRemove;
+        const okDel = await confirmDanger(
+          tr('确认将「' + name + '」从好友列表中移除？移除后仍可在已有会话中单独撤销其权限。', 'Remove "' + name + '" from your friends list? You can still revoke room access separately.'),
+          tr('移除好友', 'Remove Friend'),
+          tr('确认移除', 'Remove'),
+        );
+        if (!okDel) return;
+        const [rOk, rRes] = await window.post('/api/social/friends/remove', { account_id: b.dataset.frRemove });
+        if (!rOk) { stEl.textContent = rRes?.error || tr('移除失败', 'Failed to remove'); return; }
+        openFriends();
+      };
+    });
+    document.querySelectorAll('[data-fr-block]').forEach(b => {
+      b.onclick = async () => {
+        const name = b.dataset.frName || b.dataset.frBlock;
+        const okBlk = await confirmDanger(
+          tr('确认拉黑「' + name + '」？拉黑后对方将无法再向你发送好友申请或定向邀请。', 'Block "' + name + '"? They will no longer be able to send friend requests or directed invites.'),
+          tr('拉黑账号', 'Block Account'),
+          tr('确认拉黑', 'Block'),
+        );
+        if (!okBlk) return;
+        const [bOk, bRes] = await window.post('/api/social/friends/block', { account_id: b.dataset.frBlock });
+        if (!bOk) { stEl.textContent = bRes?.error || tr('拉黑失败', 'Failed to block'); return; }
+        openFriends();
+      };
+    });
+    document.querySelectorAll('[data-fr-unblock]').forEach(b => {
+      b.onclick = async () => {
+        const [uOk, uRes] = await window.post('/api/social/friends/unblock', { account_id: b.dataset.frUnblock });
+        if (!uOk) { stEl.textContent = uRes?.error || tr('取消拉黑失败', 'Failed to unblock'); return; }
+        openFriends();
+      };
+    });
+    document.querySelectorAll('[data-dinv-revoke]').forEach(b => {
+      b.onclick = async () => {
+        const label = b.dataset.dinvLabel || b.dataset.dinvRevoke;
+        const okRev = await confirmDanger(
+          tr('确认撤销发给「' + label + '」的定向房间邀请？撤销后该邀请码立即失效。', 'Revoke directed room invite for "' + label + '"? The code will become invalid immediately.'),
+          tr('撤销定向邀请', 'Revoke Directed Invite'),
+          tr('确认撤销', 'Revoke'),
+        );
+        if (!okRev) return;
+        const [rOk, rRes] = await window.post('/api/social/invites/revoke', { id: b.dataset.dinvRevoke });
+        if (!rOk) { stEl.textContent = rRes?.error || tr('撤销失败', 'Failed to revoke'); return; }
+        openFriends();
+      };
     });
     document.querySelectorAll('[data-fr-share]').forEach(b => {
       b.onclick = async () => {
@@ -317,6 +438,7 @@
       b.onclick = async () => {
         const [iOk, iRes] = await window.post('/api/social/invites/create', { room: window.RID, target: b.dataset.frInv });
         stEl.textContent = iOk ? (tr('已生成定向邀请码：', 'Directed invite code generated: ') + (iRes.code || '')) : (iRes?.error || tr('邀请失败', 'Failed to create invite'));
+        if (iOk) openFriends();
       };
     });
     const extBtn = document.getElementById('frExtWizard');
@@ -326,8 +448,9 @@
       redeemBtn.onclick = async () => {
         const code = (document.getElementById('frRedeemCode')?.value || '').trim();
         if (!code) return;
-        const [rOk, rRes] = await window.post('/api/social/invites/redeem', { code });
+        const [rOk, rRes] = await window.post('/api/social/invites/redeem', { code, use_local_account: true });
         stEl.textContent = rOk ? (tr('兑换成功，已加入会话：', 'Redeemed! Joined session: ') + (rRes.room_title || rRes.room || '')) : (rRes?.error || tr('兑换失败', 'Redeem failed'));
+        if (rOk && typeof window.refreshContacts === 'function') await window.refreshContacts();
       };
     }
   }

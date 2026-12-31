@@ -325,8 +325,9 @@
     activeMobileWs.pendingText = text;
     wsSendBtn.disabled = true;
     try {
+      const canTriggerAi = Boolean(activeMobileWs.scope && activeMobileWs.scope.allow_ai);
       const res = await hostWsJson(activeMobileWs.base, `/api/workspace/rooms/${encodeURIComponent(activeMobileWs.roomId)}/send`, {
-        method: 'POST', body: { text, request_id: reqId }, wsToken: activeMobileWs.wsToken,
+        method: 'POST', body: { text, request_id: reqId, trigger_ai: canTriggerAi }, wsToken: activeMobileWs.wsToken,
       });
       if (!res.ok) {
         wsStatus.textContent = res.data?.error || tr('发送未确认，可安全重试。', 'Send unconfirmed — retry safely.');
@@ -595,12 +596,19 @@
       const link = document.createElement('a');
       link.href = origin;
       link.rel = 'noreferrer';
-      link.textContent = origin;
+      let hostLabel = origin;
+      try {
+        const parsed = new URL(origin);
+        if (/\.(?:sslip|nip)\.io$/i.test(parsed.hostname || '')) {
+          hostLabel = tr('AnY 远程工作台（官方云中继）', 'AnY Remote Workbench (Official Cloud Relay)');
+        }
+      } catch (_) {}
+      link.textContent = hostLabel;
       link.onclick = () => saveOrigins([origin, ...savedOrigins().filter(item => item !== origin)]);
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.textContent = tr('移除', 'Remove');
-      remove.setAttribute('aria-label', tr('移除 ', 'Remove ') + origin);
+      remove.setAttribute('aria-label', tr('移除 ', 'Remove ') + hostLabel);
       remove.onclick = () => {
         saveOrigins(savedOrigins().filter(item => item !== origin));
         showWorkspace();

@@ -1,18 +1,18 @@
 {
   "files": {
     "bridge_boot.py": "cd25d6cf24cd6dc3df61bb9af9d44327fb6d1e45feb608afbd7e644d6573d73b",
-    "desktop_electron/core.cjs": "61598648aa4adb06bc92f314bd7b9dc5dcbe3b93437f0a8db9d61a3e229b4f0c",
-    "desktop_electron/main.cjs": "475e15998fc10cc3be13ee670e9d84910ac1cf2c935066d11fa29aa91f0d0d70",
+    "desktop_electron/core.cjs": "db347e6859532b20fda0ef810d220fb982011f11ae900c1d5288910e151f2539",
+    "desktop_electron/main.cjs": "09f5ed7e0f85a1db256c68492f0523f9f4c2d54920aef7d125927a4fb9c2d041",
     "desktop_electron/package-desktop.cjs": "a6686b86707fd87431c6e2a587547a6080fa7d1e22217aa154c99b1a7d36c45c",
     "desktop_electron/preload.cjs": "466832125787da9feb5eddaf7a3f3167866274cf737454f1b2af21abf639ec1a",
     "desktop_electron/protocol.cjs": "ee989ce4eb2727aed0f721deefce6567cae1e492fdb2b4d924287e8843407632",
     "desktop_electron/renderer/startup.css": "5d8b4ca2901f2296ff6fcef23612652258ee7f8e4121aae421c04ad386ec29d9",
     "desktop_electron/renderer/startup.html": "4ccc08f2ea825615107ff8526d288025808d4241f8e8526ee46d2ff698dfad76",
-    "desktop_electron/renderer/startup.js": "9b71a2f97d3275c7770002d195ce3ad9b8f0b5ef9727b27677b74d2067fabe75",
+    "desktop_electron/renderer/startup.js": "a62d9fe8d37517cd2fafeff4fd9a267615e8726258e5dbc00086710b0b44d51a",
     "desktop_electron/renderer/workspace.css": "f4c1677b4fc8e1e6dfed62138d495a0966cfdb27679305d87228aa821bb7311b",
-    "desktop_electron/renderer/workspace.js": "fddb1fded2cda4b169d77db460ff34904dc86de0b4d6e24f7dd988909895a01b",
+    "desktop_electron/renderer/workspace.js": "258b71c317e18f07c228cba61aa567804506cd13ae4e6d0fde8e64dc59c99d83",
     "desktop_electron/startup-fallback.html": "ca6b898ba3a8b2023e692ed183bf90b4529f86bc2fe26632139acc828398d8c9",
     "roundtable.py": "250fdbcacee4e51494f46ce5faabb1825f0743458a86481d0da2505e84d87ada"
   },
-  "runtime_abi": 9
+  "runtime_abi": 10
 }

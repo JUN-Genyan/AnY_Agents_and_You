@@ -35,6 +35,9 @@ function connectionDefaultBase(type, info, origin) {
   // When already using a remote address, it is the only address known to
   // work from this device; replacing it with the server's LAN breaks tunnels.
   if (!isLoopbackHost(host)) return origin;
+  if (type !== 'external' && info && (info.is_official_relay || info.network_mode === 'cloud_relay') && (info.preferred_entry_ready || info.cloud_relay?.connected)) {
+    return '__official_relay__';
+  }
   const preferred = info && info.preferred_public_base;
   if (preferred) return preferred;
   const serve = info && info.tailscale_serve_url;
@@ -49,6 +52,7 @@ function connectionDefaultBase(type, info, origin) {
   return lan || ts || origin;
 }
 function connectionBaseWarning(base) {
+  if (base === '__official_relay__') return '';
   try {
     const host = new URL(base).hostname.replace(/^\[|\]$/g, '');
     if (['127.0.0.1', 'localhost', '::1'].includes(host)) return tr('这是本机地址，只有这台电脑能打开；手机和别的设备连不上。', 'This is a loopback address only reachable on this computer; phones and other devices cannot connect to it.');

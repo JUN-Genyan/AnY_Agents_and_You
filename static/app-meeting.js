@@ -35,8 +35,27 @@ function settleAgentProgress(ai){
   if(card.answerNode)card.answerNode.remove();
   if(!card.text.textContent)card.node.remove();else{card.node.classList.add('is-done');card.label.textContent=card.startAt?tr('已工作 ','Worked ')+fmtElapsed((Date.now()-card.startAt)/1000):tr('过程','Steps')}
 }
+function livePhaseLabel(phase){
+  switch(phase){
+    case 'awaiting_approval': return tr('等待用户授权','Awaiting approval');
+    case 'stopping': return tr('正在请求停止','Stopping');
+    case 'finalizing': return tr('正在整理回复','Finalizing reply');
+    case 'files_changed': return tr('已检测到文件写入（任务仍在运行）','File changes detected (still running)');
+    case 'starting': return tr('正在启动','Starting');
+    case 'waiting_runner': return tr('等待执行端返回结果','Waiting for runner response');
+    default: return tr('正在执行','Running');
+  }
+}
+function formatLiveCardLabel(card){
+  const phaseTxt=livePhaseLabel(card.phase||'running');
+  const elapsed=card.startAt?fmtElapsed((Date.now()-card.startAt)/1000):'';
+  const act=card.lastTime?(tr(' · 最近活动 ',' · Last activity ')+card.lastTime):'';
+  return phaseTxt+(elapsed?' '+elapsed:'')+act;
+}
 function tickAgentProgress(){
-  for(const card of liveCards.values())if(card.startAt)card.label.textContent=tr('工作中 ','Working ')+fmtElapsed((Date.now()-card.startAt)/1000);
+  for(const card of liveCards.values()){
+    if(card.startAt)card.label.textContent=formatLiveCardLabel(card);
+  }
   if(!liveCards.size&&progressTicker){clearInterval(progressTicker);progressTicker=0}
 }
 function renderLiveAnswer(card,answer){
@@ -78,7 +97,18 @@ function drawLiveCards(running,live){
     const entry=live[id]||{};
     const startAt=Date.now()-(Number(entry.secs)||0)*1000;
     if(!card.startAt||Math.abs(card.startAt-startAt)>3000)card.startAt=startAt;
-    const text=entry.details||entry.text;if(text&&card.text.textContent!==text)card.text.textContent=text;
+    card.phase=entry.phase||'running';
+    card.lastTime=entry.time||'';
+    const observed=Array.isArray(entry.observed_files)?entry.observed_files:[];
+    const parts=[];
+    if(observed.length){
+      parts.push(tr('已观察到的文件写入（任务仍在运行）：','Observed file writes (still running): ')+observed.join(', '));
+    }
+    const text=entry.details||entry.text;
+    if(text)parts.push(text);
+    else if(card.phase==='waiting_runner')parts.push(tr('等待执行端返回结果（执行端暂未汇报细粒度步骤）。','Waiting for runner response (no fine-grained steps reported yet).'));
+    const nextDetail=parts.join('\n\n');
+    if(card.text.textContent!==nextDetail)card.text.textContent=nextDetail;
     syncProgressDetail(card);
     const answer=String(entry.answer||'');
     if(answer){
@@ -109,12 +139,19 @@ function fmtDur(s){return s<60?s+tr(' 秒','s'):s<3600?Math.floor(s/60)+tr(' 分
 function drawStatus(){
   const lv=(S&&S.live)||{};
   const running=(S&&S.running)||lastRun.running;
-  const rn=running.map(x=>x.startsWith('compact:')?x.slice(8)+tr(' 正在压缩',' compacting'):x==='compact'?tr('正在压缩','Compacting'):x+tr(' 正在想',' thinking')+(lv[x]&&lv[x].secs>=60?(tr('（',' (')+fmtDur(lv[x].secs)+tr('）',')')):''));
-  const blind=blindDebateState(running);
   const labelOf=x=>(typeof agentMeta==='function'?(agentMeta(x)||{}).label:null)||x;
+  const rn=running.map(x=>{
+    if(x.startsWith('compact:'))return labelOf(x.slice(8))+tr(' 正在压缩',' compacting');
+    if(x==='compact')return tr('正在压缩','Compacting');
+    const info=lv[x]||{};
+    const phaseTxt=livePhaseLabel(info.phase||'running');
+    const dur=info.secs>=10?(tr('（',' (')+fmtDur(info.secs)+tr('）',')')):'';
+    return labelOf(x)+' '+phaseTxt+dur;
+  });
+  const blind=blindDebateState(running);
   const blindNote=blind.active&&blind.done.length?(tr('已完成首轮独立表态：','Blind replies ready: ')+blind.done.map(labelOf).join(tr('、',', '))+tr('（等待全员完成后一并公开）',' (reveals once all finish)')):'';
   const stT=document.getElementById('stText');
-  if(rn.length){st.classList.add('on');stT.textContent=rn.join(tr('，',', '))+'…'+(blindNote?' · '+blindNote:'')+(lastRun.queued?(tr(' · 排队 ',' · Queued: ')+lastRun.queued+tr(' 条','')):'')}
+  if(rn.length){st.classList.add('on');stT.textContent=rn.join(tr('，',', '))+(blindNote?' · '+blindNote:'')+(lastRun.queued?(tr(' · 排队 ',' · Queued: ')+lastRun.queued+tr(' 条','')):'')}
   else if(blindNote){st.classList.add('on');stT.textContent=blindNote+(lastRun.queued?(tr(' · 排队 ',' · Queued: ')+lastRun.queued+tr(' 条','')):'')}
   else if(lastRun.queued){st.classList.add('on');stT.textContent=tr('队列还有 ','Queued messages: ')+lastRun.queued+tr(' 条','')}
   else st.classList.remove('on');
@@ -130,10 +167,13 @@ annBtn.onclick=()=>{annTa.value=annVal;annEdit.style.display='block';annEl.class
 function closeEdit(){annEdit.style.display='none';annText.style.display='';annBtn.style.display=''}
 document.getElementById('annCancel').onclick=closeEdit;
 document.getElementById('annSave').onclick=async()=>{
+  const rid=RID;if(!rid)return;
   try{
-    const r=await fetch(api('announcement'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:annTa.value})});
-    if(!r.ok)throw 0;annVal=annTa.value;showAnn();closeEdit();poll();
-  }catch(e){await meetAlert(tr('目标保存失败（可能超过 16KB）','Failed to save goal (may exceed 16 KB)'),{title:tr('保存失败','Save Failed')})}
+    const r=await fetch(roomApi(rid,'announcement'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:annTa.value})});
+    if(!r.ok)throw 0;
+    if(rid!==RID)return;
+    annVal=annTa.value;showAnn();closeEdit();poll();
+  }catch(e){if(rid===RID)await meetAlert(tr('目标保存失败（可能超过 16KB）','Failed to save goal (may exceed 16 KB)'),{title:tr('保存失败','Save Failed')})}
 };
 
 // 看板
@@ -144,6 +184,8 @@ function drawBoard(){
   const items=(S&&S.board)||[];
   const todo=items.filter(i=>i.kind==='todo'&&!i.done).length;
   boardBtn.textContent=tr('看板','Board')+(items.length?' '+(todo?todo+tr(' 待办',' open'):items.length):'');
+  const bn=document.getElementById('boardN');
+  if(bn)bn.textContent=items.length?(todo?todo+tr(' 待办',' open'):String(items.length)):'';
   const sig=JSON.stringify([tr('zh','en'),items]);if(sig===boardSig)return;boardSig=sig;
   const sections=[
     ['todo',tr('待办','Todos'),items.filter(i=>i.kind==='todo'&&!i.done)],
@@ -156,15 +198,21 @@ function drawBoard(){
       (i.kind==='todo'?'<input type="checkbox" aria-label="'+esc(tr('标记待办 #','Toggle todo #'))+i.id+'"'+(i.done?' checked':'')+'>':'<span class="pin" aria-hidden="true">›</span>')+
       '<span class="bt">#'+i.id+' '+esc(i.text)+'<small>'+esc(i.by)+'</small></span><button type="button" class="bx" title="'+esc(tr('删掉','Delete'))+'">&times;</button></li>').join('')
   ).join('')
-    :'<li class="empty">'+tr('暂无条目','Empty')+'</li>';
+    :'<li class="empty">'+tr('暂无待办或公告','No items yet')+'</li>';
 }
-async function boardPost(o){const [ok,j]=await post(api('board'),o);if(!ok)await meetAlert(j.error||tr('失败','Action failed'),{title:tr('操作失败','Action Failed')});await loadState();poll()}
+async function boardPost(o,targetRid){
+  const rid=targetRid||RID;if(!rid)return;
+  const [ok,j]=await post(roomApi(rid,'board'),o);
+  if(rid!==RID)return;
+  if(!ok)await meetAlert(j.error||tr('失败','Action failed'),{title:tr('操作失败','Action Failed')});
+  await loadState();poll();
+}
 boardList.onclick=async e=>{
-  const li=e.target.closest('li[data-id]');if(!li)return;const id=+li.dataset.id;
-  if(e.target.matches('input[type=checkbox]'))boardPost({op:e.target.checked?'done':'undone',id});
-  else if(e.target.closest('.bx')&&await meetConfirm(tr('删掉看板条目 #','Delete board item #')+id+tr('？','?'),{title:tr('删除看板条目','Delete Board Item'),confirmText:tr('删除','Delete'),danger:true}))boardPost({op:'del',id});
+  const li=e.target.closest('li[data-id]');if(!li)return;const id=+li.dataset.id,rid=RID;
+  if(e.target.matches('input[type=checkbox]'))boardPost({op:e.target.checked?'done':'undone',id},rid);
+  else if(e.target.closest('.bx')&&await meetConfirm(tr('删掉看板条目 #','Delete board item #')+id+tr('？','?'),{title:tr('删除看板条目','Delete Board Item'),confirmText:tr('删除','Delete'),danger:true})&&rid===RID)boardPost({op:'del',id},rid);
 };
-async function boardAdd(){const t=bText.value.trim();if(!t)return;bText.value='';await boardPost({op:'add',kind:document.getElementById('bKind').value,text:t})}
+async function boardAdd(){const t=bText.value.trim();if(!t)return;bText.value='';await boardPost({op:'add',kind:document.getElementById('bKind').value,text:t},RID)}
 document.getElementById('bAdd').onclick=boardAdd;
 bText.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();boardAdd()}});
 
@@ -224,7 +272,7 @@ function fmtK(n){return n>=1e6?(n/1e6).toFixed(n%1e6?1:0)+'M':Math.round(n/1000)
 function ctxTitle(x){
   const tr=(zh,en)=>(typeof window!=='undefined'&&typeof window.anyTr==='function'?window.anyTr(zh,en):zh);
   const c=x&&x.ctx;
-  if(!c||(!c.used&&!(c.ratio>0)))return tr('上下文：暂无数据','Context: no data yet');
+  if(!c||(!c.used&&!(c.ratio>0)))return tr('上下文：暂无数据','Context: no data');
   if(c.used&&c.window){
     const pct=Math.min(100,Math.round(c.used*100/c.window));
     const tag=c.window_source==='reference'?tr('参考上限 · ','Reference limit · '):c.window_source==='custom'?tr('自定义上限 · ','Custom limit · '):'';
@@ -243,18 +291,28 @@ function agentColor(id){const a=agentMeta(id);return (a&&a.color)||'#888'}
 function agentLetter(id){const a=agentMeta(id);return (a&&a.letter)||(id||'?').slice(0,1).toUpperCase()}
 
 const quickEl=document.getElementById('quick');
-function drawQuick(){          // 输入框上面那排 @：跟着这场会议的参会者走
+let quickExpanded=false;
+function drawQuick(){          // 输入框上面那排 @：跟着这场会议的参会者走，多成员自动折叠为摘要
   if(!quickEl)return;
   const ids=(S&&S.participants)||[];
-  const key=tr('zh','en')+':'+ids.join(',');
+  const all=[...ids,'用户'];
+  const expanded=typeof quickExpanded!=='undefined'&&quickExpanded;
+  const maxVisible=expanded?all.length:4;
+  const key=tr('zh','en')+':'+ids.join(',')+':'+(expanded?'1':'0');
   if(quickEl.dataset.k===key)return;
   quickEl.dataset.k=key;
-  quickEl.innerHTML=[...ids,'用户'].map(id=>{const contact=CONTACTS.find(a=>a.id===id),label=id==='用户'?tr('用户','user'):(contact&&contact.label||id);return '<button type="button" data-ins="@'+esc(id)+' " data-mention="'+esc(id)+'" aria-pressed="false" title="@'+esc(id==='用户'?tr('用户','user'):id)+'">@'+esc(label)+'</button>'}).join('');
-  quickEl.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+  const shown=all.slice(0,maxVisible);
+  const hiddenCount=Math.max(0,all.length-shown.length);
+  quickEl.innerHTML=shown.map(id=>{const contact=CONTACTS.find(a=>a.id===id),label=id==='用户'?tr('用户','user'):(contact&&contact.label||id);return '<button type="button" data-ins="@'+esc(id)+' " data-mention="'+esc(id)+'" aria-pressed="false" title="@'+esc(id==='用户'?tr('用户','user'):id)+'">@'+esc(label)+'</button>'}).join('')
+    +(hiddenCount>0?'<button type="button" class="quick-more" data-quick-toggle="1" title="'+esc(tr('展开全部成员','Show all members'))+'">+'+hiddenCount+tr(' 位成员',' more')+'</button>'
+      :(expanded&&all.length>4?'<button type="button" class="quick-more" data-quick-toggle="0">'+esc(tr('收起','Less'))+'</button>':''));
+  quickEl.querySelectorAll('button[data-mention]').forEach(b=>b.onclick=()=>{
     const t=document.getElementById('ta');if(!t)return;
     t.value=(window.AnYHarness||window.CojamHarness).composerMention(t.value,S,b.dataset.mention).text;
     t.dispatchEvent(new Event('input',{bubbles:true}));t.focus();
   });
+  const tog=typeof quickEl.querySelector==='function'?quickEl.querySelector('[data-quick-toggle]'):null;
+  if(tog)tog.onclick=()=>{if(typeof quickExpanded!=='undefined')quickExpanded=tog.dataset.quickToggle==='1';quickEl.dataset.k='';drawQuick();if(typeof syncComposerBar==='function')syncComposerBar();};
 }
 const AG_DRV={cli:'命令行程序',acp:'ACP 常驻协议',http:'网页服务',bridge:'桥接 Harness 服务',external:'在它自己的界面里',claude:'Claude Code 命令行',codex:'Codex 常驻服务'};
 function driverLabel(drv){
@@ -297,7 +355,10 @@ function drawState(){
   else wrapBtn.title=tr('由 ','Wrap up and save conclusions with ')+wrapLabel+tr(' 整理本场结论并落盘','');
   const work=!!(has&&S.mode==='work');
   document.body.classList.toggle('work',work);
-  document.getElementById('bRename').disabled=!has;
+  const renameBtn=document.getElementById('bRename');
+  if(renameBtn)renameBtn.disabled=!has;
+  const exportBtn=document.getElementById('bExportMd');
+  if(exportBtn)exportBtn.disabled=!has;
   drawDebate();
   syncUndo();
   loadAnn();
@@ -323,15 +384,19 @@ function pathActionsHtml(targetPath,isDir){
     +'</div>';
 }
 function drawMeetingDetails(){
-  const state=S||{},ais=Object.entries(state.ais||{}),empty=text=>'<p class="hint">'+esc(text)+'</p>';
+  const state=S||{},empty=text=>'<p class="hint">'+esc(text)+'</p>';
   const label=id=>(agentMeta(id)||{}).label||id;
   const put=(id,html)=>{const el=document.getElementById(id);if(el&&el.innerHTML!==html)el.innerHTML=html};
   const git=state.git;
-  put('envBox',state.workdir?'<p class="detail-path">'+esc(state.workdir)+'</p>'+pathActionsHtml(state.workdir,true)+'<p class="hint">'+(git?tr('分支 ','Branch ')+esc(git.branch)+' · '+esc(git.changed)+tr(' 处未提交改动',' uncommitted change(s)')+(git.track?' · '+esc(git.track):''):tr('此工作目录未提供 Git 状态','Git status unavailable for this folder'))+'</p>':empty(tr('尚未选择会议工作目录。','No working folder selected yet.')));
-  put('ctxBox',ais.map(([id,x])=>'<div class="detail-agent"><b>'+esc(label(id))+'</b><p class="hint">'+esc(ctxTitle(x))+'</p><button data-detail-agent="'+esc(id)+'">'+tr('模型与执行端','Model & Endpoint')+'</button></div>').join('')||empty(tr('暂无 AI 成员','No AI members')));
+  put('envBox',state.workdir?'<p class="detail-path">'+esc(state.workdir)+'</p>'+pathActionsHtml(state.workdir,true)+'<p class="hint">'+(git?tr('分支 ','Branch ')+esc(git.branch)+' · '+esc(git.changed)+tr(' 处未提交改动',' uncommitted change(s)')+(git.track?' · '+esc(git.track):''):tr('该目录未启用 Git 版本记录，文件变更仅作观察记录、不可自动撤回','Not a Git repository — file changes are recorded for visibility only and cannot be auto-undone'))+'</p>':empty(tr('尚未选择会议工作目录。','No working folder selected yet.')));
   const steps=(state.steps||[]).filter(step=>!step.undone&&step.files&&step.files.length);
-  const files=steps.slice(-8).reverse().map(step=>'<div class="detail-agent"><b>'+esc(label(step.ai))+tr(' · 第 ',' · Step ')+esc(step.seq)+tr(' 步','')+'</b>'+step.files.map(file=>{const full=joinWorkdirPath(state.workdir,file.path);return '<div class="detail-file-row"><p class="detail-path">'+esc(file.st)+' · '+esc(file.path)+'</p>'+pathActionsHtml(full||file.path,false)+'</div>'}).join('')+'</div>').join('');
-  put('outBox',files||empty(tr('暂无文件改动','No file changes yet')));
+  const files=steps.slice(-10).reverse().map(step=>{
+    const nonGitNote=step.non_git||step.undoable===false?' <span class="step-nongit-tag">'+esc(tr('观察结果 · 不可自动撤回','Observed · No auto-undo'))+'</span>':'';
+    const timeNote=step.time?' <small>'+esc(step.time)+'</small>':'';
+    return '<div class="detail-agent"><b>'+esc(label(step.ai))+tr(' · 第 ',' · Step ')+esc(step.seq)+tr(' 步','')+timeNote+nonGitNote+'</b>'
+      +step.files.map(file=>{const full=joinWorkdirPath(state.workdir,file.path);return '<div class="detail-file-row"><p class="detail-path">'+esc(file.st)+' · '+esc(file.path)+'</p>'+pathActionsHtml(full||file.path,false)+'</div>'}).join('')+'</div>';
+  }).join('');
+  put('outBox',files||empty(state.workdir&&!git?tr('暂未观察到任务产出或文件变更（非 Git 目录依赖执行端上报的文件事件）。','No observed task outputs yet (non-Git folders track runner-reported file events).'):tr('暂无文件改动','No file changes yet')));
   document.getElementById('outN').textContent=steps.length?steps.length+tr(' 步',' step(s)'):'';
   document.getElementById('claimN').textContent=(state.claims||[]).length||'';
   if(typeof drawSideAgentsPane==='function')drawSideAgentsPane();
@@ -352,7 +417,7 @@ function openRename(rid,title,after=loadState){
   setMeetingSide(false);
   const canBack=typeof hasModalBack==='function'&&hasModalBack();
   const finish=()=>{if(canBack)popModalBack();else hideModal();};
-  showModal((canBack?'<div class="connection-heading"><button type="button" class="modal-back" id="renameBack">'+tr('← 返回','← Back')+'</button><h3>'+tr('修改会话名称','Rename Session')+'</h3><button type="button" id="renameClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>':'<h3>'+tr('修改会话名称','Rename Session')+'</h3>')+'<form id="renameForm"><label>'+tr('会话名称','Session Name')+'<input id="renameTitle" maxlength="60" required></label><p class="form-error" role="alert"></p><div class="btns"><button type="button" id="renameCancel">'+tr('取消','Cancel')+'</button><button class="pri" type="submit">'+tr('保存','Save')+'</button></div></form>');
+  showModal('<div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="renameBack">'+tr('← 返回','← Back')+'</button>':'')+'<h3>'+tr('修改会话名称','Rename Session')+'</h3><button type="button" id="renameClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div><form id="renameForm"><label>'+tr('会话名称','Session Name')+'<input id="renameTitle" maxlength="60" required></label><p class="form-error" role="alert"></p><div class="btns"><button type="button" id="renameCancel">'+tr('取消','Cancel')+'</button><button class="pri" type="submit">'+tr('保存','Save')+'</button></div></form>');
   const form=document.getElementById('renameForm'),input=document.getElementById('renameTitle'),submit=form.querySelector('[type=submit]');
   input.value=title;input.focus();input.select();
   if(canBack&&document.getElementById('renameBack'))document.getElementById('renameBack').onclick=()=>popModalBack();
@@ -369,7 +434,23 @@ function openRename(rid,title,after=loadState){
     else{hideModal();if(after!==loadState)await after();}
   };
 }
-document.getElementById('bRename').onclick=()=>{if(S&&S.meeting===RID)openRename(RID,S.title)};
+const closeSideActionsMenu=()=>{
+  const m=document.getElementById('sideActionsMenu'),b=document.getElementById('bSideMore');
+  if(m)m.hidden=true;
+  if(b)b.setAttribute('aria-expanded','false');
+};
+document.getElementById('bRename')?.addEventListener('click',()=>{closeSideActionsMenu();if(S&&S.meeting===RID)openRename(RID,S.title)});
+document.getElementById('bExportMd')?.addEventListener('click',()=>{closeSideActionsMenu();exportRoomMarkdown()});
+document.getElementById('bSideReplyTargets')?.addEventListener('click',()=>{closeSideActionsMenu();setMeetingSide(false);document.getElementById('replyTargets')?.click()});
+document.getElementById('bSideMore')?.addEventListener('click',e=>{
+  e.stopPropagation();
+  const m=document.getElementById('sideActionsMenu'),b=e.currentTarget;
+  if(!m)return;
+  const open=m.hidden;
+  m.hidden=!open;
+  b.setAttribute('aria-expanded',String(open));
+});
+document.addEventListener('click',e=>{if(!e.target.closest?.('.side-more-wrap'))closeSideActionsMenu()});
 
 function exportRoomMarkdown(){
   if(!S||!S.meeting)return;
@@ -392,13 +473,6 @@ function exportRoomMarkdown(){
   a.href=url;a.download=safeName+'.md';
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
-}
-const sideActionsBar=document.querySelector('#side .side-actions');
-if(sideActionsBar&&!document.getElementById('bExportMd')){
-  const expBtn=document.createElement('button');
-  expBtn.type='button';expBtn.id='bExportMd';expBtn.textContent=tr('导出 MD','Export MD');expBtn.title=tr('将本场会话记录导出为 Markdown 文件','Export session transcript as Markdown');
-  expBtn.onclick=exportRoomMarkdown;
-  sideActionsBar.appendChild(expBtn);
 }
 
 const debateBtn=document.getElementById('debateBtn');
@@ -460,7 +534,7 @@ async function requestDebateFinish(){
   debateBtn.disabled=true;
   const barFin=document.getElementById('debateBarFinish');
   if(barFin)barFin.disabled=true;
-  const [ok,j]=await post(api('debate/finish'),{});
+  const [ok,j]=await post(roomApi(rid,'debate/finish'),{});
   if(rid!==RID)return;
   if(!ok){await meetAlert(j.error||tr('操作失败','Action failed'),{title:tr('操作失败','Action Failed')});drawDebate();return}
   S.debate=j.debate;drawDebate();poll();
@@ -468,8 +542,23 @@ async function requestDebateFinish(){
 function debateRoundSummary(d){
   if(!d)return '';
   const done=Number(d.completed_rounds)||0, eff=Number(d.effective_rounds)||0;
-  const minEff=d.min_effective_rounds, max=d.max_rounds;
-  const head=d.status==='running'?tr('第 ','Round ')+(done+1)+(max!=null?'/'+max:'')+tr(' 轮',''):(d.status==='summarizing'?tr('总结中 · ','Summarizing · ')+done+tr(' 轮',' round(s)'):done+(max!=null?'/'+max:'')+tr(' 轮',' round(s)'));
+  const minEff=d.min_effective_rounds, max=d.max_rounds!=null?Number(d.max_rounds):null;
+  let head='';
+  if(d.status==='running'){
+    if(max!=null&&done>=max){
+      head=tr('正在进入总结 · 已完成 ','Finishing · Completed ')+done+tr(' 轮',' round(s)');
+    }else{
+      const cur=done+1;
+      head=tr('第 ','Round ')+cur+(max!=null?'/'+max:'')+tr(' 轮','');
+    }
+  }else if(d.status==='summarizing'){
+    head=tr('总结中 · 已完成 ','Summarizing · ')+done+tr(' 轮',' round(s)');
+  }else if(max!=null&&done>max){
+    // Preserve truthful historical total + follow-up continuation rounds without ever showing "5/3".
+    head=tr('正式 ','Formal ')+max+tr(' 轮 + 追加 ',' + ')+(done-max)+tr(' 轮',' follow-up');
+  }else{
+    head=tr('已完成 ','Completed ')+done+(max!=null?'/'+max:'')+tr(' 轮',' round(s)');
+  }
   if(minEff!=null)return head+tr(' · 有效 ',' · Effective ')+eff+'/'+minEff+tr(' 轮','');
   if(eff>0&&eff!==done)return head+tr(' · 有效 ',' · Effective ')+eff+tr(' 轮','');
   return head;
@@ -478,11 +567,11 @@ function debateMetaParts(d,label){
   const metaParts=[];
   if(Array.isArray(d.participants)&&d.participants.length)metaParts.push(tr('参辩：','Members: ')+d.participants.map(label).join(tr('、',', ')));
   if(d.moderator)metaParts.push(tr('总结：','Chair: ')+label(d.moderator));
-  const roundBits=[tr('已完成 ','Completed: ')+(Number(d.completed_rounds)||0)+tr(' 轮','')];
+  const roundBits=[tr('累计完成 ','Total rounds: ')+(Number(d.completed_rounds)||0)+tr(' 轮','')];
   if(d.min_effective_rounds!=null)roundBits.push(tr('有效 ','Effective: ')+(Number(d.effective_rounds)||0)+'/'+d.min_effective_rounds+tr(' 轮',''));
   else if(d.effective_rounds)roundBits.push(tr('有效 ','Effective: ')+d.effective_rounds+tr(' 轮',''));
   roundBits.push(tr('最少 ','Min: ')+(Number(d.min_rounds)||0)+tr(' 轮',''));
-  if(d.max_rounds!=null)roundBits.push(tr('最多 ','Max: ')+d.max_rounds+tr(' 轮',''));
+  if(d.max_rounds!=null)roundBits.push(tr('本阶段上限 ','Phase max: ')+d.max_rounds+tr(' 轮',''));
   metaParts.push(roundBits.join(' · '));
   metaParts.push(tr('首轮盲发：','Blind R1: ')+(d.blind_first===false?tr('关','Off'):tr('开','On')));
   return metaParts;
@@ -539,6 +628,26 @@ function drawDebateBar(d){
 function latestDebateSummaryMessage(){
   return Object.values(msgById||{}).filter(m=>m&&!m.recalled&&m.origin==='debate-summary').sort((a,b)=>Number(b.id)-Number(a.id))[0]||null;
 }
+function debateJumpAnchors(){
+  const msgs=Object.values(msgById||{}).filter(m=>m&&!m.recalled&&(m.origin==='debate'||m.origin==='debate-summary')).sort((a,b)=>Number(a.id)-Number(b.id));
+  const out=[];
+  let roundIdx=0;
+  let lastSpeakerSeen=new Set();
+  for(const m of msgs){
+    if(m.origin==='debate-summary'){
+      out.push({id:m.id,label:tr('总结','Summary')});
+      continue;
+    }
+    if(!roundIdx||lastSpeakerSeen.has(m.speaker)){
+      roundIdx++;
+      lastSpeakerSeen=new Set([m.speaker]);
+      out.push({id:m.id,label:tr('第 '+roundIdx+' 轮','Round '+roundIdx)});
+    }else{
+      lastSpeakerSeen.add(m.speaker);
+    }
+  }
+  return out.slice(-12);
+}
 function drawSideDebate(d){
   const card=document.getElementById('sideDebateCard');
   const box=document.getElementById('sideDebateBox');
@@ -550,7 +659,8 @@ function drawSideDebate(d){
   }
   const label=id=>(typeof agentMeta==='function'&&(agentMeta(id)||{}).label)||id;
   const summaryMsg=latestDebateSummaryMessage();
-  const sig=JSON.stringify([tr('zh','en'),RID,d.topic,d.status,d.completed_rounds,d.effective_rounds,d.min_rounds,d.max_rounds,d.min_effective_rounds,d.blind_first,d.moderator,d.feedback,d.participants,d.can_resume,d.checkpoint,d.last_error,!!S.archived,summaryMsg?summaryMsg.id:null]);
+  const anchors=debateJumpAnchors();
+  const sig=JSON.stringify([tr('zh','en'),RID,d.topic,d.status,d.completed_rounds,d.effective_rounds,d.min_rounds,d.max_rounds,d.min_effective_rounds,d.blind_first,d.moderator,d.feedback,d.participants,d.can_resume,d.checkpoint,d.last_error,!!S.archived,summaryMsg?summaryMsg.id:null,anchors.map(a=>a.id)]);
   card.hidden=false;
   if(sig===lastSideDebateSig)return;
   lastSideDebateSig=sig;
@@ -566,15 +676,16 @@ function drawSideDebate(d){
   if(summaryMsg)actions.push('<button type="button" id="sideDebateJumpSummary">'+tr('定位到总结','Jump to Summary')+'</button>');
   if(resumable)actions.push('<button type="button" id="sideDebateResume" class="pri">'+tr('从断点恢复','Resume from Checkpoint')+'</button>');
   if(canContinueDebate())actions.push('<button type="button" id="sideDebateContinue"'+(resumable?'':' class="pri"')+'>'+tr('继续论道','Continue Debate')+'</button>');
+  const anchorHtml=anchors.length?'<div class="side-debate-jumps">'+anchors.map(a=>'<button type="button" data-debate-jump="'+esc(a.id)+'">'+esc(a.label)+'</button>').join('')+'</div>':'';
   box.innerHTML='<div class="side-debate-status-row"><span class="debate-bar-badge '+badgeCls+'">'+esc(badgeText)+'</span><span class="side-debate-rounds">'+esc(roundText)+'</span></div>'
     +'<div class="side-debate-meta">'+esc(metaParts.join(' ｜ '))+'</div>'
+    +anchorHtml
     +(cpText||errText?'<div class="side-debate-checkpoint">'+(cpText?'<div>'+esc(cpText)+'</div>':'')+(errText?'<div class="side-debate-error">'+esc(errText)+'</div>':'')+'</div>':'')
     +'<div class="side-debate-topic">'+esc(d.topic)+'</div>'
     +(d.feedback?'<div class="side-debate-feedback"><b>'+tr('补充反馈：','Feedback: ')+'</b>'+esc(d.feedback)+'</div>':'')
     +(actions.length?'<div class="side-debate-actions">'+actions.join('')+'</div>':'');
-  const jumpBtn=box.querySelector?.('#sideDebateJumpSummary');
-  if(jumpBtn&&summaryMsg)jumpBtn.onclick=()=>{
-    const node=feed.querySelector('.msg[data-id="'+summaryMsg.id+'"]');
+  const jumpToMsg=msgId=>{
+    const node=feed.querySelector('.msg[data-id="'+msgId+'"]');
     if(node){
       if(!document.body?.classList?.contains('meeting-side-docked')&&typeof setMeetingSide==='function')setMeetingSide(false);
       node.scrollIntoView({block:'center',behavior:'smooth'});
@@ -582,6 +693,9 @@ function drawSideDebate(d){
       setTimeout(()=>node.classList.remove('flash'),1200);
     }
   };
+  const jumpBtn=box.querySelector?.('#sideDebateJumpSummary');
+  if(jumpBtn&&summaryMsg)jumpBtn.onclick=()=>jumpToMsg(summaryMsg.id);
+  box.querySelectorAll?.('[data-debate-jump]').forEach(b=>{b.onclick=()=>jumpToMsg(b.dataset.debateJump);});
   const resumeBtn=box.querySelector?.('#sideDebateResume');
   if(resumeBtn)resumeBtn.onclick=openDebateResume;
   const contBtn=box.querySelector?.('#sideDebateContinue');
@@ -766,28 +880,35 @@ function syncUndo(){
   document.querySelectorAll('.undo').forEach(b=>{const u=done.has(+b.dataset.step);b.disabled=u;b.textContent=u?tr('已撤回','Undone'):tr('撤回这一步','Undo Step')});
 }
 async function undoStep(n){
-  const [pok,pj]=await post(api('undo/preview'),{step:n});
+  const rid=RID;if(!rid)return;
+  const [pok,pj]=await post(roomApi(rid,'undo/preview'),{step:n});
+  if(rid!==RID)return;
   if(!pok){await meetAlert(pj.error||tr('失败','Undo failed'),{title:tr('撤回失败','Undo Failed')});await loadState();poll();return}
   const pl=pj.plan||{items:[],outside:[]};
   const lst=pl.items.map(i=>{const a=i.act==='删除'?tr('删除（这步新增的）','Delete (added in this step)'):i.act==='还原'?tr('还原成改前','Restore previous version'):tr('撤不回，不动','Cannot undo (unchanged)');return a+'  '+i.path}).join('\n');
   if(!await meetConfirm(tr('撤回 ','Undo ')+pl.ai+tr(' 的这一步？只动它自己记录里的这些文件：\n\n','’s edit step? Only these tracked files will be changed:\n\n')+lst+(pl.outside.length?(tr('\n\n项目外的文件撤不回：\n','\n\nFiles outside the project cannot be undone:\n')+pl.outside.join('\n')):''),{title:tr('按步撤回','Undo Edit Step'),confirmText:tr('确认撤回','Undo Step'),danger:true}))return;
-  const [ok,j]=await post(api('undo'),{step:n});
+  if(rid!==RID)return;
+  const [ok,j]=await post(roomApi(rid,'undo'),{step:n});
+  if(rid!==RID)return;
   if(!ok)await meetAlert(j.error||tr('失败','Undo failed'),{title:tr('撤回失败','Undo Failed')});
   await loadState();poll();
 }
 let modeSwitching=false;
 async function toggleMode(to=(S&&S.mode==='work')?'discuss':'work'){
+  const rid=RID;
+  if(!rid||!S||S.meeting!==rid)return false;
   if(S?.mode===to)return true;
   if(modeSwitching)return false;
   modeSwitching=true;
   if(typeof syncComposerBar==='function')syncComposerBar();
   try{
-    const [ok,j]=await post(api('mode'),{mode:to});
+    const [ok,j]=await post(roomApi(rid,'mode'),{mode:to});
+    if(rid!==RID)return false;
     if(ok){
       if(typeof discardPendingStates==='function')discardPendingStates();
-      if(S){S.mode=to;drawState();}
+      if(S&&S.meeting===rid){S.mode=to;drawState();}
     }else await meetAlert(j.error||tr('失败','Failed to switch mode'),{title:tr('切换模式失败','Mode Switch Failed')});
-    await loadState();poll();
+    if(rid===RID){await loadState();poll();}
     return ok;
   }finally{
     modeSwitching=false;
@@ -936,49 +1057,106 @@ function openAi(a){
   if(document.getElementById('aHeaderClose'))document.getElementById('aHeaderClose').onclick=hideModal;
   document.getElementById('aClose').onclick=hideModal;
   const reset=document.getElementById('aReset');if(reset)reset.onclick=async()=>{
+    const rid=RID;if(!rid)return;
     if(!await meetConfirm(tr('下次 @ ','Start a fresh session next time you @')+a+tr(' 时开启新会话？此会话的聊天记录仍会保留。','? Chat history in this room will be kept.'),{title:tr('重开 Agent 会话','Reset Agent Session'),confirmText:tr('确认重开','Reset')}))return;
-    const rid=RID;reset.disabled=true;
-    const [ok,j]=await post(api('session/reset'),{ai:a});
+    if(rid!==RID)return;
+    reset.disabled=true;
+    const [ok,j]=await post(roomApi(rid,'session/reset'),{ai:a});
     if(rid!==RID)return;
     if(!ok){await meetAlert(j.error||tr('重开失败','Reset failed'),{title:tr('重开失败','Reset Failed')});reset.disabled=false;return}
     await loadState();poll();if(document.getElementById('aReset')===reset)openAi(a);
   };
   const c=document.getElementById('aCopy');if(c)c.onclick=()=>{copyText(x.cmd);c.textContent=tr('已复制','Copied')};
   const t=document.getElementById('aToggle');if(t)t.onclick=async()=>{
-    const [ok,j]=await post(api('handoff'),{ai:a,on:!x.handed_off});
+    const rid=RID;if(!rid)return;
+    const [ok,j]=await post(roomApi(rid,'handoff'),{ai:a,on:!x.handed_off});
+    if(rid!==RID)return;
     if(!ok){await meetAlert(j.error||tr('失败','Action failed'),{title:tr('操作失败','Action Failed')});return}
-    await loadState();poll();openAi(a);
+    await loadState();poll();if(rid===RID)openAi(a);
   };
 }
 document.getElementById('bList').onclick=()=>{document.body.classList.remove('nav-open');openList()};
 const stopsEl=document.getElementById('stops');
+const stoppingKeys=new Set();
 function drawStops(){
   // 压缩停不了（也不该停），只在它真在回话或排着回话时出"停"
   const busy=((S&&S.participants)||[]).filter(a=>{const x=S&&S.ais&&S.ais[a];return S&&((S.running||[]).includes(a)||(x&&x.busy&&!x.compacting))});
   const each=!!(S&&S.stop_each);   // 旧版后端不认按人停，只给全停
   const stopPrefix=tr('停 ','Stop ');
   const stopAll=tr('全停','Stop All');
-  const want=tr('zh','en')+':'+(each?busy.map(a=>stopPrefix+a):[]).concat(busy.length>1||(!each&&busy.length)?[stopAll]:[]).join('|');
+  const pendingTags=[...stoppingKeys].sort().join(',');
+  const want=tr('zh','en')+':'+(each?busy.map(a=>stopPrefix+a):[]).concat(busy.length>1||(!each&&busy.length)?[stopAll]:[]).join('|')+'#'+pendingTags;
   if(stopsEl.dataset.k===want)return;stopsEl.dataset.k=want;
   stopsEl.innerHTML='';
-  if(each)busy.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=stopPrefix+a;b.title=stopPrefix+a;b.onclick=()=>stopAi(a);stopsEl.appendChild(b)});
-  if(busy.length>1||(!each&&busy.length)){const b=document.createElement('button');b.type='button';b.textContent=each?stopAll:tr('停','Stop');b.onclick=()=>stopAi('');stopsEl.appendChild(b)}
+  if(each)busy.forEach(a=>{
+    const key=(RID||'')+':'+a;
+    const pending=stoppingKeys.has(key);
+    const b=document.createElement('button');b.type='button';
+    b.textContent=pending?tr('正在请求停止…','Stopping…'):(stopPrefix+a);
+    b.title=stopPrefix+a;b.disabled=pending;
+    b.onclick=()=>stopAi(a);
+    stopsEl.appendChild(b);
+  });
+  if(busy.length>1||(!each&&busy.length)){
+    const key=(RID||'')+':*';
+    const pending=stoppingKeys.has(key);
+    const b=document.createElement('button');b.type='button';
+    b.textContent=pending?tr('正在请求停止…','Stopping…'):(each?stopAll:tr('停','Stop'));
+    b.disabled=pending;
+    b.onclick=()=>stopAi('');
+    stopsEl.appendChild(b);
+  }
+  const cStop=document.getElementById('composerStopBtn');
+  if(cStop){
+    const anyPending=stoppingKeys.has((RID||'')+':*')||busy.some(a=>stoppingKeys.has((RID||'')+':'+a));
+    cStop.hidden=!busy.length;
+    cStop.disabled=anyPending;
+    cStop.textContent=anyPending?tr('停止中…','Stopping…'):tr('停止','Stop');
+    cStop.onclick=()=>stopAi(busy.length===1?busy[0]:'');
+  }
 }
 async function stopAi(a){
+  const rid=RID;if(!rid)return;
+  const key=rid+':'+(a||'*');
+  if(stoppingKeys.has(key))return;
   const who=a||tr('会里的 AI','running AIs');
-  if(!await meetConfirm(tr('强行打断 ','Force stop ')+who+tr('？\n\n将清除排队并拒收迟到结果。执行端可能仍在运行或消耗额度。\n已经改了的文件不会自动还原，干活模式下可以按步骤撤回。','?\n\nQueued turns will be cleared and late replies discarded. The endpoint may still finish in the background.\nModified files are not reverted automatically; use Step Undo in Work mode.'),{title:tr('停止执行','Stop Execution'),confirmText:tr('强行打断','Force Stop'),danger:true}))return;
-  const [ok,j]=await post(api('stop'),a?{ai:a}:{});if(!ok)await meetAlert(j.error||tr('失败','Failed to stop'),{title:tr('停止失败','Stop Failed')});poll();
+  if(!await meetConfirm(tr('强行打断 ','Force stop ')+who+tr('？\n\n将清除排队并拒收迟到结果。本地进程会尝试终止；外部/远程执行端可能仍在运行。\n已经改了的文件不会自动还原，干活模式下可以按步骤撤回。','?\n\nQueued turns will be cleared and late replies discarded. Local processes will be terminated; remote endpoints may still finish in the background.\nModified files are not reverted automatically; use Step Undo in Work mode.'),{title:tr('停止执行','Stop Execution'),confirmText:tr('强行打断','Force Stop'),danger:true}))return;
+  if(rid!==RID)return;
+  stoppingKeys.add(key);
+  drawStops();
+  const stT=document.getElementById('stText');
+  if(st&&stT){st.classList.add('on');stT.textContent=tr('正在请求停止 ','Requesting stop for ')+who+'…';}
+  try{
+    const [ok,j]=await post(roomApi(rid,'stop'),a?{ai:a}:{},{timeoutMs:15000});
+    if(rid!==RID)return;
+    if(typeof discardPendingStates==='function')discardPendingStates();
+    if(!ok){
+      await meetAlert(j.error||tr('停止请求未确认，请重新检查状态或再次请求停止。','Stop request could not be confirmed. Check status or retry.'),{title:tr('停止失败','Stop Failed')});
+    }else if(j&&j.remote_unconfirmed){
+      if(stT)stT.textContent=tr('已停止接收结果，执行端是否结束尚未确认。','Stopped receiving results; whether the remote runner exited is unconfirmed.');
+    }
+    await loadState();poll();
+  }finally{
+    stoppingKeys.delete(key);
+    if(rid===RID)drawStops();
+  }
 }
 document.getElementById('bWrap').onclick=async()=>{
+  const rid=RID;if(!rid)return;
   const targetId=wrapupTarget();
   const targetName=targetId?((agentMeta(targetId)||{}).label||targetId):'AI';
   if(!await meetConfirm(targetName+tr(' 会把这场会话定下的结论写进工作文件夹里的文档（文件夹里有 wrapup 技能就照它做），然后 git 提交并推送。\n这一轮它有完整权限，不管现在是讨论还是干活模式。',' will write this session’s conclusions into project docs (using your wrapup skill if present), then commit and push.\nIt runs with full permissions for this turn regardless of Discuss/Work mode.'),{title:tr('整理并落盘','Wrap Up Session'),confirmText:tr('开始落盘','Start Wrap Up')}))return;
-  const [ok,j]=await post(api('wrapup'));if(!ok)await meetAlert(j.error||tr('失败','Wrap up failed'),{title:tr('落盘失败','Wrap Up Failed')});setMeetingSide(false);poll();
+  if(rid!==RID)return;
+  const [ok,j]=await post(roomApi(rid,'wrapup'));
+  if(rid!==RID)return;
+  if(!ok)await meetAlert(j.error||tr('失败','Wrap up failed'),{title:tr('落盘失败','Wrap Up Failed')});
+  setMeetingSide(false);poll();
 };
 document.getElementById('bAgents').onclick=()=>{setMeetingSide(false);openAgents()};
 // ===== 正在改的文件（文件护栏）=====
 const claimList=document.getElementById('claimList');
 let claimSig='';
+window.resetMeetingUiState=()=>{claimSig='';lastDebateBarSig='';lastSideDebateSig='';stoppingKeys.clear()};
 function drawClaims(){
   const cs=(S&&S.claims)||[];
   document.getElementById('claims').classList.toggle('on',true);

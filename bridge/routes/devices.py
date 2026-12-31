@@ -197,7 +197,20 @@ def post_cloud_account(self: "Handler", path, data):
     return self._json(code, response)
 
 
+def _entry_meta(self: "Handler", explicit_base: str | None) -> tuple[str, str, bool]:
+    """Return (resolved_base, entry_source, is_official_relay)."""
+    custom = self._base_url(explicit_base)
+    if custom:
+        return custom, "self_hosted", False
+    cfg = network_settings.load()
+    is_official = cfg.get("mode") == "cloud_relay"
+    base = self._default_remote_base()
+    source = "official_relay" if is_official else ("custom_domain" if cfg.get("mode") == "custom_domain" else "self_hosted")
+    return base, source, is_official
+
+
 def post_invites(self: "Handler", path, data):
+    from .. import sanitize
     room_id = str(data.get("room") or "")
     r = R.rooms.get(room_id)
     if r is None or common.is_archived(r.meta.get("status")):
@@ -207,10 +220,14 @@ def post_invites(self: "Handler", path, data):
                                 data.get("expires_days"))
     except invites.InviteError as error:
         return self._json(error.code, {"error": str(error)})
-    base = self._base_url(data.get("base")) or self._default_remote_base()
-    url = (base.rstrip("/") + "/join#invite=" + quote(issued["token"])) if base else ""
+    base, entry_source, is_official = _entry_meta(self, data.get("base"))
+    raw_url = (base.rstrip("/") + "/join#invite=" + quote(issued["token"])) if base else ""
+    url, uses_gateway = sanitize.build_managed_share_url("join", issued["token"], raw_url) if is_official and raw_url else (raw_url, False)
     return self._json(200, {"ok": True, "token": issued["token"],
                             "invite": invites.public(issued), "url": url,
+                            "entry_source": entry_source,
+                            "is_official_relay": is_official,
+                            "uses_official_gateway": uses_gateway,
                             "expires": issued["expires"]})
 
 
@@ -237,13 +254,14 @@ def post_devices_code_cancel(self: "Handler", path, data):
 
 
 def post_devices_code(self: "Handler", path, data):
+    from .. import sanitize
     quick = data.get("quick") is True
     personal = data.get("personal") is True or quick
     if network_settings.load()["mode"] == "local_only":
         return self._json(409, {"error": "主机当前仅允许本机访问，请先调整网络与访问设置"})
     if (not personal or quick) and not self._is_host_owner():
         return self._json(403, {"error": "请在主机电脑上生成扫码直连或受限接入码"})
-    base = self._base_url(data.get("base")) or self._default_remote_base()
+    base, entry_source, is_official = _entry_meta(self, data.get("base"))
     if quick and not base:
         return self._json(409, {"error": "未检测到远程地址，请检查主机网络设置"})
     ttl_kwargs = {"ttl_seconds": data.get("ttl_seconds")} if "ttl_seconds" in data else {}
@@ -256,11 +274,16 @@ def post_devices_code(self: "Handler", path, data):
     except devices.DeviceError as error:
         return self._json(error.code, {"error": str(error)})
     enroll_suffix = "/enroll#code=" + quote(result["token"]) + ("&quick=1" if quick else "")
+    raw_url = (base.rstrip("/") + enroll_suffix) if base else ""
+    url, uses_gateway = sanitize.build_managed_share_url("connect", result["token"], raw_url) if is_official and raw_url else (raw_url, False)
     return self._json(200, {"ok": True, "id": result["id"], "code": result["token"], "expires": result["expires"],
                             "quick": quick, "ttl_seconds": data.get("ttl_seconds", devices.DEVICE_TTL),
                             "duplicate_device": result.get("duplicate_device"),
                             "suggested_label": result.get("suggested_label"),
-                            "url": (base.rstrip("/") + enroll_suffix) if base else ""})
+                            "entry_source": entry_source,
+                            "is_official_relay": is_official,
+                            "uses_official_gateway": uses_gateway,
+                            "url": url})
 
 
 def post_devices_approve(self: "Handler", path, data):
@@ -343,6 +366,18 @@ def post_settings_network_relay_reconnect(self: "Handler", path, data):
     return self._json(200, {"ok": True, "network": self._network_snapshot()})
 
 
+def post_settings_network_test(self: "Handler", path, data):
+    target_url = str(data.get("url") or "").strip()
+    if not target_url:
+        cfg = network_settings.load()
+        target_url = cfg.get("custom_base_url") or ""
+    try:
+        result = network_settings.test_self_hosted_endpoint(target_url)
+    except network_settings.NetworkSettingsError as error:
+        return self._json(error.code, {"ok": False, "error": str(error)})
+    return self._json(200, result)
+
+
 def post_devices_management_keys(self: "Handler", path, data):
     return self._json(200, devices.create_management_keys())
 
@@ -401,7 +436,8 @@ def post_devices_pause(self: "Handler", path, data):
 
 
 def post_devices_link(self: "Handler", path, data):
-    base = self._base_url(data.get("base")) or self._default_remote_base()
+    from .. import sanitize
+    base, entry_source, is_official = _entry_meta(self, data.get("base"))
     if not base:
         return self._json(400, {"error": "请填写设备可以访问的地址"})
     try:
@@ -411,10 +447,15 @@ def post_devices_link(self: "Handler", path, data):
                                      replace_device_id=str(data.get("replace_device_id") or ""))
     except devices.DeviceError as error:
         return self._json(error.code, {"error": str(error)})
+    raw_url = base.rstrip("/") + "/enroll#device=" + quote(result["token"])
+    url, uses_gateway = sanitize.build_managed_share_url("device", result["token"], raw_url) if is_official else (raw_url, False)
     return self._json(200, {"ok": True, "id": result["device"]["id"],
                             "replaced": result.get("replaced", False),
                             "expires_at": result["device"]["expires_at"],
-                            "url": base.rstrip("/") + "/enroll#device=" + quote(result["token"])})
+                            "entry_source": entry_source,
+                            "is_official_relay": is_official,
+                            "uses_official_gateway": uses_gateway,
+                            "url": url})
 
 
 def post_devices_config(self: "Handler", path, data):

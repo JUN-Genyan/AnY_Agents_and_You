@@ -111,7 +111,9 @@ def _http_json(
         raw = err.read()
         status = err.code
     except (URLError, OSError, TimeoutError) as err:
-        raise WorkspaceAccessError(502, "RELAY_UNREACHABLE", str(err)) from err
+        from . import sanitize
+        logger.debug("Remote workspace HTTP failed for %s: %s", path, sanitize.redact_text(err, extra_hosts=(base,)))
+        raise WorkspaceAccessError(502, "RELAY_UNREACHABLE", ERROR_MESSAGES["RELAY_UNREACHABLE"]) from err
     try:
         data = json.loads(raw.decode("utf-8")) if raw else {}
     except (ValueError, UnicodeError):
@@ -231,7 +233,10 @@ def _issue_and_redeem(scope: str, host_id: str, host_meta: dict[str, Any]) -> di
     base = _validate_host_base(str(host_meta.get("route_url") or host_meta.get("relay_url") or host_meta.get("public_url") or ""))
     if not base:
         raise WorkspaceAccessError(502, "RELAY_UNREACHABLE")
-    c_status, cloud_res = cloud_account.workspace_request("workspace_access_issue", {"host_id": host_id})
+    issue_payload: dict[str, Any] = {"host_id": host_id}
+    if host_meta.get("allow_ai"):
+        issue_payload["allow_ai"] = True
+    c_status, cloud_res = cloud_account.workspace_request("workspace_access_issue", issue_payload)
     if not (200 <= c_status < 300) or not cloud_res.get("ok"):
         code = str(cloud_res.get("error_code") or cloud_res.get("error") or "ACCESS_REVOKED")
         mapped = {
@@ -323,11 +328,34 @@ def _call_remote_with_retry(
     return entry, data
 
 
-def _fetch_one_remote_host(scope: str, raw: dict[str, Any], *, device_trusted: bool = False) -> dict[str, Any]:
+def _classify_route_source(raw: dict[str, Any]) -> tuple[str, bool]:
+    explicit_src = str(raw.get("route_source") or "").strip().lower()
+    if explicit_src in ("official_relay", "self_hosted", "local"):
+        return explicit_src, explicit_src == "official_relay"
+    if isinstance(raw.get("is_official_relay"), bool):
+        return ("official_relay", True) if raw["is_official_relay"] else ("self_hosted", False)
+    if isinstance(raw.get("managed_relay"), bool):
+        return ("official_relay", True) if raw["managed_relay"] else ("self_hosted", False)
+    # Cloud-discovered hosts without explicit self-hosted flag default to official managed routing.
+    if str(raw.get("network_mode") or "").strip().lower() in ("direct", "custom_domain"):
+        return ("self_hosted", False)
+    return ("official_relay", True)
+
+
+def _fetch_one_remote_host(
+    scope: str,
+    raw: dict[str, Any],
+    *,
+    device_trusted: bool = False,
+    fetch_catalog: bool = True,
+) -> dict[str, Any]:
+    from . import sanitize
+
     host_id = str(raw.get("host_id") or raw.get("id") or "").strip()
     label = str(raw.get("label") or host_id or "远程主机")
     sharing_mode = str(raw.get("sharing_mode") or "local_only")
     base = _validate_host_base(str(raw.get("route_url") or raw.get("relay_url") or raw.get("public_url") or ""))
+    route_source, is_official = _classify_route_source(raw)
     online = bool(raw.get("online"))
     cloud_status = str(raw.get("status") or "").upper()
     trusted = bool(raw.get("trusted") if "trusted" in raw else (device_trusted or cloud_status == "AUTHORIZED"))
@@ -341,13 +369,15 @@ def _fetch_one_remote_host(scope: str, raw: dict[str, Any], *, device_trusted: b
         "sharing_mode": sharing_mode,
         "allow_ai": bool(raw.get("allow_ai")),
         "allow_create": bool(raw.get("allow_create")),
-        "route_url": base,
-        "relay_url": base,
+        "route_source": route_source,
+        "is_official_relay": is_official,
+        "has_route": bool(base),
         "last_seen": raw.get("last_seen") or "",
         "client_version": raw.get("app_version") or raw.get("client_version") or "",
         "scope": {},
         "projects": [],
         "rooms": [],
+        "catalog_loaded": False,
         "error_code": "",
         "error": "",
     }
@@ -376,11 +406,16 @@ def _fetch_one_remote_host(scope: str, raw: dict[str, Any], *, device_trusted: b
         host_entry["error_code"] = "RELAY_UNREACHABLE"
         host_entry["error"] = ERROR_MESSAGES["RELAY_UNREACHABLE"]
         return host_entry
+    if not fetch_catalog:
+        host_entry["status"] = "online"
+        return host_entry
+    internal_meta = {**host_entry, "route_url": base}
     try:
         session_entry, catalog = _call_remote_with_retry(
-            scope, host_id, host_entry, "/api/workspace/rooms?limit=100", timeout=HOST_CATALOG_TIMEOUT
+            scope, host_id, internal_meta, "/api/workspace/rooms?limit=100", timeout=HOST_CATALOG_TIMEOUT
         )
         host_entry["status"] = "online"
+        host_entry["catalog_loaded"] = True
         host_entry["scope"] = _normalize_scope(catalog.get("scope") or session_entry.get("scope"), catalog)
         host_entry["sharing_mode"] = str(host_entry["scope"].get("sharing_mode") or sharing_mode)
         host_entry["allow_ai"] = bool(host_entry["scope"].get("allow_ai", host_entry["allow_ai"]))
@@ -416,11 +451,56 @@ def _fetch_one_remote_host(scope: str, raw: dict[str, Any], *, device_trusted: b
         }
         host_entry["status"] = status_map.get(code, "unreachable")
         host_entry["error_code"] = code
-        host_entry["error"] = str(err)
+        host_entry["error"] = sanitize.sanitize_user_error(
+            str(err),
+            fallback=ERROR_MESSAGES.get(code, ERROR_MESSAGES["RELAY_UNREACHABLE"]),
+            extra_hosts=(base,),
+        )
         return host_entry
 
 
-def fetch_directory(*, force_refresh: bool = False) -> dict[str, Any]:
+def fetch_host_catalog(host_id: str, *, force_refresh: bool = True) -> dict[str, Any]:
+    """Fetch/refresh a single remote host's authorized projects & rooms on demand."""
+    signed_in, scope = _sync_account_scope()
+    if not signed_in:
+        raise WorkspaceAccessError(401, "ACCOUNT_SIGNED_OUT")
+    target = str(host_id or "").strip()
+    if not target:
+        raise WorkspaceAccessError(400, "HOST_OFFLINE", "未指定远程主机")
+    with _LOCK:
+        raw = _HOST_INDEX.get((scope, target))
+        if force_refresh:
+            _SESSIONS.pop((scope, target), None)
+    if raw is None or force_refresh:
+        c_status, cloud_res = cloud_account.workspace_request("workspace_hosts", {})
+        if 200 <= c_status < 300 and isinstance(cloud_res.get("hosts"), list):
+            device_trusted = bool(cloud_res.get("trusted"))
+            for item in cloud_res.get("hosts") or []:
+                if not isinstance(item, dict):
+                    continue
+                hid = str(item.get("host_id") or item.get("id") or "").strip()
+                if hid:
+                    with _LOCK:
+                        _HOST_INDEX[(scope, hid)] = dict(item)
+                    if hid == target:
+                        raw = dict(item)
+            if raw is not None:
+                entry = _fetch_one_remote_host(scope, raw, device_trusted=device_trusted, fetch_catalog=True)
+                with _LOCK:
+                    hosts = _LAST_DIRECTORY.get("hosts")
+                    if isinstance(hosts, list):
+                        for i, existing in enumerate(hosts):
+                            if existing.get("host_id") == target:
+                                hosts[i] = entry
+                                break
+                return {"ok": True, "host": entry}
+    if raw is None:
+        raise WorkspaceAccessError(404, "HOST_OFFLINE", "未找到该同账号主机，可能已离线或已下线")
+    entry = _fetch_one_remote_host(scope, raw, device_trusted=bool(raw.get("trusted")), fetch_catalog=True)
+    return {"ok": True, "host": entry}
+
+
+def fetch_directory(*, force_refresh: bool = False, lazy: bool = False) -> dict[str, Any]:
     """Return unified directory across local host and same-account remote hosts."""
     signed_in, scope = _sync_account_scope()
     local_entry = _local_host_entry()
@@ -456,7 +536,7 @@ def fetch_directory(*, force_refresh: bool = False) -> dict[str, Any]:
             if raw_hosts:
                 with ThreadPoolExecutor(max_workers=min(HOST_CATALOG_CONCURRENCY, len(raw_hosts))) as pool:
                     futures = {
-                        pool.submit(_fetch_one_remote_host, scope, raw, device_trusted=device_trusted): idx
+                        pool.submit(_fetch_one_remote_host, scope, raw, device_trusted=device_trusted, fetch_catalog=not lazy): idx
                         for idx, raw in enumerate(raw_hosts)
                     }
                     ordered: dict[int, dict[str, Any]] = {}
@@ -465,8 +545,10 @@ def fetch_directory(*, force_refresh: bool = False) -> dict[str, Any]:
                         try:
                             ordered[idx] = fut.result()
                         except Exception as exc:
-                            logger.warning("Remote host catalog fetch failed: %s", exc)
+                            from . import sanitize
+                            logger.warning("Remote host catalog fetch failed: %s", sanitize.redact_text(exc))
                             raw = raw_hosts[idx]
+                            route_source, is_official = _classify_route_source(raw)
                             ordered[idx] = {
                                 "host_id": str(raw.get("host_id") or raw.get("id") or ""),
                                 "is_local": False,
@@ -475,8 +557,11 @@ def fetch_directory(*, force_refresh: bool = False) -> dict[str, Any]:
                                 "online": False,
                                 "trusted": bool(raw.get("trusted")),
                                 "sharing_mode": str(raw.get("sharing_mode") or "local_only"),
+                                "route_source": route_source,
+                                "is_official_relay": is_official,
                                 "projects": [],
                                 "rooms": [],
+                                "catalog_loaded": False,
                                 "error_code": "RELAY_UNREACHABLE",
                                 "error": ERROR_MESSAGES["RELAY_UNREACHABLE"],
                             }
@@ -502,22 +587,24 @@ def fetch_directory(*, force_refresh: bool = False) -> dict[str, Any]:
     return result
 
 
-def _resolve_remote_host(host_ref: str) -> tuple[str, str, dict[str, Any]]:
+def _resolve_remote_host(host_ref: str, *, force_cloud_refresh: bool = False) -> tuple[str, str, dict[str, Any]]:
     signed_in, scope = _sync_account_scope()
     if not signed_in:
         raise WorkspaceAccessError(401, "ACCOUNT_SIGNED_OUT")
     ref = str(host_ref or "").strip()
     if not ref:
         raise WorkspaceAccessError(400, "HOST_OFFLINE", "未指定远程主机")
-    with _LOCK:
-        meta = _HOST_INDEX.get((scope, ref))
-        if meta is None:
-            for (sc, hid), item in _HOST_INDEX.items():
-                if sc == scope and str(item.get("label") or "").strip().lower() == ref.lower():
-                    ref, meta = hid, item
-                    break
+    meta = None
+    if not force_cloud_refresh:
+        with _LOCK:
+            meta = _HOST_INDEX.get((scope, ref))
+            if meta is None:
+                for (sc, hid), item in _HOST_INDEX.items():
+                    if sc == scope and str(item.get("label") or "").strip().lower() == ref.lower():
+                        ref, meta = hid, item
+                        break
     if meta is None:
-        fetch_directory(force_refresh=False)
+        fetch_directory(force_refresh=force_cloud_refresh, lazy=True)
         with _LOCK:
             meta = _HOST_INDEX.get((scope, ref))
             if meta is None:
@@ -545,7 +632,19 @@ def read_remote_messages(
     if before is not None:
         params.append(f"before={max(0, int(before))}")
     path = f"/api/workspace/rooms/{quote(room_id, safe='')}/messages?" + "&".join(params)
-    entry, data = _call_remote_with_retry(scope, resolved_id, meta, path, timeout=REMOTE_IO_TIMEOUT)
+    try:
+        entry, data = _call_remote_with_retry(scope, resolved_id, meta, path, timeout=REMOTE_IO_TIMEOUT)
+    except WorkspaceAccessError as err:
+        if err.error_code == "RELAY_UNREACHABLE":
+            # Host may have reconnected with a new relay URL; refresh host route once and retry.
+            scope, resolved_id, fresh_meta = _resolve_remote_host(host_id, force_cloud_refresh=True)
+            if str(fresh_meta.get("route_url") or "") != str(meta.get("route_url") or ""):
+                entry, data = _call_remote_with_retry(scope, resolved_id, fresh_meta, path, timeout=REMOTE_IO_TIMEOUT)
+                meta = fresh_meta
+            else:
+                raise
+        else:
+            raise
     data["host_id"] = resolved_id
     data["host_label"] = entry.get("label") or meta.get("label") or resolved_id
     data["account_scope"] = scope
@@ -570,13 +669,29 @@ def send_remote_message(
         entry, data = _call_remote_with_retry(scope, resolved_id, meta, path, method="POST", payload=payload, timeout=REMOTE_IO_TIMEOUT)
     except WorkspaceAccessError as err:
         if err.error_code == "RELAY_UNREACHABLE":
-            raise WorkspaceAccessError(
-                504,
-                "SEND_UNCERTAIN",
-                ERROR_MESSAGES["SEND_UNCERTAIN"],
-                extra={"request_id": req_id},
-            ) from err
-        raise
+            try:
+                scope, resolved_id, fresh_meta = _resolve_remote_host(host_id, force_cloud_refresh=True)
+                if str(fresh_meta.get("route_url") or "") != str(meta.get("route_url") or ""):
+                    entry, data = _call_remote_with_retry(scope, resolved_id, fresh_meta, path, method="POST", payload=payload, timeout=REMOTE_IO_TIMEOUT)
+                    meta = fresh_meta
+                else:
+                    raise WorkspaceAccessError(
+                        504,
+                        "SEND_UNCERTAIN",
+                        ERROR_MESSAGES["SEND_UNCERTAIN"],
+                        extra={"request_id": req_id},
+                    ) from err
+            except WorkspaceAccessError as retry_err:
+                if retry_err.error_code == "SEND_UNCERTAIN":
+                    raise
+                raise WorkspaceAccessError(
+                    504,
+                    "SEND_UNCERTAIN",
+                    ERROR_MESSAGES["SEND_UNCERTAIN"],
+                    extra={"request_id": req_id},
+                ) from err
+        else:
+            raise
     data["host_id"] = resolved_id
     data["host_label"] = entry.get("label") or meta.get("label") or resolved_id
     data["request_id"] = req_id

@@ -877,8 +877,8 @@ class HostPicker(ModalScreen):
                    border: $any-border $any-border-color; background: $any-modal-bg; padding: 0 1; }
     #host-options { height: 1fr; }
     #host-link { height: 3; }
-    #host-actions { height: auto; margin: 1 0 0 0; }
-    #host-actions Button { margin-right: 1; }
+    #host-actions { height: auto; margin: 1 0 0 0; overflow-x: auto; }
+    #host-actions Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1; }
     #host-progress { height: auto; color: $warning; }
     """
 
@@ -1027,6 +1027,7 @@ class HostPicker(ModalScreen):
                 label = str(host.get("label") or hid or tr("远程主机", "Remote host")).strip()
                 hstatus = str(host.get("status") or ("online" if host.get("online") else "offline"))
                 url = str(host.get("route_url") or host.get("relay_url") or "").strip().rstrip("/")
+                is_official = bool(host.get("is_official_relay", True))
                 if url:
                     seen_urls.add(url)
                 seen_labels.add(label.casefold())
@@ -1036,7 +1037,7 @@ class HostPicker(ModalScreen):
                     state_txt = tr(f"在线 ({scope_tag})", f"Online ({scope_tag})")
                 else:
                     state_txt = ws_status_labels.get(hstatus, hstatus)
-                detail = f"{label} · {url} · {state_txt}" if url else f"{label} · {state_txt}"
+                detail = f"{label} · {state_txt}" if (is_official or not url) else f"{label} · {url} · {state_txt}"
                 selectable = hstatus in ("online", "trust_required")
                 base_opts.append(Option(Text(plain(detail)), disabled=not selectable))
                 next_names.append({"workspace_host": hid, "status": hstatus, "label": label, "url": url})
@@ -1054,7 +1055,7 @@ class HostPicker(ModalScreen):
                 if is_online:
                     online_count += 1
                 state = tr("申请连接", "Request access") if is_online else tr("离线", "Offline")
-                base_opts.append(Option(Text(plain(f"{label} · {url} · {state}")), disabled=not is_online))
+                base_opts.append(Option(Text(plain(f"{label} · {state}")), disabled=not is_online))
                 next_names.append(url)
                 seen_urls.add(url)
 

@@ -200,10 +200,10 @@ test('relay allow-host gate, HTTP header sanitization, offline 503, and same-slu
   const pubPort = relay.publicAddress().port;
   const intPort = relay.internalAddress().port;
 
-  // Health check
+  // Health check (must not expose internal region / node identifiers publicly)
   const health = await httpRequest({ port: pubPort, host: BASE_DOMAIN, path: '/healthz' });
   assert.equal(health.status, 200);
-  assert.deepEqual(JSON.parse(health.body.toString()), { ok: true, region: 'tw-asia-east1' });
+  assert.deepEqual(JSON.parse(health.body.toString()), { ok: true });
 
   // allow-host gating before tunnel connects
   assert.equal((await httpRequest({ port: intPort, host: '127.0.0.1', path: `/internal/allow-host?domain=${BASE_DOMAIN}` })).status, 200);

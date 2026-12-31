@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import time
+import unicodedata
 from http.cookies import CookieError, SimpleCookie
 from secrets import token_hex
 from threading import Lock
@@ -15,6 +16,20 @@ from urllib.parse import quote, urlsplit
 from . import i18n
 from .i18n import get_lang, get_lang_pref, save_lang_pref, tr
 from .version import CLI_VERSION, VERSION
+
+
+def _display_width(text: str) -> int:
+    width = 0
+    for ch in str(text or ""):
+        ea = unicodedata.east_asian_width(ch)
+        width += 2 if ea in ("F", "W") else 1
+    return width
+
+
+def _pad_display(text: str, width: int) -> str:
+    s = str(text or "")
+    pad = width - _display_width(s)
+    return s + (" " * pad if pad > 0 else "")
 
 
 class CliError(Exception):
@@ -374,7 +389,7 @@ def _run_doctor(port, *, as_json=False):
     print(tr("本机工具检测：", "Local tools:"))
     for name, found in tools.items():
         missing = tr("✗ 未在 PATH 中找到", "✗ not found in PATH")
-        print(f"  - {name:<10} {'✓ ' + found if found else missing}")
+        print(f"  - {_pad_display(name, 10)} {'✓ ' + found if found else missing}")
     return 0
 
 
@@ -989,42 +1004,48 @@ def _run_network(client, args):
     mode_labels = {
         "local_only": tr("仅本机（关闭远程访问）", "Local only (remote access disabled)"),
         "direct": tr("私有网络 / 自建部署（自动直连）", "Private network / self-hosted (auto direct)"),
-        "custom_domain": tr("私有网络 / 自建部署（自定义域名 / 反向代理）", "Private network / self-hosted (custom domain / reverse proxy)"),
-        "cloud_relay": tr("AnY 加密云中继", "AnY Encrypted Cloud Relay"),
+        "custom_domain": tr("私有网络 / 自建部署（自定义域名 / 自建服务）", "Private network / self-hosted (custom domain / self-hosted)"),
+        "cloud_relay": tr("官方云中继", "Official Cloud Relay"),
     }
     mode = res.get("mode") or "direct"
+    is_official = bool(res.get("is_official_relay") or mode == "cloud_relay")
     print(tr(
         f"当前网络模式：{mode_labels.get(mode, mode)} ({mode})",
         f"Network mode: {mode_labels.get(mode, mode)} ({mode})",
     ))
-    primary_url = res.get("preferred_public_base") or tr("（无远程入口）", "(none)")
-    print(tr(f"统一对外主入口：{primary_url}", f"Primary public URL: {primary_url}"))
     relay = res.get("cloud_relay")
-    if isinstance(relay, dict) and (mode == "cloud_relay" or relay.get("public_url")):
+    if is_official:
         relay_labels = {
             "connected": tr("已连接", "Connected"),
-            "connecting": tr("连接中", "Connecting"),
-            "reconnecting": tr("重连中", "Reconnecting"),
-            "signed_out": tr("未登录云账号", "Cloud account signed out"),
+            "connecting": tr("正在连接", "Connecting"),
+            "reconnecting": tr("正在恢复连接", "Reconnecting"),
+            "signed_out": tr("需要登录", "Sign in required"),
             "disabled": tr("未启用", "Disabled"),
-            "error": tr("连接异常", "Connection error"),
+            "unreachable": tr("暂时无法连接", "Unable to connect"),
+            "unavailable": tr("服务暂不可用", "Service unavailable"),
+            "error": tr("暂时无法连接", "Unable to connect"),
         }
-        r_state = relay_labels.get(str(relay.get("state") or ""), str(relay.get("state") or tr("未启用", "Disabled")))
-        region = tr(f" · 节点 {relay['region']}", f" · region {relay['region']}") if relay.get("region") else ""
-        print(tr(f"云中继状态：{r_state}{region}", f"Cloud relay status: {r_state}{region}"))
-        if relay.get("public_url"):
-            print(tr(f"云中继地址：{relay['public_url']}", f"Cloud relay URL: {relay['public_url']}"))
-    if res.get("custom_base_url"):
-        print(tr(f"自定义域名：{res['custom_base_url']}", f"Custom domain: {res['custom_base_url']}"))
-    if res.get("tailscale_serve_url"):
-        print(tr(f"Tailscale Serve：{res['tailscale_serve_url']}", f"Tailscale Serve: {res['tailscale_serve_url']}"))
-    if res.get("tailscale_url"):
-        print(tr(f"Tailscale 直连：{res['tailscale_url']}", f"Tailscale direct: {res['tailscale_url']}"))
-    if res.get("lan_url"):
-        print(tr(f"局域网地址：{res['lan_url']}", f"LAN URL: {res['lan_url']}"))
-    hint = res.get("hostname_hint")
-    if isinstance(hint, dict) and hint.get("message"):
-        print(tr(f"隐私提示：{hint['message']}", f"Privacy notice: {hint['message']}"))
+        r_raw = str((relay or {}).get("state") or "disabled") if isinstance(relay, dict) else "disabled"
+        r_state = relay_labels.get(r_raw, tr("暂时无法连接", "Unable to connect"))
+        print(tr(f"官方云中继状态：{r_state}", f"Official Cloud Relay status: {r_state}"))
+        if isinstance(relay, dict) and relay.get("public_error_message") and r_raw != "connected":
+            print(tr(f"说明：{relay['public_error_message']}", f"Details: {relay['public_error_message']}"))
+        if isinstance(relay, dict) and relay.get("public_error_code") and r_raw not in ("connected", "disabled"):
+            print(tr(f"错误编号：{relay['public_error_code']}", f"Error code: {relay['public_error_code']}"))
+    else:
+        primary_url = res.get("preferred_public_base") or tr("（无远程入口）", "(none)")
+        print(tr(f"自建 / 局域网入口：{primary_url}", f"Self-hosted / LAN entry: {primary_url}"))
+        if res.get("custom_base_url"):
+            print(tr(f"自定义域名：{res['custom_base_url']}", f"Custom domain: {res['custom_base_url']}"))
+        if res.get("tailscale_serve_url"):
+            print(tr(f"Tailscale Serve：{res['tailscale_serve_url']}", f"Tailscale Serve: {res['tailscale_serve_url']}"))
+        if res.get("tailscale_url"):
+            print(tr(f"Tailscale 直连：{res['tailscale_url']}", f"Tailscale direct: {res['tailscale_url']}"))
+        if res.get("lan_url"):
+            print(tr(f"局域网地址：{res['lan_url']}", f"LAN URL: {res['lan_url']}"))
+        hint = res.get("hostname_hint")
+        if isinstance(hint, dict) and hint.get("message"):
+            print(tr(f"隐私提示：{hint['message']}", f"Privacy notice: {hint['message']}"))
     return None
 
 
@@ -1337,16 +1358,19 @@ def _main_impl(argv, saved_lang):
                 f"跨设备共享：{res.get('sharing_mode')}（AI 唤起：{ai_flag}，远程建房：{create_flag}，活跃会话：{active_ws}）",
                 f"Cross-device sharing: {res.get('sharing_mode')} (AI trigger: {ai_flag}, room create: {create_flag}, active sessions: {active_ws})",
             ))
-            pub_base = res.get("preferred_public_base") or tr("（无）", "(none)")
-            print(tr(
-                f"网络模式：{res.get('network_mode')} · 对外入口：{pub_base}",
-                f"Network mode: {res.get('network_mode')} · Public URL: {pub_base}",
-            ))
-            if relay.get("state"):
+            is_official = bool(res.get("is_official_relay") or res.get("network_mode") == "cloud_relay")
+            if is_official:
+                relay_st = relay.get("state") or "disabled"
                 print(tr(
-                    f"云中继：{relay.get('state')} {relay.get('public_url') or ''}",
-                    f"Cloud relay: {relay.get('state')} {relay.get('public_url') or ''}",
-                ).rstrip())
+                    f"网络模式：官方云中继 · 状态：{relay_st}",
+                    f"Network mode: Official Cloud Relay · Status: {relay_st}",
+                ))
+            else:
+                pub_base = res.get("preferred_public_base") or tr("（无）", "(none)")
+                print(tr(
+                    f"网络模式：{res.get('network_mode')} · 对外入口：{pub_base}",
+                    f"Network mode: {res.get('network_mode')} · Public URL: {pub_base}",
+                ))
             if res.get("linger_hint"):
                 print(tr(f"提示：{res['linger_hint']}", f"Tip: {res['linger_hint']}"))
             return 0
@@ -1381,15 +1405,25 @@ def _main_impl(argv, saved_lang):
                 if result.get("error"):
                     raise CliError(tr("请先在本机运行 any login。", "Run `any login` on this machine first."))
                 rows = [row for row in result.get("hosts", []) if not row.get("current")]
+                sanitized_rows = [
+                    {
+                        "id": row.get("id") or row.get("host_id") or "",
+                        "label": row.get("label") or "",
+                        "online": bool(row.get("online")),
+                        "last_seen": row.get("last_seen") or "",
+                        "route_source": "official_relay",
+                    }
+                    for row in rows
+                ]
                 if args.json:
-                    print(json.dumps({"hosts": rows}, ensure_ascii=False))
+                    print(json.dumps({"hosts": sanitized_rows}, ensure_ascii=False))
                     return 0
-                if not rows:
+                if not sanitized_rows:
                     print(tr("暂无其他主机。", "No other hosts found."))
                     return 0
-                for row in rows:
+                for row in sanitized_rows:
                     status = tr("在线", "Online") if row["online"] else tr("离线", "Offline")
-                    print(f"{row['label']} · {status}  {row['public_url']}")
+                    print(f"{row['label']} · {status}")
                 return 0
             if act == "use":
                 res = cli_remote.use_host(args.alias)
@@ -1406,7 +1440,7 @@ def _main_impl(argv, saved_lang):
                 print(tr(f"当前默认目标主机：{res['default']}", f"Default target host: {res['default']}"))
                 for row in res["hosts"]:
                     mark = " *" if row["default"] else "  "
-                    print(f"{mark} {row['alias']:<16} {row['base']}  ({row['label']})")
+                    print(f"{mark} {_pad_display(row['alias'], 16)} {row['base']}  ({row['label']})")
                 if not res["hosts"]:
                     print(tr("  （暂无远程主机）", "  (No saved remote hosts)"))
             return 0
@@ -1547,8 +1581,8 @@ def _main_impl(argv, saved_lang):
                         badge = row.get("identity_badge") or row.get("identity_kind")
                         stage_lbl = row.get("stage_label")
                         print(tr(
-                            f"{row['id']:<26} {row['label']:<16} [{badge}]  阶段：{stage_lbl}",
-                            f"{row['id']:<26} {row['label']:<16} [{badge}]  stage: {stage_lbl}",
+                            f"{_pad_display(row['id'], 26)} {_pad_display(row['label'], 18)} [{badge}]  阶段：{stage_lbl}",
+                            f"{_pad_display(row['id'], 26)} {_pad_display(row['label'], 18)} [{badge}]  stage: {stage_lbl}",
                         ))
                     return 0
             elif act == "show":

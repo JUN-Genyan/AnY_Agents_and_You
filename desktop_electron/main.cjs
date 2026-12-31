@@ -726,7 +726,19 @@ function registerIpc() {
     maximized: window.isMaximized(),
     fullScreen: window.isFullScreen(),
   }), '/');
-  handle('retry', () => { if (status.phase === 'error') connect(); }, '/renderer/startup.html');
+  handle('retry', async () => {
+    if (closing || updating) return status;
+    if (connection) {
+      setStatus(status.phase, status.message);
+      return status;
+    }
+    if (isOnWorkspacePage()) {
+      await reconnectInPlace('正在重新连接本机核心…');
+      return status;
+    }
+    await connect('正在重新连接本机核心…');
+    return status;
+  });
   handle('logs', async () => {
     if (!core) return false;
     const result = await shell.openPath(core.log);

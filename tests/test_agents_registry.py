@@ -907,12 +907,20 @@ class LongPromptDelivery(Base):
             ),
             "分段进展",
         )
+        # Private model thinking must not be directly exposed to users (Sec 6.2).
         self.assertEqual(
             drivers._live_text_from_cli_line(
                 {"parse": {"type": "ndjson"}},
                 json.dumps({"event": "step_update", "step_update": {"thinking": "先看下目录"}}),
             ),
-            "先看下目录",
+            "",
+        )
+        self.assertEqual(
+            drivers._live_text_from_cli_line(
+                {"parse": {"type": "ndjson"}},
+                json.dumps({"event": "step_update", "step_update": {"message": "正在整理输出"}}),
+            ),
+            "正在整理输出",
         )
 
 

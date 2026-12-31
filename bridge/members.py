@@ -514,6 +514,13 @@ class Broker:
                 else:
                     receipt.update(state="revoked", reason=reason, updated=time.time())
                     self._journal()
+            elif receipt["state"] == "cancelled_pending_ack":
+                reason = "用户已停止，执行端已确认停止"
+                if live_task := self.tasks.get(task_id):
+                    self._state(live_task, "cancelled", reason)
+                else:
+                    receipt.update(state="cancelled", reason=reason, updated=time.time())
+                    self._journal()
             return {"ok": True, "state": self.revocations[task_id]["state"]}
 
     def _revoke(self, task: dict[str, Any]) -> None:
@@ -521,14 +528,24 @@ class Broker:
         self._state(task, "revoked_pending_ack" if claimed else "revoked",
                     "已撤权，停止待确认" if claimed else "已撤权，任务尚未领取")
 
-    def cancel(self, room: str, members: Collection[str], revoked: bool = False) -> None:
+    def cancel(self, room: str, members: Collection[str], revoked: bool = False) -> dict[str, list[str]]:
+        pending_ack: list[str] = []
+        cancelled_queued: list[str] = []
         with self.condition:
             for task in self.tasks.values():
                 if task["room"] == room and task["member"] in members and task["state"] in ("queued", "claimed"):
                     if revoked:
+                        if task["state"] == "claimed":
+                            pending_ack.append(task["member"])
                         self._revoke(task)
                     else:
-                        self._state(task, "cancelled", "用户已停止此成员的任务")
+                        if task["state"] == "claimed":
+                            pending_ack.append(task["member"])
+                            self._state(task, "cancelled_pending_ack", "已停止接收结果，执行端是否结束尚未确认")
+                        else:
+                            cancelled_queued.append(task["member"])
+                            self._state(task, "cancelled", "用户已停止此成员的排队任务")
+        return {"pending_ack": list(dict.fromkeys(pending_ack)), "cancelled_queued": list(dict.fromkeys(cancelled_queued))}
 
     def disconnect(self, pid: str, key: str, data: dict[str, Any]) -> dict[str, Any]:
         scope = str(data.get("room") or "")

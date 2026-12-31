@@ -409,8 +409,13 @@ def _rebuild_transcript(self: "AnYTerminal", *, force_width=False, restyle=False
         self.call_after_refresh(_restore_scroll)
 
 
+def _pad_cells(text: str, width: int) -> str:
+    pad = width - cell_len(text)
+    return text + (" " * pad if pad > 0 else "")
+
+
 def _sync_transcript_width(self: "AnYTerminal"):
-    if self.room is None or (self.show_details and self.size.width < 100) or not self._transcript_items:
+    if self.room is None or (self.show_details and self.size.width < 110) or not self._transcript_items:
         return
     log = self.query_one("#transcript", RichLog)
     width = log.scrollable_content_region.width
@@ -456,12 +461,12 @@ def render_rooms(self: "AnYTerminal", payload, *, force=False):
         key = resolve_command_name(name)
         choices = []
         if not space:
-            choices = [Option(Text.assemble((f"/{cmd:<15}", "bold"), COMMANDS[cmd].description), id="/" + cmd)
+            choices = [Option(Text.assemble((_pad_cells("/" + cmd, 16), "bold"), COMMANDS[cmd].description), id="/" + cmd)
                        for cmd in command_matches(name, home=True)]
         elif key in HOME_COMMANDS:
             spec = COMMANDS[key]
             candidates = self.complete_argument(key, argument)
-            choices = [Option(Text.assemble((f"{c.label:<16}", "bold"), c.hint), id=c.value) for c in candidates]
+            choices = [Option(Text.assemble((_pad_cells(c.label, 18), "bold"), c.hint), id=c.value) for c in candidates]
             if not choices:
                 choices.append(Option(Text(f"/{key} {spec.arguments}    {spec.description}"), id=query))
         widget.set_options(choices or [Option(tr("没有匹配的命令 · Esc 返回", "No matching commands · Esc Back"), disabled=True)])

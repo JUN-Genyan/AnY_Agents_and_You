@@ -88,11 +88,13 @@ async function loadGuestInvites(w) {
 function renderGuestInviteResult(w) {
   const box = document.getElementById('connGuestResult');
   if (!box) return;
-  const issue = connectionBaseWarning(w.base);
+  const issue = w.inviteIsOfficial ? '' : connectionBaseWarning(w.base);
   box.innerHTML = (issue ? '<p class="hint connection-base-warning">' + esc(issue) + tr(' 先换一个对方能打开的地址。', ' Switch to an address the guest can reach first.') + '</p>' : '')
     + '<div class="connection-link-row"><input id="connGuestUrl" readonly aria-label="' + esc(tr('邀请链接', 'Invite link')) + '"><button id="connGuestCopy">' + esc(tr('复制邀请链接', 'Copy Invite Link')) + '</button></div>'
     + (issue ? '' : '<div id="connGuestQr" class="connection-qr" aria-label="' + esc(tr('邀请二维码', 'Invite QR code')) + '"></div>');
-  document.getElementById('connGuestUrl').value = w.inviteUrl;
+  document.getElementById('connGuestUrl').value = (w.inviteIsOfficial && !w.inviteUsesGateway)
+    ? tr('官方云中继安全邀请链接已就绪（请扫码或点击复制）', 'Official Cloud Relay invite link ready (scan QR or click Copy)')
+    : w.inviteUrl;
   document.getElementById('connGuestCopy').onclick = async event => { await copyText(w.inviteUrl); event.target.textContent = tr('已复制', 'Copied'); };
   if (!issue) renderConnectionQrUrl('connGuestQr', w.inviteUrl);
 }
@@ -104,14 +106,14 @@ function renderGuestInviteList(w) {
     return '<div class="connection-invite"><span><b>' + esc((room || {}).title || invite.room) + '</b><small>'
       + esc(connectionInviteStatus(invite)) + tr(' · 创建于 ', ' · Created ') + new Date((invite.created || 0) * 1000).toLocaleString()
       + tr(' · 有效至 ', ' · Expires ') + new Date((invite.expires || 0) * 1000).toLocaleString() + '</small>'
-      + (invite.guests || []).map(guest => '<small class="connection-guest">' + esc(guest.label) + ' · ' + esc(guest.device || tr('设备未知', 'Unknown device')) + (guest.online ? tr(' · 在线', ' · Online') : '') + ' <button data-guest-remove="' + esc(guest.id) + '">' + esc(tr('移除', 'Remove')) + '</button></small>').join('')
+      + (invite.guests || []).map(guest => '<small class="connection-guest">' + esc(guest.label) + ' · ' + esc(guest.device || tr('设备未知', 'Unknown device')) + (guest.online ? tr(' · 在线', ' · Online') : '') + ' <button data-guest-remove="' + esc(guest.id) + '" data-guest-label="' + esc(guest.label || guest.id) + '">' + esc(tr('移除', 'Remove')) + '</button></small>').join('')
       + '</span>' + (invite.revoked ? '' : '<button data-invite-revoke="' + esc(invite.id) + '">' + esc(tr('撤销邀请', 'Revoke Invite')) + '</button>') + '</div>';
   }).join('') || '<p class="hint">' + esc(tr('还没有邀请。生成后会出现在这里。', 'No invites yet. Generated invites will appear here.')) + '</p>';
   box.querySelectorAll('[data-invite-revoke]').forEach(button => {
     button.onclick = () => revokeGuestInvite(w, button.dataset.inviteRevoke);
   });
   box.querySelectorAll('[data-guest-remove]').forEach(button => {
-    button.onclick = () => removeGuest(w, button.dataset.guestRemove);
+    button.onclick = () => removeGuest(w, button.dataset.guestRemove, button.dataset.guestLabel || '');
   });
 }
 async function pollGuestInvites(w) {
@@ -135,11 +137,14 @@ async function generateGuestInvite(w) {
     }
     const days = Number(document.getElementById('connGuestDays')?.value || w.inviteExpiryDays || 7);
     if (!Number.isInteger(days) || days < 1 || days > 30) throw Error(tr('邀请有效期必须是 1 到 30 天的整数', 'Invite expiry must be a whole number between 1 and 30 days'));
+    const reqBase = w.base === '__official_relay__' ? '' : w.base;
     const [ok, data] = await post('/api/invites', {
-      room: w.target, permissions: w.permissions, label: tr('游客邀请', 'Guest Invite'), expires_days: days, base: w.base
+      room: w.target, permissions: w.permissions, label: tr('游客邀请', 'Guest Invite'), expires_days: days, base: reqBase
     });
     if (!ok) throw Error(data.error || tr('邀请生成失败', 'Failed to generate invite'));
-    w.inviteUrl = data.url || connectionGuestUrl(w.base, data.token);
+    w.inviteUrl = data.url || connectionGuestUrl(reqBase, data.token);
+    w.inviteIsOfficial = Boolean(data.is_official_relay);
+    w.inviteUsesGateway = Boolean(data.uses_official_gateway);
     w.step = 2;
     renderConnectionWizard();
   } catch (error) {
@@ -154,8 +159,9 @@ async function revokeGuestInvite(w, id) {
   if (!ok) return wizardError(data.error || tr('撤销失败', 'Failed to revoke'));
   await loadGuestInvites(w);
 }
-async function removeGuest(w, id) {
-  if (!await connConfirm(tr('移除后，这位游客会退出所有会话，密钥立即失效。继续？', 'This guest will be removed from all sessions and their key will be revoked immediately. Continue?'), {title:tr('移除游客', 'Remove Guest'),confirmText:tr('移除游客', 'Remove Guest'),danger:true})) return;
+async function removeGuest(w, id, label = '') {
+  const who = label ? tr('「' + label + '」', '"' + label + '"') : tr('这位游客', 'this guest');
+  if (!await connConfirm(tr('移除后，' + who + ' 会退出所有会话，访客密钥立即失效。继续？', 'Removing ' + who + ' will disconnect them from all sessions and revoke their guest key immediately. Continue?'), {title:tr('移除游客', 'Remove Guest'),confirmText:tr('移除游客', 'Remove Guest'),danger:true})) return;
   const [ok, data] = await post('/api/guests/remove', {id});
   if (!ok) return wizardError(data.error || tr('移除失败', 'Failed to remove'));
   await loadGuestInvites(w);

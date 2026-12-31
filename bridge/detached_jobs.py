@@ -424,7 +424,7 @@ def _apply_result(room: Any, data: dict[str, Any], was_stopped: bool) -> bool:
     receipt = ("detached:" + job_id, job_id) if job_id else None
 
     def save_step():
-        if pre_tree is not None:
+        if pre_tree is not None or edits:
             return room.record_step(ai, pre_tree, edits, t0, t1, raw_snapshot=raw_snapshot, job_id=job_id,
                                     execution_id=execution_id)
         return None
@@ -534,6 +534,18 @@ def collect_for_room(room: Any) -> int:
                 elif isinstance(fresh, dict) and fresh.get("status") in ("starting", "running"):
                     _remove_job(path)
                     ai = fresh.get("ai") or "AI"
+                    jid = str(fresh.get("id") or "")
+                    ex_id = fresh.get("execution_id") or ""
+                    from . import group_dispatch as group
+                    with room.lock:
+                        row = next((r for r in room.meta.get("execution_log", []) if ex_id and r.get("execution_id") == ex_id), None)
+                        if row and row.get("result") == "pending":
+                            group.finish(room, row, "unknown", "rejected")
+                        if jid and hasattr(room, "store") and hasattr(room.store, "job"):
+                            try:
+                                room.store.job(jid, "failed", ai)
+                            except Exception as exc:
+                                logger.debug("Failed to mark stale detached job %s as failed: %s", jid, exc)
                     room.add_turn_failure(ai, "%s 之前的后台任务已意外退出，未返回结果。" % ai,
                                           fresh.get("mode") or room.mode(), fresh.get("source_message"))
     return collected
@@ -591,7 +603,20 @@ def _reattach_watcher(room: Any, job_path: str, data: dict[str, Any]) -> None:
                         apply_job_result(room, job_path, final_data, was_stopped=was_stopped)
                     elif state == "dead" and isinstance(final_data, dict):
                         _remove_job(job_path)
-                        room.add_message("系统", "%s 后台任务意外退出，未返回结果。" % ai)
+                        ex_id = final_data.get("execution_id") or ""
+                        jid = str(final_data.get("id") or "")
+                        from . import group_dispatch as group
+                        with room.lock:
+                            row = next((r for r in room.meta.get("execution_log", []) if ex_id and r.get("execution_id") == ex_id), None)
+                            if row and row.get("result") == "pending":
+                                group.finish(room, row, "unknown", "rejected")
+                            if jid and hasattr(room, "store") and hasattr(room.store, "job"):
+                                try:
+                                    room.store.job(jid, "failed", ai)
+                                except Exception as exc:
+                                    logger.debug("Failed to mark reattached dead job %s as failed: %s", jid, exc)
+                        room.add_turn_failure(ai, "%s 后台任务意外退出，未返回结果。" % ai,
+                                              final_data.get("mode") or room.mode(), final_data.get("source_message"))
                 finally:
                     with room.turn_ready:
                         if ai in room.state["running"]:

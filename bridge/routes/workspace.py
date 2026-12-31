@@ -1,6 +1,7 @@
 """HTTP routes for same-account cross-device workspace access and policy."""
 from __future__ import annotations
 
+import os
 import re
 from typing import TYPE_CHECKING
 from urllib.parse import unquote
@@ -14,6 +15,7 @@ if TYPE_CHECKING:
 WORKSPACE_ROOM_RE = re.compile(r"^/api/workspace/rooms/([^/]+)/(messages|send|events|private)$")
 REMOTE_ROOM_RE = re.compile(r"^/api/workspace/remote/([^/]+)/rooms/([^/]+)/(messages|send)$")
 REMOTE_NEW_RE = re.compile(r"^/api/workspace/remote/([^/]+)/rooms/new$")
+REMOTE_CATALOG_RE = re.compile(r"^/api/workspace/remote/([^/]+)/catalog$")
 TRUST_ACTION_RE = re.compile(r"^/api/workspace/trust/(prepare|send|verify|approve)$")
 
 
@@ -49,7 +51,21 @@ def handle_get(self: "Handler", path: str, q: dict[str, list[str]]) -> bool:
             self._json(403, {"error": "请在本机 AnY 界面查看跨设备目录", "error_code": "ACCESS_REVOKED"})
             return True
         force = (q.get("refresh") or [""])[0] in ("1", "true", "yes")
-        self._json(200, workspace_directory.fetch_directory(force_refresh=force))
+        lazy = (q.get("lazy") or [""])[0] in ("1", "true", "yes")
+        self._json(200, workspace_directory.fetch_directory(force_refresh=force, lazy=lazy))
+        return True
+
+    rc = REMOTE_CATALOG_RE.match(path)
+    if rc:
+        if not self._from_browser() or not self._is_host_owner():
+            self._json(403, {"error": "请在本机 AnY 界面加载远程主机目录", "error_code": "ACCESS_REVOKED"})
+            return True
+        host_id = unquote(rc.group(1))
+        force = (q.get("refresh") or [""])[0] in ("1", "true", "yes")
+        try:
+            self._json(200, workspace_directory.fetch_host_catalog(host_id, force_refresh=force))
+        except WorkspaceAccessError as err:
+            self._json(err.status, err.payload())
         return True
 
     rm = REMOTE_ROOM_RE.match(path)
@@ -176,6 +192,35 @@ def handle_post(self: "Handler", path: str) -> bool:
             self._json(403, {"error": "请在本机 AnY 界面刷新跨设备目录", "error_code": "ACCESS_REVOKED"})
             return True
         self._json(200, workspace_directory.fetch_directory(force_refresh=True))
+        return True
+
+    if path == "/api/workspace/sandbox-dir":
+        if not self._from_browser() or not self._is_host_owner():
+            self._json(403, {"error": "请在本机 AnY 界面创建安全测试目录", "error_code": "ACCESS_REVOKED"})
+            return True
+        from .. import common
+        sandbox = os.path.join(os.path.realpath(common.LOG_DIR), "sandbox-demo")
+        os.makedirs(sandbox, exist_ok=True)
+        readme = os.path.join(sandbox, "README.txt")
+        created_readme = False
+        if not os.listdir(sandbox):
+            try:
+                with open(readme, "w", encoding="utf-8") as fh:
+                    fh.write(
+                        "AnY 安全测试目录（与你的真实项目完全隔离）\n"
+                        "你可以在这里体验干活模式与文件改动，不会影响真实项目文件。\n"
+                        "测试完成后可直接删除此目录中的临时文件。\n"
+                    )
+                created_readme = True
+            except OSError:
+                # Expected: sandbox directory remains usable even if sample README write fails.
+                created_readme = False
+        self._json(200, {
+            "ok": True,
+            "path": sandbox,
+            "created_readme": created_readme,
+            "note": "该测试目录位于 AnY 数据目录内，与你的真实项目完全隔离；所有测试文件仅保存在此目录中。",
+        })
         return True
 
     tm = TRUST_ACTION_RE.match(path)

@@ -250,7 +250,7 @@ def authorize_write(self: "Handler", path: str) -> bool:
                 "/api/devices/workers/create", "/api/devices/workers/revoke",
                 "/api/agents/guest-runner", "/api/agents/transfer", "/api/agents/accept-transfer",
                 "/api/devices/cloud/bind", "/api/devices/cloud/recover",
-                "/api/discovery/connect", "/api/discovery/prepare", "/api/settings/connection", "/api/settings/network", "/api/settings/network/relay/reconnect", "/api/settings/app", "/api/settings/app/reset", "/api/data/export",
+                "/api/discovery/connect", "/api/discovery/prepare", "/api/settings/connection", "/api/settings/network", "/api/settings/network/relay/reconnect", "/api/settings/network/test", "/api/settings/app", "/api/settings/app/reset", "/api/data/export",
                 "/api/contacts/key", "/api/claims/release", "/api/claims/mine"} and not self._is_host_owner():
         self._json(403, {"error": "请在运行 AnY 的电脑上进行此操作"})
         return False

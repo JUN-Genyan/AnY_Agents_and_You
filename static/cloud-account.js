@@ -630,9 +630,23 @@
         remove.onclick = async () => {
           remove.disabled = true;
           try {
-            const ok = await window.uiConfirm(tr('首次下线需要邮箱验证，10 分钟内可免重复验证。设备「' + row.name + '」需要重新登录云账号。', 'Email verification is required the first time (valid for 10 minutes). "' + row.name + '" will need to sign in again.'), {
-              title: tr('下线云账号设备', 'Sign Out Device'), confirmText: tr('确认下线', 'Sign Out'), danger: true,
-            });
+            const lastActive = row.last_seen
+              ? new Date(row.last_seen).toLocaleString()
+              : tr('暂无记录', 'No recent activity');
+            const acctLabel = accountDisplayLabel() + (accountSecondaryEmail() ? ' (' + accountSecondaryEmail() + ')' : '');
+            const ok = await window.uiConfirm(
+              tr(
+                '目标设备：' + row.name
+                + '\n最近活跃：' + lastActive
+                + '\n涉及账号：' + acctLabel
+                + '\n操作影响：该设备将退出 AnY 云账号并停止云中继/跨设备同步（本地会话数据保留）。首次下线需邮箱验证，10 分钟内免重复验证。',
+                'Target device: ' + row.name
+                + '\nLast active: ' + lastActive
+                + '\nAccount: ' + acctLabel
+                + '\nImpact: Signs out this device from AnY Cloud and stops Cloud Relay / cross-device sync (local data stays intact). Email verification is required once every 10 minutes.'
+              ),
+              { title: tr('远程下线登录设备', 'Sign Out Remote Device'), confirmText: tr('确认下线', 'Sign Out'), danger: true }
+            );
             if (!ok) return;
             const sent = await api('revoke_prepare', { id: row.id });
             if (!sent.ok) return say(errMsg(sent.error) || tr('暂时无法发送验证邮件。', 'Unable to send verification email.'));
@@ -763,13 +777,24 @@
         + '<span class="cloud-profile-badge">' + escapeHtml(tr('已登录', 'Signed in')) + '</span>'
         + '</div></section>'
         + '<section class="settings-group"><button type="button" data-manage-logins>' + escapeHtml(tr('管理账号登录设备', 'Manage Signed-in Devices')) + '</button></section>'
-        + '<section class="settings-group"><h4>' + escapeHtml(tr('偏好同步', 'Preference Sync')) + '</h4><p class="hint">' + escapeHtml(tr('同步主题与界面语言。', 'Syncs theme and language.')) + '</p>'
+        + '<section class="settings-group"><h4>' + escapeHtml(tr('偏好同步', 'Preference Sync')) + '</h4><p class="hint">' + escapeHtml(tr('仅同步外观主题与界面语言；跨设备会话为在线实时访问，不会把本地聊天记录上传为云端离线副本。', 'Syncs theme and language only; cross-device sessions are accessed live online rather than cloud-synced offline copies.')) + '</p>'
         + '<div data-sync></div></section>'
         + (!caps.email && caps.sms && !session.phone_bound ? '<details class="settings-group"><summary>' + escapeHtml(tr('绑定手机号', 'Link Phone Number')) + '</summary>'
           + consentHtml() + '<form class="cloud-actions" data-sms-form></form></details>' : '')
-        + '<button type="button" data-logout>' + escapeHtml(tr('退出云账号', 'Sign Out')) + '</button><p class="hint" role="status"></p>';
+        + '<button type="button" class="danger" data-logout>' + escapeHtml(tr('退出当前设备登录', 'Sign Out This Device')) + '</button><p class="hint" role="status"></p>';
       pane.querySelector('[data-manage-logins]').onclick = () => window.openAppSettings('personal', 'logins');
       pane.querySelector('[data-logout]').onclick = async () => {
+        const acctText = displayLabel + (secondaryEmail ? ' (' + secondaryEmail + ')' : '');
+        const confirmed = typeof window.uiConfirm === 'function'
+          ? await window.uiConfirm(
+            tr(
+              '确认在本机退出账号「' + acctText + '」？\n退出后将断开本机官方云中继与偏好同步，其他设备登录状态不受影响，本机历史会话与文件保留。',
+              'Sign out "' + acctText + '" on this device?\nOfficial Cloud Relay and preference sync on this device will stop. Other devices and local session data remain untouched.'
+            ),
+            { title: tr('退出当前设备登录', 'Sign Out This Device'), confirmText: tr('确认退出', 'Sign Out'), danger: true }
+          )
+          : window.confirm(tr('确认在本机退出当前云账号？', 'Sign out on this device?'));
+        if (!confirmed) return;
         const result = await api('logout');
         if (result.ok) signedOut(tr('已退出云账号。', 'Signed out of cloud account.'));
         else if (result.error !== 'signed_out') say(errMsg(result.error) || tr('暂时无法退出，请重试。', 'Unable to sign out right now. Please try again.'));

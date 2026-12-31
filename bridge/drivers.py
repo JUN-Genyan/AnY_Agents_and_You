@@ -518,7 +518,7 @@ def _live_text_from_cli_line(spec, line):
 
     su = obj.get("step_update")
     if isinstance(su, dict):
-        for key in ("thinking", "text", "message"):
+        for key in ("text", "message"):
             sv = su.get(key)
             if isinstance(sv, str) and sv.strip():
                 return sv.strip()

@@ -190,41 +190,61 @@ class TerminalAccountTests(unittest.TestCase):
 
         asyncio.run(run())
 
-    def test_cli_network_status_prints_cloud_relay_state_and_url(self):
+    def test_cli_network_status_hides_official_relay_infra_and_keeps_self_hosted(self):
         import io
         from contextlib import redirect_stdout
         from types import SimpleNamespace
         from bridge import cli
 
         class FakeClient:
-            def __init__(self):
+            def __init__(self, net):
                 self.calls = []
+                self._net = net
 
             def call(self, path, data=None):
                 self.calls.append((path, data))
-                net = {
-                    "mode": "cloud_relay",
-                    "preferred_public_base": "https://a7k9m2p4x8q1.35-236-170-212.sslip.io",
-                    "cloud_relay": {
-                        "enabled": True,
-                        "state": "connected",
-                        "public_url": "https://a7k9m2p4x8q1.35-236-170-212.sslip.io",
-                        "slug": "a7k9m2p4x8q1",
-                        "region": "tw-asia-east1",
-                    },
-                }
-                return {"network": net} if data is not None else net
+                return {"network": self._net} if data is not None else self._net
 
-        fake = FakeClient()
+        fake = FakeClient({
+            "mode": "cloud_relay",
+            "is_official_relay": True,
+            "entry_source": "official_relay",
+            "preferred_public_base": "",
+            "cloud_relay": {
+                "enabled": True,
+                "state": "connected",
+                "connected": True,
+                "can_reconnect": True,
+                "public_url": "https://a7k9m2p4x8q1.35-236-170-212.sslip.io",
+                "slug": "a7k9m2p4x8q1",
+                "region": "tw-asia-east1",
+            },
+        })
         buf = io.StringIO()
         with redirect_stdout(buf):
             cli._run_network(fake, SimpleNamespace(network_action="mode", mode="cloud_relay", url="", json=False))
         out = buf.getvalue()
         self.assertEqual(fake.calls, [("/api/settings/network", {"mode": "cloud_relay"})])
-        self.assertIn("AnY 加密云中继", out)
+        self.assertIn("官方云中继", out)
         self.assertIn("已连接", out)
-        self.assertIn("tw-asia-east1", out)
-        self.assertIn("https://a7k9m2p4x8q1.35-236-170-212.sslip.io", out)
+        self.assertNotIn("tw-asia-east1", out)
+        self.assertNotIn("sslip.io", out)
+        self.assertNotIn("a7k9m2p4x8q1", out)
+
+        # Self-hosted custom domain must still show user's own URL
+        fake_self = FakeClient({
+            "mode": "custom_domain",
+            "is_official_relay": False,
+            "entry_source": "custom_domain",
+            "preferred_public_base": "https://my-any.example.com",
+            "custom_base_url": "https://my-any.example.com",
+            "cloud_relay": {"enabled": False, "state": "disabled"},
+        })
+        buf2 = io.StringIO()
+        with redirect_stdout(buf2):
+            cli._run_network(fake_self, SimpleNamespace(network_action="status", mode="", url="", json=False))
+        out2 = buf2.getvalue()
+        self.assertIn("https://my-any.example.com", out2)
 
 
 if __name__ == "__main__":

@@ -599,8 +599,14 @@ def _run_blind_workers(room, pending_ais, cp, turn, require_substantive, dispatc
             if not cancelled:
                 with errors_lock:
                     failed_errors[ai] = err
+            elif room.state.get("debate_cancelled") and hasattr(room, "abort_blind_peers"):
+                others = [p for p in pending_ais if p != ai]
+                if others:
+                    room.abort_blind_peers(others, ai)
             return
         with room.lock:
+            if room.closed or room.state.get("debate_cancelled"):
+                return
             posts = room.state.get("debate_blind_posts", {}).get(ai, ())
             cp["blind_results"][ai] = res
             cp["blind_posts"][ai] = [[text, atts] for text, atts in posts]
@@ -637,7 +643,7 @@ def run(room):
                 if isinstance(cp, dict) and cp.get("stage") == "summarizing":
                     break
                 rounds = state["completed_rounds"]
-                if rounds == state["max_rounds"]:
+                if state["max_rounds"] is not None and rounds >= state["max_rounds"]:
                     if state["max_rounds"] == 0:
                         room.system_note("最多轮数为 0，直接由总结人作答")
                     else:
@@ -776,6 +782,8 @@ def run(room):
                         round_substantive = True
                     ready = ready and (is_ready or is_skipped) and not require_substantive and finish_candidate
                     with room.lock:
+                        if room.state["debate_cancelled"]:
+                            return
                         if ai not in cp["done"]:
                             cp["done"].append(ai)
                         cp["ready"] = ready
@@ -783,6 +791,8 @@ def run(room):
                         cp["failed_agents"] = []
                         room.save_meta()
             with room.lock:
+                if room.state["debate_cancelled"]:
+                    return
                 state["completed_rounds"] += 1
                 if round_substantive:
                     state["effective_rounds"] = int(state.get("effective_rounds") or 0) + 1
@@ -790,15 +800,33 @@ def run(room):
                     room.system_note("第 %d 轮全员跳过，未计入有效讨论轮数；本场仍处强制深挖阶段" % state["completed_rounds"])
                 state["checkpoint"] = None
                 state["last_error"] = None
-                room.save_meta()
-                if ready and _min_targets_met(state):
-                    room.system_note("本轮全员可总结或无新增异议，进入论道总结")
+                hit_ready = ready and _min_targets_met(state)
+                hit_max = state["max_rounds"] is not None and state["completed_rounds"] >= state["max_rounds"]
+                hit_finish = state["finish_requested"] and _min_targets_met(state)
+                if hit_ready or hit_max or hit_finish:
+                    # Transition atomically to summarizing so clients never observe
+                    # running state with completed_rounds >= max_rounds (e.g. 4/3).
+                    state.update(
+                        status="summarizing",
+                        speaker=state["moderator"],
+                        checkpoint=_new_checkpoint("summarizing", state["completed_rounds"]),
+                    )
+                    room.save_meta()
+                    if hit_ready:
+                        room.system_note("本轮全员可总结或无新增异议，进入论道总结")
+                    elif hit_max:
+                        room.system_note("已达到最多轮数，进入论道总结")
+                    else:
+                        room.system_note("已按你的收尾请求进入论道总结")
                     break
+                room.save_meta()
         with room.lock:
             if room.state["debate_cancelled"]:
                 return
             ai = state["moderator"]
-            cp = _new_checkpoint("summarizing", state["completed_rounds"])
+            cp = state.get("checkpoint")
+            if not isinstance(cp, dict) or cp.get("stage") != "summarizing":
+                cp = _new_checkpoint("summarizing", state["completed_rounds"])
             state.update(status="summarizing", speaker=ai, checkpoint=cp)
             room.save_meta()
         prompt = ("【论道最终回答】议题：%s\n请综合本次论道，给出可以直接交给用户的最终答案，"

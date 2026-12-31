@@ -240,3 +240,84 @@ body.chat-empty .quick button:hover {
   background: var(--bg-active);
   color: var(--text-primary, var(--fg));
 }
+.composer-box .row textarea {
+  max-height: 140px;
+  overflow-y: auto;
+}
+@media (max-width: 680px) {
+  #mainCard > footer {
+    padding: 4px 10px calc(6px + env(safe-area-inset-bottom));
+  }
+  .composer-box {
+    padding: 8px 10px 6px;
+    border-radius: 12px;
+  }
+  .composer-box .row textarea {
+    min-height: 24px;
+    max-height: 96px;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  .composer-bar {
+    min-height: 44px;
+    margin-top: 2px;
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+  .composer-controls {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .composer-controls::-webkit-scrollbar { display: none; }
+  .composer-send-group {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  #clip,
+  #send {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  #composerBar .composer-chip {
+    flex: none;
+    white-space: nowrap;
+    height: 32px;
+    min-height: 32px;
+    padding: 0 8px;
+    font-size: 12.5px;
+    line-height: 32px;
+  }
+  #composerExtBtn,
+  #composerModelBtn {
+    display: none;
+  }
+  footer > .composer-meta:empty,
+  .composer-meta:has(#composerTargetHint:empty) {
+    display: none;
+  }
+  .quick {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-bottom: 4px;
+    gap: 6px;
+  }
+  .quick::-webkit-scrollbar { display: none; }
+  .quick button { flex: none; white-space: nowrap; }
+}
+@media (max-height: 500px) and (max-width: 920px) {
+  .chat-toolbar { min-height: 42px; padding-block: 4px; }
+  .composer-box { padding: 6px 10px 4px; }
+  .composer-bar { min-height: 34px; }
+  #mobileWorkbench { display: none !important; }
+}

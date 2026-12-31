@@ -582,17 +582,25 @@ def send_message(self: "AnYTerminal", event):
     if command == "network":
         self.composer.set_text("")
         mode = argument.strip()
-        if not mode:
+        parts = mode.split(None, 1)
+        net_mode = parts[0] if parts else ""
+        net_url = parts[1].strip() if len(parts) > 1 else ""
+        if not net_mode:
             from .terminal_settings import SettingsCenterModal
             self.push_screen(SettingsCenterModal(self.client, initial_tab="network"))
-        elif mode in ("local_only", "direct", "cloud_relay"):
+        elif net_mode in ("local_only", "direct", "custom_domain", "cloud_relay"):
+            if net_mode == "custom_domain" and not net_url:
+                from .terminal_settings import SettingsCenterModal
+                self.push_screen(SettingsCenterModal(self.client, initial_tab="network"))
+                return
             def change_network(ok):
                 if ok:
-                    self._run_network_command(mode)
-            self.push_screen(ConfirmModal(tr("切换网络访问", "Switch Network Access"), f"{target_label(self.client)} → {mode}",
+                    self._run_network_command(net_mode, net_url)
+            target_desc = f"{target_label(self.client)} → {net_mode}" + (f" ({net_url})" if net_url else "")
+            self.push_screen(ConfirmModal(tr("切换网络访问", "Switch Network Access"), target_desc,
                                          default_cancel=True), change_network)
         else:
-            self.notify(tr("用法 /network [local_only|direct|cloud_relay]", "Usage: /network [local_only|direct|cloud_relay]"), severity="warning")
+            self.notify(tr("用法 /network [local_only|direct|custom_domain <url>|cloud_relay]", "Usage: /network [local_only|direct|custom_domain <url>|cloud_relay]"), severity="warning")
         return
     if command == "update":
         sub = argument.strip().lower()
@@ -1529,37 +1537,52 @@ async def _run_device_command(self: "AnYTerminal", argument: str):
 
 
 @work(group="network-cmd")
-async def _run_network_command(self: "AnYTerminal", mode=""):
+async def _run_network_command(self: "AnYTerminal", mode="", custom_url=""):
     try:
         if mode:
-            await self.request("/api/settings/network", {"mode": mode})
+            body: dict[str, Any] = {"mode": mode}
+            if mode == "custom_domain" and custom_url:
+                body["custom_base_url"] = custom_url
+            await self.request("/api/settings/network", body)
         res = await self.request("/api/settings/network")
+        mode_val = str(res.get("mode") or "direct")
+        is_official = bool(res.get("is_official_relay") or mode_val == "cloud_relay")
         lines = [
-            tr(f"网络模式：{res.get('mode') or 'direct'}", f"Network mode: {res.get('mode') or 'direct'}"),
-            tr(f"首选主入口：{res.get('preferred_public_base') or '（仅本机）'}", f"Preferred URL: {res.get('preferred_public_base') or '(Local only)'}"),
+            tr(f"网络模式：{mode_val}", f"Network mode: {mode_val}"),
         ]
         relay = res.get("cloud_relay")
-        if isinstance(relay, dict) and (res.get("mode") == "cloud_relay" or relay.get("public_url")):
+        if is_official:
+            r_raw = str((relay or {}).get("state") or "disabled") if isinstance(relay, dict) else "disabled"
             relay_state = {
                 "connected": tr("已连接", "Connected"),
-                "connecting": tr("连接中", "Connecting"),
-                "reconnecting": tr("重连中", "Reconnecting"),
-                "signed_out": tr("未登录云账号", "Signed out"),
+                "connecting": tr("正在连接", "Connecting"),
+                "reconnecting": tr("正在恢复连接", "Reconnecting"),
+                "signed_out": tr("需要登录", "Sign in required"),
                 "disabled": tr("未启用", "Disabled"),
-            }.get(str(relay.get("state") or ""), str(relay.get("state") or tr("未启用", "Disabled")))
-            region = tr(f"（{relay['region']}）", f" ({relay['region']})") if relay.get("region") else ""
-            lines.append(tr(f"云中继：{relay_state}{region}", f"Cloud relay: {relay_state}{region}"))
-            if relay.get("public_url"):
-                lines.append(tr(f"云中继入口：{relay['public_url']}", f"Cloud relay URL: {relay['public_url']}"))
-        if res.get("lan_url"):
-            lines.append(tr(f"局域网：{res['lan_url']}", f"LAN: {res['lan_url']}"))
-        if res.get("tailscale_serve_url"):
-            lines.append(tr(f"Tailscale Serve：{res['tailscale_serve_url']}", f"Tailscale Serve: {res['tailscale_serve_url']}"))
-        elif res.get("tailscale_url"):
-            lines.append(tr(f"Tailscale：{res['tailscale_url']}", f"Tailscale: {res['tailscale_url']}"))
-        hint = res.get("hostname_hint")
-        if isinstance(hint, dict) and hint.get("message"):
-            lines.append(tr(f"提示：{hint['message']}", f"Hint: {hint['message']}"))
+                "unreachable": tr("暂时无法连接", "Unable to connect"),
+                "unavailable": tr("服务暂不可用", "Service unavailable"),
+            }.get(r_raw, tr("暂时无法连接", "Unable to connect"))
+            lines.append(tr(f"官方云中继：{relay_state}", f"Official Cloud Relay: {relay_state}"))
+            if isinstance(relay, dict) and relay.get("public_error_message") and r_raw != "connected":
+                lines.append(tr(f"说明：{relay['public_error_message']}", f"Details: {relay['public_error_message']}"))
+            if isinstance(relay, dict) and relay.get("public_error_code") and r_raw not in ("connected", "disabled"):
+                lines.append(tr(f"错误编号：{relay['public_error_code']}", f"Error code: {relay['public_error_code']}"))
+        else:
+            lines.append(tr(
+                f"自建 / 局域网入口：{res.get('preferred_public_base') or '（仅本机）'}",
+                f"Self-hosted / LAN URL: {res.get('preferred_public_base') or '(Local only)'}",
+            ))
+            if res.get("custom_base_url"):
+                lines.append(tr(f"自定义域名：{res['custom_base_url']}", f"Custom domain: {res['custom_base_url']}"))
+            if res.get("lan_url"):
+                lines.append(tr(f"局域网：{res['lan_url']}", f"LAN: {res['lan_url']}"))
+            if res.get("tailscale_serve_url"):
+                lines.append(tr(f"Tailscale Serve：{res['tailscale_serve_url']}", f"Tailscale Serve: {res['tailscale_serve_url']}"))
+            elif res.get("tailscale_url"):
+                lines.append(tr(f"Tailscale：{res['tailscale_url']}", f"Tailscale: {res['tailscale_url']}"))
+            hint = res.get("hostname_hint")
+            if isinstance(hint, dict) and hint.get("message"):
+                lines.append(tr(f"提示：{hint['message']}", f"Hint: {hint['message']}"))
         self.show_result(tr("网络与访问", "Network & Access"), "\n".join(lines))
     except CliError as error:
         self.notify(plain(error), severity="error", markup=False)

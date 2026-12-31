@@ -57,7 +57,7 @@
       if (corePhase === 'error') {
         labelEl.textContent = tr('核心异常', 'Core error');
         pill.title = coreMessage;
-      } else if (corePhase === 'starting') {
+      } else if (corePhase === 'starting' || corePhase === 'reconnecting') {
         labelEl.textContent = tr('重连核心…', 'Reconnecting…');
         pill.title = coreMessage;
       } else if (!online) {
@@ -95,30 +95,40 @@
       box.setAttribute('role', 'dialog');
       box.setAttribute('aria-label', tr('本机核心状态', 'Local core status'));
       const portText = info.port ? `127.0.0.1:${info.port}` : tr('连接中', 'Connecting');
+      const phaseText = corePhase === 'ready'
+        ? tr('运行正常', 'Running')
+        : corePhase === 'error'
+          ? tr('异常（可恢复核心）', 'Error (recoverable)')
+          : tr('正在重连…', 'Reconnecting…');
       box.innerHTML = `<div class="any-core-pop-head"><b>${tr('AnY 本机核心', 'AnY Local Core')}</b><span>${version ? 'v' + version : ''}</span></div>`
-        + `<div class="any-core-pop-meta"><div>${tr('状态：', 'Status: ')}${corePhase === 'ready' ? tr('运行正常', 'Running') : corePhase === 'error' ? tr('异常', 'Error') : tr('连接中', 'Connecting')}</div>`
-        + `<div>${tr('地址：', 'Address: ')}${portText}</div>`
+        + `<div class="any-core-pop-meta"><div>${tr('状态：', 'Status: ')}${phaseText}</div>`
+        + `<div>${tr('本机监听：', 'Local listener: ')}${portText}</div>`
         + `<div>${tr('网络：', 'Network: ')}${online ? tr('在线', 'Online') : tr('离线（本地可用）', 'Offline (local available)')} · ${tr('运行中任务：', 'Running tasks: ')}${runningCount}</div></div>`
         + `<div class="any-core-pop-actions">`
+        + (corePhase !== 'ready' ? `<button type="button" class="pri" data-core-act="recover">${tr('恢复核心', 'Recover Core')}</button>` : '')
         + `<button type="button" data-core-act="logs">${tr('打开日志', 'Open Logs')}</button>`
         + `<button type="button" data-core-act="datadir">${tr('数据目录', 'Data Folder')}</button>`
-        + `<button type="button" data-core-act="copy">${tr('复制诊断', 'Copy Diagnostics')}</button>`
+        + `<button type="button" data-core-act="copy">${tr('复制脱敏诊断', 'Copy Diagnostics')}</button>`
         + `</div>`;
       box.addEventListener('click', async ev => {
         const btn = ev.target.closest('[data-core-act]');
         if (!btn) return;
         const act = btn.dataset.coreAct;
-        if (act === 'logs') {
+        if (act === 'recover') {
+          btn.disabled = true;
+          await window.anyDesktop?.retry?.().catch(() => {});
+          closePopover();
+        } else if (act === 'logs') {
           window.anyDesktop?.openLogs?.().catch(() => {});
           closePopover();
         } else if (act === 'datadir') {
           window.anyDesktop?.openDataDir?.().catch(() => {});
           closePopover();
         } else if (act === 'copy') {
-          const diag = `AnY Desktop ${version}\nPhase: ${corePhase}\nAddress: ${portText}\nOnline: ${online}\nRunning: ${runningCount}\nData: ${info.dataDir || ''}\nLog: ${info.logPath || ''}`;
+          const diag = `AnY Desktop ${version}\nPhase: ${corePhase}\nOnline: ${online}\nRunning: ${runningCount}\nTime: ${new Date().toISOString()}`;
           try {
             await navigator.clipboard.writeText(diag);
-            showToast(tr('已复制诊断信息', 'Diagnostics copied'), 'ok', 1800);
+            showToast(tr('已复制脱敏诊断信息', 'Sanitized diagnostics copied'), 'ok', 1800);
           } catch {
             showToast(tr('复制诊断信息失败', 'Could not copy diagnostics'), 'warn');
           }
@@ -164,11 +174,33 @@
       if (corePhase === 'ready') showToast(tr('网络离线，本地仍可用', 'Offline — local available'), 'warn', 3000);
     });
 
-    const unsubStatus = window.anyDesktop?.onStatus?.(status => {
-      corePhase = status?.phase || 'ready';
-      coreMessage = status?.message || '';
+    async function handleCoreStatus(next) {
+      const prevPhase = corePhase;
+      corePhase = next?.phase || 'ready';
+      coreMessage = next?.message || '';
       syncPill();
-    });
+      if (corePhase === 'reconnecting' || corePhase === 'error') {
+        const msg = corePhase === 'error'
+          ? tr('本机核心暂不可用，历史消息与草稿已保留。点击右侧「重试」恢复核心。', 'Local core unavailable. History and drafts are preserved — click Retry to recover.')
+          : tr('与本机核心的连接暂时中断，正在后台自动重连…', 'Connection to local core interrupted. Reconnecting in the background…');
+        if (typeof window.syncConnectionBanner === 'function') {
+          window.syncConnectionBanner(true, msg);
+          window.syncConnectionBanner(true, msg);
+        }
+      } else if (corePhase === 'ready' && (prevPhase === 'reconnecting' || prevPhase === 'error' || prevPhase === 'starting')) {
+        if (typeof window.refreshOwnerToken === 'function') {
+          await window.refreshOwnerToken().catch(() => {});
+        }
+        if (typeof window.syncConnectionBanner === 'function') {
+          window.syncConnectionBanner(false);
+        }
+        if (prevPhase === 'reconnecting' || prevPhase === 'error') {
+          showToast(tr('本机核心已恢复连接', 'Local core reconnected'), 'ok', 2400);
+        }
+      }
+    }
+
+    const unsubStatus = window.anyDesktop?.onStatus?.(status => { void handleCoreStatus(status); });
     window.anyDesktop?.getStatus?.().then(status => {
       if (!status) return;
       corePhase = status.phase || 'ready';

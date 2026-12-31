@@ -220,19 +220,80 @@ class Rooms:
                     room.set_device_dispatch(device_id, rid in want)
         return sorted(rid for rid in known_ids if rid in want)
 
-    def create(self, title, ann="", wd=None, project="", participants=None, permissions=None, standalone=False):
-        """建一场新的。别的会议照常跑，不受影响。返回 Room。"""
+    def _create_receipts_path(self):
+        return os.path.join(common.LOG_DIR, "room_create_receipts.json")
+
+    def _load_create_receipts(self) -> dict[str, str]:
+        data = read_json(self._create_receipts_path(), {})
+        if not isinstance(data, dict):
+            return {}
+        return {str(k): str(v) for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
+
+    def _save_create_receipt(self, request_id: str, room_id: str) -> None:
+        if not request_id or not room_id:
+            return
         from . import room as api
+        receipts = self._load_create_receipts()
+        receipts[request_id] = room_id
+        if len(receipts) > 500:
+            for old_key in list(receipts.keys())[:-500]:
+                receipts.pop(old_key, None)
+        try:
+            os.makedirs(common.LOG_DIR, exist_ok=True)
+            api.write_json(self._create_receipts_path(), receipts)
+        except OSError as exc:
+            logger.debug("Failed to persist room create receipt: %s", exc)
+
+    def find_by_request_id(self, request_id: str):
+        req_id = str(request_id or "").strip()[:120]
+        if not req_id:
+            return None
+        with self.lock:
+            receipts = self._load_create_receipts()
+            rid = receipts.get(req_id)
+        if rid:
+            existing = self.get(rid)
+            if existing is not None:
+                return existing
+        # Fallback: scan loaded rooms in case receipt write failed
+        with self.lock:
+            for room in self.loaded.values():
+                if str(room.meta.get("client_request_id") or "") == req_id:
+                    return room
+        return None
+
+    def create(
+        self,
+        title,
+        ann="",
+        wd=None,
+        project="",
+        participants=None,
+        permissions=None,
+        standalone=False,
+        *,
+        mode=None,
+        client_request_id="",
+    ):
+        """建一场新的。别的会议照常跑，不受影响。支持 client_request_id 幂等去重。返回 Room。"""
+        from . import room as api
+        req_id = str(client_request_id or "").strip()[:120]
+        if req_id:
+            existing = self.find_by_request_id(req_id)
+            if existing is not None:
+                return existing
         now = datetime.now()
         title = (title or "").strip() or "会议"
         meta = api.default_meta(title, ann, wd)
-        initial_mode = app_settings.get("default_room_mode")
+        initial_mode = mode if mode in MODES else app_settings.get("default_room_mode")
         if initial_mode in MODES:
             meta["mode"] = initial_mode
             meta["mode_seen"] = {a: initial_mode for a in meta.get("mode_seen", {})}
         meta["project"] = project
         if standalone and not project:
             meta["standalone"] = True
+        if req_id:
+            meta["client_request_id"] = req_id
         default_devices = devices.default_dispatch_ids()
         if default_devices:
             meta["dispatch_devices"] = default_devices
@@ -253,6 +314,12 @@ class Rooms:
             meta["files_perm_v2"] = True   # 新房按新默认/显式选择落定，不走存量迁移
         evicted = []
         with self.lock:
+            if req_id:
+                existing_id = self._load_create_receipts().get(req_id)
+                if existing_id:
+                    existing_room = self.get(existing_id)
+                    if existing_room is not None:
+                        return existing_room
             os.makedirs(common.MEET_DIR, exist_ok=True)
             name = unique_name(common.MEET_DIR, "%s_%s" % (now.strftime("%Y-%m-%d_%H%M"), safe_title(title)))
             d = os.path.join(common.MEET_DIR, name)
@@ -260,12 +327,20 @@ class Rooms:
             store = repository(d)
             store.save(meta)
             r = api.Room(name, d, meta, [], store=store)
+            if req_id:
+                self._save_create_receipt(req_id, name)
             changed()
             self._pin(r)
             self.loaded[name] = r
             evicted = self._collect_evict(keep=name)
-        for cand in evicted:
-            cand.close(release_guard=False)
+        if evicted:
+            def _close_evicted(rooms_to_close):
+                for cand in rooms_to_close:
+                    try:
+                        cand.close(release_guard=False)
+                    except Exception as exc:
+                        logger.debug("Evicted room close failed: %s", exc)
+            common.context_thread(target=_close_evicted, args=(evicted,), daemon=True).start()
         set_last(name)
         return r
 

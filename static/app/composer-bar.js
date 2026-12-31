@@ -214,11 +214,14 @@ async function executeSlashCompact(targetIds, explicitTarget) {
         return false;
       }
     }
+    const rid = RID;
     for (const id of ids) {
-      const [ok, j] = await post(api('compact'), { ai: id });
+      const [ok, j] = await post(roomApi(rid, 'compact'), { ai: id });
+      if (rid !== RID) return false;
       if (!ok) { await notifyAlert((j && j.error) || tr('压缩失败', 'Compact failed'), { title: tr('压缩失败', 'Compact Failed') }); return false; }
     }
   } else {
+    const rid = RID;
     const compressible = ids.filter(id => {
       const x = (S.ais && S.ais[id]) || {};
       return !isDesktopManaged(S, id) && !x.handed_off && !x.compacting && x.can_compact !== false;
@@ -228,11 +231,13 @@ async function executeSlashCompact(targetIds, explicitTarget) {
       return false;
     }
     if (compressible.length === aiIds.length) {
-      const [ok, j] = await post(api('compact'), {});
+      const [ok, j] = await post(roomApi(rid, 'compact'), {});
+      if (rid !== RID) return false;
       if (!ok) { await notifyAlert((j && j.error) || tr('压缩失败', 'Compact failed'), { title: tr('压缩失败', 'Compact Failed') }); return false; }
     } else {
       for (const id of compressible) {
-        const [ok, j] = await post(api('compact'), { ai: id });
+        const [ok, j] = await post(roomApi(rid, 'compact'), { ai: id });
+        if (rid !== RID) return false;
         if (!ok) { await notifyAlert((j && j.error) || tr('压缩失败', 'Compact failed'), { title: tr('压缩失败', 'Compact Failed') }); return false; }
       }
     }
@@ -268,6 +273,7 @@ function showSlashHelpModal() {
 
 async function executeSlashCommand(command, targetIds, explicitTarget, argText = '') {
   closeSlashMenu();
+  const rid = RID;
   const targetId = targetIds && targetIds[0] ? targetIds[0] : '';
   switch (command) {
     case 'skills':
@@ -320,7 +326,8 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
       return true;
     }
     case 'debate-finish': {
-      const [ok, j] = await post(api('debate/finish'), {});
+      const [ok, j] = await post(roomApi(rid, 'debate/finish'), {});
+      if (rid !== RID) return false;
       if (!ok) { await notifyAlert((j && j.error) || tr('当前没有可结束的论道', 'No active debate to finish'), { title: tr('操作失败', 'Action Failed') }); return false; }
       if (S && j && j.debate) S.debate = j.debate;
       if (typeof drawDebate === 'function') drawDebate();
@@ -358,7 +365,8 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
         if (candidates.length === 1) ai = candidates[0];
       }
       if (!ai) { await notifyAlert(tr('请指定要操作的 @成员，例如：/', 'Specify a target @member, e.g. /') + command + ' claude', { title: tr('缺少成员', 'Member Required') }); return false; }
-      const [ok, j] = await post(api('handoff'), { ai, on: command === 'handoff' });
+      const [ok, j] = await post(roomApi(rid, 'handoff'), { ai, on: command === 'handoff' });
+      if (rid !== RID) return false;
       if (!ok) { await notifyAlert((j && j.error) || tr('操作失败', 'Action failed'), { title: tr('操作失败', 'Action Failed') }); return false; }
       await loadState();
       if (typeof poll === 'function') poll();
@@ -367,7 +375,8 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
     }
     case 'announce':
       if (argText) {
-        const [ok, j] = await post(api('announcement'), { text: argText });
+        const [ok, j] = await post(roomApi(rid, 'announcement'), { text: argText });
+        if (rid !== RID) return false;
         if (!ok) { await notifyAlert((j && j.error) || tr('公告保存失败', 'Failed to save goal'), { title: tr('保存失败', 'Save Failed') }); return false; }
         await loadState();
         if (typeof poll === 'function') poll();
@@ -382,12 +391,12 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
         document.getElementById('bText')?.focus();
         return false;
       }
-      if (typeof boardPost === 'function') await boardPost({ op: 'add', kind: 'todo', text: argText });
+      if (typeof boardPost === 'function') await boardPost({ op: 'add', kind: 'todo', text: argText }, rid);
       return true;
     case 'done': {
       const m = String(argText || '').match(/\d+/);
       if (!m) { await notifyAlert(tr('用法：/done #待办编号', 'Usage: /done #<id>'), { title: tr('命令用法', 'Command Usage') }); return false; }
-      if (typeof boardPost === 'function') await boardPost({ op: 'done', id: Number(m[0]) });
+      if (typeof boardPost === 'function') await boardPost({ op: 'done', id: Number(m[0]) }, rid);
       return true;
     }
     case 'undo': {
@@ -413,12 +422,13 @@ async function executeSlashCommand(command, targetIds, explicitTarget, argText =
       return true;
     case 'rename':
       if (argText) {
-        const [ok, j] = await post(api('rename'), { title: argText });
+        const [ok, j] = await post(roomApi(rid, 'rename'), { title: argText });
+        if (rid !== RID) return false;
         if (!ok) { await notifyAlert((j && j.error) || tr('重命名失败', 'Rename failed'), { title: tr('重命名失败', 'Rename Failed') }); return false; }
         await loadState();
         if (typeof pollRooms === 'function') await pollRooms();
       } else if (typeof openRename === 'function' && S) {
-        openRename(RID, S.title);
+        openRename(rid, S.title);
       }
       return true;
     case 'update':

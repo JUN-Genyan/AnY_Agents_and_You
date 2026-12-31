@@ -200,20 +200,24 @@ if (typeof document !== 'undefined') {
       }
     });
     composerPopover.addEventListener('click', async e => {
+      const rid = RID;
       const refreshBtn = e.target.closest('[data-pop-refresh]');
-      if (refreshBtn && RID) {
+      if (refreshBtn && rid) {
         const aiId = refreshBtn.dataset.popRefresh;
         refreshBtn.disabled = true;
         refreshBtn.textContent = tr('刷新中…', 'Refreshing…');
         try {
-          const [ok, j] = await post('/api/r/' + encodeURIComponent(RID) + '/models/refresh', { ai: aiId });
+          const [ok, j] = await post(roomApi(rid, 'models/refresh'), { ai: aiId });
+          if (rid !== RID) return;
           if (!ok) throw Error((j && j.error) || tr('刷新模型索引失败', 'Failed to refresh model catalog'));
           await loadState();
-          renderComposerModelPopover();
+          if (rid === RID) renderComposerModelPopover();
         } catch (err) {
-          await notifyAlert((err && err.message) || tr('刷新模型索引失败', 'Failed to refresh model catalog'), { title: tr('刷新失败', 'Refresh Failed') });
-          refreshBtn.disabled = false;
-          refreshBtn.textContent = tr('刷新索引', 'Refresh Catalog');
+          if (rid === RID) {
+            await notifyAlert((err && err.message) || tr('刷新模型索引失败', 'Failed to refresh model catalog'), { title: tr('刷新失败', 'Refresh Failed') });
+            refreshBtn.disabled = false;
+            refreshBtn.textContent = tr('刷新索引', 'Refresh Catalog');
+          }
         }
         return;
       }
@@ -224,23 +228,24 @@ if (typeof document !== 'undefined') {
         return;
       }
       const saveBtn = e.target.closest('[data-pop-save]');
-      if (saveBtn) {
+      if (saveBtn && rid) {
         const aiId = saveBtn.dataset.popSave;
         const modelSel = composerPopover.querySelector('[data-pop-model="' + aiId + '"]');
         const effSel = composerPopover.querySelector('[data-pop-effort="' + aiId + '"]');
         saveBtn.disabled = true;
-        const [ok, j] = await post(api('models'), {
+        const [ok, j] = await post(roomApi(rid, 'models'), {
           ai: aiId,
           model: modelSel ? modelSel.value : '',
           effort: effSel ? effSel.value : '',
         });
+        if (rid !== RID) return;
         if (!ok) {
           await notifyAlert((j && j.error) || tr('保存失败', 'Save failed'), { title: tr('保存失败', 'Save Failed') });
           saveBtn.disabled = false;
           return;
         }
         await loadState();
-        renderComposerModelPopover();
+        if (rid === RID) renderComposerModelPopover();
       }
     });
   }
@@ -327,7 +332,7 @@ if (typeof document !== 'undefined') {
     const feedEl=document.getElementById('feed');
     const syncEmpty=()=>{
       if(!document.body)return
-      const empty=feedEl&&!feedEl.querySelector('.msg,.agent-progress');
+      const empty=feedEl&&!feedEl.querySelector('.msg,.agent-progress,#blankWelcomeCard');
       document.body.classList.toggle('chat-empty',!!empty);
       let noRoom=true;
       try{noRoom=(typeof RID==='undefined')||!RID}catch(e){}

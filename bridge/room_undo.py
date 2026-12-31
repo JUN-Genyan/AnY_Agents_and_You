@@ -25,9 +25,97 @@ def record_step(self: "Room", ai, pre_tree, edits, t0, t1, *, raw_snapshot=True,
         return self._record_step(ai, pre_tree, edits, t0, t1, raw_snapshot=raw_snapshot, job_id=job_id, execution_id=execution_id)
 
 
+def _record_non_git_step(self: "Room", ai, edits, t0, t1, *, job_id, execution_id):
+    wd = self.workdir()
+    wd_real = os.path.realpath(wd) if wd and os.path.isdir(wd) else ""
+    ncmd = sum(1 for e in edits if e.get("op") == "command")
+    seen_paths: set[str] = set()
+    files: list[dict] = []
+    outside: list[str] = []
+    for item in edits:
+        if item.get("op") == "command":
+            continue
+        raw_path = str(item.get("path") or "").strip()
+        if not raw_path:
+            continue
+        full = raw_path if os.path.isabs(raw_path) else (os.path.join(wd, raw_path) if wd else raw_path)
+        full_norm = os.path.normpath(full)
+        key = os.path.normcase(full_norm)
+        if key in seen_paths:
+            continue
+        seen_paths.add(key)
+        op = str(item.get("op") or "").lower()
+        exists = os.path.exists(full_norm)
+        st = "D" if (op in ("delete", "remove", "rm") or not exists) else ("A" if op in ("add", "create", "new") else "M")
+        if wd_real:
+            try:
+                rel = os.path.relpath(os.path.realpath(full_norm) if exists else full_norm, wd_real)
+            except ValueError:
+                rel = ""
+            if rel and not rel.startswith("..") and not os.path.isabs(rel):
+                files.append({"path": rel.replace("\\", "/"), "st": st, "nb": True, "observed": True})
+                continue
+        outside.append(full_norm)
+    if not files and not outside and not ncmd:
+        return None
+    with self.lock:
+        if self.closed:
+            return None
+        seq = self.meta["step_seq"] + 1
+        self.meta["step_seq"] = seq
+        step = {
+            "v": 2,
+            "raw_snapshot": False,
+            "non_git": True,
+            "undoable": False,
+            "ai": ai,
+            "pre_tree": None,
+            "ref": None,
+            "files": files,
+            "outside": outside,
+            "commands": ncmd,
+            "undone": False,
+            "time": now_str(),
+            "t0": t0,
+            "t1": t1,
+        }
+        if job_id:
+            step["job_id"] = job_id
+        if self.meta.get("branch_id"):
+            step["branch_id"] = self.meta["branch_id"]
+        row = next((r for r in self.meta.get("execution_log", ()) if execution_id
+                    and r["execution_id"] == execution_id and r["member_session_id"] == ai), None)
+        if row:
+            step.update(execution_id=execution_id, task_id=row["task_id"])
+            row["step_id"] = seq
+        self.meta["steps"] = {**self.meta["steps"], str(seq): step}
+        parts = []
+        if files:
+            shown = "、".join(f"{f['st']} {f['path']}" for f in files[:8])
+            if len(files) > 8:
+                shown += f" 等 {len(files)} 个文件"
+            parts.append(f"{ai} 本轮观察到文件改动：{shown}")
+        if outside:
+            parts.append("目录外文件：" + "、".join(outside[:4]))
+        if ncmd:
+            parts.append(f"执行命令 {ncmd} 次")
+        parts.append("（当前目录未启用 Git 版本记录，改动无法自动撤回）")
+        try:
+            self.add_message("系统", "；".join(parts), step=seq, not_for=ai)
+        except Exception:
+            if row:
+                row["step_id"] = None
+            self.meta["steps"].pop(str(seq), None)
+            self.meta["step_seq"] -= 1
+            raise
+    return seq
+
+
 def _record_step(self: "Room", ai, pre_tree, edits, t0, t1, *, raw_snapshot, job_id, execution_id):
     from . import room as api
     edits = [{"path": e} if isinstance(e, str) else e for e in edits or [] if isinstance(e, (str, dict))]
+    if pre_tree is None:
+        return _record_non_git_step(self, ai, edits, t0, t1, job_id=job_id, execution_id=execution_id)
     ncmd = sum(1 for e in edits if e.get("op") == "command")
     wd = self.workdir()
     try:
@@ -91,6 +179,8 @@ def _record_step(self: "Room", ai, pre_tree, edits, t0, t1, *, raw_snapshot, job
 def step_diff(self: "Room", seq, path):
     with self.lock:
         step = self.meta["steps"].get(str(seq), {})
+        if step.get("non_git"):
+            return True, "", "非 Git 工作目录未保存改动前快照，无法查看差异。"
         entry = next((f for f in step.get("files", []) if f["path"] == path), None)
         if entry is None:
             return False, "", "没有找到这一步的文件"
@@ -107,8 +197,15 @@ def step_info(self: "Room", seq):
         st = self.meta["steps"].get(str(seq))
         if st is None:
             return None
-        return {"seq": seq, "ai": st.get("ai", "?"), "time": st.get("time", ""), "undone": bool(st.get("undone")),
-                "files": [{"path": f.get("path", ""), "st": f.get("st", "M")} for f in st.get("files") or []]}
+        return {
+            "seq": seq,
+            "ai": st.get("ai", "?"),
+            "time": st.get("time", ""),
+            "undone": bool(st.get("undone")),
+            "non_git": bool(st.get("non_git")),
+            "undoable": bool(st.get("undoable", not st.get("non_git"))),
+            "files": [{"path": f.get("path", ""), "st": f.get("st", "M"), "observed": bool(f.get("observed"))} for f in st.get("files") or []],
+        }
 
 
 @contextmanager
@@ -129,6 +226,8 @@ def _undo_target(self: "Room", seq):
         st = self.meta["steps"].get(str(seq))
         if not st or self.closed:
             return "没有这一步", None, None, None
+        if st.get("non_git") or st.get("undoable") is False:
+            return "当前目录未启用 Git 版本记录，这一步改动不支持自动撤回。", None, None, None
         if st.get("undone"):
             return "这一步已经撤回过了", None, None, None
         if self.busy_for(st["ai"]):

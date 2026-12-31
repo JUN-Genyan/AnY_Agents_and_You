@@ -40,14 +40,14 @@ class DeviceCenterModal(ModalScreen):
     DeviceCenterModal { align: center middle; }
     #dc-box { width: 84; max-width: 96%; height: 90%; max-height: 94%;
               border: $any-border $any-border-color; background: $any-modal-bg; padding: 1 2; }
-    #dc-tabs { height: auto; margin: 1 0; }
+    #dc-tabs { height: auto; margin: 1 0; overflow-x: auto; }
     #dc-tabs Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1; background: $any-tab-bg; color: $any-tab-fg; border: none; }
     #dc-tabs Button.active { background: $any-tab-active-bg; color: $any-tab-active-fg; text-style: $any-tab-active-style; }
     #dc-body { height: 1fr; }
     #dc-list, #dc-pending-list, #dc-worker-list { height: auto; max-height: 10; border: none; background: $any-list-bg; margin: 1 0; }
     #dc-status { height: auto; color: $warning; margin: 1 0 0 0; }
-    .dc-row { height: auto; margin: 1 0; }
-    .dc-row Button { margin-right: 1; }
+    .dc-row { height: auto; margin: 1 0; overflow-x: auto; }
+    .dc-row Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1; }
     """
 
     def __init__(self, client, *, initial_tab: str = "host"):
@@ -629,8 +629,8 @@ class ExternalAgentWizardModal(ModalScreen):
     #ew-list { height: auto; max-height: 10; border: none; background: $any-list-bg; margin: 1 0; }
     #ew-cmd { height: auto; padding: 1; background: $any-list-bg; color: $text; margin: 1 0; }
     #ew-status { height: auto; color: $warning; margin: 1 0 0 0; }
-    .ew-row { height: auto; margin: 1 0; }
-    .ew-row Button { margin-right: 1; }
+    .ew-row { height: auto; margin: 1 0; overflow-x: auto; }
+    .ew-row Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1; }
     """
 
     def __init__(self, client, *, room_id: str = "", prefill: str = ""):

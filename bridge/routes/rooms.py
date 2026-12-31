@@ -259,7 +259,8 @@ def _room_post(self: "Handler", r, act, qs):
         who = str(data.get("ai") or "")
         if who and who not in r.ais:
             return self._json(400, {"error": "ai 只能是这场会议里的：" + "、".join(r.ais) + "；不填 = 全停"})
-        return self._json(200, {"ok": True, "msg": r.stop_ais([who] if who else None)})
+        detail = r.stop_ais_detail([who] if who else None)
+        return self._json(200, {"ok": True, **detail})
     if act == "participants":
         ok, msg = r.set_participants(data.get("participants"))
         return self._json(200 if ok else 409, {"ok": ok, "error": msg, "participants": list(r.ais)})
@@ -498,10 +499,31 @@ def get_state(self: "Handler", path, q):
     return self._json(200, dict(r.messages_since(web._int(q, "since")), reload=True))
 
 
+def get_room_create_status(self: "Handler", path, q):
+    req_id = str((q.get("client_request_id") or [""])[0] or "").strip()[:120]
+    if not req_id:
+        return self._json(400, {"error": "缺少 client_request_id"})
+    existing = R.rooms.find_by_request_id(req_id)
+    if existing is None:
+        return self._json(200, {"ok": True, "exists": False, "client_request_id": req_id})
+    return self._json(200, {
+        "ok": True,
+        "exists": True,
+        "id": existing.id,
+        "title": existing.title(),
+        "client_request_id": req_id,
+    })
+
+
 def post_rooms_new(self: "Handler", path, data):
     if not self._check_external_work_grants(data):
         return self._json(403, {"approval_required": self._can_manage_collaboration() and self._secure_device_channel(),
                                 "error": "给外部 Agent 增加干活权限需要在主机确认，或通过 HTTPS 提供审批密钥"})
+    req_id = str(data.get("client_request_id") or "").strip()[:120]
+    if req_id:
+        existing = R.rooms.find_by_request_id(req_id)
+        if existing is not None:
+            return self._json(200, {"ok": True, "id": existing.id, "idempotent": True})
     if data.get("workdir") and (not self._is_local_owner() or getattr(self, "_device_id", "")):
         return self._json(403, {"error": "不能从其他设备指定这台电脑的文件夹。"})
     ann = str(data.get("announcement", ""))
@@ -517,25 +539,41 @@ def post_rooms_new(self: "Handler", path, data):
     member_ids = data.get("participants")
     if member_ids is not None and (not isinstance(member_ids, list) or any(not isinstance(a, str) or a not in registry.enabled_ids() for a in member_ids)):
         return self._json(400, {"error": "请选择已有且启用的联系人"})
+    req_mode = str(data.get("mode") or "").strip()
+    if req_mode and req_mode not in common.MODES:
+        return self._json(400, {"error": "无效的会话模式"})
     try:
         if "permissions" in data and not isinstance(data["permissions"], dict):
             raise ValueError("权限必须是对象")
         project = None
-        if workspace:
-            project = next((p for p in projects.listing(R.rooms.listing()) if p["id"] == pid), None)
-            if project is None or workspace not in {w["path"] for w in projects.workspaces(project)}:
+        if pid:
+            rows = R.rooms.listing()
+            project = next((p for p in projects.listing(rows) if p["id"] == pid), None)
+            if project is None:
+                raise ValueError("项目不存在")
+            if workspace and workspace not in {w["path"] for w in projects.workspaces(project)}:
                 raise ValueError("工作目录不在项目中，或已不可用")
         with R.rooms.lock:
-            current = next((p for p in projects.listing(R.rooms.listing()) if p["id"] == pid), None)
-            if pid and current is None:
-                raise ValueError("项目不存在")
-            if workspace and current != project:
-                raise ValueError("项目工作目录已更新，请重新选择")
+            if req_id:
+                existing = R.rooms.find_by_request_id(req_id)
+                if existing is not None:
+                    return self._json(200, {"ok": True, "id": existing.id, "idempotent": True})
+            current = project
             wd = workspace or (current["workdir"] if current else str(data.get("workdir") or "").strip().strip('"')) or app_settings.get("default_workdir") or common.default_workspace_dir()
             wd = os.path.normpath(os.path.expandvars(os.path.expanduser(wd)))
             if not os.path.isabs(wd) or not os.path.isdir(wd):
                 raise ValueError("工作文件夹不存在：" + wd)
-            r = R.rooms.create(str(data.get("title", "")), ann, wd, pid, member_ids, data.get("permissions"), standalone=not pid)
+            r = R.rooms.create(
+                str(data.get("title", "")),
+                ann,
+                wd,
+                pid,
+                member_ids,
+                data.get("permissions"),
+                standalone=not pid,
+                mode=req_mode or None,
+                client_request_id=req_id,
+            )
     except ValueError as error:
         return self._json(400, {"error": str(error)})
-    return self._json(200, {"ok": True, "id": r.id})
+    return self._json(200, {"ok": True, "id": r.id, "idempotent": False})

@@ -123,25 +123,41 @@ def device_instructions(start):
 
 
 def oauth_login(client: LocalClient, provider: str, consent: str):
-    start = cloud(client, "oauth_start", provider=provider, consent=consent, client="cli", device_flow=True)
-    attempt = start.get("attempt")
-    if not attempt:
-        raise CliError(tr("无法发起浏览器授权。", "Unable to start browser authorization."))
-    print(device_instructions(start) + tr("  Ctrl+C 取消", "  Press Ctrl+C to cancel"), flush=True)
-    deadline = monotonic() + 300
-    try:
-        while monotonic() < deadline:
-            result = cloud(client, "oauth_poll", attempt=attempt)
-            if result.get("status") != "pending":
-                return result
-            sleep(3)
-        raise CliError(ERRORS["oauth_expired"])
-    finally:
+    while True:
+        start = cloud(client, "oauth_start", provider=provider, consent=consent, client="cli", device_flow=True)
+        attempt = start.get("attempt")
+        if not attempt:
+            raise CliError(tr("无法发起浏览器授权。", "Unable to start browser authorization."))
+        print(device_instructions(start) + tr("  Ctrl+C 取消", "  Press Ctrl+C to cancel"), flush=True)
+        deadline = monotonic() + 300
+        expired = False
         try:
-            cloud(client, "oauth_cancel", attempt=attempt)
-        except CliError:
-            # Expected: 授权尝试可能已结束或过期，取消失败无需阻断返回
-            pass
+            while monotonic() < deadline:
+                result = cloud(client, "oauth_poll", attempt=attempt)
+                status = result.get("status")
+                if status == "expired":
+                    expired = True
+                    break
+                if status != "pending":
+                    return result
+                sleep(3)
+            else:
+                expired = True
+        except KeyboardInterrupt:
+            raise CliError(tr("已取消登录。", "Sign-in cancelled.")) from None
+        finally:
+            try:
+                cloud(client, "oauth_cancel", attempt=attempt)
+            except CliError:
+                # Expected: 授权尝试可能已结束或过期，取消失败无需阻断返回
+                pass
+        if expired:
+            if sys.stdin.isatty():
+                again = input(tr("登录链接已过期，是否重新生成？[Y/n] ", "Sign-in link expired. Regenerate? [Y/n] ")).strip().lower()
+                if again in ("", "y", "yes"):
+                    continue
+                raise CliError(tr("已取消登录。", "Sign-in cancelled."))
+            raise CliError(ERRORS["oauth_expired"])
 
 
 def account_display_label(session) -> str:
@@ -204,9 +220,19 @@ def login(client: LocalClient, provider: str | None) -> int:
                 "Please enter your email and verification code in an interactive terminal.",
             ))
         email = input(tr("邮箱：", "Email: ")).strip()
+        if not email:
+            raise CliError(tr("请输入有效邮箱。", "Please enter a valid email address."))
         cloud(client, "email_send", consent=consent, email=email)
-        code = getpass(tr("邮箱验证码：", "Email verification code: ")).strip()
-        result = cloud(client, "email_verify", client="cli", consent=consent, email=email, code=code)
+        while True:
+            code = getpass(tr("邮箱验证码（输入 r 重发，留空取消）：", "Verification code ('r' to resend, blank to cancel): ")).strip()
+            if not code:
+                raise CliError(tr("已取消登录。", "Sign-in cancelled."))
+            if code.lower() == "r":
+                cloud(client, "email_send", consent=consent, email=email)
+                print(tr("已重新发送验证码，请查收邮箱。", "Verification code resent. Please check your email."), flush=True)
+                continue
+            result = cloud(client, "email_verify", client="cli", consent=consent, email=email, code=code)
+            break
     else:
         result = oauth_login(client, "azure" if provider == "microsoft" else provider, consent)
     if not result.get("signed_in"):
@@ -278,7 +304,11 @@ def run_account(client: LocalClient, args: Namespace) -> int:
             raise CliError(ERRORS["signed_out"])
         if action in ("devices", "pair"):
             if getattr(args, "json", False):
-                print(json.dumps(result, ensure_ascii=False))
+                safe_result = {
+                    k: v for k, v in result.items()
+                    if k not in ("token", "access_token", "refresh_token", "session_token", "secret")
+                }
+                print(json.dumps(safe_result, ensure_ascii=False))
             elif action == "devices":
                 rows = result.get("devices") or []
                 limit = result.get("limit")

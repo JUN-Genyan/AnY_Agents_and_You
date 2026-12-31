@@ -151,6 +151,9 @@ def host_status(port: int = 8765) -> dict[str, Any]:
             else int(policy.get("active_sessions") or 0)
         ),
         "network_mode": net.get("mode", "direct"),
+        "entry_source": net.get("entry_source", "none"),
+        "is_official_relay": bool(net.get("is_official_relay")),
+        "preferred_entry_ready": bool(net.get("preferred_entry_ready")),
         "preferred_public_base": net.get("preferred_public_base") or "",
         "cloud_relay": net.get("cloud_relay") or {},
         "autostart_enabled": autostart_enabled,

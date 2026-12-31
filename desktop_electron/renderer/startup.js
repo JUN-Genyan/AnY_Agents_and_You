@@ -161,16 +161,18 @@
   }
 
   async function triggerRetry() {
-    if (retrying || currentStatus.phase !== 'error' || !window.anyDesktop?.retry) return;
+    if (retrying || !window.anyDesktop?.retry) return;
     retrying = true;
     retryBtn.disabled = true;
     showInlineFeedback('');
     try {
-      await window.anyDesktop.retry();
+      const next = await window.anyDesktop.retry();
+      if (next && next.phase) render(next);
     } catch (err) {
-      retrying = false;
-      retryBtn.disabled = false;
       showInlineFeedback(err?.message || '重试请求失败，请再试一次。');
+    } finally {
+      retrying = false;
+      if (currentStatus.phase === 'error') retryBtn.disabled = false;
     }
   }
 
@@ -188,11 +190,14 @@
   }
 
   async function triggerCopyDiagnosis() {
+    const safeMsg = String(currentStatus.message || '')
+      .replace(/\b(?:dev|ws|inv|dinv|any_acct|ashare)_[A-Za-z0-9._-]{6,}/g, '[已脱敏]')
+      .replace(/https?:\/\/[a-z0-9.-]+\.sslip\.io(?::\d+)?/gi, '[官方云中继]');
     const payload = [
-      'AnY Desktop 诊断信息',
+      'AnY Desktop 脱敏诊断信息',
       `时间: ${new Date().toISOString()}`,
       `状态: ${currentStatus.phase}`,
-      `详情: ${currentStatus.message}`,
+      `详情: ${safeMsg}`,
       `建议: ${diagnosisTitle.textContent} - ${diagnosisHint.textContent}`,
     ].join('\n');
     try {

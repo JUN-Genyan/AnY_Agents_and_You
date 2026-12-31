@@ -936,7 +936,20 @@ def create_room(session: dict[str, Any], data: dict[str, Any]) -> tuple[int, dic
         if proj is None:
             raise WorkspaceAccessError(404, "ROOM_FORBIDDEN", "找不到已授权的项目。")
         workdir = proj["workdir"]
-    r = R.rooms.create(title, "", workdir, project=project_id, standalone=standalone, participants=[])
+    req_id = str(data.get("client_request_id") or "").strip()[:120]
+    req_mode = str(data.get("mode") or "").strip()
+    if req_mode and req_mode not in common.MODES:
+        return 400, {"error": "无效的会话模式", "error_code": "invalid_request"}
+    r = R.rooms.create(
+        title,
+        "",
+        workdir,
+        project=project_id,
+        standalone=standalone,
+        participants=[],
+        mode=req_mode or None,
+        client_request_id=req_id,
+    )
     return 200, {
         "ok": True,
         "host_id": host_id(),

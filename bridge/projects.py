@@ -101,10 +101,10 @@ def workspaces(project):
     for folder in list(result.values()):
         cwd = folder["path"]
         try:
-            head = git(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd, check=False)
+            head = git(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd, check=False, timeout=4)
             if head.returncode == 0:
                 folder["branch"] = os.fsdecode(head.stdout).rstrip("\r\n")
-            entries = git(["worktree", "list", "--porcelain", "-z"], cwd)
+            entries = git(["worktree", "list", "--porcelain", "-z"], cwd, timeout=4)
         except (OSError, RuntimeError, subprocess.TimeoutExpired):
             continue
         for entry in entries.split(b"\0\0"):

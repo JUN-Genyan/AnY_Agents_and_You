@@ -532,20 +532,43 @@ async function bindSettingsTab(tab) {
       });
     }
     const personalQuickCard = document.getElementById('personalQuickQrMount');
+    const addPanel = document.getElementById('personalAddDevicePanel');
+    const addToggleBtn = document.getElementById('personalAddDeviceToggle');
+    let quickCardLoaded = false;
     const devices = document.getElementById('settingsPersonalDevices');
     if (devices) devices.onclick = () => {
       pushModalBack(() => openAppSettings('personal'));
       startConnectionWizard('', 'mydevice');
     };
+    const connectHostBtn = document.getElementById('personalConnectOtherHost');
+    if (connectHostBtn) connectHostBtn.onclick = () => {
+      pushModalBack(() => openAppSettings('personal'));
+      openAppSettings('hosts');
+    };
+    const inviteRoomBtn = document.getElementById('personalInviteRoomBtn');
+    if (inviteRoomBtn) {
+      inviteRoomBtn.hidden = !window.RID;
+      inviteRoomBtn.onclick = () => {
+        pushModalBack(() => openAppSettings('personal'));
+        startConnectionWizard('', 'human');
+      };
+    }
     const personalDeviceHandlers = reload => ({
       onConfigure: (device, rooms) => {
         if (typeof pushModalBack === 'function') pushModalBack(() => openAppSettings('personal'));
         if (typeof openOwnerDeviceConfig === 'function') openOwnerDeviceConfig(device, rooms);
       },
-      onRevoke: async id => {
+      onRevoke: async (id, targetDev) => {
+        const dev = targetDev || (personalDevicesCache?.devices || []).find(d => d.id === id);
+        const name = dev?.label || id;
+        const seen = dev?.last_seen ? new Date(dev.last_seen * 1000).toLocaleString() : tr('暂无记录', 'No recent activity');
+        const msg = tr(
+          '目标设备：' + name + '\n最近活跃：' + seen + '\n操作影响：撤销后该设备将失去访问本机工作台的授权，不影响其云账号登录。继续？',
+          'Target device: ' + name + '\nLast active: ' + seen + '\nImpact: Revokes this device\'s access to this host; its cloud sign-in is unaffected. Continue?'
+        );
         const okConfirm = typeof uiConfirm === 'function'
-          ? await uiConfirm(tr('撤销后，这台设备下次请求就会失去完整界面。继续？', 'Once revoked, this device will lose access on its next request. Continue?'), { title: tr('撤销设备', 'Revoke Device'), confirmText: tr('撤销设备', 'Revoke Device'), danger: true })
-          : confirm(tr('撤销后，这台设备下次请求就会失去完整界面。继续？', 'Once revoked, this device will lose access on its next request. Continue?'));
+          ? await uiConfirm(msg, { title: tr('撤销设备访问授权', 'Revoke Device Access'), confirmText: tr('确认撤销', 'Revoke Access'), danger: true })
+          : confirm(msg);
         if (!okConfirm) return;
         const [ok, res] = await post('/api/devices/revoke', { id });
         if (!ok) { await notifyAlert((res && res.error) || tr('撤销失败', 'Revoke failed'), { title: tr('撤销失败', 'Revoke Failed') }); return; }
@@ -556,11 +579,84 @@ async function bindSettingsTab(tab) {
         if (listEl.isConnected) await reload(true);
       },
     });
+    const currentCardEl = document.getElementById('personalCurrentDevice');
+    const wsSessionsEl = document.getElementById('personalWsSessions');
     const listEl = document.getElementById('personalDeviceList');
     const pendingEl = document.getElementById('personalPendingRequests');
+
+    const loadWsSessions = async () => {
+      if (!wsSessionsEl || !isLocalWorkspace()) return;
+      try {
+        const r = await fetch('/api/workspace/policy', { cache: 'no-store' });
+        const pol = await r.json();
+        if (!r.ok || !wsSessionsEl.isConnected) return;
+        const sessions = Array.isArray(pol.active_sessions) ? pol.active_sessions : [];
+        if (!sessions.length) {
+          wsSessionsEl.hidden = true;
+          wsSessionsEl.innerHTML = '';
+          return;
+        }
+        wsSessionsEl.hidden = false;
+        wsSessionsEl.innerHTML = '<div class="ext-toolbar"><h4>' + esc(tr('正在跨设备访问本机的同账号设备（' + sessions.length + '）', 'Active Cross-Device Sessions (' + sessions.length + ')')) + '</h4></div>'
+          + sessions.map(s => {
+            const label = s.source_label || s.source_installation || s.id;
+            const seen = s.last_seen ? new Date(s.last_seen * 1000).toLocaleString() : '';
+            const modeText = s.scope === 'view_post' ? tr('查看并发言', 'View & post') : tr('仅查看历史', 'View only');
+            const badges = '<span class="ext-badge on">' + esc(tr('✓ 同账号跨设备', '✓ Same-account remote')) + '</span>'
+              + '<span class="ext-badge">' + esc(modeText) + '</span>'
+              + (s.allow_ai ? '<span class="ext-badge on">' + esc(tr('可唤起 AI', 'AI enabled')) + '</span>' : '');
+            return '<div class="connection-device"><div class="connection-device-main"><div class="connection-device-title"><b>' + esc(label) + '</b><div class="connection-device-badges">' + badges + '</div></div>'
+              + '<small>' + esc((seen ? tr('最近活跃 ', 'Last active ') + seen : tr('在线会话', 'Active session'))) + '</small></div>'
+              + '<div class="connection-device-actions"><button type="button" class="danger" data-ws-revoke-dev="' + esc(s.source_installation || '') + '" data-ws-label="' + esc(label) + '" data-ws-seen="' + esc(seen) + '">' + esc(tr('断开访问', 'Disconnect')) + '</button></div></div>';
+          }).join('');
+        wsSessionsEl.querySelectorAll('[data-ws-revoke-dev]').forEach(btn => {
+          btn.onclick = async () => {
+            const devId = btn.dataset.wsRevokeDev || '';
+            const label = btn.dataset.wsLabel || devId;
+            const seen = btn.dataset.wsSeen || tr('当前活跃', 'Active now');
+            const confirmed = typeof uiConfirm === 'function'
+              ? await uiConfirm(
+                tr(
+                  '目标设备：' + label + '\n最近活跃：' + seen + '\n操作影响：立即断开该设备对本机工作台的跨设备访问（不影响其云账号登录）。继续？',
+                  'Target device: ' + label + '\nLast active: ' + seen + '\nImpact: Immediately disconnects this device\'s remote session to this host. Continue?'
+                ),
+                { title: tr('断开跨设备访问', 'Disconnect Remote Device'), confirmText: tr('立即断开', 'Disconnect'), danger: true }
+              )
+              : confirm(tr('确认断开「' + label + '」的跨设备访问？', 'Disconnect "' + label + '"?'));
+            if (!confirmed) return;
+            btn.disabled = true;
+            const [ok, res] = await post('/api/workspace/sessions/revoke', devId ? { device_id: devId } : {});
+            btn.disabled = false;
+            if (!ok) { await notifyAlert(res?.error || tr('断开失败', 'Disconnect failed'), { title: tr('操作失败', 'Action Failed') }); return; }
+            await loadWsSessions();
+          };
+        });
+      } catch (_) {}
+    };
+
     if (listEl && typeof fetch === 'function') {
       let readingDevices;
       const paintPersonal = data => {
+        if (currentCardEl && currentCardEl.isConnected) {
+          const hostName = (data.host && (data.host.label || data.host.hostname)) || tr('当前本机', 'This Computer');
+          const hostIdShort = data.host?.device_id ? data.host.device_id.slice(-8) : '';
+          const acct = root.anyCloudAccount?.getStatus?.();
+          const signedIn = Boolean(data.cloud_signed_in || acct?.signed_in);
+          const acctText = signedIn ? (acct?.label || tr('已登录当前账号', 'Signed in')) : tr('本地模式（未登录云账号）', 'Local mode (not signed in)');
+          currentCardEl.innerHTML = '<div class="connection-device"><div class="connection-device-main">'
+            + '<div class="connection-device-title"><b>' + esc(hostName) + '</b><div class="connection-device-badges">'
+            + '<span class="ext-badge on">' + esc(tr('当前设备', 'This Device')) + '</span>'
+            + '<span class="ext-badge' + (signedIn ? ' on' : '') + '">' + esc(signedIn ? tr('✓ 已登录云账号', '✓ Cloud Signed In') : tr('未登录云账号', 'Local Only')) + '</span>'
+            + '</div></div><small>' + esc(acctText + (hostIdShort ? ' · ID ' + hostIdShort : '')) + '</small></div>'
+            + '<div class="connection-device-actions">'
+            + '<button type="button" id="personalQuickNetBtn">' + esc(tr('网络与访问', 'Network')) + '</button>'
+            + '<button type="button" id="personalQuickShareBtn">' + esc(tr('跨设备共享', 'Cross-Device')) + '</button>'
+            + '</div></div>';
+          const netB = document.getElementById('personalQuickNetBtn');
+          if (netB) netB.onclick = () => { pushModalBack(() => openAppSettings('personal')); openAppSettings('network'); };
+          const shB = document.getElementById('personalQuickShareBtn');
+          if (shB) shB.onclick = () => { pushModalBack(() => openAppSettings('personal')); openAppSettings('hosts'); };
+        }
         if (typeof renderPendingLoginRequests === 'function' && pendingEl && pendingEl.isConnected) {
           renderPendingLoginRequests(pendingEl, data.pending_requests || [], {
             onChanged: async () => {
@@ -613,6 +709,7 @@ async function bindSettingsTab(tab) {
         return readingDevices;
       };
       loadPersonalDevices(true);
+      void loadWsSessions();
       if (pendingEl) {
         pendingEl.refreshRequests = rows => {
           if (!readingDevices && !pendingEl.contains(document.activeElement) &&
@@ -622,106 +719,125 @@ async function bindSettingsTab(tab) {
         };
       }
 
-      if (personalQuickCard && isLocalWorkspace()) {
-        const showQuickCard = net => {
-          if (!personalQuickCard.isConnected) return;
-          const addresses = net.mode === 'local_only' ? [] : Array.from(new Set([
-            net.preferred_public_base, net.tailscale_serve_url, net.tailscale_url, net.lan_url,
-          ].filter(Boolean)));
-          const unavailable = net.mode === 'local_only'
-            ? tr('当前主机仅允许本机访问。', 'This host is set to local-only access.')
+      const showQuickCard = net => {
+        if (!personalQuickCard || !personalQuickCard.isConnected) return;
+        const isOfficial = Boolean(net.is_official_relay || net.mode === 'cloud_relay');
+        const entries = [];
+        if (net.mode !== 'local_only') {
+          if (isOfficial && (net.preferred_entry_ready || net.cloud_relay?.connected)) {
+            entries.push({ value: '__official_relay__', label: tr('官方云中继（安全远程通道）', 'Official Cloud Relay (Secure Remote)') });
+          }
+          for (const url of [net.preferred_public_base, net.tailscale_serve_url, net.tailscale_url, net.lan_url]) {
+            if (url && !entries.some(e => e.value === url)) entries.push({ value: url, label: url });
+          }
+        }
+        const unavailable = net.mode === 'local_only'
+          ? tr('当前主机仅允许本机访问。请先在「网络与访问」中开启远程或局域网访问。', 'This host is set to local-only access. Enable remote or LAN access in Network & Access first.')
+          : isOfficial
+            ? tr('官方云中继尚未就绪，请先在「网络与访问」中确认连接状态。', 'Official Cloud Relay is not ready yet. Check Network & Access first.')
             : tr('未检测到可用入口，请检查网络。', 'No reachable address detected. Check your network settings.');
-          const ttlMins = Math.ceil((net.code_ttl_seconds || 600) / 60);
-          personalQuickCard.innerHTML = '<div class="remote-qr-card">'
-            + '<div class="remote-qr-head"><h4>' + esc(tr('手机扫码直连', 'Quick Mobile QR Connect')) + (typeof helpTip === 'function' ? helpTip('device-pairing') : '') + '</h4><button type="button" class="link-btn" id="personalQuickQrNetwork">' + esc(tr('网络与访问', 'Network & Access')) + '</button></div>'
-            + (addresses.length ? '<p class="hint">' + esc(tr('仅供本人使用，生成新码会作废旧码。', 'Personal use only; a new code replaces the previous one.')) + '</p>'
-              + '<div class="remote-qr-body"><div class="remote-qr-visual">'
-              + '<div id="personalQuickQrBox" class="remote-qr-box" hidden></div>'
-              + '<div id="personalQuickQrStatus" class="remote-qr-status" role="status">' + esc(tr('接入码一次有效，' + ttlMins + ' 分钟后过期', 'One-time code, expires in ' + ttlMins + ' min')) + '</div></div>'
-              + '<div class="remote-qr-side"><label class="remote-qr-addr">' + esc(tr('主机地址', 'Host URL')) + '<select id="personalQuickQrBase">'
-              + addresses.map(url => '<option>' + esc(url) + '</option>').join('') + '</select></label>'
-              + '<label class="remote-qr-addr">' + esc(tr('设备授权期限', 'Authorization Duration')) + '<select id="personalQuickQrDuration">' + deviceDurationOptions(net) + '</select></label>'
-              + '<div class="remote-qr-actions"><button type="button" class="pri" id="personalQuickQrRefresh">' + esc(tr('生成一次性二维码', 'Generate One-Time QR')) + '</button>'
-              + '<button type="button" id="personalQuickQrCopy" hidden>' + esc(tr('复制直连链接', 'Copy Direct Link')) + '</button><button type="button" id="personalQuickQrCancel" hidden>' + esc(tr('作废此码', 'Invalidate Code')) + '</button></div></div></div>'
-              : '<p class="hint">' + esc(unavailable) + '</p>') + '</div>';
-          const get = id => personalQuickCard.querySelector('#personalQuickQr' + id);
-          get('Network').onclick = () => openAppSettings('network');
-          if (!addresses.length) return;
-          const box = get('Box'), status = get('Status'), issue = get('Refresh'), cancel = get('Cancel');
-          const copy = get('Copy'), duration = get('Duration'), base = get('Base');
-          let active = null, timer;
-          const reset = message => {
-            clearInterval(timer);
-            active = null;
-            box.replaceChildren();
-            box.hidden = cancel.hidden = copy.hidden = true;
-            base.disabled = duration.disabled = issue.disabled = false;
-            status.textContent = message;
-          };
-          cancel.onclick = async () => {
-            const code = active;
-            cancel.disabled = true;
-            const [ok, result] = await post('/api/devices/code/cancel', {id: code.id});
-            cancel.disabled = false;
-            if (active !== code) return;
-            if (ok) reset(tr('直连码已作废，已连接设备不受影响。', 'Quick code invalidated. Already-connected devices are unaffected.'));
-            else status.textContent = result?.error || tr('作废失败，请重试', 'Failed to invalidate; please try again');
-          };
-          if (net.active_quick_code) {
-            active = net.active_quick_code;
-            cancel.hidden = false;
-            status.textContent = tr('已有直连码 · ' + new Date(active.expires * 1000).toLocaleTimeString() + ' 到期', 'Active quick code · Expires ' + new Date(active.expires * 1000).toLocaleTimeString());
-          }
-          copy.onclick = async () => {
-            if (active && await copyText(active.url) !== false) copy.textContent = tr('已复制', 'Copied');
-          };
-          issue.onclick = async () => {
-            issue.disabled = base.disabled = duration.disabled = true;
-            cancel.hidden = true;
-            status.textContent = tr('正在生成…', 'Generating…');
-            const [ok, result] = await post('/api/devices/code', {base: base.value, label: tr('手机设备', 'Mobile Device'), personal: true,
-              quick: true, ttl_seconds: duration.value === 'never' ? null : Number(duration.value)});
-            if (!box.isConnected) {
-              if (ok && result?.id) await post('/api/devices/code/cancel', {id: result.id});
-              return;
-            }
-            if (!ok || !result?.url) return reset(result?.error || tr('生成失败，请检查网络', 'Generation failed. Check your network.'));
-            active = result;
-            copy.textContent = tr('复制直连链接', 'Copy Direct Link');
-            box.hidden = cancel.hidden = copy.hidden = false;
-            renderConnectionQrUrl('personalQuickQrBox', result.url);
-            status.textContent = tr('一次有效 · ' + new Date(result.expires * 1000).toLocaleTimeString() + ' 到期', 'One-time use · Expires ' + new Date(result.expires * 1000).toLocaleTimeString());
-            timer = setInterval(async () => {
-              if (!box.isConnected || !box.closest('#modal.show')) { clearInterval(timer); return; }
-              try {
-                const r = await fetch('/api/devices/code/status?id=' + encodeURIComponent(result.id), {cache:'no-store'});
-                const state = await r.json();
-                if (active !== result || !box.isConnected) return;
-                if (r.status === 404 || state.expired) reset(tr('直连码已失效，请重新生成。', 'Quick code expired. Generate a new one.'));
-                else if (state.used) {
-                  reset(tr('新设备已连接，直连码已失效。', 'Device connected. Quick code has been consumed.'));
-                  await loadPersonalDevices(true);
-                }
-              } catch { status.textContent = tr('暂时无法检查连接状态', 'Unable to check connection status'); }
-            }, 2000);
-          };
+        const ttlMins = Math.ceil((net.code_ttl_seconds || 600) / 60);
+        personalQuickCard.innerHTML = '<div class="remote-qr-card">'
+          + '<div class="remote-qr-head"><h4>' + esc(tr('扫码连接 / 一次性链接', 'Scan QR / One-Time Link')) + (typeof helpTip === 'function' ? helpTip('device-pairing') : '') + '</h4><button type="button" class="link-btn" id="personalQuickQrNetwork">' + esc(tr('网络与访问', 'Network & Access')) + '</button></div>'
+          + (entries.length ? '<p class="hint">' + esc(tr('仅供本人使用，生成新码会作废旧码；支持短时、长期或永久授权。', 'Personal use only; a new code replaces the previous one. Supports short, long, or permanent access.')) + '</p>'
+            + '<div class="remote-qr-body"><div class="remote-qr-visual">'
+            + '<div id="personalQuickQrBox" class="remote-qr-box" hidden></div>'
+            + '<div id="personalQuickQrStatus" class="remote-qr-status" role="status">' + esc(tr('接入码一次有效，' + ttlMins + ' 分钟后过期', 'One-time code, expires in ' + ttlMins + ' min')) + '</div></div>'
+            + '<div class="remote-qr-side"><label class="remote-qr-addr">' + esc(tr('连接方式', 'Connection Route')) + '<select id="personalQuickQrBase">'
+            + entries.map(item => '<option value="' + esc(item.value) + '">' + esc(item.label) + '</option>').join('') + '</select></label>'
+            + '<label class="remote-qr-addr">' + esc(tr('设备授权期限', 'Authorization Duration')) + '<select id="personalQuickQrDuration">' + deviceDurationOptions(net) + '</select></label>'
+            + '<div class="remote-qr-actions"><button type="button" class="pri" id="personalQuickQrRefresh">' + esc(tr('生成一次性二维码', 'Generate One-Time QR')) + '</button>'
+            + '<button type="button" id="personalQuickQrCopy" hidden>' + esc(tr('复制直连链接', 'Copy Direct Link')) + '</button><button type="button" id="personalQuickQrCancel" hidden>' + esc(tr('作废此码', 'Invalidate Code')) + '</button></div></div></div>'
+            : '<p class="hint">' + esc(unavailable) + '</p>') + '</div>';
+        const get = id => personalQuickCard.querySelector('#personalQuickQr' + id);
+        get('Network').onclick = () => openAppSettings('network');
+        if (!entries.length) return;
+        const box = get('Box'), status = get('Status'), issue = get('Refresh'), cancel = get('Cancel');
+        const copy = get('Copy'), duration = get('Duration'), base = get('Base');
+        let active = null, timer;
+        const reset = message => {
+          clearInterval(timer);
+          active = null;
+          box.replaceChildren();
+          box.hidden = cancel.hidden = copy.hidden = true;
+          base.disabled = duration.disabled = issue.disabled = false;
+          status.textContent = message;
         };
-        const loadQuickCard = async () => {
-          personalQuickCard.textContent = tr('正在读取扫码连接设置…', 'Loading QR connect settings…');
-          try {
-            const response = await fetch('/api/settings/network', {cache:'no-store'});
-            if (!response.ok) throw Error();
-            showQuickCard(await response.json());
-          } catch {
-            if (!personalQuickCard.isConnected) return;
-            const retry = document.createElement('button');
-            retry.type = 'button';
-            retry.textContent = tr('重试读取连接设置', 'Retry');
-            retry.onclick = loadQuickCard;
-            personalQuickCard.replaceChildren(tr('暂时无法读取扫码连接设置。 ', 'Unable to load QR connect settings. '), retry);
-          }
+        cancel.onclick = async () => {
+          const code = active;
+          cancel.disabled = true;
+          const [ok, result] = await post('/api/devices/code/cancel', {id: code.id});
+          cancel.disabled = false;
+          if (active !== code) return;
+          if (ok) reset(tr('直连码已作废，已连接设备不受影响。', 'Quick code invalidated. Already-connected devices are unaffected.'));
+          else status.textContent = result?.error || tr('作废失败，请重试', 'Failed to invalidate; please try again');
         };
-        loadQuickCard();
+        if (net.active_quick_code) {
+          active = net.active_quick_code;
+          cancel.hidden = false;
+          status.textContent = tr('已有直连码 · ' + new Date(active.expires * 1000).toLocaleTimeString() + ' 到期', 'Active quick code · Expires ' + new Date(active.expires * 1000).toLocaleTimeString());
+        }
+        copy.onclick = async () => {
+          if (active && await copyText(active.url) !== false) copy.textContent = tr('已复制', 'Copied');
+        };
+        issue.onclick = async () => {
+          issue.disabled = base.disabled = duration.disabled = true;
+          cancel.hidden = true;
+          status.textContent = tr('正在生成…', 'Generating…');
+          const selectedBase = base.value === '__official_relay__' ? '' : base.value;
+          const [ok, result] = await post('/api/devices/code', {base: selectedBase, label: tr('手机设备', 'Mobile Device'), personal: true,
+            quick: true, ttl_seconds: duration.value === 'never' ? null : Number(duration.value)});
+          if (!box.isConnected) {
+            if (ok && result?.id) await post('/api/devices/code/cancel', {id: result.id});
+            return;
+          }
+          if (!ok || !result?.url) return reset(result?.error || tr('生成失败，请检查网络', 'Generation failed. Check your network.'));
+          active = result;
+          copy.textContent = tr('复制直连链接', 'Copy Direct Link');
+          box.hidden = cancel.hidden = copy.hidden = false;
+          renderConnectionQrUrl('personalQuickQrBox', result.url);
+          status.textContent = tr('一次有效 · ' + new Date(result.expires * 1000).toLocaleTimeString() + ' 到期', 'One-time use · Expires ' + new Date(result.expires * 1000).toLocaleTimeString());
+          timer = setInterval(async () => {
+            if (!box.isConnected || !box.closest('#modal.show')) { clearInterval(timer); return; }
+            try {
+              const r = await fetch('/api/devices/code/status?id=' + encodeURIComponent(result.id), {cache:'no-store'});
+              const state = await r.json();
+              if (active !== result || !box.isConnected) return;
+              if (r.status === 404 || state.expired) reset(tr('直连码已失效，请重新生成。', 'Quick code expired. Generate a new one.'));
+              else if (state.used) {
+                reset(tr('新设备已连接，直连码已失效。', 'Device connected. Quick code has been consumed.'));
+                await loadPersonalDevices(true);
+              }
+            } catch { status.textContent = tr('暂时无法检查连接状态', 'Unable to check connection status'); }
+          }, 2000);
+        };
+      };
+      const loadQuickCard = async () => {
+        if (!personalQuickCard || !isLocalWorkspace()) return;
+        quickCardLoaded = true;
+        personalQuickCard.textContent = tr('正在读取扫码连接设置…', 'Loading QR connect settings…');
+        try {
+          const response = await fetch('/api/settings/network', {cache:'no-store'});
+          if (!response.ok) throw Error();
+          showQuickCard(await response.json());
+        } catch {
+          quickCardLoaded = false;
+          if (!personalQuickCard.isConnected) return;
+          const retry = document.createElement('button');
+          retry.type = 'button';
+          retry.textContent = tr('重试读取连接设置', 'Retry');
+          retry.onclick = loadQuickCard;
+          personalQuickCard.replaceChildren(tr('暂时无法读取扫码连接设置。 ', 'Unable to load QR connect settings. '), retry);
+        }
+      };
+      if (addToggleBtn && addPanel) {
+        addToggleBtn.onclick = () => {
+          const opening = addPanel.hidden;
+          addPanel.hidden = !opening;
+          addToggleBtn.setAttribute('aria-expanded', String(opening));
+          addToggleBtn.textContent = opening ? tr('收起添加设备', 'Hide Add Device') : tr('＋ 添加设备', '+ Add Device');
+          if (opening && !quickCardLoaded) void loadQuickCard();
+        };
       }
     }
   } else if (tab === 'network') {
@@ -731,11 +847,12 @@ async function bindSettingsTab(tab) {
       const renderNetwork = net => {
         const modeById = Object.fromEntries((Array.isArray(net.modes) ? net.modes : []).map(m => [m.id, m]));
         const curMode = net.mode || 'direct';
+        const isOfficial = Boolean(net.is_official_relay || curMode === 'cloud_relay');
         const isPrivate = curMode === 'direct' || curMode === 'custom_domain';
         const curScope = curMode === 'local_only' ? 'local_only' : (isPrivate ? 'private' : curMode);
         const curPrivateKind = curMode === 'custom_domain' ? 'custom_domain' : 'direct';
         const customUrl = net.custom_base_url || '';
-        const preferred = net.preferred_public_base || '';
+        const preferred = isOfficial ? '' : (net.preferred_public_base || '');
         const detected = [
           net.tailscale_serve_url ? tr('Tailscale Serve HTTPS：', 'Tailscale Serve HTTPS: ') + '<code>' + esc(net.tailscale_serve_url) + '</code>' : '',
           net.tailscale_url ? tr('Tailscale 直连：', 'Tailscale Direct: ') + '<code>' + esc(net.tailscale_url) + '</code>' : '',
@@ -756,8 +873,8 @@ async function bindSettingsTab(tab) {
           },
           {
             id: 'cloud_relay',
-            label: isEn() ? 'AnY Encrypted Cloud Relay' : (modeById.cloud_relay?.label || 'AnY 加密云中继'),
-            desc: tr('免配置公网 HTTPS 加密直连', 'Zero-config encrypted HTTPS relay'),
+            label: tr('官方云中继', 'Official Cloud Relay'),
+            desc: tr('允许已授权的设备通过互联网安全访问此工作台', 'Let authorized devices securely access this workbench over the internet'),
             available: modeById.cloud_relay ? modeById.cloud_relay.available : true,
           },
         ];
@@ -769,8 +886,8 @@ async function bindSettingsTab(tab) {
           },
           {
             id: 'custom_domain',
-            label: tr('自定义域名 / 反向代理', 'Custom domain / reverse proxy'),
-            desc: tr('Nginx / Caddy / Tunnel / frp 等自建入口', 'Your own domain or tunnel root URL'),
+            label: tr('自定义域名 / 自建服务', 'Custom domain / self-hosted service'),
+            desc: tr('Nginx / Caddy / 自建中继或反向代理根地址', 'Your own domain, self-hosted relay, or reverse proxy root URL'),
           },
         ];
         const renderCard = (name, item, selectedId, extraClass, disabled) => '<label class="network-mode-card'
@@ -785,40 +902,85 @@ async function bindSettingsTab(tab) {
           + privateKinds.map(k => renderCard('networkPrivateKind', k, curPrivateKind, 'network-subcard', !local)).join('')
           + '</div>'
           + '<div id="networkCustomUrlRow" class="network-custom-row"' + (curPrivateKind === 'custom_domain' ? '' : ' hidden') + '>'
-          + '<label>' + esc(tr('对外访问根地址', 'External Root URL')) + '<input id="networkCustomUrl" type="url" placeholder="https://any.example.com" value="' + esc(customUrl) + '"' + (local ? '' : ' disabled') + '></label>'
+          + '<label>' + esc(tr('自建服务访问根地址', 'Self-Hosted Service Root URL'))
+          + '<div class="network-custom-input-row"><input id="networkCustomUrl" type="url" placeholder="https://any.example.com" value="' + esc(customUrl) + '"' + (local ? '' : ' disabled') + '>'
+          + (local ? '<button type="button" id="networkTestCustomBtn">' + esc(tr('测试连接', 'Test Connection')) + '</button>' : '')
+          + '</div></label>'
+          + '<p id="networkTestResult" class="hint" role="status" style="margin:6px 0 0"></p>'
           + '</div></div>';
         const relayInfo = net.cloud_relay || {};
         const relayStateMap = {
-          connected: { text: tr('已连接', 'Connected'), cls: 'is-ok' },
-          connecting: { text: tr('正在连接…', 'Connecting…'), cls: 'is-warn' },
-          reconnecting: { text: tr('正在重连…', 'Reconnecting…'), cls: 'is-warn' },
-          signed_out: { text: tr('请登录云账号', 'Sign in required'), cls: 'is-muted' },
-          disabled: { text: tr('未启用', 'Disabled'), cls: 'is-muted' },
-          error: { text: tr('连接异常', 'Connection error'), cls: 'is-err' },
+          connected: {
+            text: tr('已连接', 'Connected'),
+            cls: 'is-ok',
+            desc: tr('已允许经过授权的设备远程访问。', 'Authorized devices can access this workbench remotely.'),
+          },
+          connecting: {
+            text: tr('正在连接', 'Connecting'),
+            cls: 'is-warn',
+            desc: tr('正在建立安全连接，请稍候。', 'Establishing a secure connection, please wait.'),
+          },
+          reconnecting: {
+            text: tr('正在恢复连接', 'Reconnecting'),
+            cls: 'is-warn',
+            desc: tr('连接短暂中断，正在后台恢复安全连接。', 'Connection interrupted. Restoring secure connection in the background.'),
+          },
+          signed_out: {
+            text: tr('需要登录', 'Sign in required'),
+            cls: 'is-muted',
+            desc: tr('请重新登录 AnY 账号以恢复远程访问。', 'Please sign in to your AnY account again to restore remote access.'),
+          },
+          disabled: {
+            text: tr('未启用', 'Disabled'),
+            cls: 'is-muted',
+            desc: tr('允许已授权的设备通过互联网访问此工作台。', 'Allow authorized devices to access this workbench over the internet.'),
+          },
+          unreachable: {
+            text: tr('暂时无法连接', 'Unable to connect'),
+            cls: 'is-err',
+            desc: tr('暂时无法建立远程连接，请检查网络后重试。', 'Unable to establish a remote connection right now. Check your network and retry.'),
+          },
+          unavailable: {
+            text: tr('服务暂不可用', 'Service unavailable'),
+            cls: 'is-err',
+            desc: tr('远程连接服务暂不可用，请稍后重试。', 'Remote relay service is temporarily unavailable. Please try again later.'),
+          },
         };
-        const relayBadge = relayStateMap[relayInfo.state] || relayStateMap.disabled;
+        const relayStateKey = relayStateMap[relayInfo.state] ? relayInfo.state : (relayInfo.enabled ? 'unreachable' : 'disabled');
+        const relayBadge = relayStateMap[relayStateKey];
+        const relayExplain = (relayStateKey === 'unreachable' || relayStateKey === 'unavailable' || relayStateKey === 'reconnecting') && relayInfo.public_error_message
+          ? relayInfo.public_error_message
+          : relayBadge.desc;
+        const relayErrorCode = (relayStateKey !== 'connected' && relayStateKey !== 'disabled' && relayInfo.public_error_code)
+          ? String(relayInfo.public_error_code)
+          : '';
         const relayStatusHtml = local
           ? '<div id="networkCloudRelayStatus" class="cloud-relay-status-box"' + (curScope === 'cloud_relay' ? '' : ' hidden') + '>'
             + '<div class="cloud-relay-status-head">'
-            + '<span class="cloud-relay-pill ' + relayBadge.cls + '">' + esc(relayBadge.text) + '</span>'
-            + (relayInfo.region ? '<span class="hint">' + esc(tr('节点：', 'Region: ') + relayInfo.region) + '</span>' : '')
+            + '<strong>' + esc(tr('官方云中继', 'Official Cloud Relay')) + '</strong>'
+            + '<span class="cloud-relay-pill ' + relayBadge.cls + '">● ' + esc(relayBadge.text) + '</span>'
             + '</div>'
-            + (relayInfo.public_url
-              ? '<div class="cloud-relay-url-row"><code>' + esc(relayInfo.public_url) + '</code>'
-                + '<button type="button" id="networkRelayCopyBtn">' + esc(tr('复制地址', 'Copy URL')) + '</button></div>'
-              : '<p class="hint" style="margin:6px 0 0">' + esc(relayInfo.state === 'signed_out' ? tr('请先登录 AnY 云账号以恢复云中继通道。', 'Sign in to AnY Cloud to restore the relay tunnel.') : tr('建立加密隧道后将自动显示专属 HTTPS 地址。', 'Your dedicated HTTPS URL will appear once the encrypted tunnel connects.')) + '</p>')
-            + (relayInfo.last_error ? '<p class="ext-error" style="margin:6px 0 0">' + esc(tr('最近错误：', 'Last error: ') + relayInfo.last_error) + '</p>' : '')
+            + '<p class="hint" style="margin:6px 0 0">' + esc(relayExplain) + '</p>'
+            + (relayErrorCode ? '<p class="hint cloud-relay-err-code" style="margin:4px 0 0">' + esc(tr('错误编号：', 'Error code: ') + relayErrorCode) + '</p>' : '')
             + '<div class="cloud-relay-status-actions">'
-            + '<button type="button" id="networkRelayReconnectBtn">' + esc(tr('重新连接中继', 'Reconnect Relay')) + '</button>'
+            + '<button type="button" id="networkRelayManageDevicesBtn">' + esc(tr('管理访问设备', 'Manage Devices')) + '</button>'
+            + '<button type="button" id="networkRelayReconnectBtn"' + (relayInfo.can_reconnect === false && relayStateKey === 'signed_out' ? ' disabled' : '') + '>' + esc(tr('重新连接', 'Reconnect')) + '</button>'
             + '</div></div>'
           : '';
         const legacyBannerHtml = (local && net.legacy_relay_opt_in)
           ? '<div class="cloud-relay-account-bar" id="networkLegacyRelayBanner">'
-            + '<span>' + esc(tr('已登录云账号，可启用加密云中继。', 'Signed in — Cloud Relay is ready.')) + '</span>'
-            + '<button type="button" class="pri" id="networkEnableRelayBtn">' + esc(tr('启用云中继', 'Enable Cloud Relay')) + '</button>'
+            + '<span>' + esc(tr('已登录云账号，可启用官方云中继。', 'Signed in — Official Cloud Relay is ready.')) + '</span>'
+            + '<button type="button" class="pri" id="networkEnableRelayBtn">' + esc(tr('启用官方云中继', 'Enable Cloud Relay')) + '</button>'
             + '</div>'
           : '';
         const relayAccountHostHtml = local ? '<div id="networkCloudRelayAccountHost"></div>' + relayStatusHtml : '';
+        const activeEntryText = curMode === 'local_only'
+          ? esc(tr('仅本机访问（127.0.0.1）', 'Local only (127.0.0.1)'))
+          : isOfficial
+            ? esc(relayBadge.text + tr(' · 通过 AnY 官方云中继提供受控远程访问', ' · Controlled remote access via AnY Official Cloud Relay'))
+            : (preferred
+              ? tr('自建 / 局域网入口：', 'Self-hosted / LAN entry: ') + '<code>' + esc(preferred) + '</code>'
+              : esc(tr('未检测到可用远程地址（仅 127.0.0.1）', 'No reachable remote address (127.0.0.1 only)')));
         mount.innerHTML = '<div class="settings-group"><h4>' + esc(tr('远程接入模式', 'Remote Access Mode')) + (typeof helpTip === 'function' ? helpTip('network-access') : '') + '</h4>'
           + legacyBannerHtml
           + (local ? '' : '<p class="hint connection-base-warning">' + esc(tr('需在运行 AnY 的本机切换网络模式。', 'Change network mode on the host computer.')) + '</p>')
@@ -831,16 +993,10 @@ async function bindSettingsTab(tab) {
           + '<p id="networkStatusMsg" class="hint" role="status"></p>'
           + '<p id="networkErrorMsg" class="ext-error" role="alert"></p>'
           + '</div>'
-          + '<div class="settings-group"><h4>' + esc(tr('当前生效主入口', 'Active Entry Point')) + '</h4>'
-          + '<p class="hint">' + (preferred
-            ? tr('主入口：', 'Entry URL: ') + '<code>' + esc(preferred) + '</code>'
-            : esc(curMode === 'local_only'
-              ? tr('仅本机访问（127.0.0.1）', 'Local only (127.0.0.1)')
-              : (curMode === 'cloud_relay'
-                ? tr('云中继未就绪，请检查云账号与网络。', 'Cloud relay not ready.')
-                : tr('未检测到可用远程地址（仅 127.0.0.1）', 'No reachable remote address (127.0.0.1 only)')))) + '</p>'
-          + (detected.length ? '<div class="network-detected">' + detected.map(line => '<p class="hint">' + line + '</p>').join('') + '</div>' : '')
-          + (net.hostname_hint ? '<p class="hint network-privacy-tip">' + esc(tr('隐私提示：', 'Privacy note: ') + net.hostname_hint.message) + '</p>' : '')
+          + '<div class="settings-group"><h4>' + esc(tr('当前访问状态', 'Current Access Status')) + '</h4>'
+          + '<p class="hint">' + activeEntryText + '</p>'
+          + (!isOfficial && detected.length ? '<div class="network-detected">' + detected.map(line => '<p class="hint">' + line + '</p>').join('') + '</div>' : '')
+          + (!isOfficial && net.hostname_hint ? '<p class="hint network-privacy-tip">' + esc(tr('隐私提示：', 'Privacy note: ') + net.hostname_hint.message) + '</p>' : '')
           + '</div>';
         const reloadNetworkSnapshot = () => fetch('/api/settings/network', { cache: 'no-store' })
           .then(r => r.json().then(d => ({ ok: r.ok, d })))
@@ -858,17 +1014,18 @@ async function bindSettingsTab(tab) {
             + (cloudStatus.signed_in
               ? '<span>' + tr('云账号：', 'Cloud account: ') + '<strong>' + esc(cloudStatus.label) + '</strong></span>'
                 + '<button type="button" id="networkOpenCloudAccountBtn">' + esc(tr('管理', 'Manage')) + '</button>'
-              : '<span>' + esc(tr('启用云中继需登录云账号', 'Sign in to use Cloud Relay')) + '</span>'
-                + '<button type="button" class="pri" id="networkOpenCloudAccountBtn">' + esc(tr('登录云账号', 'Sign In')) + '</button>')
+              : '<span>' + esc(tr('启用官方云中继需登录 AnY 账号', 'Sign in to AnY to use Official Cloud Relay')) + '</span>'
+                + '<button type="button" class="pri" id="networkOpenCloudAccountBtn">' + esc(tr('登录账号', 'Sign In')) + '</button>')
             + '</div>';
           const openCloudFromNetwork = document.getElementById('networkOpenCloudAccountBtn');
           if (openCloudFromNetwork) openCloudFromNetwork.onclick = () => openAppSettings('cloud');
         };
         syncRelayAccountBar();
-        const copyRelayBtn = document.getElementById('networkRelayCopyBtn');
-        if (copyRelayBtn && relayInfo.public_url) {
-          copyRelayBtn.onclick = async () => {
-            try { await navigator.clipboard.writeText(relayInfo.public_url); copyRelayBtn.textContent = tr('已复制', 'Copied'); setTimeout(() => { if (copyRelayBtn.isConnected) copyRelayBtn.textContent = tr('复制地址', 'Copy URL'); }, 1500); } catch (_) {}
+        const manageDevBtn = document.getElementById('networkRelayManageDevicesBtn');
+        if (manageDevBtn) {
+          manageDevBtn.onclick = () => {
+            pushModalBack(() => openAppSettings('network'));
+            openAppSettings('personal');
           };
         }
         const reconnectBtn = document.getElementById('networkRelayReconnectBtn');
@@ -879,6 +1036,25 @@ async function bindSettingsTab(tab) {
             reconnectBtn.disabled = false;
             if (ok && res && res.network) renderNetwork(res.network);
             setTimeout(reloadNetworkSnapshot, 1200);
+          };
+        }
+        const testCustomBtn = document.getElementById('networkTestCustomBtn');
+        if (testCustomBtn) {
+          testCustomBtn.onclick = async () => {
+            const urlVal = (document.getElementById('networkCustomUrl')?.value || '').trim();
+            const outEl = document.getElementById('networkTestResult');
+            if (outEl) { outEl.className = 'hint'; outEl.textContent = tr('正在测试连接…', 'Testing connection…'); }
+            testCustomBtn.disabled = true;
+            const [ok, res] = await post('/api/settings/network/test', { url: urlVal });
+            testCustomBtn.disabled = false;
+            if (!outEl || !outEl.isConnected) return;
+            if (ok && res?.ok) {
+              outEl.className = 'hint';
+              outEl.textContent = (res.message || tr('连接测试成功。', 'Connection test succeeded.')) + (res.latency_ms ? ' (' + res.latency_ms + ' ms)' : '');
+            } else {
+              outEl.className = 'ext-error';
+              outEl.textContent = (res && (res.message || res.error)) || tr('无法连接到该地址。', 'Unable to connect to that URL.');
+            }
           };
         }
         const enableRelayBtn = document.getElementById('networkEnableRelayBtn');
@@ -958,11 +1134,11 @@ async function bindSettingsTab(tab) {
           if (nextSt) nextSt.textContent = picked === 'local_only'
             ? tr('已切换为「仅本机」模式，远程访问已立即关闭。', 'Switched to local-only mode. Remote access is now disabled.')
             : picked === 'cloud_relay'
-              ? (res.network?.preferred_public_base
-                ? tr('已开启 AnY 加密云中继，手机端登录同一云账号即可一键发现此主机。', 'AnY Encrypted Cloud Relay enabled. Sign in on mobile with the same account to discover this host.')
-                : tr('已开启 AnY 加密云中继，正在建立加密隧道…', 'AnY Encrypted Cloud Relay enabled. Establishing encrypted tunnel…'))
+              ? (res.network?.preferred_entry_ready || res.network?.cloud_relay?.connected
+                ? tr('已开启官方云中继，已授权设备现在可通过互联网访问此工作台。', 'Official Cloud Relay enabled. Authorized devices can now reach this workbench.')
+                : tr('已开启官方云中继，正在建立安全连接…', 'Official Cloud Relay enabled. Establishing secure connection…'))
               : res.network?.preferred_public_base
-                ? tr('已保存主机入口，请在另一台设备上验证可达性。', 'Host entry URL saved. Verify reachability from another device.')
+                ? tr('已保存自建 / 局域网入口，请在另一台设备上验证可达性。', 'Host entry URL saved. Verify reachability from another device.')
                 : tr('已保存，暂未检测到可用入口。请检查网络后重新保存。', 'Saved, but no reachable address was detected. Check your network and save again.');
           if (picked === 'cloud_relay') setTimeout(reloadNetworkSnapshot, 1200);
         };
@@ -1218,12 +1394,16 @@ function hostCenterHtml() {
     + '<p id="hostFacts" class="hint" role="status">' + esc(tr('正在读取授权和网络状态…', 'Loading authorization and network status…')) + '</p>'
     + '<div class="host-actions"><button data-host-tab="personal" id="hostDevices">' + esc(tr('我的设备', 'My Devices')) + '</button>'
     + '<button data-host-tab="network">' + esc(tr('网络与访问', 'Network & Access')) + '</button><button data-host-tab="cloud">' + esc(tr('账号与同步', 'Account & Sync')) + '</button></div></section>'
-    + '<section class="settings-group" id="workspaceSharingCard"><h4>' + esc(tr('同账号跨设备会话共享', 'Cross-Device Session Sharing')) + (typeof helpTip === 'function' ? helpTip('cross-device-share') : '') + '</h4>'
-    + '<p class="hint">' + esc(tr('默认仅本机。', 'Local-only by default.')) + '</p>'
-    + '<div class="field-row"><label for="wsPolicyMode">' + esc(tr('共享范围', 'Sharing Mode')) + '</label>'
+    + '<section class="settings-group" id="workspaceSharingCard"><h4>' + esc(tr('同账号跨设备会话访问', 'Same-Account Cross-Device Access')) + (typeof helpTip === 'function' ? helpTip('cross-device-share') : '') + '</h4>'
+    + '<p class="hint">' + esc(tr('在线远程访问模式：其他登录同一账号的设备仅在本机在线时实时访问授权范围内的会话，不会将本地历史同步为云端离线副本。默认仅本机。', 'Live online remote access: your other signed-in devices access authorized sessions while this host is online (not offline cloud sync). Local-only by default.')) + '</p>'
+    + '<div class="field-row"><label for="wsPolicyMode">' + esc(tr('访问范围', 'Access Mode')) + '</label>'
     + '<select id="wsPolicyMode"><option value="local_only">' + esc(tr('仅本机', 'Local only')) + '</option><option value="view_only">' + esc(tr('仅查看历史', 'View history only')) + '</option><option value="view_post">' + esc(tr('查看并发言', 'View & post')) + '</option></select></div>'
     + '<label class="agent-check"><input type="checkbox" id="wsPolicyAllowAi"> ' + esc(tr('允许跨设备发言唤起 AI', 'Allow cross-device posts to trigger AIs')) + '</label>'
     + '<label class="agent-check"><input type="checkbox" id="wsPolicyAllowCreate"> ' + esc(tr('允许跨设备在已有项目下新建会话', 'Allow creating new sessions in existing projects remotely')) + '</label>'
+    + '<details class="connection-advanced" id="wsPolicyScopeDetails"><summary>' + esc(tr('按项目 / 会话限制共享范围（排除与私密）', 'Exclude Specific Projects or Private Sessions')) + '</summary>'
+    + '<div class="ws-scope-block"><h5>' + esc(tr('不对外共享的项目', 'Excluded Projects')) + '</h5><div class="perm-grid" id="wsPolicyExcludedProjects"></div></div>'
+    + '<div class="ws-scope-block"><h5>' + esc(tr('设为私密的会话（仅本机可见）', 'Private Sessions (Local Only)')) + '</h5><div class="perm-grid" id="wsPolicyPrivateRooms"></div></div>'
+    + '</details>'
     + '<p class="hint" id="wsPolicyActiveInfo">' + esc(tr('正在读取当前共享策略…', 'Loading sharing policy…')) + '</p>'
     + '<div class="host-actions"><button type="button" class="pri" id="wsPolicySave">' + esc(tr('保存共享策略', 'Save Policy')) + '</button>'
     + '<button type="button" class="danger" id="wsPolicyRevokeAll">' + esc(tr('立即断开所有跨设备访问', 'Disconnect All Remote Sessions')) + '</button></div>'
@@ -1270,14 +1450,23 @@ function bindHostCenter(body) {
     const rows = recentHosts();
     history.innerHTML = rows.map((row, i) => '<div class="host-row"><button type="button" data-connect="' + i + '"><strong>'
       + esc(row.name) + '</strong><small>' + esc(row.origin) + '</small></button>'
-      + '<button type="button" data-remove="' + i + '">' + esc(tr('移除', 'Remove')) + '</button></div>').join('')
+      + '<button type="button" class="danger" data-remove="' + i + '">' + esc(tr('移除记录', 'Remove')) + '</button></div>').join('')
       || '<p class="hint">' + esc(tr('暂无记录。连接后可从这里返回。', 'No recent hosts yet. Connected hosts will appear here.')) + '</p>';
     history.querySelectorAll('[data-connect]').forEach(btn => btn.onclick = () => {
       const row = rows[Number(btn.dataset.connect)];
       launch(workspaceTarget(row.origin), row.name);
     });
-    history.querySelectorAll('[data-remove]').forEach(btn => btn.onclick = () => {
+    history.querySelectorAll('[data-remove]').forEach(btn => btn.onclick = async () => {
       const selected = rows[Number(btn.dataset.remove)];
+      if (!selected) return;
+      const msg = tr(
+        '确认从本机移除远程主机记录「' + selected.name + '」（' + selected.origin + '）？\n仅清理本地快捷入口，不会撤销目标主机上的授权。',
+        'Remove recent host entry "' + selected.name + '" (' + selected.origin + ')?\nOnly removes this local shortcut; authorization on the target host is unchanged.'
+      );
+      const ok = typeof uiConfirm === 'function'
+        ? await uiConfirm(msg, { title: tr('移除主机记录', 'Remove Host Entry'), confirmText: tr('移除', 'Remove'), danger: true })
+        : confirm(msg);
+      if (!ok) return;
       safeStorageSet(hostHistoryKey, JSON.stringify(recentHosts().filter(row => row.origin !== selected.origin)));
       draw();
     });
@@ -1297,13 +1486,21 @@ function bindHostCenter(body) {
       return;
     }
     for (const host of result.hosts || []) {
-      const link = workspaceTarget(host.public_url);
-      if (host.current || !link || link.protocol !== 'https:' || link.href !== link.origin + '/') continue;
+      if (host.current) continue;
       const button = document.createElement('button');
       button.type = 'button';
       button.disabled = !host.online;
-      button.textContent = host.label + ' · ' + link.host + (host.online ? tr(' · 连接', ' · Connect') : tr(' · 离线', ' · Offline'));
-      button.onclick = () => launch(link, host.label);
+      const statusText = host.online ? tr(' · 在线 · 查看会话', ' · Online · Open Sessions') : tr(' · 离线', ' · Offline');
+      button.textContent = (host.label || host.id || tr('远程主机', 'Remote Host')) + statusText;
+      button.onclick = () => {
+        hideModal();
+        if (root.anyWorkspaceDir?.focusHost) {
+          root.anyWorkspaceDir.focusHost(host.host_id || host.id || host.label);
+        } else {
+          const link = workspaceTarget(host.public_url);
+          if (link && link.protocol === 'https:' && link.href === link.origin + '/') launch(link, host.label);
+        }
+      };
       rows.append(button);
     }
     if (!rows.children.length) rows.textContent = tr('未发现其他在线主机。', 'No other online hosts found.');
@@ -1340,18 +1537,29 @@ function bindHostCenter(body) {
     const count = (data.pending_requests || []).length;
     const current = (data.devices || []).find(row => row.current);
     const role = data.local_workspace ? tr('本机', 'Local') : tr('远程 · ', 'Remote · ') + location.host;
-    const mode = net.mode === 'local_only' ? tr('仅本机', 'Local only') : net.preferred_public_base || tr('暂无可用远程入口', 'No remote entry point');
+    const isOfficial = Boolean(net.is_official_relay || net.mode === 'cloud_relay');
+    const relayState = net.cloud_relay?.state || 'disabled';
+    const relayLabel = relayState === 'connected' ? tr('已连接', 'Connected')
+      : relayState === 'connecting' ? tr('正在连接', 'Connecting')
+      : relayState === 'reconnecting' ? tr('正在恢复连接', 'Reconnecting')
+      : relayState === 'signed_out' ? tr('需要登录', 'Sign in required')
+      : tr('未就绪', 'Not ready');
+    const mode = net.mode === 'local_only'
+      ? tr('仅本机', 'Local only')
+      : isOfficial
+        ? tr('官方云中继（', 'Official Cloud Relay (') + relayLabel + tr('）', ')')
+        : (net.preferred_public_base || tr('暂无可用远程入口', 'No remote entry point'));
     const id = data.host?.device_id;
     identity.textContent = role + (id ? ' · ' + id.slice(-8) : '');
     const scope = data.local_workspace ? tr('主机所有者', 'Host owner') : data.can_manage ? tr('可管理协作', 'Can manage collaboration') : current?.read_only ? tr('只读', 'Read-only') : tr('受限设备', 'Restricted device');
     const until = current ? (current.expires_at ? tr(' · 授权至 ', ' · Authorized until ') + new Date(current.expires_at * 1000).toLocaleString() : tr(' · 永久授权', ' · Permanent access')) : '';
     const activeDevices = (data.devices || []).filter(row => !row.expired).length;
     facts.textContent = (data.cloud_signed_in ? tr('主机云账号已登录', 'Host cloud account signed in') : tr('主机云账号未登录', 'Host cloud account not signed in'))
-      + ' · ' + scope + until + '\n' + tr('网络入口 · ', 'Entry URL · ') + mode + '\n'
+      + ' · ' + scope + until + '\n' + tr('访问方式 · ', 'Access · ') + mode + '\n'
       + tr(activeDevices + ' 台已授权 · ' + count + ' 项待审批', activeDevices + ' authorized device(s) · ' + count + ' pending approval(s)');
     devices.textContent = count && data.can_manage
       ? tr('处理审批（' + count + '）', 'Review Approvals (' + count + ')')
-      : data.local_workspace ? tr('添加设备', 'Add Device') : tr('我的设备', 'My Devices');
+      : data.local_workspace ? tr('管理设备', 'Manage Devices') : tr('我的设备', 'My Devices');
   }).catch(() => { facts.textContent = tr('暂时无法读取主机状态，请检查连接后重新打开。', 'Unable to load host status. Check your connection and try again.'); });
 
   // Bind workspace cross-device sharing policy panel
@@ -1360,23 +1568,42 @@ function bindHostCenter(body) {
     const modeSel = get('wsPolicyMode');
     const aiChk = get('wsPolicyAllowAi');
     const createChk = get('wsPolicyAllowCreate');
+    const exclProjBox = get('wsPolicyExcludedProjects');
+    const privRoomBox = get('wsPolicyPrivateRooms');
     const activeInfo = get('wsPolicyActiveInfo');
     const saveBtn = get('wsPolicySave');
     const revokeBtn = get('wsPolicyRevokeAll');
     const stEl = get('wsPolicyStatus');
+    let latestPolicy = null;
     const paintPolicy = pol => {
       if (!pol || !modeSel?.isConnected) return;
+      latestPolicy = pol;
       modeSel.value = pol.sharing_mode || 'local_only';
       if (aiChk) aiChk.checked = Boolean(pol.allow_ai);
       if (createChk) createChk.checked = Boolean(pol.allow_create);
+      const exclProj = new Set(pol.excluded_projects || []);
+      const privRooms = new Set(pol.private_rooms || []);
+      if (exclProjBox) {
+        const projs = (typeof PROJECTS !== 'undefined' && Array.isArray(PROJECTS)) ? PROJECTS.filter(p => !p.archived) : [];
+        exclProjBox.innerHTML = projs.length
+          ? projs.map(p => '<label><input type="checkbox" data-ws-excl-proj="' + esc(p.id) + '"' + (exclProj.has(p.id) ? ' checked' : '') + '><span>' + esc(p.name || p.id) + '</span></label>').join('')
+          : '<p class="hint">' + esc(tr('暂无可排除的项目', 'No projects to exclude')) + '</p>';
+      }
+      if (privRoomBox) {
+        const activeRooms = (typeof ROOMS !== 'undefined' && Array.isArray(ROOMS)) ? ROOMS.filter(r => !r.archived) : [];
+        privRoomBox.innerHTML = activeRooms.length
+          ? activeRooms.map(r => '<label><input type="checkbox" data-ws-priv-room="' + esc(r.id) + '"' + (privRooms.has(r.id) ? ' checked' : '') + '><span>' + esc(r.title || r.id) + '</span></label>').join('')
+          : '<p class="hint">' + esc(tr('暂无可设为私密的会话', 'No sessions to mark private')) + '</p>';
+      }
       if (activeInfo) {
         const activeCount = Array.isArray(pol.active_sessions)
           ? pol.active_sessions.length
           : (Number(pol.active_sessions) || 0);
         const privateCount = (pol.private_rooms || []).length;
+        const exclCount = (pol.excluded_projects || []).length;
         activeInfo.textContent = tr(
-          '当前活跃跨设备会话：' + activeCount + ' 个 · 已隐藏私人会话：' + privateCount + ' 个',
-          'Active remote sessions: ' + activeCount + ' · Hidden private sessions: ' + privateCount
+          '当前活跃跨设备会话：' + activeCount + ' 个 · 排除项目：' + exclCount + ' 个 · 私密会话：' + privateCount + ' 个',
+          'Active remote sessions: ' + activeCount + ' · Excluded projects: ' + exclCount + ' · Private sessions: ' + privateCount
         );
       }
     };
@@ -1390,10 +1617,18 @@ function bindHostCenter(body) {
     if (saveBtn) saveBtn.onclick = async () => {
       saveBtn.disabled = true;
       if (stEl) stEl.textContent = tr('正在保存…', 'Saving…');
+      const excluded_projects = exclProjBox
+        ? [...exclProjBox.querySelectorAll('input[data-ws-excl-proj]:checked')].map(i => i.dataset.wsExclProj)
+        : (latestPolicy?.excluded_projects || []);
+      const private_rooms = privRoomBox
+        ? [...privRoomBox.querySelectorAll('input[data-ws-priv-room]:checked')].map(i => i.dataset.wsPrivRoom)
+        : (latestPolicy?.private_rooms || []);
       const [ok, res] = await post('/api/workspace/policy', {
         sharing_mode: modeSel?.value || 'local_only',
         allow_ai: Boolean(aiChk?.checked),
         allow_create: Boolean(createChk?.checked),
+        excluded_projects,
+        private_rooms,
       });
       saveBtn.disabled = false;
       if (!ok) {
@@ -1405,6 +1640,15 @@ function bindHostCenter(body) {
       root.anyWorkspaceDir?.refresh?.(true);
     };
     if (revokeBtn) revokeBtn.onclick = async () => {
+      const activeCount = Array.isArray(latestPolicy?.active_sessions) ? latestPolicy.active_sessions.length : 0;
+      const msg = tr(
+        '确认立即断开本机全部跨设备访问会话（当前活跃 ' + activeCount + ' 个）？\n其他设备将立即失去读取与发言权限，需要重新连接验证；不会影响云账号登录或本地数据。',
+        'Disconnect all remote workspace sessions to this host (' + activeCount + ' active)?\nRemote devices immediately lose read/post access until re-authorized. Cloud sign-in and local data are unaffected.'
+      );
+      const confirmed = typeof uiConfirm === 'function'
+        ? await uiConfirm(msg, { title: tr('断开全部跨设备访问', 'Disconnect All Remote Sessions'), confirmText: tr('立即全部断开', 'Disconnect All'), danger: true })
+        : confirm(msg);
+      if (!confirmed) return;
       revokeBtn.disabled = true;
       const [ok, res] = await post('/api/workspace/sessions/revoke', {});
       revokeBtn.disabled = false;
@@ -1507,9 +1751,21 @@ function openAppSettings(tab, deviceView) {
     : settingsTab === 'desktop' ? renderDesktopTab()
     : settingsTab === 'hosts' ? hostCenterHtml()
     : settingsTab === 'personal' ? (isLocalWorkspace()
-      ? '<div class="settings-segmented" id="deviceViews"><button type="button" data-view="access" aria-pressed="true">' + esc(tr('本机访问', 'Local Access')) + '</button>'
-        + '<button type="button" data-view="logins" aria-pressed="false">' + esc(tr('账号登录设备', 'Signed-in Devices')) + '</button></div>' : '')
-      + '<div id="settingsLoginDevices" hidden></div><div id="settingsAccessDevices">' + '<div id="personalQuickQrMount" class="settings-group"></div><div id="personalPendingRequests" hidden></div><div class="settings-group"><div class="ext-toolbar"><div><h4>' + esc(tr('获准访问本机的设备', 'Authorized Devices')) + '</h4></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">' + esc(tr('高级配对 / 审批', 'Advanced Pairing / Approvals')) + '</button></div></div><div id="personalDeviceList"><p class="hint">' + esc(tr('正在读取已连接设备…', 'Loading connected devices…')) + '</p></div></div>' + '</div>'
+      ? '<div class="ext-toolbar" style="margin-bottom:10px"><div class="settings-segmented" id="deviceViews"><button type="button" data-view="access" aria-pressed="true">' + esc(tr('本机访问', 'Local Access')) + '</button>'
+        + '<button type="button" data-view="logins" aria-pressed="false">' + esc(tr('账号登录设备', 'Signed-in Devices')) + '</button></div>'
+        + '<button type="button" class="pri" id="personalAddDeviceToggle" aria-expanded="false">' + esc(tr('＋ 添加设备', '+ Add Device')) + '</button></div>' : '')
+      + '<div id="settingsLoginDevices" hidden></div><div id="settingsAccessDevices">'
+      + '<div class="settings-group"><h4>' + esc(tr('当前设备', 'Current Device')) + '</h4><div id="personalCurrentDevice"><p class="hint">' + esc(tr('正在读取本机信息…', 'Loading host info…')) + '</p></div></div>'
+      + '<div id="personalPendingRequests" hidden></div>'
+      + '<div id="personalWsSessions" class="settings-group" hidden></div>'
+      + '<div class="settings-group"><div class="ext-toolbar"><div><h4>' + esc(tr('已授权访问本机的设备', 'Authorized Devices')) + '</h4></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">' + esc(tr('6 位码配对 / 审批', '6-Digit Code / Approvals')) + '</button></div></div><div id="personalDeviceList"><p class="hint">' + esc(tr('正在读取已连接设备…', 'Loading connected devices…')) + '</p></div></div>'
+      + '<div id="personalAddDevicePanel" class="settings-group" hidden>'
+      + '<div id="personalQuickQrMount"></div>'
+      + '<div class="btns" style="justify-content:flex-start;margin-top:10px">'
+      + '<button type="button" id="personalConnectOtherHost">' + esc(tr('连接其他主机', 'Connect Another Host')) + '</button>'
+      + '<button type="button" id="personalInviteRoomBtn">' + esc(tr('邀请加入当前会话', 'Invite to Current Session')) + '</button>'
+      + '</div></div>'
+      + '</div>'
     : settingsTab === 'network' ? '<div id="settingsNetworkMount"><p class="hint">' + esc(tr('正在读取网络与访问配置…', 'Loading network & access settings…')) + '</p></div>'
     : settingsTab === 'cloud' ? '<div id="settingsCloudMount"><p class="hint">' + esc(tr('正在加载云账号…', 'Loading cloud account…')) + '</p></div><div id="settingsRecoveryMount" class="settings-group"></div>'
     : settingsTab === 'agents' ? renderAgentsTab()
@@ -1528,19 +1784,19 @@ function openAppSettings(tab, deviceView) {
   const search = document.getElementById('settingsSearch');
   if (search) search.oninput = () => {
     const keywords = {
-      hosts: '电脑 远程 主机 切换 加入 邀请 连接 host remote switch join invite connect sharing',
-      personal: '账号 登录 下线 本机 访问 手机 扫码 二维码 配对 审批 授权 device mobile qr pair approve revoke',
-      network: '远程 地址 局域网 域名 network lan domain relay tailscale',
-      cloud: '登录 同步 恢复 cloud account sync login recovery oauth',
-      execution: '默认目录 工作目录 审批 文件保护 确认 execution safety workdir approval guard snapshot git',
-      behavior: '邀请 语言 rules behavior instructions language invite',
-      general: '语言 主题 字体 字号 文字大小 阅读密度与宽度 会话内容宽度 减少动态效果 减少界面动效 高对比度 增强界面边界对比 appearance theme language font text size reading density & width transcript width high contrast increase border contrast reduce motion',
-      desktop: '托盘 启动 desktop tray login logs',
-      agents: '成员 模型 心跳 agents models heartbeat harness worker',
-      extensions: '技能 插件 mcp extensions skills plugins',
-      tutorial: '教学 引导 tutorial getting started onboarding guide',
+      hosts: '电脑 远程 主机 服务器 其他设备 切换 加入 邀请 连接 跨设备 共享 host server computer remote switch join invite connect sharing',
+      personal: '账号 登录 下线 踢下线 注销设备 本机 访问 手机 手机连接 扫码 二维码 配对 审批 授权 设备管理 device mobile qr pair approve revoke signout kick',
+      network: '远程 地址 局域网 域名 中继 自建 服务器 network lan domain relay tailscale self-hosted',
+      cloud: '登录 同步 恢复 退出 邮箱 账号 cloud account sync login recovery oauth logout',
+      execution: '默认目录 工作目录 审批 文件保护 确认 撤回 恢复 备份 快照 非git 干活模式 execution safety workdir approval guard snapshot git undo backup restore',
+      behavior: '邀请 语言 协作 约定 规则 仅讨论 rules behavior instructions language invite',
+      general: '语言 主题 字体 字号 文字大小 阅读密度与宽度 会话内容宽度 减少动态效果 减少界面动效 高对比度 增强界面边界对比 暗色 深色 appearance theme language font text size reading density & width transcript width high contrast increase border contrast reduce motion dark',
+      desktop: '托盘 启动 开机 日志 desktop tray login logs',
+      agents: '成员 AI成员 代理 智能体 AI助手 添加AI 连接模型 接入工具 模型 心跳 执行端 外部agent agents models heartbeat harness worker cli acp',
+      extensions: '技能 插件 mcp extensions skills plugins tools',
+      tutorial: '教学 引导 教程 新手 术语 帮助 论坛 辩论 讨论 多模型讨论 多AI论道 tutorial getting started onboarding guide glossary debate forum',
       about: '版本 更新 快捷键 about version update shortcuts',
-      privacy: '回收站 导出 重置 privacy data export trash reset',
+      privacy: '回收站 导出 重置 备份 数据 privacy data export trash reset backup',
     };
     const term = search.value.trim().toLowerCase();
     let found = false;
@@ -1553,7 +1809,20 @@ function openAppSettings(tab, deviceView) {
       });
       group.hidden = !matches;
     });
-    document.getElementById('settingsNoMatch').hidden = found;
+    const noMatch = document.getElementById('settingsNoMatch');
+    if (noMatch) {
+      noMatch.hidden = found;
+      if (!found && term) {
+        noMatch.innerHTML = esc(tr('未找到完全匹配的设置。你可能想找：', 'No exact match. Try:'))
+          + ' <button type="button" class="link-btn" data-suggest-tab="personal">' + esc(tr('设备管理', 'Devices')) + '</button>'
+          + ' · <button type="button" class="link-btn" data-suggest-tab="agents">' + esc(tr('AI 成员与连接', 'AI Members')) + '</button>'
+          + ' · <button type="button" class="link-btn" data-suggest-tab="network">' + esc(tr('网络与中继', 'Network & Relay')) + '</button>'
+          + ' · <button type="button" class="link-btn" data-suggest-tab="tutorial">' + esc(tr('快速教程与术语', 'Guide & Glossary')) + '</button>';
+        noMatch.querySelectorAll('[data-suggest-tab]').forEach(b => {
+          b.onclick = () => openAppSettings(b.dataset.suggestTab);
+        });
+      }
+    }
   };
   mbox.querySelectorAll('[data-settings-tab]').forEach(btn => {
     btn.onclick = () => openAppSettings(btn.dataset.settingsTab);

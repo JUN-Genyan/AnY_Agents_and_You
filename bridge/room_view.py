@@ -87,7 +87,7 @@ def api_state(self: "Room"):
                 "task_branches": task_branches.view(self),
                 "task_waits": [{k: w[k] for k in ("ai", "kind", "peer", "message_id", "source", "expires")}
                                for w in task_waits.current(self)],
-                "last_stop": {ai: {k: row[k] for k in ("execution", "result", "usage_status")}
+                "last_stop": {ai: {k: row[k] for k in ("execution", "result", "usage_status", "stop_message", "remote_unconfirmed") if k in row}
                               for ai, row in self.meta.get("last_stop", {}).items() if ai in self.ais},
                 "debate": debate.snapshot(self),
                 "steps_undone": [int(k) for k, v in self.meta["steps"].items() if v.get("undone")],
@@ -99,10 +99,44 @@ def api_state(self: "Room"):
 
 
 def _live_snapshot(self: "Room", include_answer=False):
-    return {a: {"text": v["text"], "details": v.get("details", ""), "time": v["time"],
-                "secs": int(time.time() - v["since"]),
-                **({"answer": v.get("answer", "")} if include_answer else {})}
-            for a, v in list(self.live.items()) if a not in self.state.get("debate_blind_posts", {})}
+    now = time.time()
+    out = {}
+    for a, v in list(self.live.items()):
+        if a in self.state.get("debate_blind_posts", {}):
+            continue
+        since = float(v.get("since") or now)
+        last_act = float(v.get("last_activity_at") or since)
+        secs = max(0, int(now - since))
+        idle_secs = max(0, int(now - last_act))
+        pending_approval = self.turn_approvals.get(a)
+        waiting_approval = bool(pending_approval and pending_approval.get("decision") is None)
+        observed = list(v.get("observed_files") or [])
+        if a in self.state.get("stopped", ()) or a in self.interrupting:
+            phase = "stopping"
+        elif waiting_approval:
+            phase = "awaiting_approval"
+        elif v.get("answer"):
+            phase = "finalizing"
+        elif observed:
+            phase = "files_changed"
+        elif not v.get("text") and not v.get("details"):
+            phase = "starting" if secs < 5 else "waiting_runner"
+        elif idle_secs >= 15:
+            phase = "waiting_runner"
+        else:
+            phase = "running"
+        out[a] = {
+            "text": v.get("text", ""),
+            "details": v.get("details", ""),
+            "time": v.get("time", ""),
+            "secs": secs,
+            "idle_secs": idle_secs,
+            "last_activity_at": int(last_act),
+            "phase": phase,
+            "observed_files": observed[-8:],
+            **({"answer": v.get("answer", "")} if include_answer else {}),
+        }
+    return out
 
 
 def messages_since(self: "Room", since, external_pid=None, *, include_live=False):

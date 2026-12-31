@@ -144,7 +144,17 @@ def parse_guest_target(raw: str) -> dict:
     return {"base": base, "invite": invite, "key": key}
 
 
+def _display_remote_target(base: str, alias: str = "") -> str:
+    from . import sanitize
+    if alias:
+        return alias
+    if sanitize.is_managed_relay_url(base):
+        return tr("远程 AnY 主机（官方云中继）", "remote AnY host (Official Cloud Relay)")
+    return base
+
+
 def _http_json(base: str, path: str, data=None, *, headers: dict[str, str] | None = None, timeout: int = 15):
+    from . import sanitize
     parsed = urlsplit(base)
     host = parsed.hostname or ""
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
@@ -161,9 +171,11 @@ def _http_json(base: str, path: str, data=None, *, headers: dict[str, str] | Non
         raw = resp.read()
         status = resp.status
     except (OSError, http.client.HTTPException) as error:
+        target = _display_remote_target(base)
+        safe_err = sanitize.sanitize_user_error(error, fallback=tr("连接暂时失败，请检查网络后重试。", "Connection failed. Check your network and try again."))
         raise CliError(tr(
-            f"无法连接远程 AnY 主机（{base}）：{error}",
-            f"Unable to connect to remote AnY host ({base}): {error}",
+            f"无法连接远程 AnY 主机（{target}）：{safe_err}",
+            f"Unable to connect to remote AnY host ({target}): {safe_err}",
         )) from error
     finally:
         conn.close()
@@ -199,9 +211,10 @@ class RemoteClient:
         if not 200 <= status < 300:
             detail = (payload.get("error") or payload.get("msg")) if isinstance(payload, dict) else None
             if status in (401, 403) and not detail:
+                target = _display_remote_target(self.base, self.alias)
                 detail = tr(
-                    f"远程主机「{self.alias or self.base}」的设备凭证已失效，请重新运行 any connect {self.base}",
-                    f"Device credentials for remote host \"{self.alias or self.base}\" have expired. Run `any connect {self.base}` again.",
+                    f"远程主机「{target}」的设备凭证已失效，请重新配对或连接该主机。",
+                    f"Device credentials for remote host \"{target}\" have expired. Pair or reconnect this host again.",
                 )
             raise CliError(detail or tr(f"远程 AnY 请求失败（HTTP {status}）。", f"Remote AnY request failed (HTTP {status})."), status)
         if not isinstance(payload, dict):
@@ -388,9 +401,10 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
             check = str(body.get("check") or "")
             pretty = f"{check[:3]} {check[3:]}" if len(check) == 6 else check
             code_id = parsed["code"].partition(".")[0]
+            target_disp = _display_remote_target(base)
             report(tr(
-                f"验证码 {pretty}，等待 {base} 批准（或运行 any device approve {code_id} {check}）",
-                f"Code {pretty}, waiting for {base} (or run: any device approve {code_id} {check})",
+                f"验证码 {pretty}，等待 {target_disp} 批准（或运行 any device approve {code_id} {check}）",
+                f"Code {pretty}, waiting for {target_disp} (or run: any device approve {code_id} {check})",
             ))
             deadline = min(time.time() + max_wait, float(body.get("expires") or (time.time() + max_wait)))
             device_info = _wait_for_approval(base, token, deadline, poll_interval, cancelled)
@@ -404,9 +418,10 @@ def connect_host(target: str, *, alias: str = "", label: str = "", poll_interval
         token = str(body.get("token") or "")
         check = str(body.get("check") or "")
         pretty = f"{check[:3]} {check[3:]}" if len(check) == 6 else check
+        target_disp = _display_remote_target(base)
         report(tr(
-            f"验证码 {pretty}，等待 {base} 批准（或运行 any device approve {check}）",
-            f"Code {pretty}, waiting for {base} (or run: any device approve {check})",
+            f"验证码 {pretty}，等待 {target_disp} 批准（或运行 any device approve {check}）",
+            f"Code {pretty}, waiting for {target_disp} (or run: any device approve {check})",
         ))
         deadline = min(time.time() + max_wait, float(body.get("expires") or (time.time() + max_wait)))
         device_info = _wait_for_approval(base, token, deadline, poll_interval, cancelled)

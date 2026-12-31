@@ -192,6 +192,8 @@ def setup_logging(
                 delay=True,
             )
             handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+            from .sanitize import SanitizingLogFilter
+            handler.addFilter(SanitizingLogFilter())
             logger.addHandler(handler)
         except OSError:
             logger.addHandler(logging.NullHandler())

@@ -85,12 +85,14 @@ def _unindexable_paths(top: str, err_text: str) -> list[str]:
     return found
 
 
-def git(args, cwd, env_extra=None, check=True, input_data=None):
+def git(args, cwd, env_extra=None, check=True, input_data=None, timeout=None):
+    if timeout is None:
+        timeout = 15 if (args and args[0] == "rev-parse") else 600
     env = dict(os.environ, **GIT_IDENT)
     if env_extra:
         env.update(env_extra)
     r = subprocess.run(["git"] + GIT_C + list(args), cwd=cwd, env=env, input=input_data,
-                       capture_output=True, timeout=600, **NO_WINDOW)
+                       capture_output=True, timeout=timeout, **NO_WINDOW)
     if check and r.returncode != 0:
         raise RuntimeError("git %s 失败：%s" % (args[0], r.stderr.decode("utf-8", "replace").strip()[:300]))
     return r.stdout if check else r
@@ -109,7 +111,7 @@ def snapshot_index(top):
 
 def in_git(cwd):
     try:
-        return git(["rev-parse", "--show-toplevel"], cwd, check=False).returncode == 0
+        return git(["rev-parse", "--show-toplevel"], cwd, check=False, timeout=4).returncode == 0
     except Exception:
         return False
 
@@ -126,7 +128,7 @@ def git_info(cwd, ttl=10):
         return hit[1]
     info = None
     try:
-        r = git(["status", "--porcelain=v1", "--branch", "--untracked-files=normal"], cwd, check=False)
+        r = git(["status", "--porcelain=v1", "--branch", "--untracked-files=normal"], cwd, check=False, timeout=4)
         if r.returncode == 0:
             lines = r.stdout.decode("utf-8", "replace").splitlines()
             head = lines[0][3:] if lines and lines[0].startswith("## ") else ""

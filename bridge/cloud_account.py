@@ -145,6 +145,18 @@ def is_signed_in() -> bool:
     return isinstance(state, dict) and bool(state.get("token"))
 
 
+def active_token() -> str:
+    """Return the active local cloud bearer token for server-side RPCs (never expose to browser)."""
+    url = endpoint()
+    if not url:
+        return ""
+    with _LOCK:
+        state = _state()
+        if state.get("endpoint") != url:
+            return ""
+        return str(state.get("token") or "")
+
+
 def _state() -> dict[str, Any]:
     try:
         state = json.loads(_state_path().read_text(encoding="utf-8"))

@@ -7,6 +7,7 @@ from dataclasses import replace
 import re
 from typing import Any
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual import on, work
 from textual.containers import Horizontal, Vertical
@@ -43,6 +44,12 @@ from .terminal_input import plain
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
+
+def _pad_cells(text: str, width: int) -> str:
+    pad = width - cell_len(text)
+    return text + (" " * pad if pad > 0 else "")
+
+
 _LANG_CHOICES: list[tuple[str, str]] = [
     ("auto", "自动跟随对话"),
     ("zh-CN", "简体中文"),
@@ -77,7 +84,8 @@ APP_SETTING_ITEMS: list[tuple[str, str, str, Any]] = [
 _NETWORK_MODES: list[tuple[str, str, str]] = [
     ("local_only", "仅本机 (local_only)", "只监听 127.0.0.1，不接受外部设备接入"),
     ("direct", "局域网与 Tailscale 直连 (direct)", "适合同一内网或已配置 Tailscale 的设备"),
-    ("cloud_relay", "AnY 加密云中继 (cloud_relay)", "免配置穿透，登录云账号后跨网直连本机"),
+    ("custom_domain", "自建服务 / 自定义域名 (custom_domain)", "使用自行部署的反代域名或自建中继入口"),
+    ("cloud_relay", "官方云中继 (cloud_relay)", "免配置加密通道，允许已授权设备通过互联网访问"),
 ]
 
 _SHARING_MODES: list[tuple[str, str]] = [
@@ -167,7 +175,8 @@ def _network_modes() -> list[tuple[str, str, str]]:
     return [
         ("local_only", tr("仅本机 (local_only)", "Local only (local_only)"), tr("仅 127.0.0.1", "127.0.0.1 only")),
         ("direct", tr("局域网 / 私有网络 (direct)", "LAN / Private (direct)"), tr("局域网或 Tailscale", "LAN or Tailscale")),
-        ("cloud_relay", tr("AnY 加密云中继 (cloud_relay)", "AnY encrypted cloud relay (cloud_relay)"), tr("免配置公网直连", "Zero-config HTTPS relay")),
+        ("custom_domain", tr("自建服务 / 自定义域名 (custom_domain)", "Self-hosted / Custom URL (custom_domain)"), tr("自行部署的反代或中继地址", "Your own reverse proxy or relay URL")),
+        ("cloud_relay", tr("官方云中继 (cloud_relay)", "Official Cloud Relay (cloud_relay)"), tr("免配置互联网远程访问", "Zero-config internet access")),
     ]
 
 
@@ -283,7 +292,7 @@ class SettingsCenterModal(ModalScreen):
     SettingsCenterModal { align: center middle; }
     #sc-box { width: 88; max-width: 96%; height: 92%; max-height: 96%;
               border: $any-border $any-border-color; background: $any-modal-bg; padding: 0 2; }
-    #sc-tabs { height: auto; margin: 1 0 0 0; }
+    #sc-tabs { height: auto; margin: 1 0 0 0; overflow-x: auto; }
     #sc-tabs Button { min-width: 0; width: auto; padding: 0 1; margin-right: 1;
                       background: $any-tab-bg; color: $any-tab-fg; border: none; }
     #sc-tabs Button.active { background: $any-tab-active-bg; color: $any-tab-active-fg; text-style: $any-tab-active-style; }
@@ -429,45 +438,53 @@ class SettingsCenterModal(ModalScreen):
                 loc_label = tr(label, _SETTING_LABEL_EN.get(key, label))
                 val_str = _format_setting_value(key, self.app_cfg.get(key), kind, meta)
                 options.append(Option(
-                    Text.assemble((f"{loc_label:<24}", "bold"), f"  {val_str}"),
+                    Text.assemble((_pad_cells(loc_label, 30), "bold"), f"  {val_str}"),
                     id=f"app:{key}",
                 ))
                 if idx == 0:
                     ui_lang_label = tr("界面语言 (Language)", "UI Language")
                     options.append(Option(
-                        Text.assemble((f"{ui_lang_label:<24}", "bold"), f"  {_format_ui_lang_pref(get_lang_pref())}"),
+                        Text.assemble((_pad_cells(ui_lang_label, 30), "bold"), f"  {_format_ui_lang_pref(get_lang_pref())}"),
                         id="app:__ui_lang__",
                     ))
             options.append(Option(Text(tr("↺ 恢复全部默认设置", "↺ Reset all defaults"), style="bold yellow"), id="app:__reset__"))
 
         elif self.tab == "network":
             mode = str(self.net_cfg.get("mode") or "direct")
+            is_official = bool(self.net_cfg.get("is_official_relay") or mode == "cloud_relay")
             lines = [
                 tr(f"网络模式：{mode}", f"Network mode: {mode}"),
-                tr(
-                    f"首选主入口：{self.net_cfg.get('preferred_public_base') or '（仅本机）'}",
-                    f"Preferred endpoint: {self.net_cfg.get('preferred_public_base') or '(local only)'}",
-                ),
             ]
             relay = self.net_cfg.get("cloud_relay")
-            if isinstance(relay, dict) and (mode == "cloud_relay" or relay.get("public_url")):
+            if is_official:
+                r_raw = str((relay or {}).get("state") or "disabled") if isinstance(relay, dict) else "disabled"
                 relay_state = {
                     "connected": tr("已连接", "Connected"),
-                    "connecting": tr("连接中", "Connecting"),
-                    "reconnecting": tr("重连中", "Reconnecting"),
-                    "signed_out": tr("未登录云账号", "Not signed in"),
+                    "connecting": tr("正在连接", "Connecting"),
+                    "reconnecting": tr("正在恢复连接", "Reconnecting"),
+                    "signed_out": tr("需要登录", "Sign in required"),
                     "disabled": tr("未启用", "Disabled"),
-                }.get(str(relay.get("state") or ""), str(relay.get("state") or tr("未启用", "Disabled")))
-                region = tr(f"（{relay['region']}）", f" ({relay['region']})") if relay.get("region") else ""
-                lines.append(tr(f"云中继：{relay_state}{region}", f"Cloud relay: {relay_state}{region}"))
-                if relay.get("public_url"):
-                    lines.append(tr(f"云中继入口：{relay['public_url']}", f"Relay URL: {relay['public_url']}"))
-            if self.net_cfg.get("lan_url"):
-                lines.append(tr(f"局域网：{self.net_cfg['lan_url']}", f"LAN: {self.net_cfg['lan_url']}"))
-            if self.net_cfg.get("tailscale_serve_url"):
-                lines.append(f"Tailscale Serve: {self.net_cfg['tailscale_serve_url']}")
-            elif self.net_cfg.get("tailscale_url"):
-                lines.append(f"Tailscale: {self.net_cfg['tailscale_url']}")
+                    "unreachable": tr("暂时无法连接", "Unable to connect"),
+                    "unavailable": tr("服务暂不可用", "Service unavailable"),
+                }.get(r_raw, tr("暂时无法连接", "Unable to connect"))
+                lines.append(tr(f"官方云中继：{relay_state}", f"Official Cloud Relay: {relay_state}"))
+                if isinstance(relay, dict) and relay.get("public_error_message") and r_raw != "connected":
+                    lines.append(tr(f"说明：{relay['public_error_message']}", f"Details: {relay['public_error_message']}"))
+                if isinstance(relay, dict) and relay.get("public_error_code") and r_raw not in ("connected", "disabled"):
+                    lines.append(tr(f"错误编号：{relay['public_error_code']}", f"Error code: {relay['public_error_code']}"))
+            else:
+                lines.append(tr(
+                    f"自建 / 局域网入口：{self.net_cfg.get('preferred_public_base') or '（仅本机）'}",
+                    f"Self-hosted / LAN endpoint: {self.net_cfg.get('preferred_public_base') or '(local only)'}",
+                ))
+                if self.net_cfg.get("custom_base_url"):
+                    lines.append(tr(f"自定义域名：{self.net_cfg['custom_base_url']}", f"Custom domain: {self.net_cfg['custom_base_url']}"))
+                if self.net_cfg.get("lan_url"):
+                    lines.append(tr(f"局域网：{self.net_cfg['lan_url']}", f"LAN: {self.net_cfg['lan_url']}"))
+                if self.net_cfg.get("tailscale_serve_url"):
+                    lines.append(f"Tailscale Serve: {self.net_cfg['tailscale_serve_url']}")
+                elif self.net_cfg.get("tailscale_url"):
+                    lines.append(f"Tailscale: {self.net_cfg['tailscale_url']}")
             self._set_summary("\n".join(lines))
             for m_id, m_label, m_desc in _network_modes():
                 mark = "● " if m_id == mode else "○ "
@@ -532,22 +549,22 @@ class SettingsCenterModal(ModalScreen):
                 ))
             options.append(Option(Text(tr("── 细节外观定制 ──", "── Fine-tuned Appearance ──"), style="dim"), disabled=True))
             options.append(Option(
-                Text.assemble((f"{tr('主强调色', 'Accent color'):<18}", "bold"), f"  {format_accent_label(cfg.accent)}"),
+                Text.assemble((_pad_cells(tr("主强调色", "Accent color"), 20), "bold"), f"  {format_accent_label(cfg.accent)}"),
                 id="appearance:accent",
             ))
             options.append(Option(
-                Text.assemble((f"{tr('自定义强调色', 'Custom accent'):<18}", "bold"), tr("  输入 #RRGGBB 十六进制色", "  Enter #RRGGBB hex color")),
+                Text.assemble((_pad_cells(tr("自定义强调色", "Custom accent"), 20), "bold"), tr("  输入 #RRGGBB 十六进制色", "  Enter #RRGGBB hex color")),
                 id="appearance:accent_custom",
             ))
             for field_name, label, choices in _APPEARANCE_CYCLE_FIELDS:
                 val = str(getattr(cfg, field_name))
                 loc_field = tr(label, _APPEARANCE_FIELD_EN.get(field_name, label))
                 options.append(Option(
-                    Text.assemble((f"{loc_field:<18}", "bold"), f"  {format_option_label(choices, val)}"),
+                    Text.assemble((_pad_cells(loc_field, 20), "bold"), f"  {format_option_label(choices, val)}"),
                     id=f"appearance:{field_name}",
                 ))
             options.append(Option(
-                Text.assemble((f"{tr('启动动画', 'Startup splash'):<18}", "bold"), f"  {tr('✓ 开启', '✓ On') if cfg.splash else tr('✗ 关闭', '✗ Off')}"),
+                Text.assemble((_pad_cells(tr("启动动画", "Startup splash"), 20), "bold"), f"  {tr('✓ 开启', '✓ On') if cfg.splash else tr('✗ 关闭', '✗ Off')}"),
                 id="appearance:splash",
             ))
             options.append(Option(Text(tr("↺ 恢复默认外观", "↺ Reset appearance"), style="bold yellow"), id="appearance:__reset__"))
@@ -658,6 +675,27 @@ class SettingsCenterModal(ModalScreen):
 
         if oid.startswith("net:"):
             mode = oid[4:]
+            if mode == "custom_domain":
+                def on_custom_url(val: str | None):
+                    if val is None:
+                        self.query_one("#sc-list", OptionList).focus()
+                        return
+                    self._save_network_mode("custom_domain", oid, custom_url=val.strip())
+
+                self.app.push_screen(
+                    TextPromptModal(
+                        tr("配置自建服务 / 自定义域名", "Configure Self-Hosted / Custom URL"),
+                        subtitle=tr(
+                            "输入你自行部署的完整 https:// 或 http:// 地址（如 https://any.example.com）",
+                            "Enter your self-hosted https:// or http:// base URL (e.g. https://any.example.com)",
+                        ),
+                        initial=str(self.net_cfg.get("custom_base_url") or ""),
+                        placeholder="https://any.example.com",
+                        allow_empty=False,
+                    ),
+                    on_custom_url,
+                )
+                return
             if mode == str(self.net_cfg.get("mode") or ""):
                 self._set_status(tr(f"当前已是 {mode} 模式。", f"Already in {mode} mode."))
                 return
@@ -857,11 +895,14 @@ class SettingsCenterModal(ModalScreen):
             self.busy = False
 
     @work(group="sc-save")
-    async def _save_network_mode(self, mode: str, preserve_id: str):
+    async def _save_network_mode(self, mode: str, preserve_id: str, *, custom_url: str = ""):
         self.busy = True
         self._set_status(tr(f"正在切换网络模式为 {mode}…", f"Switching network mode to {mode}…"))
         try:
-            await asyncio.to_thread(self.client.call, "/api/settings/network", {"mode": mode})
+            body: dict[str, Any] = {"mode": mode}
+            if mode == "custom_domain" and custom_url:
+                body["custom_base_url"] = custom_url
+            await asyncio.to_thread(self.client.call, "/api/settings/network", body)
             self._set_status(tr(f"已切换网络模式：{mode}", f"Network mode switched to: {mode}"))
             self.reload_tab(preserve_id=preserve_id)
         except CliError as error:
