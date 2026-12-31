@@ -625,23 +625,31 @@ async function bindSettingsTab(tab) {
       if (personalQuickCard && isLocalWorkspace()) {
         const showQuickCard = net => {
           if (!personalQuickCard.isConnected) return;
-          const addresses = net.mode === 'local_only' ? [] : Array.from(new Set([
-            net.preferred_public_base, net.tailscale_serve_url, net.tailscale_url, net.lan_url,
-          ].filter(Boolean)));
-          if (net.mode === 'cloud_relay') addresses.unshift('');
+          const ordered = [];
+          if (net.mode === 'cloud_relay') {
+            ordered.push('');
+          } else if (net.mode === 'custom_domain' && net.custom_base_url) {
+            ordered.push(net.custom_base_url);
+          }
+          if (net.mode !== 'local_only') {
+            for (const candidate of [net.preferred_public_base, net.tailscale_serve_url, net.lan_url, net.tailscale_url]) {
+              if (candidate) ordered.push(candidate);
+            }
+          }
+          const addresses = net.mode === 'local_only' ? [] : Array.from(new Set(ordered));
           const unavailable = net.mode === 'local_only'
             ? tr('当前主机仅允许本机访问。', 'This host is set to local-only access.')
             : tr('未检测到可用入口，请检查网络。', 'No reachable address detected. Check your network settings.');
           const ttlMins = Math.ceil((net.code_ttl_seconds || 600) / 60);
           personalQuickCard.innerHTML = '<div class="remote-qr-card">'
             + '<div class="remote-qr-head"><h4>' + esc(tr('手机扫码直连', 'Quick Mobile QR Connect')) + (typeof helpTip === 'function' ? helpTip('device-pairing') : '') + '</h4><button type="button" class="link-btn" id="personalQuickQrNetwork">' + esc(tr('网络与访问', 'Network & Access')) + '</button></div>'
-            + (addresses.length ? '<p class="hint">' + esc(tr('仅供本人使用，生成新码会作废旧码。', 'Personal use only; a new code replaces the previous one.')) + '</p>'
+            + (addresses.length ? '<p class="hint" id="personalQuickQrLead">' + esc(tr('仅供本人使用，生成新码会作废旧码。', 'Personal use only; a new code replaces the previous one.')) + '</p>'
               + '<div class="remote-qr-body"><div class="remote-qr-visual">'
               + '<div id="personalQuickQrBox" class="remote-qr-box" hidden></div>'
               + '<div id="personalQuickQrStatus" class="remote-qr-status" role="status">' + esc(tr('接入码一次有效，' + ttlMins + ' 分钟后过期', 'One-time code, expires in ' + ttlMins + ' min')) + '</div></div>'
               + '<div class="remote-qr-side"><label class="remote-qr-addr">' + esc(tr('主机地址', 'Host URL')) + '<select id="personalQuickQrBase">'
-              + addresses.map(url => '<option value="' + esc(url) + '">' + esc(url || tr('官方云中继', 'AnY Cloud Relay')) + '</option>').join('') + '</select></label>'
-              + '<label class="remote-qr-addr">' + esc(tr('设备授权期限', 'Authorization Duration')) + '<select id="personalQuickQrDuration">' + deviceDurationOptions(net) + '</select></label>'
+              + addresses.map(url => '<option value="' + esc(url) + '">' + esc(url || tr('官方云中继（云账号远程）', 'AnY Cloud Relay (Cloud Account)')) + '</option>').join('') + '</select></label>'
+              + '<label class="remote-qr-addr" id="personalQuickQrDurationWrap">' + esc(tr('设备授权期限', 'Authorization Duration')) + '<select id="personalQuickQrDuration">' + deviceDurationOptions(net) + '</select></label>'
               + '<div class="remote-qr-actions"><button type="button" class="pri" id="personalQuickQrRefresh">' + esc(tr('生成一次性二维码', 'Generate One-Time QR')) + '</button>'
               + '<button type="button" id="personalQuickQrCopy" hidden>' + esc(tr('复制直连链接', 'Copy Direct Link')) + '</button><button type="button" id="personalQuickQrCancel" hidden>' + esc(tr('作废此码', 'Invalidate Code')) + '</button></div></div></div>'
               : '<p class="hint">' + esc(unavailable) + '</p>') + '</div>';
@@ -649,8 +657,26 @@ async function bindSettingsTab(tab) {
           get('Network').onclick = () => openAppSettings('network');
           if (!addresses.length) return;
           const box = get('Box'), status = get('Status'), issue = get('Refresh'), cancel = get('Cancel');
-          const copy = get('Copy'), duration = get('Duration'), base = get('Base');
+          const copy = get('Copy'), duration = get('Duration'), durationWrap = get('DurationWrap'), base = get('Base'), lead = get('Lead');
           let active = null, timer;
+          const isCloudAccountPair = () => net.mode === 'cloud_relay' && base.value === '' && !net.cloud_relay?.share_available;
+          const syncModeUi = () => {
+            const cloudPair = isCloudAccountPair();
+            if (durationWrap) durationWrap.hidden = cloudPair;
+            issue.textContent = cloudPair
+              ? tr('生成云账号配对二维码', 'Generate Cloud Pairing QR')
+              : tr('生成一次性二维码', 'Generate One-Time QR');
+            if (lead) {
+              lead.textContent = cloudPair
+                ? tr('手机扫码并登录同一 AnY 云账号，即可通过官方云中继远程访问此主机。', 'Scan on mobile and sign in with the same AnY cloud account to connect via Cloud Relay.')
+                : tr('仅供本人使用，生成新码会作废旧码。', 'Personal use only; a new code replaces the previous one.');
+            }
+            if (!active) {
+              status.textContent = cloudPair
+                ? tr('点击生成云账号配对码（10 分钟内有效）', 'Click to generate a cloud pairing QR (valid 10 min)')
+                : tr('接入码一次有效，' + ttlMins + ' 分钟后过期', 'One-time code, expires in ' + ttlMins + ' min');
+            }
+          };
           const reset = message => {
             clearInterval(timer);
             active = null;
@@ -658,6 +684,11 @@ async function bindSettingsTab(tab) {
             box.hidden = cancel.hidden = copy.hidden = true;
             base.disabled = duration.disabled = issue.disabled = false;
             status.textContent = message;
+            syncModeUi();
+          };
+          base.onchange = () => {
+            if (active?.cloudPair) reset('');
+            else if (!active) syncModeUi();
           };
           cancel.onclick = async () => {
             const code = active;
@@ -668,18 +699,35 @@ async function bindSettingsTab(tab) {
             if (ok) reset(tr('直连码已作废，已连接设备不受影响。', 'Quick code invalidated. Already-connected devices are unaffected.'));
             else status.textContent = result?.error || tr('作废失败，请重试', 'Failed to invalidate; please try again');
           };
-          if (net.active_quick_code) {
+          if (net.active_quick_code && !isCloudAccountPair()) {
             active = net.active_quick_code;
             cancel.hidden = false;
             status.textContent = tr('已有直连码 · ' + new Date(active.expires * 1000).toLocaleTimeString() + ' 到期', 'Active quick code · Expires ' + new Date(active.expires * 1000).toLocaleTimeString());
           }
+          syncModeUi();
           copy.onclick = async () => {
             if (active && await copyText(active.url) !== false) copy.textContent = tr('已复制', 'Copied');
           };
           issue.onclick = async () => {
+            const cloudPair = isCloudAccountPair();
             issue.disabled = base.disabled = duration.disabled = true;
             cancel.hidden = true;
             status.textContent = tr('正在生成…', 'Generating…');
+            if (cloudPair) {
+              const [ok, result] = await post('/api/cloud/account', { action: 'pair_create' });
+              if (!box.isConnected) return;
+              if (!ok || !result?.url) return reset(result?.error || tr('暂时无法生成云账号配对码，请确认云账号已登录且网络畅通。', 'Unable to generate cloud pairing QR. Check cloud sign-in and network.'));
+              active = { url: result.url, cloudPair: true };
+              copy.textContent = tr('复制配对链接', 'Copy Pairing Link');
+              box.hidden = copy.hidden = false;
+              base.disabled = issue.disabled = false;
+              renderConnectionQrUrl('personalQuickQrBox', result.url);
+              const expText = result.expires ? new Date(Date.parse(result.expires)).toLocaleTimeString() : '';
+              status.textContent = expText
+                ? tr('手机扫码登录同一云账号 · ' + expText + ' 到期', 'Scan & sign in with same account · Expires ' + expText)
+                : tr('手机扫码登录同一 AnY 云账号（10 分钟内有效）', 'Scan & sign in with the same AnY cloud account (valid 10 min)');
+              return;
+            }
             const [ok, result] = await post('/api/devices/code', {base: base.value, label: tr('手机设备', 'Mobile Device'), personal: true,
               quick: true, ttl_seconds: duration.value === 'never' ? null : Number(duration.value)});
             if (!box.isConnected) {

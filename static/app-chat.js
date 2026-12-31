@@ -203,6 +203,7 @@ function add(m,existing){
   if(typeof attachAgentProgress==='function')attachAgentProgress(m,d);
   if(typeof attachRoomFeedback==='function')attachRoomFeedback(m,d);
   if(typeof attachDebateProposal==='function')attachDebateProposal(m,d);
+  if(cls==='sys'&&!debateMatch&&!m.recalled)attachSystemNoteActions(m,d);
   if(!existing)feed.appendChild(d);
   const ub=d.querySelector('.undo');if(ub)ub.onclick=()=>undoStep(m.step);
   d.querySelectorAll('.message-actions button').forEach(b=>b.onmousedown=e=>e.preventDefault());
@@ -211,6 +212,125 @@ function add(m,existing){
   const rc=d.querySelector('.recall');if(rc)rc.onclick=()=>recallMessage(m.id);
   const sr=d.querySelector('.share-result');if(sr)sr.onclick=()=>openRoomResultShare(m);
   const qb=d.querySelector('.qt');if(qb)qb.onclick=()=>{const o=feed.querySelector('.msg[data-id="'+qb.dataset.to+'"]');if(o){o.scrollIntoView({block:'center',behavior:'smooth'});o.classList.add('flash');setTimeout(()=>o.classList.remove('flash'),1200)}};
+}
+function findKnownAgentId(rawId){
+  const id=String(rawId||'').replace(/^@/,'').trim();
+  if(!id)return '';
+  const list=[...((typeof S!=='undefined'&&Array.isArray(S?.agents))?S.agents:[]),...((typeof CONTACTS!=='undefined'&&Array.isArray(CONTACTS))?CONTACTS:[])];
+  const hit=list.find(a=>a&&a.id===id&&a.kind!=='user');
+  if(hit)return hit.id;
+  const byLabel=list.find(a=>a&&a.label===id&&a.kind!=='user');
+  return byLabel?byLabel.id:'';
+}
+function openSystemConfigJump(kind,targetId){
+  if(kind==='routing'){if(typeof editRouting==='function')editRouting();return;}
+  if(kind==='agent'){
+    if(targetId&&typeof openAgentSettings==='function'){openAgentSettings(targetId);return;}
+    if(typeof openAppSettings==='function'){openAppSettings('agents');return;}
+  }
+  if(kind==='members'){if(typeof openAgents==='function')openAgents();return;}
+  if(kind==='devices'){
+    if(typeof openAppSettings==='function'){openAppSettings('personal','access');return;}
+    if(typeof startConnectionWizard==='function'){startConnectionWizard('','mydevice');return;}
+  }
+  if(kind==='debate'){if(typeof setDebateBarOpen==='function')setDebateBarOpen(true);return;}
+}
+function renderInlineRelayActions(d,caller,target){
+  const body=d.querySelector('.body');
+  if(!body)return;
+  body.querySelector('.sys-actions')?.remove();
+  const pending=(typeof S!=='undefined'&&Array.isArray(S?.relay_requests))
+    ? S.relay_requests.find(r=>r&&r.caller===caller&&r.target===target)
+    : null;
+  const wrap=document.createElement('span');
+  wrap.className='sys-actions';
+  if(pending){
+    const rid=RID;
+    const approveBtn=document.createElement('button');
+    approveBtn.type='button';
+    approveBtn.className='sys-action-btn is-primary';
+    approveBtn.textContent=tr('允许本次接力','Allow Relay');
+    approveBtn.onclick=async()=>{
+      if(rid!==RID)return;
+      approveBtn.disabled=true;
+      const [ok,j]=await post(api('dispatch/approve'),pending);
+      if(!ok){
+        approveBtn.disabled=false;
+        if(typeof uiAlert==='function')await uiAlert(j.error||tr('接力失败','Relay failed'));
+      }
+      poll();
+    };
+    wrap.append(approveBtn);
+  }
+  if(typeof editRouting==='function'&&typeof S!=='undefined'&&S?.reply_policy){
+    const cfgBtn=document.createElement('button');
+    cfgBtn.type='button';
+    cfgBtn.className='sys-action-btn';
+    cfgBtn.textContent=tr('回复设置','Reply Settings');
+    cfgBtn.onclick=()=>openSystemConfigJump('routing');
+    wrap.append(cfgBtn);
+  }
+  if(wrap.childElementCount){
+    d.classList.add('has-sys-actions');
+    body.append(wrap);
+  }
+}
+function attachSystemNoteActions(m,d){
+  const body=d.querySelector('.body');
+  if(!body)return;
+  const text=String(m.text||'').trim();
+  if(!text)return;
+  const relayMatch=text.match(/^([^\s：:]+)\s+希望邀请\s+([^\s，。,]+)\s+补充/);
+  if(relayMatch){
+    d.dataset.sysAction='relay';
+    d.dataset.sysCaller=relayMatch[1];
+    d.dataset.sysTarget=relayMatch[2];
+    renderInlineRelayActions(d,relayMatch[1],relayMatch[2]);
+    return;
+  }
+  const actions=[];
+  if(/已达到自动接力上限|未自动唤醒成员/.test(text)){
+    actions.push({label:tr('回复设置','Reply Settings'),kind:'routing'});
+  }
+  const agentOfflineMatch=text.match(/^@?([^\s：:]+)\s*[：:]\s*.*(?:执行端离线|尚未开启自动响应|尚未接入|待命|未在线|离线|不可用|远程干活权限|干活权限)/)
+    || text.match(/^([^\s：:]+)\s+(?:正在交接执行端|已切换执行端)/);
+  if(agentOfflineMatch){
+    const agentId=findKnownAgentId(agentOfflineMatch[1]);
+    if(agentId||typeof openAppSettings==='function'){
+      actions.push({label:tr('去配置','Configure'),kind:'agent',targetId:agentId,primary:true});
+    }
+    if(/干活权限/.test(text)){
+      actions.push({label:tr('成员权限','Permissions'),kind:'members'});
+    }
+  }else if(/所选成员不在这场会议里|已关闭干活权限/.test(text)){
+    actions.push({label:tr('管理成员','Manage Members'),kind:'members'});
+  }
+  if(/这台设备尚未获准在本会话派活/.test(text)){
+    const isLocal=typeof agCat==='undefined'||agCat?.local_workspace!==false;
+    if(isLocal)actions.push({label:tr('设备授权','Authorize Device'),kind:'devices',primary:true});
+  }
+  if(/论道未完成（已保留断点）/.test(text)){
+    actions.push({label:tr('查看论道','Open Debate'),kind:'debate'});
+  }
+  if(!actions.length)return;
+  const wrap=document.createElement('span');
+  wrap.className='sys-actions';
+  for(const act of actions){
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.className='sys-action-btn'+(act.primary?' is-primary':'');
+    btn.textContent=act.label;
+    btn.onclick=()=>openSystemConfigJump(act.kind,act.targetId);
+    wrap.append(btn);
+  }
+  d.classList.add('has-sys-actions');
+  body.append(wrap);
+}
+function syncInlineSystemActions(){
+  if(typeof feed==='undefined'||!feed)return;
+  feed.querySelectorAll('.msg.sys[data-sys-action="relay"]').forEach(el=>{
+    renderInlineRelayActions(el,el.dataset.sysCaller||'',el.dataset.sysTarget||'');
+  });
 }
 function roomShareRecipients(){
   if(typeof S==='undefined'||!S||typeof agCat==='undefined'||agCat?.local_workspace===false)return [];
@@ -861,6 +981,7 @@ function refreshRouting(){
     requests.append(b);
   }
   requests.hidden=!requests.childElementCount;
+  syncInlineSystemActions();
   const key=routingKey();
   if(key===routeKey&&routePlan)return;
   clearTimeout(routeTimer);

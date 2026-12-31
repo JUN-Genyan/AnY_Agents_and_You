@@ -922,13 +922,41 @@ def _run_device(client, args):
     if args.device_action in ("add", "pair", "qr"):
         base = getattr(args, "base", "") or ""
         managed = False
+        cloud_share_available = True
         if base:
             base = _share_base(base)
         else:
             info = client.call("/api/server/info")
-            preferred = info.get("preferred_public_base") or info.get("tailscale_serve_url") or info.get("tailscale_url") or info.get("lan_url") or ""
-            managed = info.get("network_mode") == "cloud_relay"
-            base = _share_base(preferred) if preferred and not managed else ""
+            mode = info.get("network_mode") or ""
+            managed = mode == "cloud_relay"
+            if managed:
+                cloud_share_available = bool((info.get("cloud_relay") or {}).get("share_available"))
+                base = ""
+            elif mode == "custom_domain" and info.get("custom_base_url"):
+                base = _share_base(info.get("custom_base_url"))
+            else:
+                preferred = info.get("preferred_public_base") or info.get("tailscale_serve_url") or info.get("lan_url") or info.get("tailscale_url") or ""
+                base = _share_base(preferred) if preferred else ""
+        if managed and not cloud_share_available:
+            pair = client.call("/api/cloud/account", {"action": "pair_create"})
+            if not pair.get("url"):
+                raise CliError(tr(
+                    "当前云中继未配置独立分享域名，且生成云账号配对码失败，请运行 any network status 或 any account 检查状态。",
+                    "Cloud Relay sharing gateway is unavailable and cloud pairing failed. Run `any network status` or `any account`.",
+                ))
+            if getattr(args, "json", False):
+                return pair
+            print(tr(
+                f"云账号配对链接：{pair['url']}",
+                f"Cloud account pairing link: {pair['url']}",
+            ))
+            print(tr(
+                "请在新设备扫码或打开链接并登录同一 AnY 云账号（10 分钟内有效）。",
+                "Scan or open the link on your other device and sign in with the same AnY cloud account (valid 10m).",
+            ))
+            if args.device_action == "qr" or bool(getattr(args, "quick", False)):
+                _print_qr(pair["url"])
+            return None
         if not base and not managed:
             raise CliError(tr(
                 "未检测到远程地址。请运行 any network status 检查网络，或提供可访问的主机地址。",

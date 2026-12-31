@@ -1043,6 +1043,10 @@ assert.equal(context.connectionDefaultBase('mydevice',
   {lan_url: lan, tailscale_url: 'https://box.example.ts.net:8767'}, origin), 'https://box.example.ts.net:8767');
 assert.equal(context.connectionDefaultBase('mydevice',
   {lan_url: lan, tailscale_url: 'https://box.example.ts.net:8767', tailscale_serve_url: 'https://box.example.ts.net'}, origin), 'https://box.example.ts.net');
+assert.equal(context.connectionDefaultBase('mydevice',
+  {network_mode: 'custom_domain', custom_base_url: 'http://my-host.local:9000', lan_url: lan, tailscale_serve_url: 'https://box.example.ts.net'}, origin), 'http://my-host.local:9000');
+assert.equal(context.connectionDefaultBase('mydevice',
+  {network_mode: 'cloud_relay', lan_url: lan, tailscale_serve_url: 'https://box.example.ts.net'}, origin), '');
 const remote = 'https://bridge.example.test';
 for (const type of ['user', 'external', 'mydevice'])
   assert.equal(context.connectionDefaultBase(type, {lan_url: lan, tailscale_url: 'http://100.64.0.5:8767'}, remote), remote);

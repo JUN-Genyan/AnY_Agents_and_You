@@ -271,11 +271,22 @@ def start_lan_listener(port: int | None = None) -> tuple[ExclusiveServer | None,
     ip = common.lan_ipv4()
     if not ip:
         return None, None
-    port = int(os.environ.get("ROUNDTABLE_LAN_PORT", "8766")) if port is None else port
-    try:
-        srv = ExclusiveServer((ip, port), Handler)
-    except OSError as error:
-        logger.warning("局域网入口没开成（%s:%s）：%s", ip, port, error)
+    explicit_env = os.environ.get("ROUNDTABLE_LAN_PORT")
+    requested = int(explicit_env) if (port is None and explicit_env is not None) else (8766 if port is None else port)
+    ports_to_try = [requested]
+    if port is None and explicit_env is None:
+        # 默认 8766 被其他程序占用时自动顺延尝试相邻端口，避免直接判定无局域网入口
+        ports_to_try.extend(p for p in range(8768, 8776) if p != PORT)
+    srv: ExclusiveServer | None = None
+    last_error: OSError | None = None
+    for candidate_port in ports_to_try:
+        try:
+            srv = ExclusiveServer((ip, candidate_port), Handler)
+            break
+        except OSError as error:
+            last_error = error
+    if srv is None:
+        logger.warning("局域网入口没开成（%s:%s）：%s", ip, requested, last_error)
         return None, None
     cert_pair = tls.explicit_cert_pair()
     if cert_pair:
@@ -405,15 +416,17 @@ class RemoteListeners:
         self.extras.clear()
         self.server.lan_url = self.server.tailscale_url = self.server.tailscale_serve_url = None
 
-    def refresh(self):
+    def refresh(self, *, force: bool = False):
         with self.lock:
             if self.closed:
                 return
             if network_settings.load()["mode"] == "local_only":
                 self._stop()
                 return
-            if self.extras:
+            if self.extras and not force:
                 return
+            if self.extras and force:
+                self._stop()
             port = self.server.server_port
             lan, lan_url = start_lan_listener()
             ts, ts_url = start_tailscale_listener(local_port=port)

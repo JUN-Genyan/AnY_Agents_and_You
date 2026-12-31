@@ -338,7 +338,7 @@ def post_settings_network(self: "Handler", path, data):
         return self._json(error.code, {"error": str(error)})
     listeners = getattr(self.server, "remote_listeners", None)
     if listeners is not None:
-        listeners.refresh()
+        listeners.refresh(force=True)
     cloud_relay.refresh()
     workspace_access.trigger_sync_async()
     return self._json(200, {"ok": True, "network": self._network_snapshot()})

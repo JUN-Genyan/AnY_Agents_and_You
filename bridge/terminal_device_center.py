@@ -453,11 +453,18 @@ class DeviceCenterModal(ModalScreen):
         ttl_val = str(self.query_one("#dc-add-ttl", Select).value or "30d")
         try:
             net = await asyncio.to_thread(self.client.call, "/api/settings/network")
-            base = (net.get("preferred_public_base") or net.get("tailscale_serve_url")
-                    or net.get("tailscale_url") or net.get("lan_url") or "")
-            if net.get("mode") == "cloud_relay":
+            mode = net.get("mode") or ""
+            if mode == "cloud_relay":
+                if not (net.get("cloud_relay") or {}).get("share_available"):
+                    self.gen_cloud_pair()
+                    return
                 base = ""
-            elif not base:
+            elif mode == "custom_domain" and net.get("custom_base_url"):
+                base = str(net.get("custom_base_url") or "")
+            else:
+                base = (net.get("preferred_public_base") or net.get("tailscale_serve_url")
+                        or net.get("lan_url") or net.get("tailscale_url") or "")
+            if mode != "cloud_relay" and not base:
                 self._set_status(tr("未检测到可用远程入口，请先在 /network 配置局域网/Tailscale/云中继。", "No remote endpoint found. Configure LAN/Tailscale/Cloud Relay in /network first."))
                 return
             res = await asyncio.to_thread(self.client.call, "/api/devices/code", {

@@ -19,7 +19,7 @@ from . import access, conn_settings, devices, registry
 from .common import read_json, write_json, timeout_for
 
 WORKER_TTL = 60   # 仅作默认值；实际按 conn_settings 的 offline_after（可按联系人设置）
-STANDBY_STOP_COOLDOWN = 600   # 点了「停止待命」后，这段时间内再调用也不会自动复活
+STANDBY_STOP_COOLDOWN = 30    # 点了「停止待命」后短冷却，用于截停正在跑的旧循环而不长时间锁死手动重连
 MAX_ACTIVE_TASKS = 100
 MAX_RETAINED_TASKS = 200
 MAX_MEMBER_REPLY_BYTES = 48 * 1024
@@ -663,8 +663,9 @@ class Broker:
             if stopped_at is not None:
                 left = int(STANDBY_STOP_COOLDOWN - (time.time() - stopped_at))
                 if left > 0:
+                    wait_hint = ("%d 分钟" % max(1, left // 60)) if left >= 60 else ("%d 秒" % left)
                     return {"status": "stopped", "member": pid, "worker": worker, "resume_after": left,
-                            "next_step": "AnY 端已停止待命（%d 分钟内不会恢复）。请停止循环调用 any_standby 并告知用户待命已结束。" % max(1, left // 60)}
+                            "next_step": "AnY 端已停止待命（%s内不会恢复）。请停止循环调用 any_standby 并告知用户待命已结束。" % wait_hint}
                 self.standby_stopped.pop(pid, None)
         reg_data = {
             "worker": worker,

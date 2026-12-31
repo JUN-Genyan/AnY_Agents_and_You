@@ -125,9 +125,13 @@ async function renderDeviceSetup(w) {
   const custom = document.getElementById('connDeviceCustomBase');
   const hint = document.getElementById('connDeviceBaseHint');
   const options = [];
+  const primaryOptions = [];
   const managed = w.info && w.info.network_mode === 'cloud_relay';
-  if (w.info && w.info.custom_base_url && w.info.network_mode === 'custom_domain') {
-    options.push([w.info.custom_base_url, tr('自定义域名', 'Custom domain')]);
+  const customMode = w.info && w.info.network_mode === 'custom_domain';
+  if (managed) {
+    primaryOptions.push(['', tr('官方云中继（云账号远程）', 'AnY Cloud Relay (Cloud Account)')]);
+  } else if (customMode && w.info.custom_base_url) {
+    primaryOptions.push([w.info.custom_base_url, tr('自定义域名', 'Custom domain')]);
   }
   if (w.info && w.info.tailscale_serve_url) options.push([w.info.tailscale_serve_url, tr('Tailscale HTTPS', 'Tailscale HTTPS')]);
   if (w.info && w.info.lan_url) {
@@ -143,11 +147,10 @@ async function renderDeviceSetup(w) {
     options.push([w.info.tailscale_url, label]);
   }
   options.sort((a, b) => (b[0].startsWith('https://') ? 1 : 0) - (a[0].startsWith('https://') ? 1 : 0));
-  if (managed) options.unshift(['', tr('官方云中继', 'AnY Cloud Relay')]);
-  else options.push([connectionBrowserOrigin(), tr('当前地址', 'Current address')]);
+  if (!managed) options.push([connectionBrowserOrigin(), tr('当前地址', 'Current address')]);
   const deduped = [];
   const seenBase = new Set();
-  for (const item of options) {
+  for (const item of [...primaryOptions, ...options]) {
     if (!seenBase.has(item[0])) { seenBase.add(item[0]); deduped.push(item); }
   }
   AnyDOM.options(select, [...deduped, ['__custom__', tr('自定义 HTTPS 地址', 'Custom HTTPS URL')]]);
@@ -165,7 +168,7 @@ async function renderDeviceSetup(w) {
     if (managed && select.value === '') {
       hint.textContent = w.info.cloud_relay?.share_available
         ? tr('使用限时一次性链接。', 'Uses a time-limited, one-time link.')
-        : tr('远程分享入口暂不可用，可选择局域网或自建地址（R402）。', 'Sharing unavailable. Choose LAN or a custom URL (R402).');
+        : tr('将生成云账号配对码：手机扫码登录同一 AnY 云账号即可访问此主机（10 分钟有效）。', 'Generates a cloud account pairing QR: scan on mobile and sign in with the same AnY account (valid 10 min).');
       hint.classList.remove('warn');
       return;
     }
@@ -564,12 +567,28 @@ async function generateDeviceCode(w) {
   if (baseSelect) w.base = baseSelect.value === '__custom__'
     ? document.getElementById('connDeviceCustomBase').value.trim().replace(/\/+$/, '') : baseSelect.value;
   const managed = w.info?.network_mode === 'cloud_relay' && baseSelect?.value === '';
+  const cloudAccountPair = managed && !w.info?.cloud_relay?.share_available;
   if (!managed) try {
     const url = new URL(w.base);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw 0;
   } catch (e) { wizardError(tr('请填写完整的服务根地址，例如 https://example.ts.net', 'Enter a full root service URL, e.g. https://example.ts.net')); return; }
   setConnectionBusy(w, true);
   try {
+    if (cloudAccountPair) {
+      const [ok, data] = await post('/api/cloud/account', { action: 'pair_create' });
+      if (!ok || !data?.url) throw Error(data?.error || tr('暂时无法生成云账号配对码，请检查云账号登录状态与网络。', 'Unable to generate cloud pairing code. Check your cloud sign-in and network.'));
+      if (!wizardCurrent(w)) return;
+      const box = document.getElementById('connDeviceResult');
+      box.innerHTML = '<p id="connDeviceLinkStatus">' + esc(tr('用手机扫码并登录同一 AnY 云账号，即可通过官方云中继访问此主机（10 分钟内有效）。', 'Scan on mobile and sign in with the same AnY cloud account to reach this host via Cloud Relay (valid 10 min).')) + '</p>'
+        + '<div class="connection-link-row"><input id="connDeviceUrl" readonly aria-label="' + esc(tr('云账号配对链接', 'Cloud account pairing link')) + '"><button id="connDeviceCopy">' + esc(tr('复制配对链接', 'Copy Pairing Link')) + '</button></div>'
+        + '<div id="connQr" class="connection-qr" aria-label="' + esc(tr('云账号配对二维码', 'Cloud account pairing QR code')) + '"></div>';
+      document.getElementById('connDeviceUrl').value = data.url;
+      document.getElementById('connDeviceCopy').onclick = async event => {
+        await copyText(data.url); event.target.textContent = tr('已复制', 'Copied');
+      };
+      renderConnectionQrUrl('connQr', data.url);
+      return;
+    }
     const [ok, data] = await post(personal ? '/api/devices/code' : '/api/devices/link', {
       label: connectionDeviceName(w.form.deviceName), base: w.base,
       personal,

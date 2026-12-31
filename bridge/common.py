@@ -413,18 +413,25 @@ def timeout_text(ai: str, why: str, mode: str) -> str:
 
 
 # ===== 局域网 =====
+_RFC1918_NETS = (
+    ipaddress.IPv4Network("10.0.0.0/8"),
+    ipaddress.IPv4Network("172.16.0.0/12"),
+    ipaddress.IPv4Network("192.168.0.0/16"),
+)
+
+
 def _lan_usable(ip: str) -> bool:
     try:
         addr = ipaddress.IPv4Address(ip)
     except ValueError:
         return False
-    if not addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_multicast or addr.is_unspecified:
-        return False
-    return addr not in ipaddress.IPv4Network("100.64.0.0/10")   # Tailscale / 运营商级 NAT 地址，别的设备走不通
+    # 仅接受标准 RFC 1918 局域网段，自动排除公网、回环、链路本地、Tailscale (100.64/10)
+    # 以及代理/TUN Fake-IP 虚拟网卡段 (198.18/15)。
+    return any(addr in net for net in _RFC1918_NETS)
 
 
 def pick_lan_ip(candidates: Iterable[str | None]) -> str | None:
-    """按给出的顺序取第一个能用的私有 IPv4；公网、回环、链路本地、Tailscale 都跳过。"""
+    """按给出的顺序取第一个能用的私有 IPv4；公网、回环、链路本地、Tailscale、TUN 虚拟段都跳过。"""
     for ip in candidates:
         if ip and _lan_usable(ip):
             return ip
@@ -433,17 +440,19 @@ def pick_lan_ip(candidates: Iterable[str | None]) -> str | None:
 
 def lan_ipv4() -> str | None:
     """这台电脑在局域网里的 IPv4；没有就 None。绝不返回公网地址。"""
-    try:
-        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    # 先看默认路由，再回退探测常见私网段（代理/VPN 接管默认路由为 198.18/100.64 时仍能命中物理局域网网卡）
+    for target in ("8.8.8.8", "192.168.1.1", "10.0.0.1", "172.16.0.1"):
         try:
-            probe.connect(("8.8.8.8", 80))   # 只看默认路由选哪块网卡，不发包
-            address = str(probe.getsockname()[0])
-            if _lan_usable(address):
-                return address
-        finally:
-            probe.close()
-    except OSError as error:
-        _logger.debug("LAN UDP route probe failed: %s", error)
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                probe.connect((target, 80))   # 只看路由表选哪块网卡，不发包
+                address = str(probe.getsockname()[0])
+                if _lan_usable(address):
+                    return address
+            finally:
+                probe.close()
+        except OSError as error:
+            _logger.debug("LAN UDP route probe (%s) failed: %s", target, error)
     try:
         candidates = [str(row[4][0]) for row in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
     except OSError as error:

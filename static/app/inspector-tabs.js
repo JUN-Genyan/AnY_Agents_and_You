@@ -675,9 +675,9 @@ function renderHeaderRosterPopover(ai, anchor) {
     ? '<div class="hr-pop-bar"><div class="hr-pop-bar-fill' + levelCls + '" style="width:' + m.ctxPct + '%"></div></div>'
     : '';
   const noteHtml = m.isRemoteOffline
-    ? '<div class="hr-pop-note">' + tr('连接已断开', 'Disconnected') + '</div>'
+    ? '<div class="hr-pop-note">' + tr('连接已断开（待命或连接端未在线）', 'Disconnected (listener or connector offline)') + '</div>'
     : m.hasFailure
-      ? '<div class="hr-pop-note">' + tr('上一轮失败', 'Last turn failed') + '</div>'
+      ? '<div class="hr-pop-note">' + tr('上一轮执行失败，本机仍在线，再次 @ 即可重试', 'Last turn failed; still online — mention again to retry') + '</div>'
       : m.hasApproval
         ? '<div class="hr-pop-note">' + tr('等待确认', 'Awaiting approval') + '</div>'
         : '';

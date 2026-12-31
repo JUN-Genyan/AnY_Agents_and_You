@@ -17,8 +17,25 @@ from bridge import common, tls, web
 class LanAddress(unittest.TestCase):
     def test_only_private_addresses_are_usable(self):
         self.assertEqual(common.pick_lan_ip(['127.0.0.1', '8.8.8.8', '192.168.1.23']), '192.168.1.23')
-        self.assertIsNone(common.pick_lan_ip(['127.0.0.1', '169.254.2.3', '100.64.0.2']))
+        self.assertIsNone(common.pick_lan_ip(['127.0.0.1', '169.254.2.3', '100.64.0.2', '198.18.0.1']))
         self.assertIsNone(common.pick_lan_ip(['not-an-ip', '']))
+
+    def test_tun_default_route_falls_back_to_private_route(self):
+        class FakeUdp:
+            def __init__(self):
+                self._target = ''
+            def connect(self, addr):
+                self._target = addr[0]
+            def getsockname(self):
+                if self._target == '8.8.8.8':
+                    return ('198.18.0.1', 43210)
+                return ('192.168.3.42', 43211)
+            def close(self):
+                pass
+        with patch.object(common.socket, 'socket', side_effect=lambda *a, **k: FakeUdp()), \
+             patch.object(common.socket, 'getaddrinfo') as resolve:
+            self.assertEqual(common.lan_ipv4(), '192.168.3.42')
+            resolve.assert_not_called()
 
     def test_order_prefers_the_default_route(self):
         self.assertEqual(common.pick_lan_ip(['10.0.0.7', '192.168.1.23']), '10.0.0.7')

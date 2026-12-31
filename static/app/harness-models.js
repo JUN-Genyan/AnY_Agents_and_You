@@ -758,16 +758,16 @@ function buildHeaderRosterPillModel(id, meta, info, member, execInfo, running) {
   const isDisconnected = !isWorking && (
     isRemoteOffline
     || (meta && meta.enabled === false)
-    || (info && info.failure != null)
   );
-  const status = isWorking ? 'working' : isDisconnected ? 'disconnected' : 'idle';
+  const isFailed = !isWorking && !isDisconnected && !!(info && info.failure != null);
+  const status = isWorking ? 'working' : isDisconnected ? 'disconnected' : isFailed ? 'failed' : 'idle';
   let statusText = tr('空闲', 'Idle');
   if (info && info.approval) statusText = tr('待确认', 'Approval');
   else if (info && info.compacting) statusText = tr('压缩中', 'Compacting');
   else if (isWorking) statusText = tr('工作中', 'Working');
   else if (isRemoteOffline) statusText = tr('已断联', 'Offline');
   else if (meta && meta.enabled === false) statusText = tr('已停用', 'Disabled');
-  else if (info && info.failure != null) statusText = tr('调用失败', 'Failed');
+  else if (isFailed) statusText = tr('上次失败', 'Last failed');
   else if (info && info.handed_off) statusText = tr('终端接管', 'In Terminal');
 
   const ctx = (info && info.ctx) || {};

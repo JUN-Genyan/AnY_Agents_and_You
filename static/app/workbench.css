@@ -222,6 +222,7 @@
 .hr-status-dot.is-idle { fill: #2f9e5b; }
 .hr-status-dot.is-working { fill: #e59423; animation: hrDotPulse 1.6s ease-in-out infinite; }
 .hr-status-dot.is-disconnected { fill: #9ca3af; }
+.hr-status-dot.is-failed { fill: #d97706; }
 .hr-pill.is-fail .hr-status-dot.is-disconnected,
 .hr-pill.is-ap .hr-status-dot { fill: #dc584c; }
 @keyframes hrDotPulse {
@@ -295,6 +296,7 @@
 .hr-pop-badge.is-idle { color: #2f9e5b; background: color-mix(in srgb, #2f9e5b 12%, transparent); }
 .hr-pop-badge.is-working { color: #c77b10; background: color-mix(in srgb, #e59423 14%, transparent); }
 .hr-pop-badge.is-disconnected { color: #b94a42; background: color-mix(in srgb, #dc584c 12%, transparent); }
+.hr-pop-badge.is-failed { color: #b45309; background: color-mix(in srgb, #f59e0b 15%, transparent); }
 .hr-pop-rows {
   display: grid;
   gap: 5px;

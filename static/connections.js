@@ -30,7 +30,8 @@ function isLoopbackHost(host) {
 }
 function connectionDefaultBase(type, info, origin) {
   if (!['user', 'external', 'mydevice'].includes(type)) return origin;
-  if (info?.network_mode === 'cloud_relay') return ''; // Server chooses the product gateway at issuance.
+  if (info?.network_mode === 'cloud_relay') return ''; // Server chooses the product gateway or cloud account pairing.
+  if (info?.network_mode === 'custom_domain' && info?.custom_base_url) return info.custom_base_url;
   const host = hostFromUrl(origin);
   if (!host) return origin;
   // When already using a remote address, it is the only address known to
