@@ -1636,18 +1636,18 @@ def _main_impl(argv, saved_lang):
                 else:
                     snap = client.call(path)
                 values = {**snap["global"], **snap["contacts"].get(pid, {})}
-                status = client.call("/api/contacts/status", {"id": pid})["member"] if pid else {}
+                listener_status = client.call("/api/contacts/status", {"id": pid})["member"] if pid else {}
                 result = {"id": args.id, "enabled": bool(values["standby_enabled"]), "minutes": values["standby_max"],
-                          "offline": values["offline_after"], "state": status.get("listener_state"),
-                          "until": status.get("standby_until")}
+                          "offline": values["offline_after"], "state": listener_status.get("listener_state"),
+                          "until": listener_status.get("standby_until")}
                 if not args.json:
                     duration = str(result["minutes"]) + tr(" 分钟", " min") if result["minutes"] else tr("持续", "unlimited")
                     offline = str(result["offline"]) + "s" if result["offline"] else tr("自动", "auto")
                     permission = tr("允许", "allowed") if result["enabled"] else tr("关闭", "off")
                     print(f"{args.id} · {permission} · {duration} · {tr('掉线判定', 'offline')} {offline}")
                     if pid:
-                        print(tr(status["label"], status["listener_state"]))
-                        if result["enabled"] and not status["automatic"] and not status.get("executing"):
+                        print(tr(listener_status["label"], listener_status["listener_state"]))
+                        if result["enabled"] and not listener_status["automatic"] and not listener_status.get("executing"):
                             print(tr("请在桌面软件中开启接听。", "Start listening in the desktop app."))
                     return 0
             elif act == "show":
