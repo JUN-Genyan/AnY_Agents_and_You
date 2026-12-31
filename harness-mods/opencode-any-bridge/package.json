@@ -1,0 +1,11 @@
+{
+  "name": "opencode-any-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenCode plugin helper for binding an already-open OpenCode Desktop/TUI session to an AnY room via the shared local OpenCode server.",
+  "main": "index.js",
+  "engines": {
+    "node": ">=18"
+  }
+}
