@@ -1,7 +1,7 @@
 {
   "name": "any-bridge",
-  "version": "0.1.0",
-  "description": "AnY 会议室桥接：把 AnY 房间的派活直接送进当前 Claude Code 会话执行，回收回复并支持取消与串行",
+  "version": "0.2.0",
+  "description": "AnY 桌面会话桥接 Mod：将已打开的 Claude Code / Claude Desktop (Code 页) / VS Code 原生会话零待命绑定到 AnY，支持空闲唤醒、turnId 精准取消与本地幂等回执",
   "author": {
     "name": "AnY"
   }

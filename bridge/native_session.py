@@ -11,22 +11,47 @@ from .common import get_logger
 
 logger = get_logger(__name__)
 
-SID = re.compile(r"^[a-zA-Z0-9_-]{1,120}$")
+SID = re.compile(r"^[a-zA-Z0-9_.:-]{1,120}$")
 LOCK = threading.RLock()
 PATHS: dict[tuple[str, str, str], str] = {}
 OBSERVED: dict[str, tuple[tuple[int, int], dict[str, str]]] = {}
 
+BRIDGE_ADAPTERS: dict[str, frozenset[str]] = {
+    "claude": frozenset({"claude-mod", "desktop-bridge"}),
+    "opencode": frozenset({"opencode-shared", "desktop-bridge"}),
+    "codex": frozenset({"codex-desktop", "desktop-bridge"}),
+}
+
+
+def valid_sid(sid):
+    raw = str(sid or "")
+    return bool(SID.fullmatch(raw) and ".." not in raw and not raw.startswith("."))
+
 
 def provider(pid):
     spec = registry.get(pid) or {}
-    return spec.get("driver") if spec.get("driver") in ("claude", "codex") else ""
+    drv = spec.get("driver") or ""
+    if drv in ("claude", "codex"):
+        return drv
+    if str(pid or "").lower() == "opencode" or str(spec.get("desktop_bridge") or "").lower() == "opencode":
+        return "opencode"
+    if (spec.get("desktop") or {}).get("adapter") == "opencode-shared":
+        return "opencode"
+    if drv in ("cli", "acp"):
+        for item in spec.get("bin") or ():
+            if os.path.splitext(os.path.basename(str(item)))[0].lower() == "opencode":
+                return "opencode"
+    return ""
 
 
 def locate(pid, sid):
-    if not SID.fullmatch(str(sid or "")):
+    if not valid_sid(sid):
         raise ValueError("原生会话 ID 格式不正确")
     from . import agents
     kind = provider(pid)
+    if kind == "opencode":
+        # OpenCode persists sessions inside SQLite/shared server rather than per-session JSONL files.
+        return ""
     root = agents.CLAUDE_HOME if kind == "claude" else agents.CODEX_HOME
     cache_key = (kind, root, sid)
     with LOCK:
@@ -130,9 +155,52 @@ def prove(pid, sid, challenge, cwd):
     raise ValueError("尚未在该原生会话的工具记录中确认接管凭证，请从指定原生会话调用待命工具后重试")
 
 
+def prove_bridge(pid, sid, adapter, cwd=""):
+    """Authenticate native-session binding for trusted desktop-bridge adapters
+    (such as Claude Code Mod reading $.session.id or OpenCode Shared Server
+    binding a verified sessionID), without requiring an LLM any_standby call."""
+    if not valid_sid(sid):
+        raise ValueError("原生会话 ID 格式不正确")
+    kind = provider(pid)
+    allowed = BRIDGE_ADAPTERS.get(kind, frozenset())
+    if not kind or adapter not in allowed:
+        raise ValueError("此桌面桥接适配器不支持该 Agent 的原生会话绑定")
+    if kind in ("claude", "codex"):
+        try:
+            path = locate(pid, sid)
+        except ValueError:
+            path = ""
+        if path and cwd:
+            with open(path, "rb") as stream:
+                first = stream.read(65536).decode("utf-8", "replace").splitlines()
+            rows = tail(path)
+            for line in first:
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    continue
+            seen_cwds = []
+            for root in rows:
+                if not isinstance(root, dict):
+                    continue
+                val = root.get("cwd")
+                if root.get("type") in ("session_meta", "turn_context"):
+                    val = (root.get("payload") or {}).get("cwd")
+                if isinstance(val, str) and val.strip():
+                    seen_cwds.append(os.path.normcase(os.path.realpath(val)))
+            if seen_cwds and os.path.normcase(os.path.realpath(cwd)) not in seen_cwds:
+                raise ValueError("原生会话的工作目录与会议不一致，无法接管")
+            return observed(pid, sid)
+    return {"model": "", "effort": "", "source": "桌面桥接"}
+
+
 def observed(pid, sid):
+    if provider(pid) == "opencode" or not sid:
+        return {"model": "", "effort": "", "source": "未回报"}
     try:
         path = locate(pid, sid)
+        if not path:
+            return {"model": "", "effort": "", "source": "未回报"}
         stat = os.stat(path)
         signature = (stat.st_mtime_ns, stat.st_size)
         with LOCK:

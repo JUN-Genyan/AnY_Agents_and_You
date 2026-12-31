@@ -148,6 +148,16 @@ def _host_for(entry, has_cli, has_desktop):
     return None
 
 
+def _claude_mod_installed():
+    """Passive filesystem check for an installed AnY Claude Code mod (no binary execution)."""
+    home = os.path.expanduser("~")
+    candidates = [
+        os.path.join(home, ".claude", "plugins", "any-bridge", "hooks", "register.js"),
+        os.path.join(home, ".claude", "plugins", "cache", "any-bridge", "hooks", "register.js"),
+    ]
+    return any(os.path.isfile(path) for path in candidates)
+
+
 def _cli_candidate_state(via, spec, conn):
     """cli/acp 族候选的状态：只看真实验证证据，程序存在本身不算就绪。"""
     if spec and spec.get("enabled") and spec.get("driver") == via:
@@ -209,14 +219,21 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
     standby_live = False
     member_live = False
     standby_roundtrip = False
-    if host_id and (has_desktop or has_direct or mcp_installed):
+    bridge_live = False
+    bridge_adapter = ""
+    bridge_roundtrip = False
+    if (host_id or pid in ("claude", "opencode")) and (has_desktop or has_direct or mcp_installed):
         from . import members
         member_status = members.broker.status(desktop_pid)
         # mcp-standby 候选的就绪只看 standby 传输自己的心跳；
+        # desktop_bridge 候选的就绪只看 desktop_bridge 传输自己的心跳；
         # connector 传输的心跳证明的是成员连接端那条路，不能借给待命候选。
         member_live = bool(desktop_spec.get("enabled") and member_status["automatic"])
         standby_live = bool(member_live and member_status.get("standby"))
         standby_roundtrip = bool(standby_live and member_status.get("roundtrip"))
+        bridge_live = bool(member_status.get("automatic") and member_status.get("desktop_bridge"))
+        bridge_adapter = str(member_status.get("adapter") or "") if bridge_live else ""
+        bridge_roundtrip = bool(bridge_live and member_status.get("roundtrip"))
 
     cands = []
     cli_drv = (cli_cfg or {}).get("driver")
@@ -232,6 +249,26 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
             parse = (preset or {}).get("parse") or (cli_cfg or {}).get("parse") or {}
             cands.append(adapters.candidate(adapters.GENERIC_CLI, _cli_candidate_state("cli", spec, conn),
                                             capabilities=adapters.cli_capabilities(args, parse)))
+    if pid == "claude" and (has_desktop or _claude_mod_installed() or (bridge_live and bridge_adapter == "claude-mod")):
+        mod_live = bridge_live and bridge_adapter == "claude-mod"
+        mod_state = adapters.READY if mod_live else (adapters.CONFIGURED if _claude_mod_installed() else adapters.INSTALLABLE)
+        mod_cand = adapters.candidate(adapters.CLAUDE_MOD, mod_state)
+        if mod_live:
+            mod_cand["evidence"] = {"heartbeat": True, "worker_registered": True, "roundtrip": bridge_roundtrip}
+        cands.append(mod_cand)
+    elif pid == "opencode" and (has_desktop or has_direct or (bridge_live and bridge_adapter == "opencode-shared")):
+        oc_live = bridge_live and bridge_adapter == "opencode-shared"
+        oc_state = adapters.READY if oc_live else adapters.INSTALLABLE
+        oc_cand = adapters.candidate(adapters.OPENCODE_SHARED, oc_state)
+        if oc_live:
+            oc_cand["evidence"] = {"heartbeat": True, "worker_registered": True, "roundtrip": bridge_roundtrip}
+        cands.append(oc_cand)
+    if pid in ("antigravity", "cursor") and has_desktop and host_id:
+        pane_state = adapters.READY if standby_live else (adapters.CONFIGURED if mcp_installed else adapters.INSTALLABLE)
+        pane_cand = adapters.candidate(adapters.MCP_APP_PANE, pane_state)
+        if pane_state == adapters.READY:
+            pane_cand["evidence"] = {"heartbeat": True, "worker_registered": True, "roundtrip": standby_roundtrip}
+        cands.append(pane_cand)
     if host_id and (has_desktop or has_direct or mcp_installed):
         if desktop_spec.get("enabled") and desktop_spec.get("driver") == "external" and (standby_live or desktop_conn.get("has_key")):
             mcp_state = adapters.READY if standby_live else adapters.CONFIGURED

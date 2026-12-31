@@ -1,41 +1,36 @@
-# any-bridge — AnY 会议室的 Claude Code mod（原型）
+# any-bridge — AnY 会议室的 Claude Code / Claude Desktop Mod
 
-把 AnY 房间的派活直接送进**当前这条 Claude Code 会话**里执行：任务以 prompt 注入会话，turn 结束后回收回复送进会议室，支持取消与串行。这是 `docs/HARNESS_ADAPTERS.md` 第五步「Claude mod 打样」的原型实现。
+把 AnY 房间的派活直接送进**已打开的当前 Claude Code / Claude Desktop（Code 标签页）/ VS Code 扩展会话**里执行：空闲时自动唤醒同一条会话、只回收本轮回复、按 `turnId` 精准取消不误杀用户手动发言，并带本地持久化幂等回执。
 
-## 这是什么
+## 工作原理
 
-一个 Claude Code mod（原生插件，`hooks/register.js` 是入口）。加载后它在会话内起一个 AnY 成员协议 worker：
-
+```text
+AnY 会议室 ←—— HTTP 成员协议 v1（desktop_bridge / claude-mod）——→ Mod（进程内）
+                                                                     ├─ /any-bind             直接读 $.session.id 一键绑定（零模型消耗）
+                                                                     ├─ $.prompt.submit       空闲时唤醒当前原生聊天
+                                                                     ├─ turn.start/complete   按 turnId 与主循环严格归因（不串用户发言）
+                                                                     ├─ $.session.messages    按 after 游标只取本轮新回复
+                                                                     ├─ $.turn.abort({turnId})精准中断本轮并回报 stop-ack
+                                                                     └─ Receipts              本地落盘幂等回执（断线重连绝不重跑）
 ```
-AnY 会议室 ←—— 成员协议（HTTP 长轮询）——→ mod（会话内）
-                                              ├─ $.prompt.submit   注入任务
-                                              ├─ turn.complete     回收回复
-                                              ├─ $.turn.abort      取消
-                                              └─ $.session.id      真实会话身份
-```
 
-与 MCP 待命（`any_standby`）相比，mod 路径不需要模型自己转发任务，也不需要会话保持「等待工具调用」状态——mod 直接驱动会话。
+## 适用宿主与边界（按官方文档核实）
 
-## 已验证的语义（打样结论）
+- **支持**：Claude Code CLI（`v2.1.287+`）、Claude Desktop **Code 标签页**本地会话、Claude Code VS Code 扩展（`v2.1.299+` / `v2.1.304+`）。
+- **不支持**：Claude Desktop 的普通 Chat / Cowork 标签页、Desktop 中的 WSL / SSH 会话（Claude Code 官方明示不向这些会话加载本地 Mod）；Team/Enterprise 组织在 `v2.1.328+` 需管理员部署以免被内置 guard 跳过。
 
-- **提交**：任务注入活着的桌面会话，Claude 以 mod 名义读到 prompt
-- **回收**：turn.complete 后取最后一条助手正文，连租约一起回报会议室
-- **取消**：租约死亡（取消/超时/重启）时立刻 `$.turn.abort()`，已死任务绝不迟到回复
-- **串行**：结构性单 turn——上一个 turn 结束前不提交新 prompt
-- **中断诚实性**：用户 Esc 后 Claude Code 拒绝一切机器输入直到用户亲自输入；mod 有界重试后向会议室诚实回报失败，不假装成功
+## 零 `/any_standby` 绑定步骤
 
-验证方式：`tests/claude_mod_contract.js`（13 项合同测试，模拟宿主+模拟服务器）与 `tests/test_claude_mod.py`（真实 AnY 服务器 + node 子进程 + 假宿主的完整接管仪式端到端）。
+1. 在 AnY 房间打开该 Agent 的「执行端 → 由桌面接管同一会话」，复制 `mod_command`（形如 `/any-bind <room> <challenge>`）。
+2. 在目标 Claude 原生会话中运行：
+   - 首次配置：`/any-bind <AnY服务地址> <联系人密钥> <room> <challenge>`
+   - 已保存过服务地址与密钥后：`/any-bind <room> <challenge>`
+3. 随后可切去其他聊天或让该聊天完全空闲；在 AnY 房间 `@claude` 时，Mod 会直接唤醒这条绑定会话并回传本轮回复。
+4. 随时运行 `/any-status` 查看状态，或 `/any-unbind` 解绑。
 
-## 原型边界（诚实声明）
-
-- **配对是手工的**：`config.json`（放在 `hooks/` 旁）或环境变量 `ANY_SERVER` / `ANY_KEY` 提供会议室地址与成员密钥；接管 challenge 目前经 `ANY_ROOM` / `ANY_SESSION` / `ANY_CHALLENGE` 传入。正式版应由用户在房间发起接管后，把说明贴进会话，mod 从会话内容里读到 challenge——这条链路尚未实现。
-- **回复捕获取最后一条助手正文**：多段回复、工具穿插的复杂 turn 未做结构化还原。
-- mod 的运行依赖 Claude Code 的 mods API（`$.prompt.submit` 等，v2.1.290+，部分语义 v2.1.304/326+）。版本不足时行为未验证。
-- 尚未接入发现界面（`claude-mod` 适配器候选项）：发现层需要先解决「mod 是否已安装」的诚实检测。
-
-## 文件
+## 文件清单
 
 - `.claude-plugin/plugin.json` — 插件清单
-- `hooks/hooks.json` — 声明 hooks 模块
-- `hooks/register.js` — mod 入口：把 worker 接到真实 mods API
-- `hooks/worker.js` — 成员协议 + 执行逻辑（宿主无关，可在 node 里测试）
+- `hooks/hooks.json` — 声明 Mods 模块入口（`./register.js`）
+- `hooks/register.js` — 宿主接入层（slash 命令、`turn.start/complete` 归因、`$.turn.abort({turnId})`、`after` 游标回读）
+- `hooks/worker.js` — 宿主无关的 AnY 成员协议 Worker 与持久化 `Receipts`

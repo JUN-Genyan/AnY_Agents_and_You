@@ -1342,7 +1342,114 @@ def _main_impl(argv, saved_lang):
     lang_cmd.add_argument("value", nargs="?", choices=("auto", "en", "zh-CN"),
                           help=tr("目标语言偏好（auto 跟随系统，en 英文，zh-CN 简体中文）", "Target language preference (auto, en, or zh-CN)"))
     lang_cmd.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
+    desk_cmd = commands.add_parser("desktop", help=tr("跨 Harness 桌面会话接入工具（OpenCode 共享服务桥、插件包路径与校验）", "Cross-Harness desktop session bridge (OpenCode shared server adapter, plugin bundles, and validation)"))
+    desk_actions = desk_cmd.add_subparsers(dest="desktop_action")
+    desk_st = desk_actions.add_parser("status", help=tr("检查桌面插件包与 OpenCode 共享本地服务连通性", "Check desktop plugin bundles and OpenCode shared local server reachability"))
+    desk_st.add_argument("--opencode-url", default="", help=tr("OpenCode 本地服务地址", "OpenCode local server URL"))
+    desk_st.add_argument("--json", action="store_true")
+    desk_pl = desk_actions.add_parser("plugins", help=tr("列出并校验 AnY 桌面插件与宿主 Mod 目录", "List and validate AnY desktop plugins and host mods"))
+    desk_pl.add_argument("--validate", action="store_true", help=tr("校验 Agent Plugins v1.1.0 清单格式", "Validate Agent Plugins v1.1.0 manifest schema"))
+    desk_pl.add_argument("--json", action="store_true")
+    desk_oc = desk_actions.add_parser("opencode", help=tr("将已打开的 OpenCode 桌面/TUI 会话绑定到 AnY 房间（零 /any_standby）", "Bind an open OpenCode Desktop/TUI session to an AnY room without /any_standby"))
+    desk_oc.add_argument("--agent", default="opencode", help=tr("AnY 中的 Agent ID（默认 opencode）", "AnY Agent ID (default: opencode)"))
+    desk_oc.add_argument("--room", default="", help=tr("AnY 房间 ID", "AnY room ID"))
+    desk_oc.add_argument("--challenge", default="", help=tr("AnY 桌面接管一次性 challenge", "AnY desktop handoff challenge"))
+    desk_oc.add_argument("--session", default="", help=tr("OpenCode 原生 sessionID（省略则自动取当前活动会话）", "OpenCode native sessionID (defaults to active session)"))
+    desk_oc.add_argument("--opencode-url", default="", help=tr("OpenCode 共享本地服务地址", "OpenCode shared local server URL"))
+    desk_oc.add_argument("--opencode-token", default="", help=tr("OpenCode Bearer 令牌", "OpenCode Bearer token"))
+    desk_oc.add_argument("--opencode-password", default="", help=tr("OpenCode Basic 密码", "OpenCode Basic password"))
+    desk_oc.add_argument("--pair", action="store_true", help=tr("先与 OpenCode 本地服务配对", "Pair with the local OpenCode server first"))
+    desk_oc.add_argument("--list-sessions", action="store_true", help=tr("仅列出 OpenCode 会话并退出", "List OpenCode sessions and exit"))
+    desk_oc.add_argument("--allow-remote", action="store_true", help=tr("允许连接非本机 OpenCode 地址", "Allow non-loopback OpenCode URL"))
+    desk_oc.add_argument("--server", default="", help=tr("AnY 服务地址（默认 http://127.0.0.1:<port>）", "AnY server URL"))
+    desk_oc.add_argument("--key", default="", help=tr("AnY 成员接入密钥", "AnY member access key"))
+    desk_oc.add_argument("--device", default="OpenCode 桌面会话", help=tr("显示在 AnY 中的设备名", "Device display name in AnY"))
+    desk_oc.add_argument("--workdir", default="", help=tr("工作目录声明", "Declared working directory"))
+    desk_oc.add_argument("--allow-work", action="store_true", help=tr("允许在干活模式下修改文件", "Allow file edits in work mode"))
+    desk_oc.add_argument("--receipts-dir", default="", help=tr("本地持久回执目录", "Durable receipts directory"))
     args = parser.parse_args(argv)
+
+    if args.command == "desktop":
+        from . import desktop_plugins, opencode_desktop
+        act = getattr(args, "desktop_action", None) or "status"
+        if act == "plugins":
+            bundles = desktop_plugins.bundle_paths()
+            errors: list[str] = []
+            if args.validate:
+                errors = desktop_plugins.validate_agent_plugin(bundles["agent_plugin"]["path"])
+            payload = {"bundles": bundles, "valid": not errors, "errors": errors}
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False))
+            else:
+                for key_name, item in bundles.items():
+                    mark = tr("可用", "ready") if item["exists"] else tr("缺失", "missing")
+                    print(f"{key_name} ({item['format']}): {item['path']} [{mark}]")
+                if args.validate:
+                    if errors:
+                        for err in errors:
+                            print(f"ERROR: {err}", file=sys.stderr)
+                    else:
+                        print(tr("Agent Plugins v1.1.0 校验通过。", "Agent Plugins v1.1.0 validation passed."))
+            return 0 if not errors else 1
+        if act == "status":
+            bundles = desktop_plugins.bundle_paths()
+            oc_url = args.opencode_url or opencode_desktop.default_opencode_url()
+            oc_info: dict[str, object] = {"url": oc_url, "reachable": False}
+            try:
+                client_oc = opencode_desktop.OpenCodeClient(oc_url, timeout=2.0)
+                oc_info["info"] = client_oc.info()
+                oc_info["reachable"] = True
+            except Exception as err:
+                oc_info["error"] = str(err)
+            payload = {"bundles": bundles, "opencode_shared_server": oc_info}
+            if args.json:
+                print(json.dumps(payload, ensure_ascii=False))
+            else:
+                print(tr("桌面接入插件包：", "Desktop integration bundles:"))
+                for key_name, item in bundles.items():
+                    mark = tr("已就绪", "present") if item["exists"] else tr("缺失", "missing")
+                    print(f"  - {key_name} [{item['format']}] ({mark}): {item['path']}")
+                oc_state = tr("在线", "reachable") if oc_info["reachable"] else tr("未检测到", "not reachable")
+                print(tr(
+                    f"OpenCode 共享本地服务 ({oc_url})：{oc_state}",
+                    f"OpenCode shared local server ({oc_url}): {oc_state}",
+                ))
+            return 0
+        if act == "opencode":
+            oc_argv: list[str] = []
+            server_url = args.server or f"http://127.0.0.1:{args.port}"
+            oc_argv += ["--server", server_url]
+            if args.agent:
+                oc_argv += ["--agent", args.agent]
+            if args.key:
+                oc_argv += ["--key", args.key]
+            if args.room:
+                oc_argv += ["--room", args.room]
+            if args.challenge:
+                oc_argv += ["--challenge", args.challenge]
+            if args.session:
+                oc_argv += ["--session", args.session]
+            if args.opencode_url:
+                oc_argv += ["--opencode-url", args.opencode_url]
+            if args.opencode_token:
+                oc_argv += ["--opencode-token", args.opencode_token]
+            if args.opencode_password:
+                oc_argv += ["--opencode-password", args.opencode_password]
+            if args.pair:
+                oc_argv.append("--pair")
+            if args.list_sessions:
+                oc_argv.append("--list-sessions")
+            if args.allow_remote:
+                oc_argv.append("--allow-remote")
+            if args.allow_work:
+                oc_argv.append("--allow-work")
+            if args.device:
+                oc_argv += ["--device", args.device]
+            if args.workdir:
+                oc_argv += ["--workdir", args.workdir]
+            if args.receipts_dir:
+                oc_argv += ["--receipts-dir", args.receipts_dir]
+            return opencode_desktop.main(oc_argv)
 
     if args.command == "lang":
         if args.value:

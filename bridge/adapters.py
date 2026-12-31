@@ -30,10 +30,13 @@ UNSUPPORTED = "unsupported"
 
 # ---- 适配器 id ----
 CLAUDE_CLI = "claude-cli"
+CLAUDE_MOD = "claude-mod"
 CODEX_CLI = "codex-cli"
+OPENCODE_SHARED = "opencode-shared"
 GENERIC_CLI = "generic-cli"
 GENERIC_ACP = "generic-acp"
 ANY_BRIDGE_V1 = "any-bridge-v1"
+MCP_APP_PANE = "mcp-app-pane"
 MCP_STANDBY = "mcp-standby"
 
 # 分数即优先级，按设计文档「适配器优先级」排序：
@@ -81,6 +84,38 @@ DEFINITIONS: dict[str, dict[str, Any]] = {
                              file_tools=True, list_sessions=True, read_session=True,
                              fork_session=True, delete_session=True, bind_existing_session=True),
     },
+    CLAUDE_MOD: {
+        "label": "Claude Code / Desktop Mod（原会话共享）",
+        "channel": "desktop",
+        "automation": SESSION_REQUIRED,
+        "score": 88,
+        "transport": "native-mod",
+        "via": "claude-mod",
+        "capabilities": {
+            "submit_prompt": True, "observe_turn": True, "stream_progress": False,
+            "cancel_turn": True, "resume_session": True, "native_session_verify": True,
+            "launch_app": False, "set_model": False, "set_effort": False,
+            "file_tools": True, "background_when_closed": False, "requires_user_open_session": True,
+            "list_sessions": False, "read_session": True, "fork_session": False,
+            "delete_session": False, "bind_existing_session": True,
+        },
+    },
+    OPENCODE_SHARED: {
+        "label": "OpenCode 桌面共享服务（原会话共享）",
+        "channel": "desktop",
+        "automation": SESSION_REQUIRED,
+        "score": 86,
+        "transport": "shared-local-http",
+        "via": "opencode-shared",
+        "capabilities": {
+            "submit_prompt": True, "observe_turn": True, "stream_progress": True,
+            "cancel_turn": True, "resume_session": True, "native_session_verify": True,
+            "launch_app": False, "set_model": False, "set_effort": False,
+            "file_tools": True, "background_when_closed": False, "requires_user_open_session": True,
+            "list_sessions": True, "read_session": True, "fork_session": True,
+            "delete_session": True, "bind_existing_session": True,
+        },
+    },
     CODEX_CLI: {
         "label": "Codex CLI 直连",
         "channel": "cli",
@@ -101,6 +136,22 @@ DEFINITIONS: dict[str, dict[str, Any]] = {
         "transport": "subprocess",
         "via": "cli",
         "capabilities": dict(_DEF_CAP_CLI),
+    },
+    MCP_APP_PANE: {
+        "label": "MCP App 侧栏接听（受限）",
+        "channel": "desktop",
+        "automation": ASSISTED,
+        "score": 55,
+        "transport": "mcp-app-ui",
+        "via": "mcp",
+        "capabilities": {
+            "submit_prompt": True, "observe_turn": False, "stream_progress": False,
+            "cancel_turn": False, "resume_session": True, "native_session_verify": False,
+            "launch_app": False, "set_model": False, "set_effort": False,
+            "file_tools": False, "background_when_closed": False, "requires_user_open_session": True,
+            "list_sessions": False, "read_session": False, "fork_session": False,
+            "delete_session": False, "bind_existing_session": False,
+        },
     },
     MCP_STANDBY: {
         "label": "MCP 待命",
@@ -239,7 +290,7 @@ def compat_view(candidates, present=True, default_level="mcp"):
     first = usable[0]
     if first["channel"] in ("cli", "acp"):
         level = "direct"
-    elif first["via"] == "mcp":
+    elif first["via"] == "mcp" or first["channel"] == "desktop":
         level = "mcp"
     elif first["via"] == "bridge":
         level = "bridge"

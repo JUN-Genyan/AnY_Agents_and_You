@@ -80,7 +80,19 @@ def describe(room: Any, pid: str) -> dict[str, Any]:
         result.update(device_id=device["id"], instance_id=device["id"] + "/" + pid)
     if row["channel"] == channels.DESKTOP:
         status = members.broker.status(pid, room.id)
-        result.update(online=status["automatic"], label="桌面 · 待命在线" if status["automatic"] else "桌面 · 离线")
+        adapter = status.get("adapter") or row.get("adapter") or ""
+        online_label = {
+            "claude-mod": "桌面 · Claude Mod 在线",
+            "opencode-shared": "桌面 · OpenCode 共享服务在线",
+            "desktop-bridge": "桌面 · 桥接在线",
+        }.get(adapter, "桌面 · 待命在线")
+        result.update(
+            online=status["automatic"],
+            adapter=adapter,
+            listener_state=status.get("listener_state", ""),
+            roundtrip=bool(status.get("roundtrip")),
+            label=online_label if status["automatic"] else "桌面 · 离线",
+        )
         result["observed"] = native_session.observed(pid, result["native_session"])
     else:
         result["label"] = channels.label(row["channel"])
@@ -188,9 +200,20 @@ def prepare(room: Any, pid: str, endpoint: str, expected: int) -> dict[str, Any]
         result: dict[str, Any] = {"execution": describe(room, pid)}
         if challenge:
             args = {"room": room.id, "native_session": sid or "当前原生会话 ID", "binding_challenge": challenge}
+            kind = native_session.provider(pid)
             result["instruction"] = "在同一条原生会话中调用 ai-bridge 的 any_standby，参数：" + json.dumps(args, ensure_ascii=False)
+            result["desktop_adapters"] = (
+                ["claude-mod", "mcp-standby"] if kind == "claude"
+                else ["opencode-shared", "mcp-standby"] if kind == "opencode"
+                else ["mcp-standby"]
+            )
+            if kind == "claude":
+                result["mod_command"] = f"/any-bind {room.id} {challenge}"
+            elif kind == "opencode":
+                sid_part = f" --session {sid}" if sid else ""
+                result["opencode_command"] = f"any desktop opencode --agent {pid} --room {room.id} --challenge {challenge}{sid_part}"
             command = agents.agent_executable(pid)
-            if native_session.provider(pid) == "claude" and sid and command:
+            if kind == "claude" and sid and command:
                 command += list(((registry.get(pid) or {}).get("args") or {}).get("base") or []) + ["--desktop", "--resume", sid]
                 result["native_command"] = pal.shell_join(command)
             else:
@@ -214,7 +237,17 @@ def cancel(room: Any, pid: str, expected: int) -> dict[str, Any]:
         return {"execution": describe(room, pid)}
 
 
-def claim(room: Any, pid: str, worker: str, sid: str, challenge: str = "", token: str = "") -> dict[str, Any]:
+def claim(
+    room: Any,
+    pid: str,
+    worker: str,
+    sid: str,
+    challenge: str = "",
+    token: str = "",
+    *,
+    transport: str = "standby",
+    adapter: str = "",
+) -> dict[str, Any]:
     from . import native_session
     with LOCK, room.lock:
         row = binding(room, pid)
@@ -232,11 +265,16 @@ def claim(room: Any, pid: str, worker: str, sid: str, challenge: str = "", token
         if original and original != sid:
             raise ValueError("必须续接同一原生会话，不能新开或替换")
         _check_unique(room, pid, sid)
-        native_session.prove(pid, sid, challenge, room.workdir())
+        if transport == "desktop_bridge":
+            native_session.prove_bridge(pid, sid, adapter or "desktop-bridge", room.workdir())
+        else:
+            native_session.prove(pid, sid, challenge, room.workdir())
         endpoint_token = secrets.token_urlsafe(32)
         updated: dict[str, Any] = {"endpoint": "desktop", "phase": "registering", "target": "desktop", "worker": worker,
                                    "version": row["version"] + 1, "previous": row["previous"], "expires": row["expires"],
                                    "token_digest": hashlib.sha256(endpoint_token.encode()).hexdigest()}
+        if adapter:
+            updated["adapter"] = str(adapter)[:40]
         room.meta["execution"][pid] = updated
         room.meta[pid + "_session"] = sid
         try:
@@ -260,7 +298,7 @@ def activate(room: Any, pid: str, worker: str, token: str) -> int:
         if row["phase"] == "registering":
             if room._recall_requires_rebuild(pid):
                 raise ValueError("会话内容已撤回，请取消接管并在会议里 @ 此 Agent 新建会话")
-            updated: dict[str, Any] = {key: row[key] for key in ("endpoint", "worker", "token_digest")}
+            updated: dict[str, Any] = {key: row[key] for key in ("endpoint", "worker", "token_digest", "adapter") if key in row}
             updated.update(phase="ready", version=row["version"] + 1)
             room.meta["execution"][pid] = updated
             try:

@@ -54,6 +54,13 @@ any contact standby cursor_desktop --inherit
 
 2.8.0 起，本机联系人的 CLI 与桌面按会议显式选择，不再按在线状态抢占或回落。同一个原生会话的接管需要验证，并由当前桌面确认释放后交回 CLI。普通外部成员继续使用原协议；会话专属桌面 worker 使用 room/binding_token 隔离。见 [执行端与模型](AGENT_EXECUTION.md)。
 
+2.11.x 跨 Harness 桌面会话接入扩展：
+
+- **零待命桌面桥（`transport="desktop_bridge"`）**：面向宿主原生适配器（Claude Mod `claude-mod` 与 OpenCode 共享本地服务 `opencode-shared`），经一次性 `binding_challenge` 认证绑定当前打开的原生会话，无需在对话里反复调用 `/any_standby`；由适配器或连接程序负责等待任务、精准取消并回报 `stop-ack`。
+- **CLI 入口（Windows / macOS / Linux）**：新增 `any desktop status`、`any desktop plugins --validate` 与 `any desktop opencode --agent opencode --room <ROOM> --challenge <CHALLENGE> [--session <SID>]`。
+- **便携连接端包**：`static/member-connector.zip` 同步打包 `plugins/any-desktop/`（Agent Plugins v1.1.0）、`harness-mods/any-bridge/`（Claude Mod）与 `harness-mods/opencode-any-bridge/`（OpenCode 插件），严格不包含任何运行时配置或密钥。
+- **验证边界说明**：上述桌面桥、Claude Mod、OpenCode 共享服务桥与 MCP App 侧栏面板已通过本机模拟宿主合同测试及真实 AnY HTTP 服务器端到端回归；尚未在真实第三方桌面客户端（Claude Desktop、OpenCode Desktop、Antigravity App、Cursor 及真机 macOS/Linux）上完成真机冒烟验收。
+
 ## HTTP 成员协议 v1
 
 所有请求均为 POST JSON，并使用 `Authorization: Bearer <此成员密钥>`。身份由密钥决定，不接受 speaker 冒用。入口为 `/api/external/member/<action>`。

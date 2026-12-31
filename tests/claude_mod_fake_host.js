@@ -2,28 +2,68 @@
 // over real HTTP, so Python e2e tests can exercise the whole wire path without
 // a Claude Code installation. Not part of the shipped mod.
 //
-// Usage: node tests/claude_mod_fake_host.js --server http://127.0.0.1:PORT --key KEY
+// Usage: node tests/claude_mod_fake_host.js --server http://127.0.0.1:PORT --key KEY ...
 
 const { createWorker } = require('../harness-mods/any-bridge/hooks/worker.js')
 
-function arg(name) {
+function arg(name, fallback = '') {
   const index = process.argv.indexOf('--' + name)
-  return index >= 0 ? process.argv[index + 1] : ''
+  return index >= 0 && index + 1 < process.argv.length ? process.argv[index + 1] : fallback
 }
 
+const delayMs = Number(arg('delay-ms', '250')) || 250
+const sessionId = arg('session')
+const transport = arg('transport', 'desktop_bridge')
+const adapter = arg('adapter', 'claude-mod')
+const receiptsDir = arg('receipts-dir', '')
+const workerId = arg('worker', '')
+const heartbeatSeconds = Number(arg('heartbeat-seconds', '0.2')) || 0.2
+const pollSeconds = Number(arg('poll-seconds', '0.5')) || 0.5
+
+let turnSeq = 0
+let activeTurnId = ''
 let lastText = ''
+let pendingTimer = null
+let pendingResolve = null
+
 const host = {
+  currentTurnId() { return activeTurnId },
   async submitPrompt(text) {
-    lastText = '[假桌面会话执行] ' + text.slice(-40)
-    return {}
+    turnSeq += 1
+    activeTurnId = 'turn-' + turnSeq
+    lastText = '[假桌面会话执行#' + turnSeq + '] ' + String(text || '').slice(-40)
+    return { turnId: activeTurnId, afterUuid: 'msg-' + turnSeq }
   },
   waitTurn() {
-    // The real mod reports $.session.id — the genuine native session. The fake
-    // host must report the same session it registered with, or the server rightly
-    // rejects the reply as a session swap.
-    return new Promise(resolve => setTimeout(() => resolve({ isAborted: false, session: arg('session') }), 300))
+    return new Promise(resolve => {
+      pendingResolve = resolve
+      pendingTimer = setTimeout(() => {
+        const done = pendingResolve
+        pendingResolve = null
+        pendingTimer = null
+        const tid = activeTurnId
+        activeTurnId = ''
+        if (done) done({ isAborted: false, session: sessionId, turnId: tid })
+      }, delayMs)
+    })
   },
-  async abortTurn() {},
+  async abortTurn(turnId) {
+    if (turnId && activeTurnId && turnId !== activeTurnId) {
+      return { stopped: false, reason: 'turnId mismatch' }
+    }
+    if (pendingTimer) {
+      clearTimeout(pendingTimer)
+      pendingTimer = null
+    }
+    const tid = activeTurnId
+    activeTurnId = ''
+    if (pendingResolve) {
+      const done = pendingResolve
+      pendingResolve = null
+      done({ isAborted: true, session: sessionId, turnId: tid })
+    }
+    return { stopped: true, turnId: tid }
+  },
   async readReply() { return lastText },
   status() {},
 }
@@ -31,10 +71,16 @@ const host = {
 const worker = createWorker({
   server: arg('server'),
   key: arg('key'),
+  worker: workerId || undefined,
   device: 'fake desktop host',
   room: arg('room'),
-  nativeSession: arg('session'),
+  nativeSession: sessionId,
   bindingChallenge: arg('challenge'),
+  transport,
+  adapter,
+  receiptsDir,
+  heartbeatSeconds,
+  pollSeconds,
   host,
   log: line => console.log('[worker]', line),
 })

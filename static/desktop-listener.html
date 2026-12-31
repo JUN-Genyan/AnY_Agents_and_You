@@ -8,13 +8,17 @@
 body{margin:20px;overflow-wrap:anywhere}
 h1{font-size:17px;margin:0 0 16px}
 p{opacity:.78}
+label.mode{display:flex;align-items:flex-start;gap:8px;margin:10px 0;font-size:13px;cursor:pointer}
+.note{font-size:12px;opacity:.68}
 button{font:inherit;border-radius:8px;background:transparent;color:inherit;padding:6px 14px;border:1px solid GrayText;cursor:pointer}
 #state::before{content:"";display:inline-block;background:GrayText;width:9px;height:9px;border-radius:50%;margin-right:8px}
 #state.live::before{background:#259665}
 </style>
 <h1 data-i18n-en="AnY Auto-Listen">AnY 自动接听</h1>
 <strong id="state" role="status" data-i18n-en="Connecting…">正在连接…</strong>
-<p data-i18n-en="Keep open to receive discussion tasks from invited sessions.">保持侧栏打开以接收讨论任务（仅讨论）。</p>
+<p data-i18n-en="Keep open to receive discussion tasks in this open chat (discussion only).">保持侧栏打开，默认把受邀会议的讨论任务发回当前打开的对话（保留上下文，仅讨论）。</p>
+<label id="modeWrap" class="mode" hidden><input type="checkbox" id="newChat"><span data-i18n-en="Start a new background chat per task instead of reusing the open chat">改为每个任务新开独立对话（默认复用当前打开的对话）</span></label>
+<p class="note" data-i18n-en="Note: Sidebar mode cannot force-abort an already-started turn in the host; closing the sidebar stops listening.">说明：侧栏模式不支持从 AnY 强制中断宿主里已开始的生成；关闭侧栏将停止接听。</p>
 <button type="button" id="begin" hidden data-i18n-en="Start listening in this chat">在本对话开始接听</button>
 <button type="button" id="stop" hidden data-i18n-en="Stop Listening">停止接听</button>
 <script>
@@ -35,7 +39,9 @@ if (isEn && typeof document !== 'undefined') {
   document.querySelectorAll?.('[data-i18n-en]')?.forEach(n => { n.textContent = n.dataset.i18nEn; });
 }
 const state = document.getElementById('state'), stop = document.getElementById('stop');
+const modeWrap = document.getElementById('modeWrap'), newChat = document.getElementById('newChat');
 const cursor = '__ANY_PANEL_HOST__' === 'cursor';
+if (!cursor && modeWrap) modeWrap.hidden = false;
 const pending = new Map(), worker = 'panel-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join('');
 let seq = 0, running = false, lastTask = '';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -81,7 +87,7 @@ window.addEventListener('message', event => {
 });
 async function start() {
   const info = await request('ui/initialize', {protocolVersion:'2026-01-26',
-    appInfo:{name:'any-desktop-listener',version:'1.0.0'}, appCapabilities:{}});
+    appInfo:{name:'any-desktop-listener',version:'1.1.0'}, appCapabilities:{}});
   send({method:'ui/notifications/initialized'});
   const caps = info.hostCapabilities || {};
   const expected = cursor ? /cursor/i : /antigravity/i;
@@ -112,7 +118,8 @@ async function start() {
     if (!data.task) { await sleep(250); continue; }
     if (data.task === lastTask) { await sleep(3000); continue; }
     lastTask = data.task;
-    await request('ui/message', {role:'user', ...(cursor ? {} : {_meta:{'com.google.antigravity/message':{target:'new'}}}),
+    const useNewChat = !cursor && Boolean(newChat && newChat.checked);
+    await request('ui/message', {role:'user', ...(useNewChat ? {_meta:{'com.google.antigravity/message':{target:'new'}}} : {}),
       content:[{type:'text', text:tr('请调用 ai-bridge 的 desktop_task，参数 task 为 ', 'Call ai-bridge desktop_task with task=') + data.task +
         tr('。若已失效请停止。只讨论，不执行命令或改文件。按返回的 task.prompt 作答，用返回的 worker、task.id 和 task.lease 调用 reply_task 提交一次（ok=true，text 为回复），然后结束本次对话。', '. Stop if expired. Discuss only — do not run commands or edit files. Answer the returned task.prompt, submit once via reply_task using the returned worker, task.id, and task.lease (ok=true, text=<reply>), then finish.')}]});
   }

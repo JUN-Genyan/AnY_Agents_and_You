@@ -1338,8 +1338,8 @@ class DiscoveryAndHeartbeatModals(unittest.TestCase):
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const src = fs.readFileSync('static/desktop-listener.html','utf8').split('<script>')[1].split('</script>')[0];
 const tick = () => new Promise(resolve => setImmediate(resolve));
-async function run(host, message) {
-  const elements = {begin:{hidden:true},stop:{hidden:true},state:{}};
+async function run(host, message, useNewChat = false) {
+  const elements = {begin:{hidden:true},stop:{hidden:true},state:{},modeWrap:{hidden:true},newChat:{checked:useNewChat}};
   const calls = [];
   let deliver;
   const parent = {postMessage(msg) {
@@ -1355,6 +1355,7 @@ async function run(host, message) {
   vm.runInNewContext(src.replace('__ANY_PANEL_HOST__',host),ctx);
   await tick();
   assert.equal(calls[0].method,'ui/initialize');
+  assert.equal(elements.modeWrap.hidden, host==='cursor');
   if (host==='cursor') {
     assert.equal(calls.length,1);
     assert.equal(elements.begin.hidden,!message);
@@ -1364,11 +1365,15 @@ async function run(host, message) {
   for(let i=0;i<6;i++) await tick();
   assert.deepEqual(calls.map(c=>c.method),['ui/initialize','tools/call','ui/message','tools/call']);
   assert.equal(calls[1].params.name,'desktop_listen');
-  assert.equal(Boolean(calls[2].params._meta),host==='antigravity');
+  if (host==='antigravity' && useNewChat) {
+    assert.equal(calls[2].params._meta['com.google.antigravity/message'].target,'new');
+  } else {
+    assert.equal(Boolean(calls[2].params._meta),false);
+  }
   assert.ok(calls[2].params.content[0].text.includes('test-id'));
   assert.equal(elements.stop.hidden,true);
 }
-(async()=>{await run('cursor',false);await run('cursor',true);await run('antigravity',true)})()
+(async()=>{await run('cursor',false);await run('cursor',true);await run('antigravity',true,false);await run('antigravity',true,true)})()
 .catch(e=>{console.error(e);process.exit(1)});
 """
         result = subprocess.run(['node', '-e', script], cwd=Path(__file__).resolve().parents[1],

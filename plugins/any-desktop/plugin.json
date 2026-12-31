@@ -1,0 +1,18 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "any-desktop",
+  "displayName": "AnY Desktop Collaboration",
+  "version": "0.1.0",
+  "description": "Bind desktop coding-agent chats to AnY rooms with zero-standby host adapters, MCP Apps sidebar support, and portable fallback skills.",
+  "author": {
+    "name": "AnY"
+  },
+  "license": "MIT",
+  "keywords": [
+    "any",
+    "ai-bridge",
+    "multi-agent",
+    "desktop",
+    "mcp"
+  ]
+}

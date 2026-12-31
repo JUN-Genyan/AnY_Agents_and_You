@@ -49,6 +49,7 @@ class AcpProcess:
         self.session_id = None
         self.applied = None   # (session_id, model, effort)：上次成功下发的配置，没变就不重复发
         self.config_options: list[dict[str, Any]] = []   # 当前会话 agent 声明的 configOptions
+        self.agent_capabilities: dict[str, Any] = {}
         self.active_room = None
         self.active_mode = "discuss"
         self.active_edits: list[str | dict[str, str]] = []
@@ -250,22 +251,53 @@ class AcpProcess:
             self.pending.pop(rid, None)
 
     def _initialize(self):
-        self.request("initialize", {
+        res = self.request("initialize", {
             "protocolVersion": 1,
             "clientInfo": {"name": "AnY", "version": VERSION},
             "clientCapabilities": {"fs": {"readTextFile": True, "writeTextFile": True}, "terminal": False},
         }, timeout=self.init_timeout)
+        caps = res.get("agentCapabilities") if isinstance(res, dict) else None
+        if isinstance(caps, dict):
+            self.agent_capabilities = dict(caps)
+
+    def supports_session_cap(self, name: str) -> bool:
+        sc = self.agent_capabilities.get("sessionCapabilities")
+        return isinstance(sc, dict) and name in sc and sc[name] is not None
+
+    def list_sessions(self, cwd: str | None = None, cursor: str | None = None, timeout: float = 15) -> dict[str, Any]:
+        if not self.supports_session_cap("list"):
+            raise AcpError("%s 的 ACP 服务未声明 session/list 能力" % self.pid)
+        params: dict[str, Any] = {}
+        if cwd:
+            params["cwd"] = cwd
+        if cursor:
+            params["cursor"] = cursor
+        return self.request("session/list", params, timeout=timeout)
 
     def ensure_session(self, wanted_sid, mcp_servers, timeout=25):
         if wanted_sid and wanted_sid == self.session_id:
             return self.session_id
         if wanted_sid:
-            try:
-                res = self.request("session/load", {"sessionId": wanted_sid, "cwd": self.cwd, "mcpServers": mcp_servers}, timeout=timeout)
-            except TimeoutError:
-                raise
-            except Exception as error:
-                raise AcpSessionLost(str(error)) from error
+            # Prefer lightweight session/resume (no full history replay) when advertised;
+            # fall back to session/load for agents that only implement loadSession.
+            methods = ["session/resume", "session/load"] if self.supports_session_cap("resume") else ["session/load"]
+            last_error: Exception | None = None
+            res: dict[str, Any] | None = None
+            for method in methods:
+                try:
+                    res = self.request(method, {"sessionId": wanted_sid, "cwd": self.cwd, "mcpServers": mcp_servers}, timeout=timeout)
+                    break
+                except TimeoutError:
+                    raise
+                except Exception as error:
+                    last_error = error
+                    if method == "session/resume" and "not found" in str(error).lower() and "method" in str(error).lower():
+                        continue
+                    if method == "session/resume" and len(methods) > 1 and self.agent_capabilities.get("loadSession"):
+                        continue
+                    raise AcpSessionLost(str(error)) from error
+            if res is None:
+                raise AcpSessionLost(str(last_error or "无法接续 ACP 会话"))
             if str(res.get("sessionId") or wanted_sid) != wanted_sid:
                 raise AcpSessionLost("执行端返回了不同的会话 ID")
             self.session_id = wanted_sid

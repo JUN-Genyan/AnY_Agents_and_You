@@ -17,6 +17,8 @@ _FIXED_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
 _CLI_ARCHIVE_INPUTS = (
     "bridge",
     "static",
+    "plugins",
+    "harness-mods",
     "index.html",
     "packaging/member-readme.md",
     "packaging/start-member.command",
@@ -43,6 +45,8 @@ def _read_version_meta(version_file: Path) -> tuple[str, int, int]:
 
 
 def _build_member_zip_bytes(root: Path) -> bytes:
+    skip_parts = frozenset({"__pycache__", "node_modules", "receipts"})
+    skip_files = frozenset({"config.json"})
     sources: list[tuple[Path, str]] = [
         (p, "bridge/" + p.relative_to(root / "bridge").as_posix())
         for p in sorted((root / "bridge").glob("*.py"))
@@ -51,6 +55,16 @@ def _build_member_zip_bytes(root: Path) -> bytes:
     sources += [(p, "bridge/routes/" + p.name) for p in sorted((root / "bridge" / "routes").glob("*.py"))]
     sources += [(p, "bridge/presets/" + p.name) for p in sorted((root / "bridge" / "presets").glob("*.json"))]
     sources += [(p, "bridge/catalog/" + p.name) for p in sorted((root / "bridge" / "catalog").glob("*.json"))]
+    for extra_dir in ("plugins", "harness-mods"):
+        base = root / extra_dir
+        if base.is_dir():
+            for p in sorted(base.rglob("*")):
+                if not p.is_file():
+                    continue
+                rel_parts = p.relative_to(base).parts
+                if any(part in skip_parts for part in rel_parts) or p.name in skip_files:
+                    continue
+                sources.append((p, extra_dir + "/" + p.relative_to(base).as_posix()))
     sources += [
         (root / "LICENSE", "LICENSE"),
         (root / "packaging" / "member-readme.md", "README.md"),
@@ -73,8 +87,16 @@ def _materialize_source_ref(root: Path, source_ref: str, dest: Path) -> None:
         cwd=root,
         text=True,
     ).strip()
+    top_entries = set(
+        subprocess.check_output(
+            ["git", "ls-tree", "--name-only", commit],
+            cwd=root,
+            text=True,
+        ).splitlines()
+    )
+    inputs = [item for item in _CLI_ARCHIVE_INPUTS if item.split("/", 1)[0] in top_entries]
     archive = subprocess.check_output(
-        ["git", "archive", "--format=tar", commit, "--", *_CLI_ARCHIVE_INPUTS],
+        ["git", "archive", "--format=tar", commit, "--", *inputs],
         cwd=root,
     )
     with tarfile.open(fileobj=io.BytesIO(archive)) as stream:
@@ -114,6 +136,17 @@ def _collect_bundle_files(source_root: Path) -> dict[str, bytes]:
             continue
         rel = path.relative_to(source_root).as_posix()
         files[rel] = path.read_bytes()
+    for extra_dir in ("plugins", "harness-mods"):
+        base = source_root / extra_dir
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*")):
+            if not path.is_file():
+                continue
+            rel_parts = path.relative_to(base).parts
+            if any(part in ("__pycache__", "node_modules", "receipts") for part in rel_parts) or path.name == "config.json":
+                continue
+            files[path.relative_to(source_root).as_posix()] = path.read_bytes()
     return files
 
 

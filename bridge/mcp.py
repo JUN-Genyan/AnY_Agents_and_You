@@ -139,7 +139,7 @@ PANEL_URI = "ui://any/desktop-listener.html"
 PANEL_RESOURCE = {"uri": PANEL_URI, "name": "AnY 自动接听", "mimeType": "text/html;profile=mcp-app"}
 PANEL_TOOLS = [
     {"name": "any_desktop", "title": "AnY 自动接听",
-     "description": "用户要在 Antigravity 桌面应用里接听 AnY 消息时打开此侧栏。保持打开，收到任务时会启动独立对话。不要在任务中再次打开。",
+     "description": "用户要在 Antigravity 桌面应用里接听 AnY 消息时打开此侧栏。保持打开，默认把任务发回当前打开的对话（也可勾选改为每任务新开对话）。侧栏模式不支持宿主侧强制中断已开始的生成。不要在任务中再次打开。",
      "inputSchema": _obj({}),
      "_meta": {"ui": {"resourceUri": PANEL_URI},
                "com.google.antigravity/ui": {"entrypoints": [{"type": "aux_pane", "title": "AnY 自动接听"}]}}},
