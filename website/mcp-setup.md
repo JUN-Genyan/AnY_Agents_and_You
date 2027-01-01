@@ -14,7 +14,7 @@
    - 下载 https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-MCP.zip
    - 校验 https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-MCP.zip.sha256
 2. 找到 Python 3.11 或更高版本的可执行文件。此包只用 Python 标准库。在桌面 Harness 配置中优先使用 Python 的完整路径。
-3. 在 AnY 左侧「联系人 → ＋ 接入 → Harness 接入」中按设备位置选择「桌面端」（跨设备先填写可达的 AnY 地址），生成 MCP 地址与联系人接入密钥，并分配会话和权限。将 AnY 显示的 MCP 地址和联系人接入密钥填入运行 Harness 的设备上的配置。同一台电脑用 AnY 显示的本机地址（默认 `http://127.0.0.1:8765/mcp`）。
+3. 在 AnY 左侧「联系人 → 添加联系人 → 接入本机 AI」中选择目标桌面端程序（跨设备请改用「接入远程 AI」并先填写可达的 AnY 地址），确认配置文件与权限后写入 MCP；写入成功后，在目标对话粘贴 AnY 给出的接听说明（不含密钥）。同一台电脑用 AnY 显示的本机地址（默认 `http://127.0.0.1:8765/mcp`）。
 
 ## 配置 Harness
 

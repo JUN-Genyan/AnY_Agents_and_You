@@ -70,7 +70,7 @@
         </div>
         <ol class="doc-steps">
           <li data-i18n-html="mcp.step1">下载 <code>AnY-MCP.zip</code>，解压后把其中的 <code>any-mcp.pyz</code> 放到固定位置，让 Harness 启动 Python 来运行它。</li>
-          <li data-i18n="mcp.step2">在 AnY 左侧「联系人 → ＋ 接入 → Harness 接入」中按设备位置选择「桌面端」（跨设备先填写可达的 AnY 地址），生成 MCP 地址与联系人接入密钥，并分配会话和权限。</li>
+          <li data-i18n="mcp.step2">在 AnY 左侧「联系人 → 添加联系人 → 接入本机 AI」中选择目标桌面端程序（跨设备请改用「接入远程 AI」并先填写可达的 AnY 地址），写入 MCP 并在目标对话粘贴 AnY 给出的接听说明（不含密钥）。</li>
           <li data-i18n-html="mcp.step3">在 Harness 的 MCP 设置中添加 STDIO 服务 <code>ai-bridge</code>，使用完整的 Python 路径和 <code>any-mcp.pyz</code> 路径。把 AnY 给出的地址和密钥填入 <code>AI_BRIDGE_URL</code> 和 <code>AI_BRIDGE_TOKEN</code>。</li>
         </ol>
         <details class="mcp-config">

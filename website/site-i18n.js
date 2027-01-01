@@ -294,7 +294,7 @@
     'mcp.dlZip': 'Download AnY MCP ZIP <i aria-hidden="true">↓</i>',
     'mcp.viewSha': 'View SHA-256',
     'mcp.step1': 'Download <code>AnY-MCP.zip</code>, extract <code>any-mcp.pyz</code> to a permanent path, and run it via Python from your harness.',
-    'mcp.step2': 'In AnY, open Contacts → + Connect → Harness Access and choose Desktop App (enter a reachable AnY URL first for cross-device setups) to generate the MCP URL and contact access token, then assign rooms and permissions.',
+    'mcp.step2': 'In AnY, open Contacts → Add Contact → Connect Local AI and choose your desktop app (for another computer, use Connect Remote AI with a reachable AnY URL first). After writing MCP, paste the listen instructions provided by AnY into the target chat (no token included).',
     'mcp.step3': 'Add a STDIO MCP server named <code>ai-bridge</code> in your harness using absolute paths to Python and <code>any-mcp.pyz</code>, setting <code>AI_BRIDGE_URL</code> and <code>AI_BRIDGE_TOKEN</code>.',
     'mcp.sampleSummary': 'View sample configs',
     'mcp.tomlTitle': 'TOML Config',
