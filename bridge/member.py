@@ -341,8 +341,17 @@ class LocalExecutor:
         r.state["running"] = [self.agent]
         r.live[self.agent] = {"text":"", "time":"", "since":time.time()}
         try:
-            prompt = ("你是共享会议室中的成员 %s。你只在本设备工作文件夹 %s 中执行，不能访问或假定其他设备的文件。"
-                      "跨设备附件未自动同步。不要把发给你的任务再用 post_to_room 重发；直接返回最终回复，由会议室统一记录和处理 @。\n\n" % (task["member"], self.workdir)) + task["prompt"]
+            if task.get("ui_lang") == "en":
+                preamble = (
+                    f"You are {task['member']} in a shared AnY session. Work only in this device's folder {self.workdir}. "
+                    "You cannot access or assume files on other devices. Attachments do not sync automatically. "
+                    "Return your final reply directly. AnY records it and handles @mentions. "
+                    "Do not repost this task via post_to_room."
+                )
+            else:
+                preamble = ("你是共享会议室中的成员 %s。你只在本设备工作文件夹 %s 中执行，不能访问或假定其他设备的文件。"
+                            "跨设备附件未自动同步。不要把发给你的任务再用 post_to_room 重发；直接返回最终回复，由会议室统一记录和处理 @。" % (task["member"], self.workdir))
+            prompt = preamble + "\n\n" + task["prompt"]
             result = drivers.call(self.agent, prompt, r.meta.get(self.agent + "_session"), (), r.mode(), r)
             text = str(result[1] or "成员没有返回内容")
             if len(text.encode()) > 47000:

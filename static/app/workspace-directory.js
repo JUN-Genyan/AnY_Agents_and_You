@@ -461,7 +461,12 @@
         ? '<span class="speaker-kind">' + escHtml(tr('来自 ', 'From ') + m.source_device.label) + '</span>'
         : '';
       const who = cls === 'sys' ? '' : '<div class="who"><span class="nm">' + escHtml(m.speaker || '') + '</span>' + src + '<span class="tm">' + escHtml(m.time || '') + '</span></div>';
-      const body = typeof window.render === 'function' ? window.render(m.text || '', cls !== 'sys') : escHtml(m.text || '');
+      const text = (cls === 'sys' && m.text_en ? tr(m.text, m.text_en) : m.text) || '';
+      if (cls === 'sys' && m.text_en) {
+        div.dataset.textZh = m.text;
+        div.dataset.textEn = m.text_en;
+      }
+      const body = typeof window.render === 'function' ? window.render(text, cls !== 'sys') : escHtml(text);
       div.innerHTML = who + '<div class="body' + (cls !== 'sys' ? ' md' : '') + '">' + body + '</div>';
       // The workspace lease grants message access only, never a local /files/ URL.
       if (!m.recalled && Array.isArray(m.attachments)) {
@@ -717,7 +722,8 @@
     let attempt = state.attempt;
     try { attempt ||= JSON.parse(sessionStorage.getItem(key)); } catch {}
     if (attempt?.payload !== JSON.stringify(payload)) {
-      attempt = { payload: JSON.stringify(payload), id: 'wsmsg_' + (crypto.randomUUID?.() || crypto.getRandomValues(new Uint32Array(4)).join('-')) };
+      attempt = { payload: JSON.stringify(payload), uiLang: tr('zh', 'en'),
+        id: 'wsmsg_' + (crypto.randomUUID?.() || crypto.getRandomValues(new Uint32Array(4)).join('-')) };
     }
     state.attempt = attempt;
     try { sessionStorage.setItem(key, JSON.stringify(attempt)); } catch {}
@@ -729,7 +735,9 @@
         return;
       }
       if (state !== activeRemote || state.revoked || state.accountGen !== currentAccountGeneration()) return;
-      const [ok, res] = await window.post(state.base + '/send', { ...payload, request_id: attempt.id });
+      const [ok, res] = await window.post(state.base + '/send', {
+        ...payload, request_id: attempt.id, ui_lang: attempt.uiLang || tr('zh', 'en'),
+      });
       if (state !== activeRemote || state.revoked || state.accountGen !== currentAccountGeneration()) return;
       if (!ok || res?.host_id !== state.hostId || res?.room_id !== state.roomId || res?.request_id !== attempt.id) {
         if (['ACCOUNT_SIGNED_OUT','ROOM_FORBIDDEN','ACCESS_REVOKED','SHARING_DISABLED'].includes(res?.error_code)) return remoteFailure(state, true);

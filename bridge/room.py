@@ -222,18 +222,28 @@ def abs_path(att):
     return os.path.normpath(os.path.join(common.ATT_BASE, p))
 
 
-def fmt_message(m):
-    text = m["text"]
+def fmt_message(m, *, english=False):
+    text = m.get("text_en", m["text"]) if english and m["speaker"] == "系统" else m["text"]
+    def speaker_name(speaker):
+        return {"你": "User", "系统": "System"}.get(speaker, speaker) if english else speaker
+
     atts = m.get("attachments") or []
     if not text and any(a["kind"] == "audio" for a in atts):
-        text = "（语音，未转文字）"
+        text = "(Untranscribed audio)" if english else "（语音，未转文字）"
     rt = m.get("reply_to")
     if rt:
-        text = ("（回复 [%s] 那条里的这段：“%s”）%s" if rt.get("part") else "（回复 [%s] 的“%s”）%s") % (rt["speaker"], rt["text"], text)
-    lines = [("[%s] %s" % (m["speaker"], text)).rstrip()]
+        if english:
+            text = f'(Replying to [{speaker_name(rt["speaker"])}]: "{rt["text"]}") {text}'
+        else:
+            text = ("（回复 [%s] 那条里的这段：“%s”）%s" if rt.get("part") else "（回复 [%s] 的“%s”）%s") % (rt["speaker"], rt["text"], text)
+    lines = [("[%s] %s" % (speaker_name(m["speaker"]), text)).rstrip()]
     for a in atts:
-        label = {"image": "图片", "audio": "音频"}.get(a["kind"], "文件")
-        lines.append("[附件 %s] %s" % (label, abs_path(a)))
+        if english:
+            label = {"image": "image", "audio": "audio"}.get(a["kind"], "file")
+            lines.append("[Attachment %s] %s" % (label, abs_path(a)))
+        else:
+            label = {"image": "图片", "audio": "音频"}.get(a["kind"], "文件")
+            lines.append("[附件 %s] %s" % (label, abs_path(a)))
     return "\n".join(lines)
 
 
@@ -343,6 +353,7 @@ class Room:
     _lookup_context_window = room_prompts._lookup_context_window
     ctx_info = room_prompts.ctx_info
     note_ctx = room_prompts.note_ctx
+    prompt_in_english = room_prompts.prompt_in_english
     system_instructions = room_prompts.system_instructions
     instruction_signature = room_prompts.instruction_signature
     delta_for = room_prompts.delta_for
@@ -633,10 +644,14 @@ class Room:
         elif message.get("origin") != "external":
             self.turn_failures.pop(message.get("retry_ai", message["speaker"]), None)
 
-    def add_message(self, speaker, text, attachments=None, to_user=False, quiet=False, step=None, not_for=None, origin=None, reply_to=None, progress=None, duration=None, source=None, failure=None, retry_ai=None, approval=None, dispatch_device="", shared_with=None, receipt=None, source_device=None, execution_id="", waits=None, commit_meta=False, debate_proposal=None):
+    def add_message(self, speaker, text, attachments=None, to_user=False, quiet=False, step=None, not_for=None, origin=None, reply_to=None, progress=None, duration=None, source=None, failure=None, retry_ai=None, approval=None, dispatch_device="", shared_with=None, receipt=None, source_device=None, execution_id="", waits=None, commit_meta=False, debate_proposal=None, ui_lang=None, text_en=None):
         now = datetime.now()
         with self.lock:
             m = {"id": len(self.messages), "speaker": speaker, "text": text, "time": now.strftime("%H:%M:%S")}
+            if ui_lang in ("en", "zh"):
+                m["ui_lang"] = ui_lang
+            if text_en is not None:
+                m["text_en"] = text_en
             if self.meta.get("branch_id"):
                 m["branch_id"] = self.meta["branch_id"]
                 m["branch_name"] = self.meta["branches"][m["branch_id"]]["name"]

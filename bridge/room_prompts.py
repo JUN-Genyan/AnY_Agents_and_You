@@ -74,12 +74,64 @@ def note_ctx(self: "Room", ai, res):
         self.last_ctx[ai] = entry
 
 # ---------- 给 AI 的提示 ----------
+def prompt_in_english(self: "Room", ai) -> bool:
+    source = self.turn_sources.get(ai)
+    while type(source) is int and 0 <= source < len(self.messages):
+        message = self.messages[source]
+        if message.get("ui_lang") in ("en", "zh"):
+            return message["ui_lang"] == "en"
+        parent = message.get("source_message")
+        if type(parent) is not int or parent >= source:
+            break
+        source = parent
+    return (getattr(self, "upstream_task", None) or {}).get("ui_lang") == "en"
+
+
+def _mode_label(mode, english):
+    if english:
+        return "Work mode" if mode == "work" else "Discuss mode (read-only)"
+    return "干活模式" if mode == "work" else "讨论模式，只读"
+
+
+def _allowed_labels(perms, mode, english):
+    labels = {
+        "read": ("读消息", "read messages"), "post": ("发言", "post replies"),
+        "trigger": ("唤起成员", "wake other members"), "board": ("改看板", "edit the board"),
+        "files": ("发文件", "send files"), "work": ("修改文件/执行命令", "edit files and run commands"),
+    }
+    return (", " if english else "、").join(
+        (en if english else zh) for key, (zh, en) in labels.items() if perms[key] and (key != "work" or mode == "work")
+    ) or ("none" if english else "无")
+
+
 def system_instructions(self: "Room", ai, mode=None):
     mode = mode or self.mode()
-    base = ("你在本会话中的身份是 @%s。\n" % ai +
-            preamble(mode, self.execution_workdir(ai), self.ais, current=ai) +
-            "\n本会话授予你的权限：" + json.dumps(access.permissions(self, ai), ensure_ascii=False) +
-            "。false 表示禁止，不得绕过；具体工具和文件操作仍受服务端权限及文件护栏约束。")
+    permissions = json.dumps(access.permissions(self, ai), ensure_ascii=False)
+    if self.prompt_in_english(ai):
+        base = (
+            f"You are @{ai} in this AnY session. Members: {', '.join(self.ais)}. "
+            f"Working directory: {self.execution_workdir(ai)}. Current mode: {_mode_label(mode, True)}.\n"
+            "Keep replies short and direct. Use @user to address the user. Only @mention another member when "
+            "you need them to act or reply, since an @mention starts a turn. Other members may be replying in parallel. "
+            "Messages under your name may come from another instance of the same Harness. Follow the session goal "
+            "and the latest mode and permissions in each turn. Read attachments from their provided local paths if needed.\n"
+            "In Discuss mode, read files only and do not run commands with side effects. In Work mode, coordinate "
+            "file edits with other members, announce irreversible operations before proceeding, and report the changes. "
+            "Use editing tools so AnY can track and undo changes. Never bypass file locks via the shell. "
+            "Use bridge claim_files and release_files for edits spanning multiple turns.\n"
+            "Use the bridge tools to read the room, post progress, update the board, or manage file claims. "
+            "For replies, AnY recognizes these exact line markers: 【发送】 path, 【公告】 text, "
+            "【待办】 text, 【完成】 ID, and 【删】 ID. "
+            f"Send at most {common.MAX_ATTACH} attachments per reply, each under "
+            f"{common.MAX_UPLOAD // (1024 * 1024)} MB. Post progress during longer work.\n"
+            f"Session permissions: {permissions}. False means forbidden. "
+            "Server permissions and file guards still apply."
+        )
+    else:
+        base = ("你在本会话中的身份是 @%s。\n" % ai +
+                preamble(mode, self.execution_workdir(ai), self.ais, current=ai) +
+                "\n本会话授予你的权限：" + permissions +
+                "。false 表示禁止，不得绕过；具体工具和文件操作仍受服务端权限及文件护栏约束。")
     suffix = app_settings.prompt_suffix()
     return base + ("\n" + suffix if suffix else "")
 
@@ -132,40 +184,58 @@ def build_prompt(self: "Room", ai, mode=None, fresh=False):
         ver = self.meta["ann_ver"]
         parts = []
         mode = mode or self.mode()
+        english = self.prompt_in_english(ai)
         native = (registry.get(ai) or {}).get("driver") in ("claude", "codex") and execution.local(self, ai)
         changed = self.meta.get("instruction_seen", {}).get(ai) != self.instruction_signature(ai, mode)
         if not native and (first or changed):
-            allowed = [label for key, label in {"read":"读消息", "post":"发言", "trigger":"唤起成员", "board":"改看板", "files":"发文件", "work":"修改文件/执行命令"}.items() if access.permissions(self, ai)[key] and (key != "work" or mode == "work")]
+            allowed = _allowed_labels(access.permissions(self, ai), mode, english)
             title_prefix = (self.session_name() + "\n") if first else ""
-            parts.append(title_prefix + "【AnY】你是 @%s；工作目录：%s；%s。仅允许：%s。遵守文件护栏；用 @成员 交接、@用户 汇报。附件用【发送】路径；看板用【公告】/【待办】内容、【完成】编号。" %
-                         (ai, self.execution_workdir(ai), "讨论模式，只读" if mode != "work" else "干活模式", "、".join(allowed) or "无"))
+            if english:
+                parts.append(f"{title_prefix}[AnY] You are @{ai}. Working directory: {self.execution_workdir(ai)}. "
+                             f"{_mode_label(mode, True)}. Allowed: {allowed}. Follow file guards. "
+                             "Use @user to report back and @mention another member to hand off. "
+                             "Use the exact markers 【发送】 path for attachments, 【公告】 or 【待办】 text "
+                             "for board items, and 【完成】 ID to mark a task done.")
+            else:
+                parts.append(title_prefix + "【AnY】你是 @%s；工作目录：%s；%s。仅允许：%s。遵守文件护栏；用 @成员 交接、@用户 汇报。附件用【发送】路径；看板用【公告】/【待办】内容、【完成】编号。" %
+                             (ai, self.execution_workdir(ai), _mode_label(mode, False), allowed))
         elif native and not first and changed:
             perms = access.permissions(self, ai)
-            allowed = [label for key, label in {"read":"读消息", "post":"发言", "trigger":"唤起成员", "board":"改看板", "files":"发文件", "work":"修改文件/执行命令"}.items() if perms[key] and (key != "work" or mode == "work")]
-            parts.append("【AnY 模式与权限已更新】当前为%s；最新允许：%s（最新权限：%s）。以此为准，覆盖此前会话中的旧模式/旧权限。" %
-                         ("干活模式" if mode == "work" else "讨论模式，只读", "、".join(allowed) or "无",
-                          json.dumps(perms, ensure_ascii=False)))
+            allowed = _allowed_labels(perms, mode, english)
+            if english:
+                parts.append(f"[AnY mode and permissions updated] {_mode_label(mode, True)}. Allowed: {allowed}. "
+                             f"Current permissions: {json.dumps(perms)}. These replace earlier mode and permissions.")
+            else:
+                parts.append("【AnY 模式与权限已更新】当前为%s；最新允许：%s（最新权限：%s）。以此为准，覆盖此前会话中的旧模式/旧权限。" %
+                             (_mode_label(mode, False), allowed, json.dumps(perms, ensure_ascii=False)))
         if not first and not parts:
-            parts.append(current_mode_line(mode))
+            parts.append(f"[Current mode] {_mode_label(mode, True)}." if english else current_mode_line(mode))
+        if english:
+            parts.append("Follow the user's explicit reply-language request, otherwise use the language of their current "
+                         "request. If the user only @mentioned a member or gave no language cue, reply in English.")
+        elif self.turn_sources.get(ai) is not None:
+            parts.append("遵循用户明确指定的回复语言，否则跟随用户本次请求的语言。只有点名或无法判断时，默认用中文回复。")
         if first:
             if branch := self.meta.get("branches", {}).get(self.meta.get("branch_id")):
-                parts.append("当前任务分支：" + branch["name"] + "。工作目录、目标和看板由整个房间共享。")
+                parts.append(f"Current branch: {branch['name']}. The room shares its working directory, goal, and board."
+                             if english else "当前任务分支：" + branch["name"] + "。工作目录、目标和看板由整个房间共享。")
             if self.goal():
-                parts.append("这场会议的目标：\n" + self.goal_text())
+                parts.append(("Session goal:\n" if english else "这场会议的目标：\n") + self.goal_text())
             if self.meta.get("board"):
-                parts.append("看板：\n" + self.board_text())
+                parts.append(("Board:\n" if english else "看板：\n") + self.board_text())
             if cp is not None:
-                parts.append("此前会议摘要：\n" + cp["summary"])
+                parts.append(("Previous session summary:\n" if english else "此前会议摘要：\n") + cp["summary"])
         else:
             if self.meta["announcement_seen"][ai] != ver:
-                parts.append("会议目标改了，新的目标：\n" + self.goal_text())
+                parts.append(("Updated session goal:\n" if english else "会议目标改了，新的目标：\n") + self.goal_text())
             if self.meta["returned"][ai]:
-                parts.append("（你刚才在终端里跟用户单独干了一段活，那段你自己记得；下面是这期间会议室里的新消息）")
+                parts.append("You just worked with the user in the terminal. The following messages arrived in the meantime."
+                             if english else "（你刚才在终端里跟用户单独干了一段活，那段你自己记得；下面是这期间会议室里的新消息）")
         context = self.turn_dispatch.get(ai)
         if (context and context.is_owner() and not self.state.get("debate_active")
                 and self.turn_sources.get(ai) is not None and execution.binding(self, ai)["endpoint"] != "member"):
             from . import task_waits
-            parts.append(task_waits.INSTRUCTIONS)
+            parts.append(task_waits.INSTRUCTIONS_EN if english else task_waits.INSTRUCTIONS)
             if context.wait_message_id is not None and context.wait_source is not None and not context.trace:
                 included = {m["id"] for m in d}
                 parts.append("本次回复对应任务 #%d。仅按当前权限处理，工具审批须单独确认。" % context.wait_source)
@@ -194,8 +264,9 @@ def build_prompt(self: "Room", ai, mode=None, fresh=False):
                     "- 提交方式（二选一）：若有 propose_debate 工具可直接调用；否则在回复最后单独起一行输出：\n"
                     '【论道提案】{"topic":"...","participants":[...],"moderator":"...","min_rounds":0,"max_rounds":3,"min_effective_rounds":1,"closer":"consensus","blind_first":true,"auto_start":false}'
                 )
-        body = "\n\n".join(api.fmt_message(m) for m in d) or "（没有新消息）"
-        head = "会议记录：" if full else ("会议记录：" if first else "新消息：")
+        body = "\n\n".join(api.fmt_message(m, english=english) for m in d) or (
+            "(No new messages)" if english else "（没有新消息）")
+        head = ("Transcript:" if first else "New messages:") if english else ("会议记录：" if first else "新消息：")
         parts.append(head + "\n" + body)
     return "\n\n".join(parts), upto, ver, api.delta_images(d)
 

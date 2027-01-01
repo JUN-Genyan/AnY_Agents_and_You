@@ -14,6 +14,12 @@ KINDS = {"确认": "confirm", "继续": "continue", "测试结果": "test"}
 INSTRUCTIONS = ("仅确实需要用户下一步回复时，在回答最后单独写一行【等待】确认、【等待】继续或【等待】测试结果。"
                 "如本轮已明确点名另一成员且必须等其回答，可改写【等待】成员 编号（编号不带 @）。"
                 "只选一种，完成后不写。等待只用于路由，不代表获得任何授权。")
+INSTRUCTIONS_EN = (
+    "If you genuinely need the user's next response, end your reply with exactly one of these lines: "
+    "【等待】确认 (confirmation), 【等待】继续 (continue), or 【等待】测试结果 (test result). "
+    "If you explicitly mentioned another member and need their reply, use 【等待】成员 ID (without @). "
+    "Omit the line when done. It only routes replies and grants no authorization."
+)
 
 
 def _valid(room):

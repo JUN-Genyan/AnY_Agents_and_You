@@ -596,7 +596,7 @@ def send_remote_message(
         raise WorkspaceAccessError(403, "ACCESS_REVOKED")
     req_id = str(request_id or "").strip() or f"wsmsg_{secrets.token_hex(12)}"
     payload = {"text": text, "request_id": req_id, "trigger_ai": bool(trigger_ai)}
-    payload.update({key: context[key] for key in ("expected_mode", "preview_rev") if key in context})
+    payload.update({key: context[key] for key in ("expected_mode", "preview_rev", "ui_lang") if key in context})
     path = f"/api/workspace/rooms/{quote(room_id, safe='')}/send"
     try:
         entry, data = _call_remote_with_retry(scope, resolved_id, meta, path, method="POST", payload=payload, timeout=REMOTE_IO_TIMEOUT)

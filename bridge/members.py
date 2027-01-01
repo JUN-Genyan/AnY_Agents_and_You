@@ -363,6 +363,8 @@ class Broker:
                                 "effort": room.effective_models(pid)[1] if not scope else "", "allow_work": bool(status.get("allow_work")),
                                 "execution": {"location": "member", "workdir": status["workdir"]},
                                 "images": [str(p) for p in images or ()]}}
+            if getattr(room, "prompt_in_english", lambda _: False)(pid):
+                task["payload"]["ui_lang"] = "en"
             context = getattr(room, "turn_dispatch", {}).get(pid)
             if context is not None:
                 task["dispatch_devices"] = context.devices()

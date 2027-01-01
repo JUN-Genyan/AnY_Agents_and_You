@@ -760,6 +760,8 @@ def _sanitize_message(msg: dict[str, Any]) -> dict[str, Any]:
     for key in ("recalled", "origin", "to_user", "quiet", "duration", "source_device"):
         if key in msg:
             out[key] = msg[key]
+    if out["speaker"] == "系统" and not out.get("recalled") and isinstance(msg.get("text_en"), str):
+        out["text_en"] = msg["text_en"]
     if "reply_to" in msg and isinstance(msg["reply_to"], dict):
         out["reply_to"] = {
             "id": msg["reply_to"].get("id"),
@@ -876,7 +878,7 @@ def send_message(session: dict[str, Any], room_id: str, data: dict[str, Any]) ->
 
     # Build a clean payload: human message only (no arbitrary host attachments/tool escalations).
     send_payload: dict[str, Any] = {"text": text, "expected_room": room_id}
-    for field in ("expected_mode", "preview_rev"):
+    for field in ("expected_mode", "preview_rev", "ui_lang"):
         if field in data:
             send_payload[field] = data[field]
     if request_id is not None:

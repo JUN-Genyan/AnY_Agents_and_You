@@ -1,5 +1,12 @@
 # AnY 交接摘要
 
+## 首次接入提示与 Harness 语言（2.12.3 之后的源码）
+
+- 新的成员变更消息自带两种语言。桌面及便携网页按当前界面语言渲染，切换语言时同步刷新已显示的系统提示。历史纯文本消息保留原样。
+- 普通消息和同账号跨设备消息携带发送端语言。后端按触发消息生成对应语言的 Harness 开场说明及回复提示。仅点名时默认使用发送端语言，明确指定的回复语言及实际提问语言仍优先。CLI 和终端发送共用出口，成员连接器随任务接收语言。协议标记沿用现有格式。
+- Windows Chrome 连接隔离后台，实测成员提示在英文、中文之间切换以及模拟 Harness 收到英文提示。普通派发、同账号远程消息重试、成员连接器、CLI、OpenCode 适配器和应用包内容通过测试。跨设备模块的停止后台用例在受限环境失败，隔离复测全模块通过。
+- 已核对 Windows、macOS（Apple 芯片和 Intel）、Linux 的共用源代码与发布入口。此轮发布状态为源码修复，独立安装包、便携版及成员连接包待下一次发布。真实 OpenCode 模型以及 macOS、Linux 客户端待实机验收。
+
 ## 前端隔离、定向邀请远端会话、WorkBuddy AI 首次配置与新手走查（2027-01-01，2.12.2 之后的源码）
 
 - **P0 会话代次隔离**：`static/cloud-account.js` 暴露只读本地会话代次 `getSessionGeneration()`、内存并发校验 `getSessionRef()` 与 `account_prefix`（不把令牌或 `session_ref` 写入 DOM/事件/URL/本地存储）；`any:cloud-account-changed` 携带整数 `generation` 与 8 位前缀。`static/app/agent-shares.js`、`static/app/workspace-directory.js` 与 `static/app/settings-center.js` 在换号/退出（含同名账号与 A→退出→A）时立即中止请求、清空旧数据与复制按钮并阻止旧写操作重放；`bridge/routes/social.py`、`bridge/routes/shares.py`、`bridge/contacts_social.py` 与 `bridge/agent_shares.py` 支持可选 `session_ref`，在首次副作用前及多步操作间返回 `409 session_changed`/`SESSION_CHANGED`，且 `cloud_account._account_request` 在 `401` 时同步清除失效令牌并触发 `expired` 钩子。

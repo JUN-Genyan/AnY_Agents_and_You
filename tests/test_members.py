@@ -121,6 +121,16 @@ class Members(unittest.TestCase):
         wait_until(lambda: not r.busy_for())
         self.assertEqual([m['speaker'] for m in r.messages if m['speaker'] != '系统'],['你','member-a','member-b','member-a'])
 
+    def test_english_turn_prompt_reaches_the_member_connector(self):
+        r = self.room(['member-a'])
+        self.connect('member-a')
+        r.handle_message('你', '@member-a', ui_lang='en')
+        task = self.receive('member-a')
+        self.assertEqual(task['ui_lang'], 'en')
+        self.assertIn('reply in English', task['prompt'])
+        self.assertIn('[User] @member-a', task['prompt'])
+        self.assertEqual(self.reply('member-a', task, '@user Hello')[0], 200)
+
     def test_remote_relay_requires_approval_by_default(self):
         from bridge import group_dispatch
         r = self.room(['member-a', 'member-b'])

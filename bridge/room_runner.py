@@ -317,7 +317,8 @@ def send_once(self: "Room", data, device, *, allow_ai_dispatch: bool | None = No
                 return 409, {"error": "预览与实际成员不一致，请手动选择本次接收者"}
         if not self.handle_message("你", text, atts, reply_to=reply, dispatch_device=device, receipt=receipt,
                                    selected=selected, relay=relay, allow_ai_dispatch=allow_ai_dispatch,
-                                   source_device=source_device, preview=expected if auto and selected else None):
+                                   source_device=source_device, preview=expected if auto and selected else None,
+                                   ui_lang=data.get("ui_lang")):
             return 409, {"error": "会话已关闭"}
         if receipt:
             # Slash commands may not create a message.
@@ -330,7 +331,8 @@ def send_once(self: "Room", data, device, *, allow_ai_dispatch: bool | None = No
 
 def handle_message(self: "Room", speaker, text, attachments=None, origin="room", reply_to=None, source=None,
                    dispatch_errors=None, dispatch_device="", dispatch=None, receipt=None, selected=None, relay=None,
-                   execution_id="", preview=None, allow_ai_dispatch: bool | None = None, source_device: dict | None = None):
+                   execution_id="", preview=None, allow_ai_dispatch: bool | None = None, source_device: dict | None = None,
+                   ui_lang=None):
     """记录一条消息并按 @ 路由。origin：room = 用户或会议室自己叫起来的 AI；external = 会议室外的 claude/codex（/api/post、MCP）。"""
     external = origin == "external"
     with self.lock:
@@ -417,7 +419,7 @@ def handle_message(self: "Room", speaker, text, attachments=None, origin="room",
             message = self.add_message(speaker, text, attachments, to_user, origin="external" if external else "answer" if not human else None,
                                        reply_to=reply_to, progress=progress, duration=None if external else self.turn_secs(speaker),
                                        source=source, dispatch_device=dispatch_device, receipt=receipt, source_device=source_device,
-                                       execution_id=execution_id, waits=waits, debate_proposal=proposal)
+                                       execution_id=execution_id, waits=waits, debate_proposal=proposal, ui_lang=ui_lang)
             if proposal is not None and message is not None:
                 props = self.meta.setdefault("debate_proposals", {})
                 props[str(message["id"])] = {"status": "pending"}

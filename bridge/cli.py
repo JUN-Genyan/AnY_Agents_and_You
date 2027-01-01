@@ -5,6 +5,7 @@ import http.client
 import importlib.util
 import json
 import os
+import re
 import sys
 import time
 from http.cookies import CookieError, SimpleCookie
@@ -329,6 +330,10 @@ class LocalClient:
             conn.close()
 
     def call(self, path, data=None):
+        if isinstance(data, dict) and re.fullmatch(
+            r"/api/(?:r/[^/]+/(?:dispatch/)?send|workspace/remote/[^/]+/rooms/[^/]+/send)", path
+        ):
+            data = {"ui_lang": "en" if i18n.is_en() else "zh", **data}
         with self._lock:
             if not self._token:
                 status, headers, _ = self._request("/")

@@ -270,7 +270,7 @@ class WorkspaceDirectoryBatch1BTests(unittest.TestCase):
         req_id = "dual-dedup-001"
         st1, _, sent1 = self.host_b.api(
             f"/api/workspace/remote/{quote(host_a_id, safe='')}/rooms/{quote(pub_room['id'], safe='')}/send",
-            {"text": "Hello from Laptop B", "request_id": req_id},
+            {"text": "Hello from Laptop B", "request_id": req_id, "ui_lang": "en"},
         )
         self.assertEqual(st1, 200, sent1)
         self.assertEqual(sent1["message"]["speaker"], "你")
@@ -298,6 +298,7 @@ class WorkspaceDirectoryBatch1BTests(unittest.TestCase):
         self.assertEqual(st, 200)
         b_msgs = [m for m in host_a_msgs["messages"] if m.get("text") == "Hello from Laptop B"]
         self.assertEqual(len(b_msgs), 1)
+        self.assertEqual(b_msgs[0]["ui_lang"], "en")
         st, _, host_a_agents = self.host_a.api("/api/agents")
         self.assertFalse(any(str(a.get("id", "")).startswith("guest-") for a in host_a_agents.get("agents", [])))
 

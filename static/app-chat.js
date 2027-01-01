@@ -164,7 +164,11 @@ function add(m,existing){
   const q=m.reply_to?'<div class="qt" data-to="'+m.reply_to.id+'">'+esc(replySpeaker)+tr('：',': ')+(m.reply_to.part?tr('“','"')+esc(m.reply_to.text)+tr('”','"'):esc(m.reply_to.text))+'</div>':'';
   d.dataset.id=m.id;msgById[m.id]=m;
   const md=cls==='ai'||cls==='human'||cls==='me';
-  const rawText=m.text||'';
+  const rawText=(cls==='sys'&&m.text_en?tr(m.text,m.text_en):m.text)||'';
+  if(cls==='sys'&&m.text_en){
+    d.dataset.textZh=m.text;
+    d.dataset.textEn=m.text_en;
+  }
   const isDebateSummary=m.origin==='debate-summary'&&!m.recalled;
   const debateMatch=cls==='sys'?rawText.match(/^(开始论道：|继续论道：|恢复论道：)([\s\S]*)$/):null;
   if(debateMatch){
@@ -833,7 +837,13 @@ function syncSelectionToolsI18n(){
 }
 syncSelectionToolsI18n();
 if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
-  window.addEventListener('any:lang-changed',()=>{syncSelectionToolsI18n();refreshRouting();});
+  window.addEventListener('any:lang-changed',()=>{
+    syncSelectionToolsI18n();refreshRouting();
+    feed.querySelectorAll('.sys[data-text-en]').forEach(node=>{
+      const body=node.querySelector('.body');
+      if(body)body.textContent=tr(node.dataset.textZh,node.dataset.textEn);
+    });
+  });
 }
 document.body.appendChild(selectionTools);
 const copyNotice=document.createElement('div');copyNotice.id='copyNotice';copyNotice.setAttribute('role','status');document.body.appendChild(copyNotice);
@@ -1214,7 +1224,7 @@ async function send(){
     const payload=JSON.stringify(body);
     if(pending.sendAttempt?.payload!==payload){
       const id=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
-      pending.sendAttempt={payload,id};
+      pending.sendAttempt={payload,id,uiLang:tr('zh','en')};
       if(body.wait_message_id!=null||body.branch_rev||body.auto_preview&&S?.reply_policy?.backups?.length){
         pending.sendAttempt.waitInput=waitInput;
         pending.sendAttempt.revision=revision;
@@ -1222,6 +1232,8 @@ async function send(){
       persistDraft(rid,pending);
     }
     body.request_id=pending.sendAttempt.id;
+    // Keep the language with the original attempt across retries.
+    body.ui_lang=pending.sendAttempt.uiLang||tr('zh','en');
     if(revision!==undefined)body.preview_rev=revision;
     const r=await fetch(api(body.targets?'dispatch/send':'send'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
       .catch(error=>{unconfirmed=error.name==='TypeError'||error.name==='AbortError';throw error});

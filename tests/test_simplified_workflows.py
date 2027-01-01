@@ -176,6 +176,50 @@ class SimplifiedWorkflows(unittest.TestCase):
         room.meta['permissions'] = {'short-cli':{'post':False}}
         self.assertIn('【AnY】', room.build_prompt('short-cli')[0])
 
+    def test_onboarding_note_and_harness_use_the_client_language(self):
+        registry.save_agent({'id': 'prompt-agent', 'driver': 'cli', 'bin': [sys.executable], 'context': 'delta'})
+        room = R.rooms.create('First conversation', '', DATA, participants=[])
+        ok, error = room.set_members(['prompt-agent'], {})
+        self.assertTrue(ok, error)
+        note = room.store.messages()[-1]
+        self.assertTrue(note['quiet'])
+        self.assertIn('新加入：prompt-agent', note['text'])
+        self.assertIn('Joined: prompt-agent', note['text_en'])
+
+        def send(text, ui_lang, request_id='test-language'):
+            return call(f'/api/r/{room.id}/send', {
+                'text': text, 'request_id': request_id, 'ui_lang': ui_lang,
+            }, owner=True)
+
+        with patch.object(type(room), 'enqueue'):
+            status, response = send('@prompt-agent', 'en')
+            self.assertEqual(status, 200, response)
+            # Retrying after a UI language switch preserves the language of the original send.
+            self.assertEqual(send('@prompt-agent', 'zh'), (status, response))
+            room.turn_sources['prompt-agent'] = response['id']
+            prompt, _, _, _ = room.build_prompt('prompt-agent')
+            self.assertIn('Discuss mode (read-only)', prompt)
+            self.assertIn('reply in English', prompt)
+            self.assertIn('[User] @prompt-agent', prompt)
+            self.assertNotIn('新加入', prompt)
+            self.assertNotIn('讨论模式', prompt)
+            room.meta['instruction_seen'] = {'prompt-agent': room.instruction_signature('prompt-agent')}
+            room.meta['prompt-agent_session'] = 'previous-run'
+
+            status, response = send('@prompt-agent 请用中文解释', 'en', 'explicit-language')
+            self.assertEqual(status, 200, response)
+            room.turn_sources['prompt-agent'] = response['id']
+            prompt, _, _, _ = room.build_prompt('prompt-agent')
+            self.assertIn("Follow the user's explicit reply-language request", prompt)
+            self.assertIn('[User] @prompt-agent 请用中文解释', prompt)
+
+            status, response = send('@prompt-agent', 'zh', 'changed-language')
+            self.assertEqual(status, 200, response)
+            room.turn_sources['prompt-agent'] = response['id']
+            prompt, _, _, _ = room.build_prompt('prompt-agent')
+            self.assertIn('讨论模式，只读', prompt)
+            self.assertIn('默认用中文回复', prompt)
+
 
 if __name__ == '__main__':
     unittest.main()

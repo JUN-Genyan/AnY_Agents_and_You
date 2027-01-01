@@ -227,11 +227,14 @@ def set_participants(self: "Room", ids, member_permissions=None, guest_discussio
         added = [a for a in want if a not in old]
         gone = [a for a in old if a not in want]
         bits = ["这场会议现在有：" + "、".join(want)]
+        english = ["Session members: " + ", ".join(want) if want else "No members in this session"]
         if added:
             bits.append("新加入：" + "、".join(added))
+            english.append("Joined: " + ", ".join(added))
         if gone:
             bits.append("退出：" + "、".join(gone) + "（它的会话还留着，重新勾上就能接上）")
-        self.add_message("系统", "；".join(bits), quiet=True)
+            english.append("Left: " + ", ".join(gone) + " (add them again to resume their conversations)")
+        self.add_message("系统", "；".join(bits), quiet=True, text_en=" · ".join(english))
     return True, ""
 
 
