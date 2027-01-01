@@ -1,5 +1,22 @@
 # AnY 交接摘要
 
+## 前端隔离、定向邀请远端会话、WorkBuddy AI 首次配置与新手走查（2027-01-01，2.12.2 之后的源码）
+
+- **P0 会话代次隔离**：`static/cloud-account.js` 暴露只读本地会话代次 `getSessionGeneration()`、内存并发校验 `getSessionRef()` 与 `account_prefix`（不把令牌或 `session_ref` 写入 DOM/事件/URL/本地存储）；`any:cloud-account-changed` 携带整数 `generation` 与 8 位前缀。`static/app/agent-shares.js`、`static/app/workspace-directory.js` 与 `static/app/settings-center.js` 在换号/退出（含同名账号与 A→退出→A）时立即中止请求、清空旧数据与复制按钮并阻止旧写操作重放；`bridge/routes/social.py`、`bridge/routes/shares.py`、`bridge/contacts_social.py` 与 `bridge/agent_shares.py` 支持可选 `session_ref`，在首次副作用前及多步操作间返回 `409 session_changed`/`SESSION_CHANGED`，且 `cloud_account._account_request` 在 `401` 时同步清除失效令牌并触发 `expired` 钩子。
+- **P0 好友、定向邀请与安全远端房间代理**：好友页未登录时直达登录并支持返回；接受 `bob` / `@bob` / 账号 ID，展示收到/已发申请（含撤回）、好友与已发邀请（含状态与撤销），修复同意/拒绝忽略错误直接重开的问题；定向邀请生成前可选目标会话、权限与有效期并锁定提交房间；将「输入邀请码（`dinv_…`）」置于显眼位置并区分四种码及各类错因恢复提示。浏览器端 `POST /api/social/invites/redeem` 改为通过 `join_directed_invite(..., expose_key=False)` 在后台内存保管凭据，仅返回不透明引用 `directed_session.id`（不向前端返回 `key`）；新增 `/api/social/invites/sessions`、`/messages`、`/send`、`/leave` 代理（锁死经验证的 `origin`/`room`、`NoRedirect`、校验 `account_id`/`session_ref` 与 `post` 权限，退出/换号/401/403 立即销毁）。远端房间界面显示远端主机、加入身份、权限、将房主「你」映射为「房主」、自己消息显示为「你」，支持返回本机原会话（清理隐藏 DOM），兑换后打开失败可「重新打开」不重复消费邀请码。
+- **P0 共享、审批、设备与主机排查**：共享资格改为按能力判断；云端未确认时清空卡片并禁用复制；区分账号卡/离线卡/过期/撤销/本机已撤销但云端未确认（`local_revoked`/`cloud_unconfirmed`）；审批与外发结果分别二次确认。`账号登录设备` 明确显示登录名额占用（非在线数）并用设备短 ID 区分重名设备；`本机访问` 说明独立于登录名额；`主机与连接` 补齐账号 ID 前 8 位、拆清未发现主机的 4 种状态，并新增「我想连接另一台电脑」「我要让其他设备访问本机」6 步排查清单与跳转返回。
+- **P1 发现路由、WorkBuddy AI 样板与统一 6 级状态**：`bridge/install.py` 新增 `inspect_entry` 区分畸形 JSON/数组/禁用/错地址/自定义转接/密钥不匹配；`bridge/agent_settings.py` 与 `bridge/routes/agents.py` 支持 `host`/`mcp_path` 预览复核及 `install_mcp(..., desktop_override=...)`，不再在写入前调用 `save(true)`，预览取消/Esc 或写入失败不会留下联系人或密钥。`bridge/registry.py` 暴露非敏感来源字段，`static/workspace.js` 改用身份/宿主/共享元数据分组；`static/app/contacts.js` 按候选与适配器路由（`opencode-shared` 与未适配桌面程序不走 `mcp` 准备），卡片、设置页与联系人统一 6 级证据状态并分离历史验证与当前在线；修复 `bridge/contacts_social.py` `_compute_agent_stage` 中不可达的 `connected` 分支。`WorkBuddy AI` 写入成功后首屏切换为「已写入，下一步打开 WorkBuddy AI」+ 4 步清单 +「复制接听说明」与「检查连接」。
+- **P2 教学与版本说明**：更新 `static/app/guide-content.js` 中的旧入口路径（改为「联系人 → 添加联系人 → 接入本机 AI」「添加好友与查看申请」「接入远程 AI」等），补齐 6 类新手目标、准备条件、操作设备、完成标准与失败恢复；`static/guide-center.js` 将阅读进度改为「已阅读 X / 7」并说明与实际连接状态分开。
+- **官网自动部署提示（本轮未改 `website/`）**：`.github/workflows/pages.yml` 在 `main` 推送 `website/**` 时会自动触发 Pages 部署。为遵守本轮不部署生产/官网的边界，建议后续单独发版或更新官网时同步修改：
+  1. `website/mcp-setup.md` 第 17 行：将「`联系人 → ＋ 接入 → Harness 接入`」改为「`联系人 → 添加联系人 → 接入本机 AI`」，并补充「写入成功后在目标对话粘贴 AnY 给出的接听说明（不含密钥）」。
+  2. `website/mcp.html` 第 73 行（及 `site-i18n.js` 对应英文项）：同步将「`联系人 → ＋ 接入 → Harness 接入`」改为「`联系人 → 添加联系人 → 接入本机 AI`」。
+- **本轮验证与环境边界**：
+  - 静态检查：`node --check` 12 个修改/相关 JS 文件、`ruff check` 15 个修改 Python/测试文件、`python -m mypy bridge`（114 个源文件 0 错误）、`packaging/check_runtime_abi.py`（ABI 12 未变更）、`packaging/check_versions.py` 通过。
+  - Python 单测（Windows 按文件独立进程共 20 个模块全绿）：`test_frontend_session_and_setup`（9/9）、`test_frontend_runtime`（47/47）、`test_simplified_frontend`（3/3）、`test_guide_center`（7/7）、`test_harness_ui`（11/11）、`test_agent_settings`（21/21）、`test_discovery`（14/14）、`test_adapters`（16/16）、`test_contacts_access`（31/31）、`test_social_and_external_agent`（2/2）、`test_agent_shares_and_permissions`（4/4）、`test_cloud_account_oauth`（8/8）、`test_devices`（47/47）、`test_workspace_access`（4/4）、`test_workspace_directory`（4/4）、`test_tui_device_center`（2/2）、`test_cli_account`（8/8）、`test_cli`（26/26）、`test_members`（24/24）、`test_opencode_desktop`（6/6）。
+  - 真实浏览器走查（`_local/scratch/live_e2e_walkthrough.py`）：使用两个独立 Python AnY 后台、模拟 `any-cloud` HTTP 网关、隔离 `HOME` 下共存的假 WorkBuddy / WorkBuddy AI 目录与 Chrome Playwright 走通 7 项端到端场景（含延迟同名换号隔离、定向邀请兑换与双主机消息往返、云端 503 未确认禁复制、登录名额与重名设备区分、主机 6 步排查清单、WorkBuddy AI 替换确认失效/4 步成功引导、390px 窄屏无横向溢出），脱敏截图留存于 `_local/reports/01-*.png` 至 `08-*.png`。
+  - **版本与部署状态**：源码为 `2.12.2` 之后提交；本机已安装桌面版仍为 `D:\AnY` AnY `2.12.2`，`PATH` 下 `any --version` 为 `2.10.6`（缺少 `--connect`）。本轮**未升版本、未构建安装包/便携版/成员连接端、未部署数据库迁移或 `any-cloud`、未发布官网**；上线仍依赖先应用 `20270101090000_any_cloud_directed_invite_ticket.sql` 并重新部署 `any-cloud`（含 `19e6176` GitHub 账号选择与 `e037500` 定向邀请凭证）。
+  - **未实测项**：本机无 `deno` 与 PGlite 依赖，未重跑 `tests/cloud_account_integration.mjs`；未在真实 macOS（Apple 芯片 / Intel）、Linux、独立便携版、实体手机、真实 WorkBuddy AI 进程（模型回复）及真实跨机云端环境验收。
+
 ## 接入与账号隔离后端（2027-01-01，2.12.2 之后的源码）
 
 - WorkBuddy 与 WorkBuddy AI 使用独立宿主和配置目录。双版本共存时分别显示。保留已有联系人、自定义路径和旧文件，不自动迁移或撤销旧密钥。新发现的桌面 MCP 联系人在打开设置时仅预览，保存设置或一键安装时创建。缺少宿主的桌面程序不再创建空白 MCP 联系人。

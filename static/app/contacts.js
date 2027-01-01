@@ -487,38 +487,61 @@ function splitDiscoveryColumns(detected, membersMap) {
 
     if (isDesktop) {
       const binfo = item.bridge || {};
-      let badgeText = tr('未配置', 'Not Configured'), badgeTone = 'idle', rank = 2, detail = item.desktop_path || '';
+      const cands = Array.isArray(item.candidates) ? item.candidates : [];
+      const hasOpenCodeShared = cands.some(c => c && c.adapter === 'opencode-shared') && !item.mcp_host;
+      const isUnsupported = !isBridge && !hasOpenCodeShared && !item.mcp_host && item.level === 'unsupported';
+      let badgeText = tr('已检测到', 'Detected'), badgeTone = 'idle', rank = 2, detail = item.desktop_path || '';
+      let kind = isBridge ? 'bridge' : 'desktop';
+      let via = isBridge ? 'bridge' : 'mcp';
       if (isBridge) {
         if (item.connected) { badgeText = tr('已验证', 'Verified'); badgeTone = 'ok'; rank = 0; }
         else if (binfo.trusted) { badgeText = tr('待配对', 'Pair Ready'); badgeTone = 'warn'; rank = 1; }
         else { badgeText = tr('查看并信任', 'Review & Trust'); badgeTone = 'warn'; rank = 1; }
         detail = binfo.endpoint || 'any-harness-bridge/1';
+      } else if (hasOpenCodeShared) {
+        kind = 'opencode-shared';
+        via = 'opencode-shared';
+        badgeText = tr('共享服务接入', 'Shared service');
+        badgeTone = 'warn';
+        rank = 1;
+        detail = tr('OpenCode 桌面版请走共享服务绑定入口（CLI 可独立使用）', 'Use the OpenCode shared-service flow (CLI remains independent)');
+      } else if (isUnsupported) {
+        kind = 'unsupported';
+        via = 'none';
+        badgeText = tr('暂不支持一键接入', 'Unsupported');
+        badgeTone = 'idle';
+        rank = 3;
+        detail = item.reason || item.desktop_path || tr('暂未适配自动写入，可使用 CLI 或成员连接端', 'Auto-setup not supported yet');
       } else if (['paused','unconfirmed','expired','offline'].includes(member.listener_state || item.listener_state)) {
-        badgeText = member.label || tr('需要恢复接听','Listening needs attention');
+        badgeText = member.label || tr('需要恢复接听', 'Listening needs attention');
         badgeTone = 'warn'; rank = 1;
         detail = (member.listener_state || item.listener_state) === 'unconfirmed'
-          ? tr('仍在等原任务回复，请勿重复派发。','Waiting for the original reply. Do not resend.')
-          : tr('查看连接与自动响应设置，按提示恢复接听。','Review Connection & auto-reply settings.');
+          ? tr('仍在等原任务回复，请勿重复派发。', 'Waiting for the original reply. Do not resend.')
+          : tr('查看连接与自动响应设置，按提示恢复接听。', 'Review Connection & auto-reply settings.');
+      } else if ((member.standby || item.desktop_standby) && member.roundtrip) {
+        badgeText = tr('测试成功', 'Verified'); badgeTone = 'ok'; rank = 0;
+        detail = tr('正在接听 · 已收到实测回执，可进入会话', 'Listening · Live reply verified');
       } else if (member.standby || item.desktop_standby) {
-        badgeText = tr('MCP 待命中', 'MCP Standby'); badgeTone = 'ok'; rank = 0;
-        detail = tr('已收到接听心跳，可按会话授权响应', 'Listener heartbeat active; ready to respond in authorized rooms');
+        badgeText = tr('正在接听', 'Listening'); badgeTone = 'ok'; rank = 0;
+        detail = tr('已收到有效接听心跳，可测试回复或加入会话', 'Listener heartbeat active; ready to test or join');
       } else if (item.desktop_recent) {
-        badgeText = tr('MCP 已连接', 'MCP Connected'); badgeTone = 'warn'; rank = 1;
-        detail = tr('已收到 MCP 请求，尚未收到接听心跳', 'MCP requests seen; waiting for listener heartbeat');
+        badgeText = tr('已连接，尚未接听', 'Connected, idle'); badgeTone = 'warn'; rank = 1;
+        detail = tr('已收到近期 MCP 请求，点击复制接听说明', 'Recent MCP request seen; copy listening prompt');
+      } else if (item.mcp_entry_exists && !(item.desktop_configured || item.mcp_configured || item.mcp_installed)) {
+        badgeText = tr('已有配置，需检查', 'Check config'); badgeTone = 'warn'; rank = 1;
+        detail = item.mcp_entry_reason || tr('检测到同名 ai-bridge 配置但未通过校验，点击查看原因', 'Existing ai-bridge entry failed validation');
       } else if (item.desktop_configured || item.mcp_configured || item.mcp_installed) {
-        badgeText = tr('已配置', 'Configured'); badgeTone = 'warn'; rank = 1;
-        detail = tr('MCP 已写入，等待桌面连接', 'MCP config written; waiting for desktop app to connect');
-      } else if (item.level === 'unsupported' && !item.mcp_host) {
-        badgeText = tr('未适配', 'Unsupported'); badgeTone = 'idle'; rank = 3;
-        detail = item.reason || item.desktop_path || tr('暂未适配自动写入', 'Auto-config not supported yet');
+        badgeText = tr('已配置，等待连接', 'Configured'); badgeTone = 'warn'; rank = 1;
+        detail = tr('配置校验通过，请打开对应软件加载 ai-bridge', 'Config validated; open the app to load ai-bridge');
       } else {
-        detail = item.desktop_path || tr('支持 MCP 配置', 'Supports MCP configuration');
+        const mtimeText = item.mcp_mtime ? (' · ' + new Date(Number(item.mcp_mtime) * 1000).toLocaleDateString()) : '';
+        detail = (item.desktop_path || tr('支持 MCP 配置', 'Supports MCP configuration')) + mtimeText;
       }
       pushUnique(desktop, seenDesktop, item.id, {
         item,
         label: item.desktop_label || (item.label === 'Claude Code / Desktop' ? 'Claude Desktop' : item.label === 'GitHub Copilot / VS Code' ? 'VS Code (GitHub Copilot)' : item.label) || item.id,
-        kind: isBridge ? 'bridge' : 'desktop',
-        via: isBridge ? 'bridge' : 'mcp',
+        kind,
+        via,
         badgeText,
         badgeTone,
         rank,
@@ -587,10 +610,13 @@ function renderDiscoveryModal(disc) {
   const renderCard = row => {
     const item = row.item;
     const color = item.color || '#4285f4';
-    const isBridge = row.kind === 'bridge';
-    const attr = isBridge
+    const attr = row.kind === 'bridge'
       ? 'data-disc-bridge="' + esc(item.id) + '"'
-      : 'data-disc-config="' + esc(item.id) + '" data-via="' + esc(row.via) + '"';
+      : row.kind === 'unsupported'
+        ? 'data-disc-unsupported="' + esc(item.id) + '"'
+        : row.kind === 'opencode-shared'
+          ? 'data-disc-opencode="' + esc(item.id) + '"'
+          : 'data-disc-config="' + esc(item.id) + '" data-via="' + esc(row.via) + '"';
     const sub = row.bridgeTag ? '<span class="harness-item-tag">' + esc(row.bridgeTag) + '</span>' : '';
     return '<button type="button" class="harness-item" ' + attr + '>'
       + '<span class="harness-dot" style="background:' + esc(color) + '" aria-hidden="true"></span>'
@@ -705,6 +731,27 @@ function renderDiscoveryModal(disc) {
     } finally {
       button.disabled = false;
     }
+  });
+  mbox.querySelectorAll('[data-disc-unsupported]').forEach(button => button.onclick = () => {
+    const item = detected.find(row => row.id === button.dataset.discUnsupported);
+    if (!item) return;
+    const msg = (item.label || item.id) + tr('：暂不支持一键写入 MCP 配置。', ': One-click MCP setup is not supported yet.')
+      + (item.install_hint ? '\n' + item.install_hint : '')
+      + tr('\n你可以使用它的 CLI 版本（如有），或在「＋ 自定义 → 其他设备上的 Harness」通过成员连接端接入。', '\nUse its CLI (if available), or connect via Member Connector under + Custom.');
+    if (typeof window.uiAlert === 'function') void window.uiAlert(msg, { title: tr('暂不支持一键接入', 'Unsupported App') });
+    else if (errEl) errEl.textContent = msg;
+  });
+  mbox.querySelectorAll('[data-disc-opencode]').forEach(button => button.onclick = () => {
+    const item = detected.find(row => row.id === button.dataset.discOpencode);
+    const msg = tr('OpenCode 桌面版请通过共享服务入口接入（OpenCode CLI 可在右侧「CLI 端」独立配置）。', 'Connect OpenCode Desktop via the OpenCode shared service flow (OpenCode CLI stays independent under CLI Tools).');
+    if (typeof window.uiConfirm === 'function') {
+      void window.uiConfirm(msg + tr('\n是否前往「远程 AI / 自定义」接入向导？', '\nOpen the custom connection wizard?'), { title: (item?.label || 'OpenCode'), confirmText: tr('打开向导', 'Open Wizard') }).then(go => {
+        if (go) {
+          if (typeof pushModalBack === 'function') pushModalBack(() => openDiscoveryModal(false));
+          startConnectionWizard('', 'external');
+        }
+      });
+    } else if (errEl) errEl.textContent = msg;
   });
   mbox.querySelectorAll('[data-disc-bridge]').forEach(button => button.onclick = () => {
     const item = detected.find(row => row.id === button.dataset.discBridge);

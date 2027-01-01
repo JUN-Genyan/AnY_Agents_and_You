@@ -19,6 +19,8 @@ from .common import is_archived, read_json, write_json
 logger = logging.getLogger(__name__)
 LOCK = threading.RLock()
 _REDEEMING_INVITES: set[str] = set()
+_DIRECTED_SESSIONS: dict[str, dict[str, Any]] = {}
+_DIRECTED_SESSION_TTL = 24 * 3600
 
 STAGE_LABELS = {
     "saved": "已保存",
@@ -74,8 +76,17 @@ def account_contact_id(target_account_id: str) -> str:
     return "acct-" + hashlib.sha256(clean.encode("utf-8")).hexdigest()[:12]
 
 
-def _social_rpc(action: str, data: dict[str, Any] | None = None, *, token_override: str = "") -> dict[str, Any]:
-    st, res = cloud_account.social_request(action, data or {}, token_override=token_override)
+def _social_rpc(
+    action: str,
+    data: dict[str, Any] | None = None,
+    *,
+    token_override: str = "",
+    session_ref: str | None = None,
+) -> dict[str, Any]:
+    payload = dict(data or {})
+    if session_ref is not None and not token_override:
+        payload["session_ref"] = session_ref
+    st, res = cloud_account.social_request(action, payload, token_override=token_override)
     if not (200 <= st < 300) or res.get("error"):
         code = str(res.get("error_code") or res.get("error") or "cloud_unavailable")
         messages = {
@@ -87,6 +98,7 @@ def _social_rpc(action: str, data: dict[str, Any] | None = None, *, token_overri
             "handle_taken": "该用户名已被占用。",
             "request_not_found": "好友申请不存在或已处理。",
             "request_expired": "好友申请已过期。",
+            "self_request": "不能添加自己为好友。",
             "forbidden": "当前账号无法操作该记录。",
             "invalid_request": "请检查输入的账号或用户名。",
             "ACCESS_REVOKED": "邀请已撤销或对方已限制接收邀请。",
@@ -113,23 +125,24 @@ def _social_rpc(action: str, data: dict[str, Any] | None = None, *, token_overri
 
 # ---------- Cloud Friends / Profile / Lookup ----------
 
-def get_profile() -> dict[str, Any]:
-    return _social_rpc("profile_get")
+def get_profile(*, expected_session_ref: str | None = None) -> dict[str, Any]:
+    return _social_rpc("profile_get", session_ref=expected_session_ref)
 
 
-def set_profile(data: dict[str, Any]) -> dict[str, Any]:
-    return _social_rpc("profile_set", data)
+def set_profile(data: dict[str, Any], *, expected_session_ref: str | None = None) -> dict[str, Any]:
+    clean = {k: v for k, v in data.items() if k != "session_ref"}
+    return _social_rpc("profile_set", clean, session_ref=expected_session_ref)
 
 
-def lookup_user(query: str) -> dict[str, Any]:
-    return _social_rpc("user_lookup", {"query": str(query or "").strip()})
+def lookup_user(query: str, *, expected_session_ref: str | None = None) -> dict[str, Any]:
+    return _social_rpc("user_lookup", {"query": str(query or "").strip()}, session_ref=expected_session_ref)
 
 
-def list_friends() -> dict[str, Any]:
-    return _social_rpc("friend_list")
+def list_friends(*, expected_session_ref: str | None = None) -> dict[str, Any]:
+    return _social_rpc("friend_list", session_ref=expected_session_ref)
 
 
-def friend_action(action: str, data: dict[str, Any]) -> dict[str, Any]:
+def friend_action(action: str, data: dict[str, Any], *, expected_session_ref: str | None = None) -> dict[str, Any]:
     allowed = {
         "request": "friend_request_send",
         "accept": "friend_request_accept",
@@ -142,15 +155,18 @@ def friend_action(action: str, data: dict[str, Any]) -> dict[str, Any]:
     rpc_act = allowed.get(action)
     if not rpc_act:
         raise SocialError(400, "invalid_request", "不支持的好友操作")
-    if action in ("remove", "block", "unblock") and not data.get("account_id") and data.get("target"):
-        data = dict(data, account_id=data["target"])
-    return _social_rpc(rpc_act, data)
+    clean = {k: v for k, v in data.items() if k != "session_ref"}
+    if action in ("remove", "block", "unblock") and not clean.get("account_id") and clean.get("target"):
+        clean["account_id"] = clean["target"]
+    return _social_rpc(rpc_act, clean, session_ref=expected_session_ref)
 
 
 # ---------- Account-Bound Directed Room Invites ----------
 
-def _invite_account():
+def _invite_account(expected_session_ref: str | None = None):
     account = cloud_account.account_snapshot()
+    if expected_session_ref is not None and account["session_ref"] != expected_session_ref:
+        raise SocialError(409, "session_changed", "账号已切换，请重新打开好友与邀请")
     if not account["signed_in"]:
         raise SocialError(401, "ACCOUNT_REQUIRED", "请登录 AnY 账号后使用定向邀请")
     if not account["account_id"]:
@@ -158,8 +174,9 @@ def _invite_account():
     return account
 
 
-def _check_session(account):
-    if cloud_account.local_status()["session_ref"] != account["session_ref"]:
+def _check_session(account, expected_session_ref: str | None = None):
+    cur_ref = cloud_account.local_status()["session_ref"]
+    if cur_ref != account["session_ref"] or (expected_session_ref is not None and cur_ref != expected_session_ref):
         raise SocialError(409, "session_changed", "账号已切换，请重新打开好友与邀请")
 
 
@@ -170,6 +187,7 @@ def create_directed_invite(
     target_label: str = "",
     permissions: dict[str, Any] | None = None,
     expires_days: int = 7,
+    expected_session_ref: str | None = None,
 ) -> dict[str, Any]:
     r = R.rooms.get(str(room_id or ""))
     if r is None or is_archived(r.meta.get("status")):
@@ -180,7 +198,7 @@ def create_directed_invite(
     # Resolve handle -> account_id via cloud lookup if needed
     resolved_account = target
     resolved_label = target_label.strip()
-    account = _invite_account()
+    account = _invite_account(expected_session_ref)
     looked = _social_rpc("user_lookup", {"query": target, "session_ref": account["session_ref"]})
     if looked.get("found") and isinstance(looked.get("user"), dict):
         resolved_account = str(looked["user"].get("account_id") or target)
@@ -207,7 +225,7 @@ def create_directed_invite(
     cloud_invite_id = str(c_res.get("invite_id") or "")
     if not c_res.get("ok") or not cloud_invite_id:
         raise SocialError(503, "cloud_unavailable", "云端未确认邀请，请稍后重试")
-    _check_session(account)
+    _check_session(account, expected_session_ref)
     row = {
         "id": inv_id,
         "cloud_invite_id": cloud_invite_id,
@@ -232,6 +250,7 @@ def create_directed_invite(
         "cloud_invite_id": cloud_invite_id,
         "code": code,
         "room_id": r.id,
+        "room_title": r.title(),
         "to_account": resolved_account,
         "to_label": row["to_label"],
         "permissions": perms,
@@ -239,8 +258,8 @@ def create_directed_invite(
     }
 
 
-def list_directed_invites() -> dict[str, Any]:
-    account = _invite_account()
+def list_directed_invites(*, expected_session_ref: str | None = None) -> dict[str, Any]:
+    account = _invite_account(expected_session_ref)
     cloud_data = _social_rpc("directed_invite_list", {"session_ref": account["session_ref"]})
     sent = {r["id"] for r in cloud_data.get("sent", []) if r.get("id")}
     with LOCK:
@@ -255,12 +274,12 @@ def list_directed_invites() -> dict[str, Any]:
             {k: v for k, v in r.items() if k != "code_hash"}
             for r in rows if r.get("from_account") == account["account_id"]
         ]
-    _check_session(account)
+    _check_session(account, expected_session_ref)
     return {"ok": True, "local": local_rows, "sent": cloud_data.get("sent", []), "received": cloud_data.get("received", [])}
 
 
-def revoke_directed_invite(invite_id: str) -> dict[str, Any]:
-    account = _invite_account()
+def revoke_directed_invite(invite_id: str, *, expected_session_ref: str | None = None) -> dict[str, Any]:
+    account = _invite_account(expected_session_ref)
     target_id = str(invite_id or "").strip()
     if not target_id:
         raise SocialError(400, "invalid_request", "请指定邀请")
@@ -305,8 +324,206 @@ def _post_invite_ticket(origin, code, ticket, device_label):
         raise SocialError(503, "host_offline", "未收到邀请方确认，请检查对方的网络共享和 AnY 版本") from exc
 
 
-def join_directed_invite(code, device_label=""):
-    account = _invite_account()
+def _public_directed_session(rec: dict[str, Any]) -> dict[str, Any]:
+    from urllib.parse import urlsplit
+    parsed = urlsplit(str(rec.get("origin") or ""))
+    host_label = parsed.netloc or str(rec.get("origin") or "")
+    contact_raw = rec.get("contact")
+    contact: dict[str, Any] = contact_raw if isinstance(contact_raw, dict) else {}
+    return {
+        "id": rec["id"],
+        "origin_host": host_label,
+        "room_id": rec["room"],
+        "room_title": rec.get("room_title") or rec["room"],
+        "contact_id": str(contact.get("id") or ""),
+        "contact_label": str(contact.get("label") or ""),
+        "account_id": rec["account_id"],
+        "account_prefix": str(rec["account_id"] or "")[:8],
+        "permissions": dict(rec.get("permissions") or {}),
+        "created_at": rec["created_at"],
+    }
+
+
+def clear_directed_sessions(account_id: str = "") -> None:
+    """Drop in-memory directed invite room credentials on logout, expiry, revocation, or account switch."""
+    with LOCK:
+        if not account_id:
+            _DIRECTED_SESSIONS.clear()
+            return
+        for sid in [k for k, v in _DIRECTED_SESSIONS.items() if v.get("account_id") == account_id]:
+            _DIRECTED_SESSIONS.pop(sid, None)
+
+
+def _store_directed_session(joined: dict[str, Any], origin: str, account: dict[str, Any]) -> dict[str, Any]:
+    now = int(time.time())
+    sid = "dsess_" + secrets.token_urlsafe(18)
+    rec = {
+        "id": sid,
+        "origin": origin,
+        "room": str(joined["room"]),
+        "room_title": str(joined.get("room_title") or joined["room"]),
+        "contact": dict(joined.get("contact") or {}),
+        "permissions": dict(joined.get("permissions") or {}),
+        "key": str(joined["key"]),
+        "account_id": str(account["account_id"]),
+        "session_ref": str(account["session_ref"]),
+        "created_at": now,
+    }
+    with LOCK:
+        # Prune expired sessions
+        for k in [key for key, val in _DIRECTED_SESSIONS.items() if now - int(val.get("created_at") or 0) > _DIRECTED_SESSION_TTL]:
+            _DIRECTED_SESSIONS.pop(k, None)
+        _DIRECTED_SESSIONS[sid] = rec
+    return _public_directed_session(rec)
+
+
+def _get_directed_session(session_id: str, expected_session_ref: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    account = _invite_account(expected_session_ref)
+    sid = str(session_id or "").strip()
+    with LOCK:
+        rec = _DIRECTED_SESSIONS.get(sid)
+        if not rec:
+            raise SocialError(404, "SESSION_NOT_FOUND", "该远端会话已关闭或过期，请重新加入或返回本机。")
+        if int(time.time()) - int(rec.get("created_at") or 0) > _DIRECTED_SESSION_TTL:
+            _DIRECTED_SESSIONS.pop(sid, None)
+            raise SocialError(410, "SESSION_EXPIRED", "该远端会话临时访问已过期。")
+        if rec["account_id"] != account["account_id"] or rec["session_ref"] != account["session_ref"]:
+            raise SocialError(403, "ACCOUNT_MISMATCH", "登录账号已变更，无法继续访问原账号的远端会话。")
+        return dict(rec), account
+
+
+def list_directed_sessions(*, expected_session_ref: str | None = None) -> dict[str, Any]:
+    account = _invite_account(expected_session_ref)
+    now = int(time.time())
+    with LOCK:
+        items = [
+            _public_directed_session(rec)
+            for rec in _DIRECTED_SESSIONS.values()
+            if rec["account_id"] == account["account_id"]
+            and rec["session_ref"] == account["session_ref"]
+            and now - int(rec.get("created_at") or 0) <= _DIRECTED_SESSION_TTL
+        ]
+    return {"ok": True, "sessions": items}
+
+
+def _directed_remote_req(rec: dict[str, Any], method: str, path_and_query: str, body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
+    # Origin and room come strictly from the verified backend session record — never from client input.
+    url = str(rec["origin"]).rstrip("/") + path_and_query
+    raw_body = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Authorization": "Bearer " + str(rec["key"])}
+    if raw_body is not None:
+        headers["Content-Type"] = "application/json"
+    req = Request(url, data=raw_body, headers=headers, method=method)
+    try:
+        try:
+            response = build_opener(cloud_account.NoRedirect).open(req, timeout=16)
+        except HTTPError as err:
+            response = err
+        with response:
+            status_code = response.code
+            raw = response.read(256 * 1024 + 1)
+        if len(raw) > 256 * 1024:
+            raise ValueError("response too large")
+        data = json.loads(raw.decode("utf-8") or "{}")
+        if not isinstance(data, dict):
+            raise ValueError("invalid json")
+        return status_code, data
+    except (ValueError, OSError) as exc:
+        raise SocialError(503, "host_offline", "暂时无法连接邀请方主机，请确认对方 AnY 在线且共享未关闭。") from exc
+
+
+def read_directed_session_messages(
+    session_id: str,
+    *,
+    since: int = 0,
+    expected_session_ref: str | None = None,
+) -> dict[str, Any]:
+    from urllib.parse import quote
+    rec, account = _get_directed_session(session_id, expected_session_ref)
+    since_n = max(0, int(since or 0))
+    status_code, data = _directed_remote_req(
+        rec,
+        "GET",
+        f"/api/external/messages?room={quote(rec['room'], safe='')}&since={since_n}",
+    )
+    _check_session(account, expected_session_ref)
+    if status_code in (401, 403, 404):
+        with LOCK:
+            _DIRECTED_SESSIONS.pop(rec["id"], None)
+        code = "ACCESS_REVOKED" if status_code in (401, 403) else "ROOM_GONE"
+        msg = "你在该远端会话的权限已被撤销或已被移出。" if code == "ACCESS_REVOKED" else "远端会话已不存在或已归档。"
+        raise SocialError(status_code, code, msg)
+    if status_code != 200:
+        raise SocialError(503, "host_offline", "邀请方主机返回异常，请稍后刷新重试。")
+    raw_perms = data.get("permissions")
+    perms: dict[str, Any] = dict(raw_perms) if isinstance(raw_perms, dict) else dict(rec.get("permissions") or {})
+    with LOCK:
+        live = _DIRECTED_SESSIONS.get(rec["id"])
+        if live and live["session_ref"] == account["session_ref"]:
+            live["permissions"] = dict(perms)
+            rec = dict(live)
+    return {
+        "ok": True,
+        "session": _public_directed_session(rec),
+        "messages": data.get("messages") if isinstance(data.get("messages"), list) else [],
+        "next": int(data.get("next") or 0),
+        "self": str(data.get("self") or (rec.get("contact") or {}).get("id") or ""),
+        "permissions": dict(perms),
+    }
+
+
+def send_directed_session_message(
+    session_id: str,
+    text: str,
+    *,
+    expected_session_ref: str | None = None,
+) -> dict[str, Any]:
+    rec, account = _get_directed_session(session_id, expected_session_ref)
+    clean_text = str(text or "").strip()
+    if not clean_text:
+        raise SocialError(400, "invalid_request", "请输入消息内容。")
+    if not (rec.get("permissions") or {}).get("post"):
+        raise SocialError(403, "READ_ONLY", "你在该远端会话为只读成员，不能发言。")
+    status_code, data = _directed_remote_req(
+        rec,
+        "POST",
+        "/api/post",
+        {"room": rec["room"], "text": clean_text},
+    )
+    _check_session(account, expected_session_ref)
+    if status_code in (401, 403):
+        with LOCK:
+            _DIRECTED_SESSIONS.pop(rec["id"], None)
+        raise SocialError(status_code, "ACCESS_REVOKED", "你在该远端会话的发言权限已被撤销或已被移出。")
+    if status_code == 404:
+        with LOCK:
+            _DIRECTED_SESSIONS.pop(rec["id"], None)
+        raise SocialError(404, "ROOM_GONE", "远端会话已不存在或已归档。")
+    if status_code != 200 or not data.get("ok"):
+        raise SocialError(status_code if 400 <= status_code < 600 else 503, "SEND_FAILED", str(data.get("error") or "发送失败，请稍后重试。"))
+    return {
+        "ok": True,
+        "session_id": rec["id"],
+        "room": rec["room"],
+        "dispatch_errors": data.get("dispatch_errors") or [],
+    }
+
+
+def leave_directed_session(session_id: str, *, expected_session_ref: str | None = None) -> dict[str, Any]:
+    rec, _ = _get_directed_session(session_id, expected_session_ref)
+    with LOCK:
+        _DIRECTED_SESSIONS.pop(rec["id"], None)
+    return {"ok": True, "id": rec["id"]}
+
+
+def join_directed_invite(
+    code,
+    device_label="",
+    *,
+    expected_session_ref: str | None = None,
+    expose_key: bool = True,
+):
+    account = _invite_account(expected_session_ref)
     if not code.strip():
         raise SocialError(400, "INVITE_INVALID", "请输入定向邀请码")
     prepared = _social_rpc("directed_invite_prepare", {"code": code.strip(), "session_ref": account["session_ref"]})
@@ -316,12 +533,23 @@ def join_directed_invite(code, device_label=""):
         origin = ""
     if not origin.startswith("https://") or not prepared.get("ticket"):
         raise SocialError(503, "host_offline", "暂时无法连接邀请方主机")
-    _check_session(account)
+    _check_session(account, expected_session_ref)
     joined = _post_invite_ticket(origin, code.strip(), prepared["ticket"], device_label)
-    _check_session(account)
+    _check_session(account, expected_session_ref)
     if not joined.get("key") or not joined.get("room") or (joined.get("contact") or {}).get("account_id") != account["account_id"]:
         raise SocialError(409, "ACCOUNT_MISMATCH", "无法确认受邀账号")
-    return {**joined, "origin": origin}
+    public_session = _store_directed_session(joined, origin, account)
+    if expose_key:
+        return {**joined, "origin": origin, "directed_session": public_session}
+    # Browser-facing response: NEVER return raw contact key or arbitrary origin URL to frontend.
+    return {
+        "ok": True,
+        "directed_session": public_session,
+        "room": joined["room"],
+        "room_title": public_session["room_title"],
+        "contact": joined.get("contact"),
+        "permissions": public_session["permissions"],
+    }
 
 
 def redeem_directed_invite(
@@ -479,20 +707,24 @@ def _identity_kind_of(spec: dict[str, Any]) -> str:
 
 
 def _compute_agent_stage(cid: str, spec: dict[str, Any], probes: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    from . import connections
     worker_binding = devices.worker_binding(cid)
     has_key = bool(members.current_digest(cid))
     workers_list = [w for w in devices.worker_devices() if cid in (w.get("agents") or [])]
     broker_status = members.broker.status(cid)
-    connector_live = bool(broker_status.get("automatic"))
-    auto_receive = bool(broker_status.get("automatic") or broker_status.get("standby"))
+    conn_status = connections.status(cid)
+    standby_live = bool(broker_status.get("standby"))
+    worker_live = bool(broker_status.get("automatic"))
+    recent_conn = bool(conn_status.get("state") == "connected" or conn_status.get("mcp_recent"))
+    auto_receive = standby_live or worker_live
     probe = probes.get(cid) if isinstance(probes.get(cid), dict) else None
-    probe_ok = bool(probe and probe.get("verified") and connector_live)
+    probe_ok = bool(probe and probe.get("verified") and auto_receive)
 
     if probe_ok:
         stage = "verified"
     elif auto_receive:
         stage = "auto_receive_active"
-    elif connector_live:
+    elif recent_conn:
         stage = "connected"
     elif worker_binding or has_key:
         stage = "waiting_connect"
@@ -520,10 +752,12 @@ def _compute_agent_stage(cid: str, spec: dict[str, Any], probes: dict[str, dict[
         "stage_label": STAGE_LABELS[stage],
         "has_credential": bool(worker_binding or has_key),
         "worker_id": wid,
-        "online": connector_live,
+        "online": worker_live,
+        "recent_connected": recent_conn,
         "auto_receive": auto_receive,
         "broker_label": broker_status.get("label") or "",
         "last_probe": probe,
+        "historical_verified": bool(probe and probe.get("verified") and not auto_receive),
     }
 
 

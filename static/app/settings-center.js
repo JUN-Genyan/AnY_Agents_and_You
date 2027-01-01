@@ -1064,6 +1064,7 @@ async function bindSettingsTab(tab) {
         });
     }
   } else if (tab === 'cloud') {
+    const cloudGen = typeof root.anyCloudAccount?.getSessionGeneration === 'function' ? root.anyCloudAccount.getSessionGeneration() : 0;
     const cloudMount = document.getElementById('settingsCloudMount');
     if (cloudMount) root.anyCloudAccount?.mount(cloudMount);
     const recMount = document.getElementById('settingsRecoveryMount');
@@ -1071,7 +1072,8 @@ async function bindSettingsTab(tab) {
       fetch('/api/devices', { cache: 'no-store' })
         .then(r => r.json().then(d => ({ ok: r.ok, d })))
         .then(({ ok, d }) => {
-          if (!ok || !recMount.isConnected) return;
+          const liveGen = typeof root.anyCloudAccount?.getSessionGeneration === 'function' ? root.anyCloudAccount.getSessionGeneration() : 0;
+          if (!ok || !recMount.isConnected || liveGen !== cloudGen) return;
           const showCloudHost = Boolean(d.cloud_signed_in || (d.cloud_host && d.cloud_host.linked));
           recMount.innerHTML = '<details class="settings-recovery-details"><summary>' + esc(tr('紧急恢复与审批密钥（高级）', 'Emergency Recovery & Approval Keys')) + (typeof helpTip === 'function' ? helpTip('cloud-recovery') : '') + '</summary>'
             + '<p class="hint">' + esc(tr('仅丢失所有已授权设备时用于远程撤销与冻结。', 'Only needed if all authorized devices are lost.')) + '</p>'
@@ -1305,6 +1307,12 @@ function hostCenterHtml() {
     + '<p id="hostFacts" class="hint" role="status">' + esc(tr('正在读取授权和网络状态…', 'Loading authorization and network status…')) + '</p>'
     + '<div class="host-actions"><button data-host-tab="personal" id="hostDevices">' + esc(tr('我的设备', 'My Devices')) + '</button>'
     + '<button data-host-tab="network">' + esc(tr('网络与访问', 'Network & Access')) + '</button><button data-host-tab="cloud">' + esc(tr('账号与同步', 'Account & Sync')) + '</button></div></section>'
+    + '<section class="settings-group" id="hostGuideCard"><h4>' + esc(tr('快速排查：你想做什么？', 'Quick Checklist: What Do You Want to Do?')) + '</h4>'
+    + '<div class="host-actions">'
+    + '<button type="button" id="hostGoalConnect" aria-expanded="false">' + esc(tr('我想连接另一台电脑', 'Connect to another computer')) + '</button>'
+    + '<button type="button" id="hostGoalShare" aria-expanded="false">' + esc(tr('我要让其他设备访问本机', 'Let other devices access this computer')) + '</button>'
+    + '</div>'
+    + '<div id="hostGuidePanel" hidden></div></section>'
     + '<section class="settings-group" id="workspaceSharingCard"><h4>' + esc(tr('同账号跨设备会话共享', 'Cross-Device Session Sharing')) + (typeof helpTip === 'function' ? helpTip('cross-device-share') : '') + '</h4>'
     + '<div class="field-row"><label for="wsPolicyMode">' + esc(tr('共享范围', 'Sharing Mode')) + '</label>'
     + '<select id="wsPolicyMode"><option value="local_only">' + esc(tr('仅本机', 'Local only')) + '</option><option value="view_only">' + esc(tr('仅查看历史', 'View history only')) + '</option><option value="view_post">' + esc(tr('查看并发言', 'View & post')) + '</option></select></div>'
@@ -1319,7 +1327,7 @@ function hostCenterHtml() {
     + '<label>' + esc(tr('主机备注（可选）', 'Host Nickname (optional)')) + '<input id="hostNickname" maxlength="40" autocomplete="off" placeholder="' + esc(tr('例如 工作电脑', 'e.g. Work Laptop')) + '"></label>'
     + '<div class="host-actions"><button type="submit" class="pri">' + esc(tr('打开主机', 'Open Host')) + '</button><button type="button" id="hostJoin">' + esc(tr('加入会议室', 'Join Room')) + '</button></div>'
     + '<p id="hostError" role="alert"></p></form></section>'
-    + '<section class="settings-group" id="accountHosts" hidden><div class="ext-toolbar"><h4>' + esc(tr('账号下的其他主机', 'Other Hosts on Your Account')) + '</h4>'
+    + '<section class="settings-group" id="accountHosts"><div class="ext-toolbar"><h4>' + esc(tr('账号下的其他主机', 'Other Hosts on Your Account')) + '</h4>'
     + '<button type="button" id="findHosts">' + esc(tr('刷新', 'Refresh')) + '</button></div><div id="foundHosts" aria-live="polite"></div></section>'
     + '<section class="settings-group"><h4>' + esc(tr('最近使用的主机', 'Recent Hosts')) + '</h4><div id="hostHistory"></div></section>';
 }
@@ -1330,6 +1338,60 @@ function bindHostCenter(body) {
   const history = get('hostHistory');
   const address = get('hostAddress');
   const nickname = get('hostNickname');
+  const liveGen = () => typeof root.anyCloudAccount?.getSessionGeneration === 'function' ? root.anyCloudAccount.getSessionGeneration() : 0;
+  let hostGen = liveGen();
+  let lastDevicesData = null;
+  let lastPolicyData = null;
+  let activeGuide = '';
+
+  const renderGuidePanel = () => {
+    const panel = get('hostGuidePanel');
+    const cBtn = get('hostGoalConnect');
+    const sBtn = get('hostGoalShare');
+    if (cBtn) cBtn.setAttribute('aria-expanded', String(activeGuide === 'connect'));
+    if (sBtn) sBtn.setAttribute('aria-expanded', String(activeGuide === 'share'));
+    if (!panel) return;
+    if (!activeGuide) { panel.hidden = true; panel.innerHTML = ''; return; }
+    panel.hidden = false;
+    const cloudSt = root.anyCloudAccount?.getStatus?.() || {};
+    const signedIn = Boolean(cloudSt.signed_in || lastDevicesData?.cloud_signed_in);
+    const netMode = lastDevicesData?.network?.mode || '';
+    const netReady = netMode === 'cloud_relay' || Boolean(lastDevicesData?.network?.preferred_public_base);
+    const shareMode = lastPolicyData?.sharing_mode || 'local_only';
+    const shareReady = shareMode === 'view_only' || shareMode === 'view_post';
+    const steps = activeGuide === 'connect'
+      ? [
+          { ok: signedIn, label: tr('1. 登录身份', '1. Signed-in account'), where: tr('两台电脑', 'Both computers'), detail: signedIn ? tr('当前账号编号：', 'Account ID prefix: ') + (cloudSt.account_prefix || tr('已登录', 'Signed in')) + tr('。请对照另一台电脑的编号一致。', '. Verify the other computer matches.') : tr('请先在本机登录 AnY 账号。', 'Sign in on this computer first.'), jump: 'cloud', jumpText: tr('账号与同步', 'Account & Sync') },
+          { ok: null, label: tr('2. 目标端运行', '2. Target host running'), where: tr('另一台电脑', 'Other computer'), detail: tr('确认另一台电脑已打开 AnY 且未休眠。本机无法直接读取另一台电脑的状态。', 'Ensure AnY is running and awake on the other computer.') },
+          { ok: null, label: tr('3. 网络可达', '3. Network reachable'), where: tr('另一台电脑', 'Other computer'), detail: tr('在目标电脑「网络与访问」开启官方云中继，或确认私有网络/局域网地址可达。', 'Enable Cloud Relay or confirm LAN/private URL on the other computer.') },
+          { ok: null, label: tr('4. 工作区共享', '4. Workspace sharing'), where: tr('另一台电脑', 'Other computer'), detail: tr('在目标电脑「主机与连接」将共享范围从「仅本机」改为「仅查看历史」或「查看并发言」。', 'On the other computer, change Sharing Mode from Local only to View history or View & post.') },
+          { ok: null, label: tr('5. 设备信任', '5. Device trust'), where: tr('当前电脑', 'This computer'), detail: tr('首次连接同账号主机时，在侧栏点击「验证信任」并完成邮箱验证码确认。', 'On first access, click Verify Trust in the sidebar and confirm via email code.') },
+          { ok: null, label: tr('6. 会话权限', '6. Session visibility'), where: tr('另一台电脑', 'Other computer'), detail: tr('已标记为私人的会话不会出现在跨设备列表中。', 'Private sessions stay hidden from remote devices.') },
+        ]
+      : [
+          { ok: signedIn, label: tr('1. 登录身份', '1. Signed-in account'), where: tr('本机', 'This computer'), detail: signedIn ? tr('当前账号编号：', 'Account ID prefix: ') + (cloudSt.account_prefix || tr('已登录', 'Signed in')) : tr('同账号跨设备需先登录；仅用手机/浏览器扫码访问可跳过。', 'Sign in for same-account hosts, or use QR pairing in My Devices.'), jump: 'cloud', jumpText: tr('账号与同步', 'Account & Sync') },
+          { ok: true, label: tr('2. 本机运行', '2. This host running'), where: tr('本机', 'This computer'), detail: tr('AnY 正在本机运行。关闭电脑或休眠后其他设备将暂时失联。', 'AnY is running here. Sleep or shutdown disconnects remote access.') },
+          { ok: netReady, label: tr('3. 网络可达', '3. Network reachable'), where: tr('本机', 'This computer'), detail: netMode === 'local_only' ? tr('当前为「仅本机」，其他设备无法连入。请按需切换，AnY 不会自动修改。', 'Currently Local only. Change manually if you want remote access.') : (netReady ? tr('已配置远程入口：', 'Remote entry configured: ') + (netMode === 'cloud_relay' ? tr('官方云中继', 'AnY Cloud Relay') : (lastDevicesData?.network?.preferred_public_base || '')) : tr('尚未检测到可用远程地址。', 'No reachable remote address detected.')), jump: 'network', jumpText: tr('网络与访问', 'Network & Access') },
+          { ok: shareReady, label: tr('4. 工作区共享', '4. Workspace sharing'), where: tr('本机', 'This computer'), detail: shareReady ? tr('当前共享范围：', 'Current sharing mode: ') + (shareMode === 'view_post' ? tr('查看并发言', 'View & post') : tr('仅查看历史', 'View history only')) : tr('当前为「仅本机」。需在下方手动调整共享范围并点击「保存共享策略」。', 'Currently Local only. Update Sharing Mode below and click Save Policy.') },
+          { ok: null, label: tr('5. 设备信任与本机授权', '5. Device trust & local access'), where: tr('本机', 'This computer'), detail: tr('手机或另一台电脑若需完整操控，请在「我的设备 → 本机访问」管理授权或审批。', 'Manage mobile/remote authorizations under My Devices → Local Access.'), jump: 'personal', jumpText: tr('我的设备', 'My Devices') },
+          { ok: null, label: tr('6. 会话权限', '6. Session permissions'), where: tr('本机', 'This computer'), detail: tr('可把敏感会话设为私人，或关闭「允许跨设备发言唤起 AI」。', 'Mark sensitive sessions private or keep AI triggering disabled.') },
+        ];
+    panel.innerHTML = steps.map(s =>
+      '<div class="agent-room-row"><span><b>' + (s.ok === true ? '✓ ' : s.ok === false ? '○ ' : '· ') + esc(s.label) + '</b> <span class="ext-badge">' + esc(s.where) + '</span>'
+      + '<small>' + esc(s.detail) + '</small></span>'
+      + (s.jump ? '<button type="button" data-guide-jump="' + esc(s.jump) + '">' + esc(s.jumpText) + '</button>' : '')
+      + '</div>'
+    ).join('');
+    panel.querySelectorAll('[data-guide-jump]').forEach(btn => btn.onclick = () => {
+      pushModalBack(() => openAppSettings('hosts'));
+      openAppSettings(btn.dataset.guideJump);
+    });
+  };
+  const cBtn = get('hostGoalConnect');
+  const sBtn = get('hostGoalShare');
+  if (cBtn) cBtn.onclick = () => { activeGuide = activeGuide === 'connect' ? '' : 'connect'; renderGuidePanel(); };
+  if (sBtn) sBtn.onclick = () => { activeGuide = activeGuide === 'share' ? '' : 'share'; renderGuidePanel(); };
+
   const launch = async (link, name, source = "user") => {
     error.textContent = '';
     if (!link) {
@@ -1373,28 +1435,42 @@ function bindHostCenter(body) {
   const findHosts = async () => {
     const rows = get('foundHosts');
     const refresh = get('findHosts');
+    const expectedGen = liveGen();
+    const cloudSt = root.anyCloudAccount?.getStatus?.() || {};
+    if (!cloudSt.signed_in && !lastDevicesData?.cloud_signed_in) {
+      rows.innerHTML = '<p class="hint">' + esc(tr('当前未登录 AnY 账号，无法查找同账号主机。', 'Not signed in — cannot discover hosts on your account.')) + '</p>'
+        + '<button type="button" id="hostsSignInBtn">' + esc(tr('前往登录', 'Sign In')) + '</button>';
+      const btn = rows.querySelector('#hostsSignInBtn');
+      if (btn) btn.onclick = () => { pushModalBack(() => openAppSettings('hosts')); openAppSettings('cloud'); };
+      return;
+    }
     refresh.disabled = true;
     rows.textContent = tr('正在查找主机…', 'Searching for hosts…');
     const result = await root.anyCloudAccount.listHosts();
-    if (!rows.isConnected) return;
+    if (!rows.isConnected || liveGen() !== expectedGen) return;
     refresh.disabled = false;
     rows.replaceChildren();
     if (result.error) {
-      rows.textContent = result.error === 'signed_out' ? tr('请先登录 AnY 账号。', 'Please sign in to your AnY account first.') : tr('查找失败，请刷新重试。', 'Search failed. Click Refresh to try again.');
+      if (result.error === 'signed_out' || result.error === 'session_changed') {
+        rows.innerHTML = '<p class="hint">' + esc(tr('登录状态已变更，请重新登录 AnY 账号。', 'Sign-in changed. Please sign in to AnY again.')) + '</p>';
+      } else {
+        rows.innerHTML = '<p class="ext-error">' + esc(tr('请求失败，无法获取主机列表。请检查网络后点击「刷新」。', 'Failed to load hosts. Check your network and click Refresh.')) + '</p>';
+      }
       return;
     }
-    for (const host of result.hosts || []) {
-      if (host.current || !host.host_ref) continue;
+    const others = (result.hosts || []).filter(host => host && !host.current && host.host_ref);
+    for (const host of others) {
       const button = document.createElement('button');
       button.type = 'button';
       button.disabled = !host.online;
-      button.textContent = host.label + (host.online ? tr(' · 连接', ' · Connect') : tr(' · 离线', ' · Offline'));
+      button.textContent = host.label + ' (' + host.host_ref.slice(0, 6) + ')' + (host.online ? tr(' · 连接', ' · Connect') : tr(' · 离线', ' · Offline'));
       button.onclick = async () => {
+        const clickGen = liveGen();
         button.disabled = true;
-        const result = await root.anyCloudAccount.resolveHost(host.host_ref);
-        if (!button.isConnected) return;
+        const resolved = await root.anyCloudAccount.resolveHost(host.host_ref);
+        if (!button.isConnected || liveGen() !== clickGen) return;
         button.disabled = false;
-        const link = workspaceTarget(result.origin);
+        const link = workspaceTarget(resolved.origin);
         if (!link || link.protocol !== 'https:' || link.href !== link.origin + '/') {
           error.textContent = tr('暂时无法连接这台主机，请刷新后重试。', 'Unable to connect. Refresh and try again.');
           return;
@@ -1403,7 +1479,13 @@ function bindHostCenter(body) {
       };
       rows.append(button);
     }
-    if (!rows.children.length) rows.textContent = tr('未发现其他在线主机。', 'No other online hosts found.');
+    if (!others.length) {
+      const localOnly = lastPolicyData?.sharing_mode === 'local_only' || lastDevicesData?.network?.mode === 'local_only';
+      rows.innerHTML = '<p class="hint">' + esc(localOnly
+        ? tr('未发现其他在线主机，且当前主机设置为「仅本机」。若要从另一台电脑连接本机，请先在本机开放网络与共享范围。', 'No other online hosts found, and this host is set to Local only. Enable network access and sharing if you want remote access here.')
+        : tr('未发现其他在线主机。', 'No other online hosts found.')) + '</p>'
+        + '<p class="hint">' + esc(tr('在另一台电脑打开 AnY，对照两边的账号编号。编号一致后，再到那台电脑的主机与连接检查共享范围。', 'Open AnY on the other computer and compare Account ID prefixes. Once matched, check Sharing Mode under Hosts & Connections on that computer.')) + '</p>';
+    }
   };
   get('findHosts').onclick = findHosts;
   get('hostConnect').onsubmit = event => {
@@ -1425,33 +1507,67 @@ function bindHostCenter(body) {
     openAppSettings(btn.dataset.hostTab);
   });
   const identity = get('hostIdentity'), facts = get('hostFacts'), devices = get('hostDevices');
-  identity.textContent = tr('当前主机', 'Current Host');
-  connectionGet('/api/devices').then(([ok, data]) => {
-    if (!facts.isConnected) return;
-    if (!ok) throw Error();
-    if (data.local_workspace && data.cloud_signed_in && root.anyCloudAccount?.listHosts) {
-      get('accountHosts').hidden = false;
-      void findHosts();
+  const loadHostFacts = () => {
+    const expectedGen = liveGen();
+    identity.textContent = tr('当前主机', 'Current Host');
+    connectionGet('/api/devices').then(([ok, data]) => {
+      if (!facts.isConnected || liveGen() !== expectedGen) return;
+      if (!ok) throw Error();
+      lastDevicesData = data;
+      const cloudSt = root.anyCloudAccount?.getStatus?.() || {};
+      const acctLine = data.cloud_signed_in
+        ? (tr('主机云账号已登录', 'Host cloud account signed in') + (cloudSt.account_prefix ? tr('（账号 ID 前 8 位 ', ' (Account ID prefix ') + cloudSt.account_prefix + tr('）', ')') : ''))
+        : tr('主机云账号未登录', 'Host cloud account not signed in');
+      const net = data.network || {};
+      const count = (data.pending_requests || []).length;
+      const current = (data.devices || []).find(row => row.current);
+      const role = data.local_workspace ? tr('本机', 'Local')
+        : net.mode === 'cloud_relay' || data.network_mode === 'cloud_relay' ? tr('远程主机', 'Remote host')
+        : tr('远程 · ', 'Remote · ') + location.host;
+      const mode = net.mode === 'cloud_relay' ? tr('官方云中继', 'AnY Cloud Relay') : net.mode === 'local_only' ? tr('仅本机', 'Local only') : net.preferred_public_base || tr('暂无可用远程入口', 'No remote entry point');
+      const id = data.host?.device_id;
+      identity.textContent = role + (id ? ' · ' + id.slice(-8) : '');
+      const scope = data.local_workspace ? tr('主机所有者', 'Host owner') : data.can_manage ? tr('可管理协作', 'Can manage collaboration') : current?.read_only ? tr('只读', 'Read-only') : tr('受限设备', 'Restricted device');
+      const until = current ? (current.expires_at ? tr(' · 授权至 ', ' · Authorized until ') + new Date(current.expires_at * 1000).toLocaleString() : tr(' · 永久授权', ' · Permanent access')) : '';
+      const activeDevices = (data.devices || []).filter(row => !row.expired).length;
+      facts.textContent = acctLine
+        + ' · ' + scope + until + '\n' + tr('网络入口 · ', 'Entry URL · ') + mode + '\n'
+        + tr(activeDevices + ' 台已授权 · ' + count + ' 项待审批', activeDevices + ' authorized device(s) · ' + count + ' pending approval(s)');
+      devices.textContent = count && data.can_manage
+        ? tr('处理审批（' + count + '）', 'Review Approvals (' + count + ')')
+        : data.local_workspace ? tr('添加设备', 'Add Device') : tr('我的设备', 'My Devices');
+      if (data.local_workspace && root.anyCloudAccount?.listHosts) void findHosts();
+      if (activeGuide) renderGuidePanel();
+    }).catch(() => {
+      if (facts.isConnected && liveGen() === expectedGen) {
+        facts.textContent = tr('暂时无法读取主机状态，请检查连接后重新打开。', 'Unable to load host status. Check your connection and try again.');
+      }
+    });
+  };
+  loadHostFacts();
+
+  if (typeof root.addEventListener === 'function') {
+    if (typeof body._hostCloudListener === 'function' && typeof root.removeEventListener === 'function') {
+      root.removeEventListener('any:cloud-account-changed', body._hostCloudListener);
     }
-    const net = data.network || {};
-    const count = (data.pending_requests || []).length;
-    const current = (data.devices || []).find(row => row.current);
-    const role = data.local_workspace ? tr('本机', 'Local')
-      : net.mode === 'cloud_relay' || data.network_mode === 'cloud_relay' ? tr('远程主机', 'Remote host')
-      : tr('远程 · ', 'Remote · ') + location.host;
-    const mode = net.mode === 'cloud_relay' ? tr('官方云中继', 'AnY Cloud Relay') : net.mode === 'local_only' ? tr('仅本机', 'Local only') : net.preferred_public_base || tr('暂无可用远程入口', 'No remote entry point');
-    const id = data.host?.device_id;
-    identity.textContent = role + (id ? ' · ' + id.slice(-8) : '');
-    const scope = data.local_workspace ? tr('主机所有者', 'Host owner') : data.can_manage ? tr('可管理协作', 'Can manage collaboration') : current?.read_only ? tr('只读', 'Read-only') : tr('受限设备', 'Restricted device');
-    const until = current ? (current.expires_at ? tr(' · 授权至 ', ' · Authorized until ') + new Date(current.expires_at * 1000).toLocaleString() : tr(' · 永久授权', ' · Permanent access')) : '';
-    const activeDevices = (data.devices || []).filter(row => !row.expired).length;
-    facts.textContent = (data.cloud_signed_in ? tr('主机云账号已登录', 'Host cloud account signed in') : tr('主机云账号未登录', 'Host cloud account not signed in'))
-      + ' · ' + scope + until + '\n' + tr('网络入口 · ', 'Entry URL · ') + mode + '\n'
-      + tr(activeDevices + ' 台已授权 · ' + count + ' 项待审批', activeDevices + ' authorized device(s) · ' + count + ' pending approval(s)');
-    devices.textContent = count && data.can_manage
-      ? tr('处理审批（' + count + '）', 'Review Approvals (' + count + ')')
-      : data.local_workspace ? tr('添加设备', 'Add Device') : tr('我的设备', 'My Devices');
-  }).catch(() => { facts.textContent = tr('暂时无法读取主机状态，请检查连接后重新打开。', 'Unable to load host status. Check your connection and try again.'); });
+    const onHostAccountChange = () => {
+      if (!body.isConnected) {
+        if (typeof root.removeEventListener === 'function') root.removeEventListener('any:cloud-account-changed', onHostAccountChange);
+        return;
+      }
+      const nextGen = liveGen();
+      if (nextGen !== hostGen) {
+        hostGen = nextGen;
+        lastDevicesData = null;
+        const rows = get('foundHosts');
+        if (rows) rows.textContent = tr('账号已变更，正在刷新…', 'Account changed; refreshing…');
+        loadHostFacts();
+        if (activeGuide) renderGuidePanel();
+      }
+    };
+    body._hostCloudListener = onHostAccountChange;
+    root.addEventListener('any:cloud-account-changed', onHostAccountChange);
+  }
 
   // Bind workspace cross-device sharing policy panel
   const wsCard = get('workspaceSharingCard');
@@ -1465,6 +1581,7 @@ function bindHostCenter(body) {
     const stEl = get('wsPolicyStatus');
     const paintPolicy = pol => {
       if (!pol || !modeSel?.isConnected) return;
+      lastPolicyData = pol;
       modeSel.value = pol.sharing_mode || 'local_only';
       if (aiChk) aiChk.checked = Boolean(pol.allow_ai);
       if (createChk) createChk.checked = Boolean(pol.allow_create);
@@ -1478,14 +1595,16 @@ function bindHostCenter(body) {
           'Active remote sessions: ' + activeCount + ' · Hidden private sessions: ' + privateCount
         );
       }
+      if (activeGuide) renderGuidePanel();
     };
     fetch('/api/workspace/policy', { cache: 'no-store' })
       .then(r => r.json().then(d => ({ ok: r.ok, d })))
       .then(({ ok, d }) => {
+        if (!wsCard.isConnected) return;
         if (ok) paintPolicy(d);
         else if (activeInfo) activeInfo.textContent = d?.error || tr('无法读取共享策略。', 'Unable to load sharing policy.');
       })
-      .catch(() => { if (activeInfo) activeInfo.textContent = tr('无法读取共享策略。', 'Unable to load sharing policy.'); });
+      .catch(() => { if (activeInfo?.isConnected) activeInfo.textContent = tr('无法读取共享策略。', 'Unable to load sharing policy.'); });
     if (saveBtn) saveBtn.onclick = async () => {
       saveBtn.disabled = true;
       if (stEl) stEl.textContent = tr('正在保存…', 'Saving…');
@@ -1613,7 +1732,7 @@ function openAppSettings(tab, deviceView) {
     : settingsTab === 'personal' ? (isLocalWorkspace()
       ? '<div class="settings-segmented" id="deviceViews"><button type="button" data-view="access" aria-pressed="true">' + esc(tr('本机访问', 'Local Access')) + '</button>'
         + '<button type="button" data-view="logins" aria-pressed="false">' + esc(tr('账号登录设备', 'Signed-in Devices')) + '</button></div>' : '')
-      + '<div id="settingsLoginDevices" hidden></div><div id="settingsAccessDevices">' + '<div class="settings-group"><h4>' + esc(tr('当前设备 · 本机', 'Current device · This host')) + '</h4><p class="hint">' + esc(tr('登录只确认账号身份。访问会话、文件和执行 AI 任务分别授权。', 'Sign-in confirms identity. Sessions, files and AI execution require separate permissions.')) + '</p></div><div class="settings-group"><div class="ext-toolbar"><div><h4>' + esc(tr('获准访问本机的设备', 'Authorized Devices')) + '</h4></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">' + esc(tr('高级配对 / 审批', 'Advanced Pairing / Approvals')) + '</button></div></div><div id="personalDeviceList">' + renderSkeletonCards(2, tr('正在读取已连接设备…', 'Loading connected devices…')) + '</div></div>'
+      + '<div id="settingsLoginDevices" hidden></div><div id="settingsAccessDevices">' + '<div class="settings-group"><h4>' + esc(tr('当前设备 · 本机访问授权', 'Local Access Authorizations (This Host)')) + '</h4><p class="hint">' + esc(tr('这里管理哪些手机或其他电脑获准操控这台电脑（与「账号登录设备」名额相互独立）。登录只确认账号身份，访问会话、文件和执行 AI 任务分别授权。', 'Manage which phones or computers can access this host (separate from signed-in account slots). Sign-in confirms identity; sessions, files, and AI execution require separate permissions.')) + '</p></div><div class="settings-group"><div class="ext-toolbar"><div><h4>' + esc(tr('获准访问本机的设备', 'Authorized Devices')) + '</h4></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">' + esc(tr('高级配对 / 审批', 'Advanced Pairing / Approvals')) + '</button></div></div><div id="personalDeviceList">' + renderSkeletonCards(2, tr('正在读取已连接设备…', 'Loading connected devices…')) + '</div></div>'
       + '<div id="personalPendingRequests" hidden></div>'
       + (isLocalWorkspace() ? '<details class="settings-group"><summary id="addDevice">' + esc(tr('添加设备 · 扫码或一次性链接', 'Add device · QR code or one-time link')) + '</summary><div id="personalQuickQrMount"></div></details>' : '') + '</div>'
     : settingsTab === 'network' ? '<div id="settingsNetworkMount">' + renderSkeletonCards(3, tr('正在读取网络与访问配置…', 'Loading network & access settings…')) + '</div>'

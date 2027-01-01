@@ -102,8 +102,12 @@
     return email && email.toLowerCase() !== primary.toLowerCase() ? email : '';
   }
 
+  function accountPrefix() {
+    return String(session?.account || '').slice(0, 8);
+  }
+
   function accountHint() {
-    const id = String(session?.account || '').slice(0, 8);
+    const id = accountPrefix();
     return id ? tr('账号 ID 前 8 位 ', 'Account ID prefix ') + id : '';
   }
 
@@ -111,10 +115,20 @@
     return {
       enabled: Boolean(caps?.enabled),
       signed_in: Boolean(session),
+      generation: sessionGeneration,
+      account_prefix: accountPrefix(),
       label: accountDisplayLabel(),
       email: String(session?.email || '').trim(),
       display_name: String(session?.display_name || '').trim(),
     };
+  }
+
+  function getSessionGeneration() {
+    return sessionGeneration;
+  }
+
+  function getSessionRef() {
+    return String(session?.session_ref || '');
   }
 
   function notifyStatusChange() {
@@ -633,13 +647,19 @@
     const owner = sessionGeneration;
     list.replaceChildren();
     pane.querySelector('[data-device-limit]').textContent = tr(
-      '已登录 ' + available.devices.length + ' / ' + available.limit + ' 台设备',
-      available.devices.length + ' / ' + available.limit + ' signed-in devices'
+      '已占用 ' + available.devices.length + ' / ' + available.limit + ' 个登录名额（不代表当前在线台数）',
+      available.devices.length + ' / ' + available.limit + ' sign-in slots used (not live online count)'
     );
     for (const row of [...available.devices].sort((a,b)=>Number(!!b.current)-Number(!!a.current))) {
       const item = document.createElement('li');
       const name = document.createElement('span');
-      name.textContent = row.name + (row.current ? tr('（当前设备）', ' (This device)') : '');
+      const shortId = typeof row.id === 'string' && row.id ? row.id.slice(0, 8) : '';
+      const meta = [
+        row.current ? tr('当前设备', 'This device') : '',
+        row.platform ? String(row.platform) : '',
+        shortId ? tr('ID ', 'ID ') + shortId : '',
+      ].filter(Boolean).join(' · ');
+      name.textContent = row.name + (meta ? '（' + meta + '）' : '');
       item.append(name);
       if (row.last_seen) {
         const seen = document.createElement('small');
@@ -687,10 +707,12 @@
     if (!list || !session) return;
     const request = ++deviceRequest;
     const owner = sessionGeneration;
+    list.setAttribute?.('aria-busy', 'true');
     const available = await api('devices');
     if (request !== deviceRequest || owner !== sessionGeneration || !list.isConnected || !currentView()) return;
+    list.setAttribute?.('aria-busy', 'false');
     if (!Array.isArray(available.devices)) {
-      if (available.error !== 'signed_out') say(errMsg(available.error) || tr('无法读取登录设备。', 'Unable to load signed-in devices.'));
+      if (available.error !== 'signed_out') say(errMsg(available.error) || tr('无法读取登录设备，请点击刷新重试。', 'Unable to load signed-in devices. Click Refresh to retry.'));
       return;
     }
     paintDevices(list, available);
@@ -703,11 +725,12 @@
     let expiry;
     pane.querySelector('[data-refresh-devices]').onclick = () => void mount(pane);
     button.onclick = async () => {
+      const owner = sessionGeneration;
       clearTimeout(expiry);
       output.replaceChildren();
       button.disabled = true;
       const result = await api('pair_create');
-      if (!button.isConnected) return;
+      if (!button.isConnected || owner !== sessionGeneration) return;
       button.disabled = false;
       if (!result.url) return say(errMsg(result.error) || tr('暂时无法生成设备配对码。', 'Unable to generate pairing code right now.'));
       const instructions = document.createElement('p');
@@ -728,16 +751,17 @@
       copy.type = 'button';
       copy.textContent = tr('复制链接', 'Copy Link');
       copy.onclick = async () => {
+        if (owner !== sessionGeneration || !copy.isConnected) return;
         try {
           await copyText(result.url);
-          copy.textContent = tr('已复制', 'Copied');
+          if (owner === sessionGeneration && copy.isConnected) copy.textContent = tr('已复制', 'Copied');
         } catch (_) { link.select(); }
       };
       output.append(instructions, qr, link, copy);
       button.textContent = tr('生成新配对码', 'Generate New Code');
       say('');
       expiry = setTimeout(() => {
-        if (output.isConnected) output.textContent = tr('配对码已过期，请生成新码。', 'Pairing code expired. Generate a new one.');
+        if (output.isConnected && owner === sessionGeneration) output.textContent = tr('配对码已过期，请生成新码。', 'Pairing code expired. Generate a new one.');
       }, Math.max(0, Date.parse(result.expires) - Date.now()));
     };
   }
@@ -753,7 +777,10 @@
       if (!session) {
         pane.innerHTML = '<section class="settings-group"><p>' + escapeHtml(tr('登录后可查看在哪些设备上使用了 AnY 账号。', 'Sign in to see all devices using your AnY account.')) + '</p>'
           + '<button type="button" data-login>' + escapeHtml(tr('登录 AnY 账号', 'Sign in to AnY')) + '</button><p role="status"></p></section>';
-        pane.querySelector('[data-login]').onclick = () => window.openAppSettings('cloud');
+        pane.querySelector('[data-login]').onclick = () => {
+          if (typeof window.pushModalBack === 'function') window.pushModalBack(() => window.openAppSettings('personal', 'logins'));
+          window.openAppSettings('cloud');
+        };
         say(signedOutMessage);
         return;
       }
@@ -767,9 +794,11 @@
       const nameForm = pane.querySelector('[data-device-name]');
       nameForm.onsubmit = async event => {
         event.preventDefault();
+        const owner = sessionGeneration;
         const result = await api('rename', { name: nameForm.elements.name.value });
-        if (!nameForm.isConnected) return;
+        if (!nameForm.isConnected || owner !== sessionGeneration) return;
         if (result.ok) await showDevices();
+        if (owner !== sessionGeneration || !nameForm.isConnected) return;
         if (result.error !== 'signed_out') say(result.ok ? tr('设备名称已保存。', 'Device name saved.') : errMsg(result.error) || tr('名称未保存。', 'Could not save name.'));
       };
       bindDevicePairing();
@@ -797,7 +826,9 @@
         + '<button type="button" data-logout>' + escapeHtml(tr('退出云账号', 'Sign Out')) + '</button><p class="hint" role="status"></p>';
       pane.querySelector('[data-manage-logins]').onclick = () => window.openAppSettings('personal', 'logins');
       pane.querySelector('[data-logout]').onclick = async () => {
+        const owner = sessionGeneration;
         const result = await api('logout');
+        if (owner !== sessionGeneration) return;
         if (result.ok) signedOut(tr('已退出云账号。', 'Signed out of cloud account.'));
         else if (result.error !== 'signed_out') say(errMsg(result.error) || tr('暂时无法退出，请重试。', 'Unable to sign out right now. Please try again.'));
       };
@@ -904,6 +935,9 @@
     listHosts: () => api('hosts'),
     resolveHost: host_ref => api('resolve_host', {host_ref}),
     getStatus,
+    getSessionGeneration,
+    getSessionRef,
+    verifySession,
     setPreference: enqueue,
     start(integration) {
       hooks = integration;

@@ -74,7 +74,7 @@ def _commit_draft(pid):
     _drafts.pop((registry.LOG_DIR, pid), None)
 
 
-def view(pid):
+def view(pid, *, host_override: str = "", mcp_path_override: str = ""):
     from . import connections, discovery, install, model_catalog
     spec = _spec(pid)
     if not spec or spec["kind"] == "user":
@@ -83,30 +83,42 @@ def view(pid):
     desktop = values["desktop"] or {}
     entry: dict[str, Any] = next((row for row in discovery.load_catalog() if row["id"] == pid), {})
     # Old separate desktop presets are distinct contacts, but can use the same host format.
-    host_id = desktop.get("host", (entry.get("mcp_desktop") or entry.get("mcp") or {}).get("id", ""))
+    host_id = host_override or desktop.get("host", (entry.get("mcp_desktop") or entry.get("mcp") or {}).get("id", ""))
     if not host_id and pid.endswith("_desktop"):
         host_id = pid[:-8]
     host = next((row for row in install.HOSTS if row["id"] == host_id), {})
-    desktop = dict(desktop, host=host_id, mcp_path=desktop.get("mcp_path", host.get("path", "")))
+    desktop = dict(desktop, host=host_id, mcp_path=mcp_path_override if mcp_path_override else desktop.get("mcp_path", host.get("path", "")))
     if "path" not in desktop:
         candidates = (entry.get("desktop") or {}).get("detect", []) or spec.get("detect", [])
         desktop["path"] = next((os.path.expandvars(os.path.expanduser(p)) for p in candidates
                                 if os.path.exists(os.path.expandvars(os.path.expanduser(p)))), "")
     values["desktop"] = desktop
     mcp_path = os.path.expandvars(os.path.expanduser(desktop["mcp_path"] or host.get("path", "")))
+    entry_info = install.inspect_entry(dict(host, path=mcp_path), pid) if host else {
+        "exists": False, "valid": False, "issue": "", "reason": "", "custom_adapter": False, "mtime": None,
+    }
     connection = connections.status(pid) if registry.get(pid) else {
         "state": "unconfigured", "label": "尚未配置连接", "has_key": False,
     }
     capabilities = model_catalog.capabilities(None, pid)
     resolved = model_catalog.resolve_effective(None, pid, capabilities)
+    host_rows = []
+    for h in install.HOSTS:
+        hp = os.path.expandvars(os.path.expanduser(h.get("path", "")))
+        hm = os.path.getmtime(hp) if hp and os.path.isfile(hp) else None
+        host_rows.append({"id": h["id"], "label": h["label"], "kind": h["kind"], "path": h.get("path", ""), "mtime": hm})
     return {"id": pid, "driver": spec["driver"], "builtin": spec["builtin"], "enabled": spec["enabled"],
             "cli_available": bool(spec.get("cli_available")),
-            "desktop_entry": bool(host and install.entry_exists(dict(host, path=mcp_path))),
+            "desktop_entry": bool(entry_info["exists"]),
+            "desktop_entry_valid": bool(entry_info["valid"]),
+            "desktop_entry_issue": entry_info["issue"],
+            "desktop_entry_reason": entry_info["reason"],
+            "desktop_entry_custom": bool(entry_info["custom_adapter"]),
+            "desktop_mcp_mtime": entry_info["mtime"],
             "revision": _revision(spec), "values": values, "capabilities": capabilities,
             "program_default": {"model": resolved["default_model"], "effort": resolved["default_effort"]},
             "connection": connection,
-            "hosts": [{"id": h["id"], "label": h["label"], "kind": h["kind"], "path": h.get("path", "")}
-                      for h in install.HOSTS]}
+            "hosts": host_rows}
 
 
 def _strings(value, label, limit=100):
@@ -288,29 +300,38 @@ def prepare_desktop(pid, revision):
         return target
 
 
-def install_mcp(pid, replace_key, revision):
-    """Stage a host write before replacing the contact credential."""
+def install_mcp(pid, replace_key, revision, *, desktop_override=None):
+    """Stage a host write before replacing the contact credential.
+    Accepts optional unsaved desktop_override so preview-then-install never leaves a half-created contact on failure.
+    """
     import secrets
     from . import access, install, members
     with LOCK:
         config = view(pid)
         if config["revision"] != revision:
             raise ValueError("配置已更新，请重新打开设置")
-        desktop = config["values"]["desktop"]
+        desktop = dict(config["values"]["desktop"] or {})
+        override_patch = None
+        if isinstance(desktop_override, dict):
+            cleaned = validate({"desktop": {k: str(v or "") for k, v in desktop_override.items() if k in ("path", "host", "mcp_path")}})
+            desktop.update(cleaned["desktop"])
+            if desktop != config["values"]["desktop"]:
+                override_patch = cleaned["desktop"]
         host = next((dict(h) for h in install.HOSTS if h["id"] == desktop.get("host")), None)
         if not host:
             raise ValueError("请先选择桌面软件并保存设置")
         listener = members.broker.status(pid)
         if listener.get("automatic") or listener.get("executing"):
             raise ValueError("请先停止此 Agent 的待命或成员连接，再应用 MCP 配置")
-        if config["desktop_entry"] and not replace_key:
-            raise ValueError("配置中已有 ai-bridge，请确认备份并替换原连接")
-        if config["connection"].get("has_key") and not replace_key:
-            raise ValueError("应用 MCP 需要更换已有接入密钥，请先确认")
         if desktop.get("path"):
             host["detect"] = [os.path.expandvars(os.path.expanduser(desktop["path"]))] + host.get("detect", [])
         if desktop.get("mcp_path"):
             host["path"] = os.path.expandvars(os.path.expanduser(desktop["mcp_path"]))
+        entry_info = install.inspect_entry(host, pid)
+        if entry_info["exists"] and not replace_key:
+            raise ValueError("配置中已有 ai-bridge，请确认备份并替换原连接")
+        if config["connection"].get("has_key") and not replace_key:
+            raise ValueError("应用 MCP 需要更换已有接入密钥，请先确认")
         if not install.present(host):
             raise ValueError("未找到桌面程序，请检查程序位置")
         path = str(host.get("path") or "")
@@ -339,6 +360,12 @@ def install_mcp(pid, replace_key, revision):
                 write_json(key_path, updated)
                 try:
                     _commit_draft(pid)
+                    if override_patch is not None:
+                        saved = patches()
+                        prev = saved.get(pid, {})
+                        saved[pid] = dict(prev, desktop=dict(desktop))
+                        write_json(_path(), saved)
+                        registry.load()
                 except Exception:
                     write_json(key_path, keys)
                     raise

@@ -383,7 +383,15 @@ function renderOwnerDevicesList(box, devices, rooms, options) {
   const roomHint = count => count ? tr('已授权 ' + count + ' 个会话派活', 'Dispatch allowed in ' + count + ' session(s)') : tr('未授权已有会话派活', 'No existing sessions authorized');
   const badge = (text, accent) => '<span class="ext-badge' + (accent ? ' on' : '') + '">' + esc(text) + '</span>';
   const banner = local ? '' : '<p class="hint connection-base-warning">' + esc(tr('修改设备配置请在运行 AnY 的电脑上进行。', 'Change device settings from the computer running AnY.')) + '</p>';
+  const dupCounts = new Map();
+  for (const d of list) {
+    const k = String(d?.label || '').trim().toLowerCase();
+    dupCounts.set(k, (dupCounts.get(k) || 0) + 1);
+  }
   box.innerHTML = banner + (list.map(device => {
+    const isDup = (dupCounts.get(String(device?.label || '').trim().toLowerCase()) || 0) > 1;
+    const shortDev = device?.id ? String(device.id).slice(0, 8) : '';
+    const displayLabel = device.label + (isDup && shortDev ? ' (' + shortDev + ')' : '');
     const grantedCount = Array.isArray(device.dispatch_rooms) ? device.dispatch_rooms.length : 0;
     const badges = [
       device.current ? badge(tr('当前设备', 'This device'), true) : '',
@@ -393,7 +401,7 @@ function renderOwnerDevicesList(box, devices, rooms, options) {
     ].filter(Boolean).join('');
     const actions = '<button type="button" data-device-config="' + esc(device.id) + '">' + esc(tr('配置', 'Configure')) + '</button>'
       + (device.current ? '' : '<button type="button" data-device-revoke="' + esc(device.id) + '"' + (manage ? '' : ' disabled title="' + esc(tr('需要设备管理权限', 'Requires device management permission')) + '"') + '>' + esc(tr('撤销', 'Revoke')) + '</button>');
-    return '<div class="connection-device"><div class="connection-device-main"><div class="connection-device-title"><b>' + esc(device.label) + '</b><div class="connection-device-badges">' + badges + '</div></div><small>'
+    return '<div class="connection-device"><div class="connection-device-main"><div class="connection-device-title"><b>' + esc(displayLabel) + '</b><div class="connection-device-badges">' + badges + '</div></div><small>'
       + esc(deviceStatusText(device)) + '</small></div><div class="connection-device-actions">' + actions + '</div></div>';
   }).join('') || '<p class="hint">' + esc(tr('还没有接入其他设备。', 'No other devices connected yet.')) + '</p>');
   if (typeof box.querySelectorAll !== 'function') return;

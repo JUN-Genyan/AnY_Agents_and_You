@@ -468,6 +468,10 @@ def public(spec):
             "identity_kind": spec.get("identity_kind") or "",
             "account_id": spec.get("account_id") or "",
             "account_handle": spec.get("account_handle") or "",
+            "share_id": spec.get("share_id") or "",
+            "owner_label": spec.get("owner_label") or "",
+            "desktop_host": (spec.get("desktop") or {}).get("host") or "",
+            "http_protocol": spec.get("http_protocol") or "",
             "default_permissions": dict(spec.get("default_permissions") or {}),
             "bridge": {k: copy.deepcopy(v) for k, v in (spec.get("bridge") or {}).items() if k != "manifest_path"}}
 

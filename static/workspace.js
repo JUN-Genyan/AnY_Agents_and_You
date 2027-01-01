@@ -168,13 +168,19 @@ async function loadContactPanel(title,ready,retry){
   }
 }
 function isLegacyDirectContact(a){return !!(a&&a.http_protocol==='openai_chat')}
-function contactStatusLabel(a){const c=(agCat.connections||{})[a.id]||{},m=(agCat.members||{})[a.id]||{};if(a&&a.http_protocol==='openai_chat')return tr('API Key 直连已停用','Direct API Key discontinued');if(m.standby)return tr('MCP 待命中','MCP standby');if(m.automatic)return tr('自动响应已连接','Auto-reply connected');if(a.kind==='user'&&c.state==='waiting')return tr('邀请已生成，从未连接','Invite created, not joined yet');return c.label||tr('未验证','Unverified')}
+function contactStatusLabel(a){const c=(agCat.connections||{})[a.id]||{},m=(agCat.members||{})[a.id]||{};if(a&&a.http_protocol==='openai_chat')return tr('API Key 直连已停用','Direct API Key discontinued');if(m.listener_state==='unconfirmed')return tr('执行状态待确认','Waiting for reply');if(m.listener_state==='paused')return tr('接听已暂停','Listening paused');if(m.listener_state==='expired')return tr('待命已到期','Standby expired');if(m.executing)return tr('执行中','Executing');if(m.standby)return m.roundtrip?tr('测试成功 · 正在接听','Verified · Listening'):tr('正在接听','Listening');if(m.automatic)return tr('正在接听（自动响应）','Listening (auto-reply)');if(c.mcp_recent)return tr('已连接，尚未接听','Connected, not listening');if(a.kind==='user'&&c.state==='waiting')return tr('邀请已生成，从未连接','Invite created, not joined yet');if(a.driver==='external'&&c.has_key&&c.state==='waiting')return tr('已配置，等待连接','Configured, awaiting connection');return c.label||tr('未验证','Unverified')}
 function contactChannelLabel(a){
   const c=(agCat.connections||{})[a.id]||{},m=(agCat.members||{})[a.id]||{};
   if(a&&a.http_protocol==='openai_chat')return tr('旧版 API 直连（不可用）','Legacy Direct API (unavailable)');
-  if(a.kind==='user')return tr('网页接入','Web Guest')+(c.client?' · '+c.client:'');
-  if(m.standby)return tr('MCP 待命','MCP Standby')+((m.device)?' · '+m.device:'');   // Claude/Codex 桌面端也能待命，不只 external
-  if(a.driver==='external')return (m.automatic?tr('自动响应端','Auto-Reply'):tr('外部接入','External'))+((m.device||c.client)?' · '+(m.device||c.client):'');
+  if(a.kind==='user'){
+    if(a.identity_kind==='account_contact'||a.account_id)return tr('账号好友','Account Friend')+(a.account_handle?' · @'+a.account_handle:'');
+    if(a.identity_kind==='guest')return tr('会话访客','Session Guest');
+    return tr('真人联系人','Contact')+(c.client?' · '+c.client:'');
+  }
+  if(a.share_id||a.identity_kind==='shared_agent')return tr('好友共享 AI','Shared AI')+(a.owner_label?' · '+a.owner_label:'');
+  if(m.standby)return tr('桌面 MCP','Desktop MCP')+((m.device)?' · '+m.device:'');
+  if(a.desktop_host)return tr('本机桌面 MCP','Local Desktop MCP')+' · '+a.desktop_host;
+  if(a.driver==='external')return (m.automatic?tr('远程成员端','Remote Worker'):tr('外部接入','External'))+((m.device||c.client)?' · '+(m.device||c.client):'');
   if(a.driver==='acp')return tr('ACP 直连','ACP Direct');
   if(a.driver==='bridge')return tr('桥接 Harness','Bridge Harness');
   return a.driver==='http'?tr('HTTP 服务','HTTP Service'):tr('本机程序','Local CLI');
@@ -187,9 +193,19 @@ function isConnectedContact(a){
   return Boolean(m.standby||m.automatic||c.state==='ready'||c.state==='verified'||c.verified);
 }
 function contactRowMarkup(a,detectedOnly){
-  const kindText=a.kind==='user'?tr('成员','Member'):(a.driver==='external'?tr('会外接入','External'):tr('AI 助手','AI Agent'));
-  const statusText=detectedOnly?tr('本机检出 · 待首次对话','Detected locally · ready on first chat'):(a.enabled?contactStatusLabel(a):tr('未找到程序','Program not found'));
+  const kindText=a.kind==='user'?(a.identity_kind==='account_contact'?tr('好友','Friend'):tr('成员','Member')):(a.share_id?tr('共享 AI','Shared'):(a.desktop_host?tr('桌面 AI','Desktop AI'):(a.driver==='external'?tr('远程 AI','Remote AI'):tr('本机 AI','Local AI'))));
+  const statusText=detectedOnly?tr('已检测到 · 待配置','Detected · setup needed'):(a.enabled?contactStatusLabel(a):tr('未找到程序','Program not found'));
   return '<li class="contact-row'+(detectedOnly?' is-detected':'')+'"><button data-contact-open="'+esc(a.id)+'"><span class="avatar" style="--c:'+(a.kind==='user'?'var(--accent)':esc(a.color))+'">'+esc(a.letter)+'</span><span>'+esc(a.label)+'<small>@'+esc(a.id)+' · '+esc(kindText)+'</small><small class="contact-channel">↳ '+esc(contactChannelLabel(a))+' · '+esc(statusText)+'</small></span></button>'+'<button class="contact-more" data-contact-more="'+esc(a.id)+'" aria-label="'+esc(a.label+tr('更多操作',' options'))+'" title="'+esc(tr('更多操作','More actions'))+'">…</button></li>';
+}
+function classifyContactBucket(a){
+  if(!a)return 'unknown';
+  if(a.kind==='user')return 'people';
+  if(a.share_id||a.identity_kind==='shared_agent')return 'shared';
+  if(a.identity_kind==='external_agent'||a.driver==='http')return 'remote';
+  if(a.desktop_host)return 'local';
+  if(['claude','codex','acp','cli','bridge'].includes(a.driver))return 'local';
+  if(a.driver==='external')return 'unknown';
+  return 'local';
 }
 function drawContacts(){
   const box=document.getElementById('contactList');
@@ -197,12 +213,13 @@ function drawContacts(){
   const connected=all.filter(isConnectedContact);
   const detected=all.filter(a=>!isConnectedContact(a));
   const query=document.getElementById('contactsSection')?.hidden?'':(document.getElementById('navSearch')?.value||'').trim().toLowerCase();
-  const remote=a=>['external','http'].includes(a.driver)||a.share_id;
   let html='';
   for(const [title,group,isDetected] of [
-    [tr('真人联系人','People'),connected.filter(a=>a.kind==='user')],
-    [tr('本机 AI','Local AI'),connected.filter(a=>a.kind!=='user'&&!remote(a))],
-    [tr('远程 AI','Remote AI'),connected.filter(a=>a.kind!=='user'&&remote(a))],
+    [tr('真人联系人','People'),connected.filter(a=>classifyContactBucket(a)==='people')],
+    [tr('本机 AI','Local AI'),connected.filter(a=>classifyContactBucket(a)==='local')],
+    [tr('远程成员端','Remote Workers'),connected.filter(a=>classifyContactBucket(a)==='remote')],
+    [tr('好友共享 AI','Shared AIs'),connected.filter(a=>classifyContactBucket(a)==='shared')],
+    [tr('待确认来源','Unclassified'),connected.filter(a=>classifyContactBucket(a)==='unknown')],
     [tr('本机已检测','Detected locally'),detected,true]
   ]){
     const visible=group.filter(a=>!query||[a.label,a.id,contactChannelLabel(a)].join(' ').toLowerCase().includes(query));

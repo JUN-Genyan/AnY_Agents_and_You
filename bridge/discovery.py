@@ -207,7 +207,10 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
     host = dict(host_map[host_id]) if host_map.get(host_id, {}).get("kind") else None
     if host and desktop.get("mcp_path"):
         host["path"] = os.path.expandvars(os.path.expanduser(desktop["mcp_path"]))
-    mcp_installed = install.installed(host, desktop_pid) if host else bool(host_map.get(host_id, {}).get("installed"))
+    entry_info = install.inspect_entry(host, desktop_pid) if host else {
+        "exists": False, "valid": False, "issue": "", "reason": "", "custom_adapter": False, "mtime": None,
+    }
+    mcp_installed = bool(entry_info["valid"]) if host else bool(host_map.get(host_id, {}).get("installed"))
     member_status = {}
 
     # ---- 候选适配器（主模型）；level/via/options 只是它的兼容视图 ----
@@ -352,6 +355,10 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
         "mcp_host": host_id or "",
         "mcp_installed": mcp_installed,
         "mcp_configured": mcp_installed,
+        "mcp_entry_exists": bool(entry_info["exists"]),
+        "mcp_entry_issue": entry_info["issue"],
+        "mcp_entry_reason": entry_info["reason"],
+        "mcp_mtime": entry_info["mtime"],
         "connected": connected,
         "verified": verified,
         "dismissed": pid in dismissed,

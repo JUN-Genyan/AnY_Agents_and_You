@@ -52,7 +52,7 @@
         node.appendChild(badge);
       }
       const label = info.identity_kind === 'external_agent'
-        ? (trStage(info.identity_badge) + ' · ' + trStage(info.stage_label))
+        ? (trStage(info.identity_badge) + ' · ' + trStage(info.stage_label) + (info.historical_verified ? tr('（历史已验证）', ' (previously verified)') : ''))
         : trStage(info.identity_badge);
       badge.textContent = label;
       badge.dataset.identityKind = info.identity_kind;
@@ -64,7 +64,14 @@
     await refreshContactStatuses();
     const agents = [...statusMap.values()].filter(c => c.identity_kind === 'external_agent');
     window.showModal(
-      '<h3>' + tr('外部 Agent 接入向导', 'External Agent Connection Wizard') + (typeof helpTip === 'function' ? helpTip('harness-connect') : '') + '</h3>'
+      '<div id="extAgentWizardModal">'
+      + '<h3>' + tr('远程 AI（成员连接端）接入向导', 'Remote AI (Member Connector) Wizard') + (typeof helpTip === 'function' ? helpTip('harness-connect') : '') + '</h3>'
+      + '<ol class="hint" style="margin:6px 0 12px;padding-left:20px">'
+      + '<li>' + tr('【本机】填写名称并点击「生成接入命令」（含一次性凭据，仅在当前弹窗展示，关闭即清空）。', '[This PC] Enter a name and click Generate Connect Command (cleared when you close this dialog).') + '</li>'
+      + '<li>' + tr('【另一台电脑】运行命令并用 --workdir 指定那台电脑的工作目录。', '[Other PC] Run the command and set --workdir to the folder on that machine.') + '</li>'
+      + '<li>' + tr('【本机】将该联系人加入会话并设置权限，确认显示在线后点击「发送环回探针测试」。', '[This PC] Add the contact to a session, check online status, then run the loopback probe.') + '</li>'
+      + '<li>' + tr('随时可点击「撤销凭据」让旧命令和连接立即失效。', 'Click Revoke Credentials anytime to invalidate the old command immediately.') + '</li>'
+      + '</ol>'
       + '<div class="field-row"><label for="extWizName">' + tr('Agent 名称或已有 ID', 'Agent Name or Existing ID') + '</label>'
       + '<input id="extWizName" value="' + escHtml(prefillId) + '" placeholder="' + escHtml(tr('例如：办公室 Codex', 'e.g. Office Codex')) + '"></div>'
       + '<div class="btns" style="justify-content:flex-start">'
@@ -72,33 +79,51 @@
       + '<button type="button" id="extWizProbe">' + tr('发送环回探针测试', 'Run Loopback Probe') + '</button>'
       + '<button type="button" class="danger" id="extWizRevoke">' + tr('撤销凭据', 'Revoke Credentials') + '</button>'
       + '</div>'
-      + '<pre id="extWizCmd" class="message-text" hidden></pre>'
+      + '<div id="extWizCmdWrap" hidden><pre id="extWizCmd" class="message-text"></pre>'
+      + '<button type="button" id="extWizCopyCmd">' + tr('复制含凭据命令（请勿发进公开群聊）', 'Copy Command (contains credential)') + '</button></div>'
       + '<p id="extWizStatus" class="hint" role="status"></p>'
       + (agents.length
         ? '<div class="settings-group"><h4>' + tr('已有外部 Agent 状态', 'Existing External Agents') + '</h4>'
           + agents.map(a => '<div class="ext-item"><div class="ext-item-top"><b>' + escHtml(a.label) + '</b>'
             + '<span class="ext-badge">' + escHtml(a.id) + '</span>'
-            + '<span class="ext-badge">' + escHtml(trStage(a.stage_label)) + '</span>'
+            + '<span class="ext-badge">' + escHtml(trStage(a.stage_label) + (a.historical_verified ? tr('（历史已验证）', ' (previously verified)') : '')) + '</span>'
             + '<button type="button" data-wiz-pick="' + escHtml(a.id) + '">' + tr('选中', 'Select') + '</button></div></div>').join('')
           + '</div>'
         : '')
-      + '<div class="btns"><button type="button" data-modal-close>' + tr('关闭', 'Close') + '</button></div>'
+      + '<div class="btns"><button type="button" data-modal-close>' + tr('关闭并清理命令', 'Close & Clear Command') + '</button></div>'
+      + '</div>'
     );
     const nameEl = document.getElementById('extWizName');
+    const cmdWrap = document.getElementById('extWizCmdWrap');
     const cmdEl = document.getElementById('extWizCmd');
+    const copyCmdBtn = document.getElementById('extWizCopyCmd');
     const stEl = document.getElementById('extWizStatus');
+    const clearCmd = () => {
+      if (cmdEl) cmdEl.textContent = '';
+      if (cmdWrap) cmdWrap.hidden = true;
+    };
+    window.setModalBeforeClose?.(() => { clearCmd(); return true; });
+    if (copyCmdBtn) {
+      copyCmdBtn.onclick = async () => {
+        if (!cmdEl?.textContent) return;
+        const ok = typeof window.copyText === 'function' ? await window.copyText(cmdEl.textContent) : false;
+        copyCmdBtn.textContent = ok ? tr('已复制（离开后请妥善保管）', 'Copied') : tr('请手动复制', 'Copy manually');
+      };
+    }
     document.querySelectorAll('[data-wiz-pick]').forEach(btn => {
-      btn.onclick = () => { if (nameEl) nameEl.value = btn.dataset.wizPick; };
+      btn.onclick = () => { if (nameEl) nameEl.value = btn.dataset.wizPick; clearCmd(); };
     });
     document.getElementById('extWizOnboard').onclick = async () => {
       const target = (nameEl?.value || '').trim();
       if (!target) { stEl.textContent = tr('请填写外部 Agent 名称或 ID。', 'Enter an external Agent name or ID.'); return; }
+      clearCmd();
       stEl.textContent = tr('正在生成执行端凭据…', 'Generating endpoint credentials…');
       const [ok, res] = await window.post('/api/contacts/onboard', { id: target, room: window.RID || '' });
       if (!ok) { stEl.textContent = res?.error || tr('生成失败', 'Generation failed'); return; }
+      if (!cmdEl?.isConnected) return;
       if (nameEl) nameEl.value = res.id;
-      if (cmdEl) { cmdEl.hidden = false; cmdEl.textContent = res.command || ''; }
-      stEl.textContent = tr('阶段：', 'Stage: ') + trStage(res.stage_label || '等待对方接入');
+      if (cmdWrap && cmdEl) { cmdWrap.hidden = false; cmdEl.textContent = res.command || ''; }
+      stEl.textContent = tr('阶段：', 'Stage: ') + trStage(res.stage_label || '等待对方接入') + tr('（请勿将含凭据命令写入日志或截图）', ' (do not share in screenshots or logs)');
       void refreshContactStatuses();
     };
     document.getElementById('extWizProbe').onclick = async () => {

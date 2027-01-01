@@ -367,7 +367,7 @@ const agy={...config,id:'antigravity',cli_available:true,hosts:[{id:'antigravity
 const desktop=ctx.agentSettingsMarkup(agy,{mode:'desktop'});
 assert.ok(desktop.includes('agentHeartbeatBtn') && desktop.indexOf('agentHeartbeatBtn')<desktop.indexOf('agentAdvancedDetails'));
 const cursor=ctx.agentSettingsMarkup({...config,id:'cursor_desktop',driver:'external',hosts:[{id:'cursor'}]},{mode:'desktop'});
-assert.match(cursor,/复制接听指令/);
+assert.match(cursor,/复制接听说明/);
 assert.match(cursor,/any_desktop/);
 assert.match(cursor,/any_standby/);
 assert.match(desktop,/配置独立桌面成员/);

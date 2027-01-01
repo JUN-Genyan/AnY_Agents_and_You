@@ -33,12 +33,13 @@ def handle_get(self: "Handler", path: str, q: dict[str, list[str]]) -> bool:
     if not _require_owner(self):
         return True
     try:
+        expected_ref = q["session_ref"][0] if q.get("session_ref") else None
         if path in ("/api/shares", "/api/shares/approvals"):
-            self._json(200, agent_shares.list_shares())
+            self._json(200, agent_shares.list_shares(expected_session_ref=expected_ref))
             return True
         if path == "/api/shares/audit":
             limit = int((q.get("limit") or ["50"])[0])
-            self._json(200, {"ok": True, "items": agent_shares.list_audit(limit=limit)})
+            self._json(200, {"ok": True, "items": agent_shares.list_audit(limit=limit, expected_session_ref=expected_ref)})
             return True
     except (ShareError, ValueError) as err:
         if isinstance(err, ShareError):
@@ -81,6 +82,7 @@ def handle_post(self: "Handler", path: str) -> bool:
     if data is None:
         return True
     try:
+        expected_ref = str(data["session_ref"]) if "session_ref" in data and data["session_ref"] is not None else None
         if path == "/api/shares/create":
             res = agent_shares.create_share(
                 str(data.get("agent_id") or data.get("agent") or ""),
@@ -92,6 +94,7 @@ def handle_post(self: "Handler", path: str) -> bool:
                 target_label=str(data.get("target_label") or ""),
                 owner_label=str(data.get("owner_label") or ""),
                 route_url=str(data.get("route_url") or ""),
+                expected_session_ref=expected_ref,
             )
             self._json(200, res)
             return True
@@ -100,11 +103,16 @@ def handle_post(self: "Handler", path: str) -> bool:
                 data.get("share_card") if isinstance(data.get("share_card"), dict) else data,
                 room_id=str(data.get("room_id") or data.get("room") or ""),
                 label=str(data.get("label") or ""),
+                expected_session_ref=expected_ref,
             )
             self._json(200, res)
             return True
         if path == "/api/shares/revoke":
-            res = agent_shares.revoke_share(str(data.get("id") or data.get("share_id") or ""), by="owner")
+            res = agent_shares.revoke_share(
+                str(data.get("id") or data.get("share_id") or ""),
+                by="owner",
+                expected_session_ref=expected_ref,
+            )
             self._json(200, res)
             return True
         if path == "/api/shares/approve":
@@ -115,6 +123,7 @@ def handle_post(self: "Handler", path: str) -> bool:
                 allow_exec=bool(data.get("allow_exec")),
                 auto_deliver=bool(data.get("auto_deliver")),
                 reason=str(data.get("reason") or ""),
+                expected_session_ref=expected_ref,
             )
             self._json(200, res)
             return True
@@ -125,6 +134,7 @@ def handle_post(self: "Handler", path: str) -> bool:
                 deliver=bool(data.get("deliver")),
                 selected_files=list(selected) if isinstance(selected, list) else None,
                 include_text=data.get("include_text", True) is True,
+                expected_session_ref=expected_ref,
             )
             self._json(200, res)
             return True
@@ -151,6 +161,7 @@ def handle_post(self: "Handler", path: str) -> bool:
                 context_excerpt=str(data.get("context_excerpt") or ""),
                 target_snippets=list(data.get("target_snippets") or []),
                 retry_of=str(data.get("retry_of") or ""),
+                expected_session_ref=expected_ref,
             )
             if task.get("state") == "delivered" and isinstance(task.get("delivered"), dict):
                 delivered = task["delivered"]

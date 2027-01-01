@@ -1433,7 +1433,7 @@ vm.runInContext(js, context);
   assert.equal(modalHtml, '', 'late discovery does not reopen a closed wizard');
   await context.openDiscoveryModal();
   assert.match(modalHtml, /已发现 2 个/);
-  assert.match(modalHtml, /MCP 待命中/);
+  assert.match(modalHtml, /正在接听/);
   assert.match(modalHtml, /接听心跳/);
   assert.match(modalHtml, /any-harness-bridge\/1/);
   assert.match(modalHtml, /查看并信任/);

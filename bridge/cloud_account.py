@@ -504,14 +504,25 @@ def _account_request(action, data, token_override, timeout):
         return 401, {"error": "signed_out"}
     try:
         status, result = _call(url, payload, token, timeout=timeout)
+        hook_expired = False
+        expired_account = ""
         if not token_override.strip():
             with _LOCK:
                 state = _state()
                 if state.get("endpoint") != url or state.get("token") != token or endpoint() != url:
                     return 409, {"error": "session_changed"}
-                if action == "social_profile_get" and status == 200 and result.get("ok") and not state.get("account_id"):
+                if status == 401:
+                    expired_account = str(state.get("account_id") or "")
+                    _clear_identity(state)
+                    state.pop("token", None)
+                    state.pop("consent_version", None)
+                    _save(state)
+                    hook_expired = True
+                elif action == "social_profile_get" and status == 200 and result.get("ok") and not state.get("account_id"):
                     _cache_identity(state, result)
                     _save(state)
+        if hook_expired:
+            _emit_relay_hook("expired", {"account_id": expired_account})
         return status, result
     except (OSError, ValueError, URLError):
         return 503, {"error": "cloud_unavailable"}

@@ -1105,7 +1105,7 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
         + '<div class="guide-toolbar">'
         +   '<label class="guide-search-wrap"><input type="search" id="guideSearchInput" value="' + htmlEsc(searchQuery) + '" placeholder="' + htmlEsc(pick(lang, '搜索功能、命令或关键词（如 论道、/undo、设备）…', 'Search features, commands, or keywords…')) + '"></label>'
         +   '<div class="guide-toolbar-right">'
-        +     '<span class="guide-progress-pill">' + htmlEsc(pick(lang, '已了解 ', 'Viewed ')) + visitedCount + ' / ' + GUIDE_MODULES.length + '</span>'
+        +     '<span class="guide-progress-pill" title="' + htmlEsc(pick(lang, '仅记录已阅读的教程模块；实际连接成功请以「联系人」状态为准。', 'Tracks guides read only; verify live connection status in Contacts.')) + '">' + htmlEsc(pick(lang, '已阅读 ', 'Read ')) + visitedCount + ' / ' + GUIDE_MODULES.length + '</span>'
         +     '<button type="button" class="subtle" data-guide-action="reset-progress">' + htmlEsc(pick(lang, '重置', 'Reset')) + '</button>'
         +     '<button type="button" class="pri" data-guide-action="quick-tour">' + htmlEsc(pick(lang, '▶ 新手全景导览', '▶ Quick UI Tour')) + '</button>'
         +   '</div>'

@@ -618,7 +618,7 @@ const cols = connCtx.splitDiscoveryColumns([
 assert.equal(cols.desktop.length, 2);
 assert.equal(cols.desktop[0].item.id, 'claude');
 assert.equal(cols.desktop[0].label, 'Claude Desktop');
-assert.equal(cols.desktop[0].badgeText, 'MCP 待命中');
+assert.equal(cols.desktop[0].badgeText, '正在接听');
 assert.equal(cols.cli.length, 2);
 assert.equal(cols.cli.map(r => r.item.id).join(','), 'claude,qoder');
 assert.equal(cols.cli[0].label, 'Claude Code');

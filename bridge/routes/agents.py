@@ -50,7 +50,9 @@ def get_agents_config(self: "Handler", path, q):
         pid = (q.get("id") or [""])[0]
         if pid:
             model_catalog.schedule_refresh(None, pid)
-        return self._json(200, agent_settings.view(pid))
+        host_ov = (q.get("host") or [""])[0]
+        path_ov = (q.get("mcp_path") or [""])[0]
+        return self._json(200, agent_settings.view(pid, host_override=host_ov, mcp_path_override=path_ov))
     except ValueError as error:
         return self._json(404, {"error": str(error)})
 
@@ -217,8 +219,13 @@ def post_agents_config_mcp(self: "Handler", path, data):
         if path.endswith("/desktop"):
             target = agent_settings.prepare_desktop(str(data.get("id") or ""), data.get("revision"))
             return self._json(200, {"ok": True, "id": target})
-        result = agent_settings.install_mcp(str(data.get("id") or ""), data.get("replace_key") is True,
-                                            data.get("revision"))
+        desktop_ov = data.get("desktop") if isinstance(data.get("desktop"), dict) else None
+        result = agent_settings.install_mcp(
+            str(data.get("id") or ""),
+            data.get("replace_key") is True,
+            data.get("revision"),
+            desktop_override=desktop_ov,
+        )
         return self._json(200, {"ok": True, "message": result})
     except (ValueError, OSError) as error:
         return self._json(400, {"error": str(error)})

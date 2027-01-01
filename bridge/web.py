@@ -462,8 +462,12 @@ def _serve_core(srv, url, *, headless):
             listeners.refresh()
         cloud_relay.refresh()
         workspace_access.on_account_event(event, info)
-        from . import agent_shares
+        from . import agent_shares, contacts_social
         agent_shares.on_account_event(event, account_id=str(info.get("account_id") or ""))
+        if event in ("logout", "expired", "revoked", "switch"):
+            contacts_social.clear_directed_sessions(str(info.get("account_id") or ""))
+        elif event == "login":
+            contacts_social.clear_directed_sessions("")
 
     cloud_account.set_relay_hook(_on_cloud_event)
     common.context_thread(target=cloud_host.monitor, args=(cloud_stop,), daemon=True, name="cloud-host-security").start()

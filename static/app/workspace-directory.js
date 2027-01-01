@@ -47,9 +47,17 @@
   let lastLocalRoom = null;
   let restoreRequest = null;
   let accountRevision = 0;
+  let lastAccountGeneration = null;
+  let lastSignedIn = null;
+  let dirAbort = null;
   let remotePollTimer = 0;
   let dirPollTimer = 0;
   let loadingDir = false;
+
+  const currentAccountGeneration = () =>
+    typeof window.anyCloudAccount?.getSessionGeneration === 'function'
+      ? window.anyCloudAccount.getSessionGeneration()
+      : null;
 
   const draftStorageKey = (accountScope, hostId, roomId) =>
     `any.ws.draft.${encodeURIComponent(accountScope || 'local')}.${encodeURIComponent(hostId)}.${encodeURIComponent(roomId)}`;
@@ -174,10 +182,12 @@
     const verifyBtn = document.getElementById('wsTrustVerify');
     document.getElementById('wsTrustCancel').onclick = () => window.hideModal?.();
     sendBtn.onclick = async () => {
+      const gen = currentAccountGeneration();
       sendBtn.disabled = true;
       st.textContent = tr('正在发送验证邮件…', 'Sending verification email…');
       try {
         const [ok, res] = await window.post('/api/workspace/trust/send', { host_id: host.host_id });
+        if (gen !== currentAccountGeneration() || !st.isConnected) return;
         if (ok && res?.trusted) {
           window.hideModal?.();
           await fetchDirectory(true);
@@ -186,16 +196,18 @@
         st.textContent = ok ? tr('验证码已发送，请查收账号邮箱。', 'Code sent. Check your account email.') : (res?.error || tr('发送失败，请稍后重试。', 'Failed to send. Please try again.'));
         if (ok) codeInput?.focus();
       } finally {
-        sendBtn.disabled = false;
+        if (sendBtn.isConnected) sendBtn.disabled = false;
       }
     };
     verifyBtn.onclick = async () => {
+      const gen = currentAccountGeneration();
       const code = (codeInput?.value || '').trim();
       if (!code) { st.textContent = tr('请输入验证码。', 'Enter the verification code.'); return; }
       verifyBtn.disabled = true;
       st.textContent = tr('正在验证…', 'Verifying…');
       try {
         const [ok, res] = await window.post('/api/workspace/trust/verify', { host_id: host.host_id, code });
+        if (gen !== currentAccountGeneration() || !st.isConnected) return;
         if (!ok) {
           st.textContent = res?.error || tr('验证失败，请核对验证码。', 'Verification failed. Check the code and try again.');
           return;
@@ -203,7 +215,7 @@
         window.hideModal?.();
         await fetchDirectory(true);
       } finally {
-        verifyBtn.disabled = false;
+        if (verifyBtn.isConnected) verifyBtn.disabled = false;
       }
     };
   }
@@ -380,7 +392,12 @@
 
   async function loadDirectory(force) {
     const revision = accountRevision;
+    const gen = currentAccountGeneration();
     loadingDir = true;
+    const prevAbort = dirAbort;
+    if (prevAbort) try { prevAbort.abort(); } catch (_) {}
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    dirAbort = controller;
     const refreshBtn = document.getElementById('remoteDirRefresh');
     if (force && refreshBtn) {
       refreshBtn.disabled = true;
@@ -390,10 +407,12 @@
       const query=new URLSearchParams({summary:'1'});
       if(force)query.set('refresh','1');
       for(const id of new Set([...expanded,activeRemote?.hostId]))if(id)query.append('host',id);
-      const resp = await fetch('/api/workspace/directory?' + query, { cache: 'no-store',signal:AbortSignal.timeout(12000) });
-      if (!resp.ok) return directoryData;
+      const timeoutSig = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined;
+      const signal = controller && timeoutSig && AbortSignal.any ? AbortSignal.any([controller.signal, timeoutSig]) : (controller?.signal || timeoutSig);
+      const resp = await fetch('/api/workspace/directory?' + query, { cache: 'no-store', signal });
+      if (!resp.ok) return revision === accountRevision ? directoryData : null;
       const data = await resp.json();
-      if (revision !== accountRevision) return null;
+      if (revision !== accountRevision || gen !== currentAccountGeneration()) return null;
       const prevScope = directoryData?.account_scope;
       directoryData = data;
       if(expandedScope!==data.account_scope){
@@ -416,9 +435,10 @@
       renderDirectory();
       return data;
     } catch (_) {
-      return directoryData;
+      return revision === accountRevision ? directoryData : null;
     } finally {
-      loadingDir = false;
+      if (dirAbort === controller) dirAbort = null;
+      if (revision === accountRevision) loadingDir = false;
       if (refreshBtn) {
         refreshBtn.disabled = false;
         refreshBtn.textContent = tr('刷新', 'Refresh');
@@ -611,7 +631,7 @@
     const state = activeRemote = {
       hostId, hostLabel: alias(host),
       roomId, roomTitle: room.title || tr('会话', 'Session'), scope: {},
-      accountScope: directoryData.account_scope, cursor: 0, earliest: null,
+      accountScope: directoryData.account_scope, accountGen: currentAccountGeneration(), cursor: 0, earliest: null,
       hasMore: false, sending: false, askAI: false,
       base: '/api/workspace/remote/' + encodeURIComponent(hostId) + '/rooms/' + encodeURIComponent(roomId),
     };
@@ -704,8 +724,13 @@
     state.sending = true;
     syncRemoteComposerState();
     try {
+      if (typeof window.anyCloudAccount?.verifySession === 'function' && await window.anyCloudAccount.verifySession() === false) {
+        if (state === activeRemote) remoteFailure(state, true);
+        return;
+      }
+      if (state !== activeRemote || state.revoked || state.accountGen !== currentAccountGeneration()) return;
       const [ok, res] = await window.post(state.base + '/send', { ...payload, request_id: attempt.id });
-      if (state !== activeRemote || state.revoked) return;
+      if (state !== activeRemote || state.revoked || state.accountGen !== currentAccountGeneration()) return;
       if (!ok || res?.host_id !== state.hostId || res?.room_id !== state.roomId || res?.request_id !== attempt.id) {
         if (['ACCOUNT_SIGNED_OUT','ROOM_FORBIDDEN','ACCESS_REVOKED','SHARING_DISABLED'].includes(res?.error_code)) return remoteFailure(state, true);
         if (res?.error_code === 'ROOM_CHANGED') {
@@ -759,22 +784,29 @@
   }
   const navSearch = document.getElementById('navSearch');
   if (navSearch) navSearch.addEventListener('input', () => renderDirectory());
-  let signedIn = null;
   window.addEventListener('any:cloud-account-changed', event => {
-    const next = Boolean(event.detail?.signed_in);
-    if (next === signedIn && next === Boolean(directoryData?.signed_in)) {
-      if (next) void fetchDirectory(true);
+    const nextSignedIn = Boolean(event.detail?.signed_in);
+    const nextGen = typeof event.detail?.generation === 'number'
+      ? event.detail.generation
+      : currentAccountGeneration();
+    const genChanged = nextGen !== null && lastAccountGeneration !== null && nextGen !== lastAccountGeneration;
+    const signChanged = lastSignedIn !== null && nextSignedIn !== lastSignedIn;
+    const unchanged = !genChanged && !signChanged && lastSignedIn !== null && nextSignedIn === Boolean(directoryData?.signed_in);
+    lastAccountGeneration = nextGen;
+    lastSignedIn = nextSignedIn;
+    if (unchanged) {
       return;
     }
-    signedIn = next;
     accountRevision++;
-    if (!next && directoryData?.signed_in) {
-      directoryData = null;
-      if (activeRemote) closeRemoteRoom();
-      renderDirectory();
-    }
-    if (loadingDir) directoryRequest.finally(() => fetchDirectory(true));
-    else void fetchDirectory(true);
+    if (dirAbort) try { dirAbort.abort(); } catch (_) {}
+    dirAbort = null;
+    loadingDir = false;
+    directoryData = null;
+    expanded.clear();
+    expandedScope = '';
+    if (activeRemote) closeRemoteRoom();
+    renderDirectory();
+    if (nextSignedIn) void fetchDirectory(true);
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && activeRemote) void pollRemoteRoom(); });
   window.addEventListener('any:lang-changed', () => {

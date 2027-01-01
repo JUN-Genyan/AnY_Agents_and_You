@@ -70,8 +70,21 @@ function resolveHarnessConfigMode(config, preferred) {
   if (config.driver === 'external') return 'desktop';
   return local ? 'cli' : 'desktop';
 }
+function listenPromptFor(config) {
+  const hostId = config.values?.desktop?.host || '';
+  if (hostId === 'cursor') {
+    return tr('请调用 ai-bridge 的 any_desktop 打开 AnY 接听面板。没有面板时，请调用 any_standby 开始接听，等待我从 AnY 发来的测试消息。', 'Call ai-bridge any_desktop to open the AnY listening panel. If unavailable, call any_standby and wait for my test message from AnY.');
+  }
+  return tr('请在当前对话使用 AnY 的 any_standby 工具开始接听，等待我从 AnY 发来的测试消息。如果找不到工具，请告诉我 ai-bridge 是否已加载。', 'In this chat, use AnY\'s any_standby tool to start listening and wait for my test message from AnY. If the tool is missing, tell me whether ai-bridge is loaded.');
+}
+function selectedHostInfo(config) {
+  const hostId = config.values?.desktop?.host || '';
+  return (config.hosts || []).find(h => h.id === hostId) || null;
+}
 function desktopEvidence(config, status, member) {
   const isAgy = config.values.desktop?.host === 'antigravity';
+  const hostInfo = selectedHostInfo(config);
+  const hostName = hostInfo?.label || config.values?.label || config.id;
   const panel = isAgy && config.driver === 'external';
   const direct = ['cli','acp','claude','codex'].includes(config.driver);
   if (!direct && member.listener_state === 'unconfirmed') return ['pending', tr('执行状态待确认','Waiting for execution status'), tr('仍在等原任务回复，请勿重复派发。','Still awaiting the original reply. Do not resend.')];
@@ -79,21 +92,39 @@ function desktopEvidence(config, status, member) {
   if (!direct && member.listener_state === 'expired') return ['pending', tr('待命已到期','Standby expired'), tr('请在桌面软件中重新开启接听。','Restart listening in the desktop app.')];
   if (!direct && member.executing) return ['ok', tr('正在执行任务','Executing a task'), tr('等待桌面成员回复。','Waiting for the desktop reply.')];
   if (member.standby && !direct) {
-    return ['ok', tr('MCP 正在接听', 'MCP Listening'), tr('已收到接听心跳，可以在受邀会话中 @', 'Listener heartbeat active. You can @') + config.id + tr('。', ' in invited sessions.')];
+    if (member.roundtrip) {
+      return ['ok', tr('测试成功 · 正在接听', 'Verified · Listening'), tr('已收到对应执行端的真实回执，可直接进入会话协作。', 'Live reply verified. Ready to collaborate in sessions.')];
+    }
+    return ['ok', tr('正在接听', 'Listening'), tr('已收到接听心跳，可测试回复或在受邀会话中 @', 'Listener heartbeat active. Test a reply or @') + config.id + tr('。', ' in invited sessions.')];
   }
-  const title = status.mcp_recent ? tr('MCP 已连接', 'MCP Connected') : status.has_key ? tr('已有接入密钥', 'Access Token Ready') : tr('配置桌面 MCP', 'Configure Desktop MCP');
+  if (!direct && status.mcp_recent) {
+    return ['pending', tr('已连接，尚未接听', 'Connected · Idle'),
+      config.values.desktop?.host === 'cursor'
+        ? tr('已收到近期 MCP 请求。请在 Cursor 目标对话调用 any_desktop 或 any_standby 开始接听。', 'Recent MCP request seen. Call any_desktop or any_standby in Cursor to listen.')
+        : panel
+          ? tr('已收到近期 MCP 请求。请在 Antigravity 侧栏打开「AnY 自动接听」。', 'Recent MCP request seen. Open "AnY Auto-Listen" in Antigravity sidebar.')
+          : tr('已收到近期 MCP 请求。请复制下方接听说明发到 ', 'Recent MCP request seen. Paste the listening prompt into ') + hostName + tr(' 的目标对话。', '.')];
+  }
+  if (!direct && config.desktop_entry && config.desktop_entry_valid === false) {
+    return ['err', tr('已有配置，需检查', 'Check Existing Config'), config.desktop_entry_reason || tr('检测到同名 ai-bridge，但地址、启用状态或密钥未通过校验。', 'Existing ai-bridge entry failed URL, status, or key validation.')];
+  }
+  if (!direct && config.desktop_entry_valid) {
+    return ['pending', tr('已配置，等待连接', 'Configured · Waiting to Connect'), tr('已写入 ', 'Written to ') + hostName + tr('。请完全退出再打开软件，确认 ai-bridge 已加载。', '. Fully restart the app and verify ai-bridge is loaded.')];
+  }
+  if (!direct && status.has_key) {
+    return ['pending', tr('已配置，等待连接', 'Configured · Waiting to Connect'), tr('已有接入密钥，但目标配置文件尚未通过校验；请检查路径或重新写入。', 'Key exists, but target config is unverified. Check the path or write again.')];
+  }
+  const title = tr('已检测到 · 开始配置', 'Detected · Ready to Configure');
   if (direct) {
-    if (config.id === 'cursor') return ['pending', title, tr('要在 Cursor 内接听，请配置独立桌面成员。CLI 在后台独立运行，已有会话保持不变。','Set up a separate desktop member for Cursor. CLI runs independently and existing sessions stay unchanged.')];
+    if (config.id === 'cursor') return ['pending', tr('配置桌面 MCP', 'Configure Desktop MCP'), tr('要在 Cursor 内接听，请配置独立桌面成员。CLI 在后台独立运行，已有会话保持不变。','Set up a separate desktop member for Cursor. CLI runs independently and existing sessions stay unchanged.')];
     const hint = config.cli_available
       ? tr('本机 CLI 已就绪，写入 MCP 不会接管现有 CLI 会话。', 'Local CLI ready; MCP does not take over CLI sessions.')
       : tr('需先安装并登录对应 CLI。', 'Install and sign in to the CLI first.');
     return ['pending', title, hint];
   }
-  if (config.values.desktop?.host === 'cursor') return ['pending', title + tr(' · 未接听',' · Idle'),
-    tr('在 Cursor 目标对话中调用 any_desktop，打开实验面板后选择开始接听。未显示面板时，调用 any_standby。后台独立执行可选 Cursor CLI。','Call any_desktop in the target Cursor chat and start the experimental panel. If unavailable, call any_standby. Cursor CLI runs separately.')];
-  if (panel) return ['pending', title + (status.mcp_recent ? tr(' · 未接听', ' · Idle') : ''),
-    tr('写入后在 Antigravity 侧栏打开「AnY 自动接听」（仅讨论）。', 'Open "AnY Auto-Listen" in Antigravity sidebar (Discuss only).')];
-  return ['pending', title, tr('写入后重启桌面软件并运行 /any_standby。', 'Restart desktop app and run /any_standby.')];
+  if (config.values.desktop?.host === 'cursor') return ['pending', title, tr('写入后在 Cursor 目标对话调用 any_desktop 打开面板；无面板时调用 any_standby。', 'After writing, call any_desktop or any_standby in the target Cursor chat.')];
+  if (panel) return ['pending', title, tr('写入后在 Antigravity 侧栏打开「AnY 自动接听」（仅讨论）。', 'After writing, open "AnY Auto-Listen" in Antigravity sidebar (Discuss only).')];
+  return ['pending', title, tr('先核对上方程序与配置文件路径，点击「一键写入 MCP 配置」。', 'Verify the app & config file above, then click Write MCP Config.')];
 }
 function agentSettingsMarkup(config, options = {}) {
   const v = config.values, caps = config.capabilities || {}, desktop = v.desktop || {};
@@ -146,13 +177,21 @@ function agentSettingsMarkup(config, options = {}) {
     : '';
 
   const separateDesktop = local && ['antigravity','cursor'].includes(config.id) && desktop.host === config.id;
+  const targetHostInfo = selectedHostInfo(config);
+  const targetHostName = targetHostInfo?.label || v.label || config.id;
+  const targetMcpPath = desktop.mcp_path || targetHostInfo?.path || '';
+  const targetMtimeStr = config.desktop_mcp_mtime ? new Date(Number(config.desktop_mcp_mtime) * 1000).toLocaleString() : '';
+  const needsReplaceConsent = Boolean(status.has_key || config.desktop_entry);
   const heroActions = mode === 'desktop'
     ? '<div class="hc-hero-actions">'
-      + (status.has_key || config.desktop_entry ? '<label class="agent-check hc-replace-key"><input type="checkbox" id="agentReplaceKey">'+(status.has_key?tr('更换已有接入密钥', 'Rotate existing access token'):tr('备份并替换已有的 ai-bridge 连接', 'Backup & replace existing ai-bridge entry'))+'</label>' : '')
+      + '<p class="hint" id="agentTargetSummary" style="margin:0 0 6px">' + esc(tr('目标程序：', 'Target app: ') + targetHostName + (targetMcpPath ? tr(' · 配置文件：', ' · Config file: ') + targetMcpPath : '') + (targetMtimeStr ? tr(' · 修改于 ', ' · Updated ') + targetMtimeStr : '')) + '</p>'
+      + '<div id="agentNextSteps" class="share-card-item" hidden></div>'
+      + (needsReplaceConsent ? '<label class="agent-check hc-replace-key" id="agentReplaceWrap"><input type="checkbox" id="agentReplaceKey">' + esc(config.desktop_entry ? tr('我确认备份并替换已有的 ai-bridge 配置（旧连接与密钥将失效）', 'Backup & replace existing ai-bridge entry (rotates key & disconnects old session)') : tr('更换已有接入密钥（旧连接将失效）', 'Rotate existing access token')) + '</label>' : '')
       + '<div class="btns" style="justify-content:flex-start;margin:0">'
       + (separateDesktop ? '<button type="button" id="agentDesktopMember" class="pri">'+tr('配置独立桌面成员', 'Set Up Separate Desktop Member')+'</button>' : '')
-      + '<button type="button" id="agentApplyMcp" class="'+(separateDesktop?'':'pri')+'">'+(separateDesktop ? tr('仅写入本机联系人 MCP', 'Write Local Contact MCP Only') : status.has_key ? tr('重新写入 MCP 配置', 'Rewrite MCP Config') : tr('一键写入 MCP 配置', 'Write MCP Config'))+'</button>'
-      + (config.driver === 'external' && desktop.host === 'cursor' ? '<button type="button" id="agentCopyListen">'+tr('复制接听指令','Copy listening prompt')+'</button>' : '')
+      + '<button type="button" id="agentApplyMcp" class="'+(separateDesktop?'':'pri')+'">'+(separateDesktop ? tr('仅写入本机联系人 MCP', 'Write Local Contact MCP Only') : (config.desktop_entry_valid || status.has_key) ? tr('重新写入 MCP 配置', 'Rewrite MCP Config') : tr('一键写入 MCP 配置', 'Write MCP Config'))+'</button>'
+      + (config.driver === 'external' ? '<button type="button" id="agentCopyListen">'+tr('复制接听说明','Copy Listening Prompt')+'</button>' : '')
+      + (config.driver === 'external' ? '<button type="button" id="agentCheckConn">'+tr('检查连接','Check Connection')+'</button>' : '')
       + '<button type="button" id="agentStopStandby"'+(isStandby?'':' hidden')+'>'+tr('停止待命', 'Stop Standby')+'</button>'
       + '<button type="button" id="agentAssignRoom">'+tr('分配到会话…', 'Assign to Session…')+'</button>'
       + '</div></div>'
@@ -472,6 +511,54 @@ function bindAgentSettings(config, opts = {}) {
   if(get('agentModelRows')) get('agentModelRows').onchange=event=>{if(event.target.matches('[data-agent-model-id]'))refreshModelChoices();refreshEfforts();};
   refreshEfforts();
 
+  let hostCheckSeq = 0;
+  const recheckTarget = async () => {
+    const seq = ++hostCheckSeq;
+    const hostVal = get('agentDesktopHost')?.value || '';
+    const pathVal = (get('agentMcpPath')?.value || '').trim();
+    const replaceChk = get('agentReplaceKey');
+    // Switching target app or file path immediately invalidates prior replacement consent.
+    if (replaceChk) replaceChk.checked = false;
+    try {
+      const q = '/api/agents/config?id=' + encodeURIComponent(config.id)
+        + '&host=' + encodeURIComponent(hostVal)
+        + '&mcp_path=' + encodeURIComponent(pathVal);
+      const [ok, fresh] = await connectionGet(q);
+      if (!ok || !current() || seq !== hostCheckSeq) return;
+      config = {
+        ...config,
+        desktop_entry: fresh.desktop_entry,
+        desktop_entry_valid: fresh.desktop_entry_valid,
+        desktop_entry_issue: fresh.desktop_entry_issue,
+        desktop_entry_reason: fresh.desktop_entry_reason,
+        desktop_entry_custom: fresh.desktop_entry_custom,
+        desktop_mcp_mtime: fresh.desktop_mcp_mtime,
+      };
+      const sumEl = get('agentTargetSummary');
+      const h = (config.hosts || []).find(item => item.id === hostVal);
+      const mt = fresh.desktop_mcp_mtime ? new Date(Number(fresh.desktop_mcp_mtime) * 1000).toLocaleString() : '';
+      if (sumEl) sumEl.textContent = tr('目标程序：', 'Target app: ') + (h?.label || config.values?.label || config.id)
+        + (pathVal ? tr(' · 配置文件：', ' · Config file: ') + pathVal : '')
+        + (mt ? tr(' · 修改于 ', ' · Updated ') + mt : '');
+      const wrap = get('agentReplaceWrap');
+      const acts = root.querySelector('.hc-hero-actions');
+      const needConfirm = Boolean(config.connection?.has_key || config.desktop_entry);
+      if (needConfirm && !wrap && acts) {
+        const nextStepsEl = get('agentNextSteps');
+        const html = '<label class="agent-check hc-replace-key" id="agentReplaceWrap"><input type="checkbox" id="agentReplaceKey">'
+          + esc(config.desktop_entry ? tr('我确认备份并替换已有的 ai-bridge 配置（旧连接与密钥将失效）', 'Backup & replace existing ai-bridge entry (rotates key & disconnects old session)') : tr('更换已有接入密钥（旧连接将失效）', 'Rotate existing access token')) + '</label>';
+        if (nextStepsEl) nextStepsEl.insertAdjacentHTML('afterend', html);
+        else acts.insertAdjacentHTML('afterbegin', html);
+      } else if (!needConfirm && wrap) {
+        wrap.remove();
+      }
+      const nextConfig = { ...config, values: { ...config.values, desktop: { ...config.values.desktop, host: hostVal, mcp_path: pathVal } } };
+      const [tone, title, detail] = desktopEvidence(nextConfig, config.connection || {}, {});
+      if (get('agentQuickTitle')) get('agentQuickTitle').textContent = title;
+      if (get('agentQuickStatus')) get('agentQuickStatus').textContent = detail;
+      if (get('agentQuickHero')) get('agentQuickHero').className = 'hc-hero is-' + tone;
+    } catch (_) {}
+  };
   const hostChanged=()=>{
     if(!get('agentDesktopHost') || !get('agentMcpPath')) return;
     const host=(config.hosts||[]).find(h=>h.id===get('agentDesktopHost').value);
@@ -480,8 +567,16 @@ function bindAgentSettings(config, opts = {}) {
     if(get('agentMcpPathHint')) get('agentMcpPathHint').textContent=host && host.kind==='claude'?tr('通过 Claude CLI 管理 MCP，无需指定路径。', 'Managed via Claude CLI.'):'';
   };
   if(get('agentDesktopHost')) {
-    get('agentDesktopHost').onchange=()=>{const host=(config.hosts||[]).find(h=>h.id===get('agentDesktopHost').value);if(get('agentMcpPath'))get('agentMcpPath').value=host?host.path:'';hostChanged();};
+    get('agentDesktopHost').onchange=()=>{
+      const host=(config.hosts||[]).find(h=>h.id===get('agentDesktopHost').value);
+      if(get('agentMcpPath'))get('agentMcpPath').value=host?host.path:'';
+      hostChanged();
+      void recheckTarget();
+    };
     hostChanged();
+  }
+  if(get('agentMcpPath')) {
+    get('agentMcpPath').addEventListener('change', () => { void recheckTarget(); });
   }
 
   const fileButtons=[...root.querySelectorAll('[data-agent-file]')];
@@ -594,46 +689,96 @@ function bindAgentSettings(config, opts = {}) {
     } catch (error) { message(error.message); }
     finally { if (current()) button.disabled = false; }
   };
+  let applyingMcp = false;
   if (get('agentApplyMcp')) get('agentApplyMcp').onclick = async () => {
+    if (applyingMcp) return;
     const replace = get('agentReplaceKey');
     if ((config.connection.has_key || config.desktop_entry) && !(replace && replace.checked)) {
-      message(tr('请先勾选确认，写入会替换原有的 ai-bridge 连接。', 'Check the confirmation box first — writing will replace the existing ai-bridge entry.'));
+      message(tr('请先勾选确认，写入会备份并替换原有的 ai-bridge 连接。', 'Check the confirmation box first — writing will backup and replace the existing ai-bridge entry.'));
       return;
     }
-    if (!await save(true) || !current()) return;
+    const desktopOverride = {
+      host: get('agentDesktopHost')?.value ?? config.values.desktop?.host ?? '',
+      mcp_path: (get('agentMcpPath')?.value ?? config.values.desktop?.mcp_path ?? '').trim(),
+      path: (get('agentDesktopPath')?.value ?? config.values.desktop?.path ?? '').trim(),
+    };
     const button = get('agentApplyMcp');
+    applyingMcp = true;
     button.disabled = true;
     const statusEl = get('agentQuickStatus');
-    if (statusEl) statusEl.textContent = tr('正在写入 MCP 配置并生成密钥…', 'Writing MCP config and generating key…');
+    if (statusEl) statusEl.textContent = tr('正在写入 MCP 配置并校验…', 'Writing and verifying MCP config…');
     try {
-      const [ok, result] = await post('/api/agents/config/mcp', { id: config.id, revision: config.revision, replace_key: !!(replace && replace.checked) });
+      // Do NOT call save(true) before install_mcp — keeps preview cancellation and failures spotless.
+      const [ok, result] = await post('/api/agents/config/mcp', {
+        id: config.id,
+        revision: config.revision,
+        replace_key: !!(replace && replace.checked),
+        desktop: desktopOverride,
+      });
       if (!ok) throw Error(result.error || tr('应用失败', 'Failed to apply'));
       if (!current()) return;
-      config = {...config, connection:{...config.connection, has_key:true, mcp_recent:false}};
-      showEvidence(config.connection, {});
-      if (replace) {
-        replace.checked = false;
-        replace.parentElement.lastChild.textContent = tr('更换已有接入密钥', 'Rotate existing access token');
+      const [freshOk, freshCfg] = await connectionGet('/api/agents/config?id=' + encodeURIComponent(config.id));
+      if (freshOk && freshCfg && current()) {
+        config = freshCfg;
+      } else {
+        config = {
+          ...config,
+          desktop_entry: true,
+          desktop_entry_valid: true,
+          values: { ...config.values, desktop: desktopOverride },
+          connection: { ...config.connection, has_key: true, mcp_recent: false },
+        };
       }
+      const hostInfo = selectedHostInfo(config);
+      const hostName = hostInfo?.label || config.values?.label || config.id;
+      if (get('agentQuickHero')) get('agentQuickHero').className = 'hc-hero is-ok';
+      if (get('agentQuickTitle')) get('agentQuickTitle').textContent = tr('已写入，下一步打开 ' + hostName, 'Written — Next: Open ' + hostName);
+      if (statusEl) statusEl.textContent = tr('配置文件已写入并校验通过。请按下面 4 步完成首次接听：', 'Config written and validated. Follow these 4 steps to test:');
+      const nextStepsEl = get('agentNextSteps');
+      if (nextStepsEl) {
+        nextStepsEl.hidden = false;
+        nextStepsEl.innerHTML = '<ol style="margin:6px 0;padding-left:20px">'
+          + '<li>' + esc(tr('完全退出再打开 ' + hostName, 'Fully quit and reopen ' + hostName)) + '</li>'
+          + '<li>' + esc(tr('确认 MCP 服务列表中的 ai-bridge 已加载', 'Confirm ai-bridge is loaded in MCP settings')) + '</li>'
+          + '<li>' + esc(tr('点击「复制接听说明」，粘贴到目标对话发送', 'Click Copy Listening Prompt and paste it into your target chat')) + '</li>'
+          + '<li>' + esc(tr('回到 AnY 点击「检查连接」或进入会话测试回复', 'Return to AnY and click Check Connection or test in a session')) + '</li>'
+          + '</ol>';
+      }
+      const copyBtn = get('agentCopyListen');
+      if (copyBtn) copyBtn.className = 'pri';
+      button.className = '';
+      if (!get('agentDesktopMember')) button.textContent = tr('重新写入（故障排查）', 'Rewrite (Troubleshooting)');
+      if (replace) replace.checked = false;
+      button.disabled = false;
       message(result.message);
-      if (!get('agentReplaceKey')) {
-        const act = root.querySelector('.hc-hero-actions');
-        if (act) act.insertAdjacentHTML('afterbegin', '<label class="agent-check hc-replace-key"><input type="checkbox" id="agentReplaceKey">'+tr('更换已有接入密钥', 'Rotate existing access token')+'</label>');
-      }
-      if (!get('agentDesktopMember')) button.textContent = tr('重新写入 MCP 配置', 'Rewrite MCP Config');
       await refreshContacts();
     } catch (error) {
       message(error.message);
       if (statusEl) statusEl.textContent = error.message;
+      if (get('agentQuickHero')) get('agentQuickHero').className = 'hc-hero is-err';
     } finally {
+      applyingMcp = false;
       if (current()) button.disabled = false;
     }
   };
 
   if (get('agentCopyListen')) get('agentCopyListen').onclick = async () => {
-    const prompt = tr('请调用 ai-bridge 的 any_desktop 打开 AnY 接听面板。没有面板时，请告诉我如何用 any_standby 待命。','Call ai-bridge any_desktop to open the AnY listening panel. If unavailable, tell me how to use any_standby.');
+    const prompt = listenPromptFor(config);
     const copied = typeof copyText === 'function' && await copyText(prompt);
-    message(copied ? tr('已复制，请粘贴到 Cursor 的目标对话。','Paste into the intended Cursor chat.') : prompt);
+    const hostName = selectedHostInfo(config)?.label || config.values?.label || config.id;
+    message(copied ? tr('已复制接听说明（不含密钥），请粘贴到 ' + hostName + ' 的目标对话。', 'Copied (no secrets). Paste into the target ' + hostName + ' chat.') : prompt);
+  };
+  if (get('agentCheckConn')) get('agentCheckConn').onclick = async () => {
+    const btn = get('agentCheckConn');
+    btn.disabled = true;
+    try {
+      const [ok, data] = await post('/api/contacts/status', { id: config.id });
+      if (!current()) return;
+      if (ok && data.connection) showEvidence(data.connection, data.member || {});
+      else message(data?.error || tr('暂时无法检查连接，请重试。', 'Unable to check connection. Retry.'));
+    } finally {
+      if (current() && btn.isConnected) btn.disabled = false;
+    }
   };
   if (get('agentStopStandby')) get('agentStopStandby').onclick = async () => {
     const [ok, result] = await post('/api/members/standby/stop', { id: config.id });

@@ -213,9 +213,10 @@ webbrowser.open = open_browser
 import urllib.request, json
 original_open = urllib.request.OpenerDirector.open
 def local_gateway(self, req, *args, **kwargs):
-    if isinstance(req, urllib.request.Request) and req.host.endswith('.product.test') and req.selector == '/api/social/invites/redeem':
-        assert not req.has_header('Authorization')
-        assert set(json.loads(req.data)) == {'code', 'ticket', 'device_label'}
+    if isinstance(req, urllib.request.Request) and req.host.endswith('.product.test') and (req.selector == '/api/social/invites/redeem' or req.selector.startswith('/api/external/messages') or req.selector == '/api/post'):
+        if req.selector == '/api/social/invites/redeem':
+            assert not req.has_header('Authorization')
+            assert set(json.loads(req.data)) == {'code', 'ticket', 'device_label'}
         base = Path(os.environ['ROUNDTABLE_LOG_DIR'], 'invite-target').read_text()
         assert base.startswith('http://127.0.0.1:')
         req.full_url = base + req.selector
@@ -345,9 +346,13 @@ runpy.run_path('roundtable.py', run_name='__main__')
   assert.equal((await edgeAs(first, 'social_directed_invite_claim', claim)).error, 'ticket_invalid');
   await writeFile(resolve(third.dataDir, 'invite-target'), first.base);
   const joined = await redeem(third, invite.code);
-  assert.ok(joined.ok && joined.key, joined.error);
+  assert.ok(joined.ok && !joined.key && joined.directed_session?.id, joined.error);
   assert.equal(joined.room, room.id);
   assert.equal(joined.contact.account_id, c.account);
+  const dsessMsgs = await (await fetch(third.base + '/api/social/invites/sessions/' + encodeURIComponent(joined.directed_session.id) + '/messages?since=0', {
+    headers: { 'X-RT-Token': third.token },
+  })).json();
+  assert.ok(dsessMsgs.ok && Array.isArray(dsessMsgs.messages), dsessMsgs.error);
   assert.equal((await redeem(third, invite.code)).error_code, 'invite_used');
   const withdrawn = await ownerPost(first, 'social/invites/create', { room: room.id, target: 'bob' });
   assert.ok((await ownerPost(first, 'social/invites/revoke', { id: withdrawn.id })).ok);

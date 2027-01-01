@@ -53,13 +53,14 @@ _executor_override: Callable[[dict[str, Any]], dict[str, Any]] | None = None
 
 
 class ShareError(Exception):
-    def __init__(self, status: int, error_code: str, message: str = ""):
+    def __init__(self, status: int, error_code: str, message: str = "", extra: dict[str, Any] | None = None):
         self.status = status
         self.error_code = error_code
+        self.extra = dict(extra or {})
         super().__init__(message or error_code)
 
     def payload(self) -> dict[str, Any]:
-        return {"error": str(self), "error_code": self.error_code}
+        return {"error": str(self), "error_code": self.error_code, **self.extra}
 
 
 def set_executor_override(fn: Callable[[dict[str, Any]], dict[str, Any]] | None) -> None:
@@ -101,9 +102,11 @@ def _append_audit(entry: dict[str, Any]) -> None:
         logger.debug("Share audit write skipped: %s", exc)
 
 
-def list_audit(limit: int = 50) -> list[dict[str, Any]]:
+def list_audit(limit: int = 50, *, expected_session_ref: str | None = None) -> list[dict[str, Any]]:
+    account = _snapshot(expected_session_ref)
     path = _path("agent_share_audit.jsonl")
     if not os.path.isfile(path):
+        _check_session(account, expected_session_ref)
         return []
     rows: list[dict[str, Any]] = []
     try:
@@ -120,7 +123,7 @@ def list_audit(limit: int = 50) -> list[dict[str, Any]]:
                     continue
     except OSError:
         return []
-    visible = list_shares()
+    visible = list_shares(expected_session_ref=account["session_ref"])
     ids = {r["id"] for r in visible["issued"] + visible["received"]}
     rows = [r for r in rows if r.get("share_id") in ids]
     return rows[-max(1, min(int(limit or 50), 200)) :][::-1]
@@ -190,15 +193,18 @@ def _check_response(status, result, share_id=None):
     raise ShareError(status if 400 <= status < 600 else 409, error.upper(), messages[error])
 
 
-def _snapshot():
+def _snapshot(expected_session_ref: str | None = None):
     account = cloud_account.account_snapshot()
+    if expected_session_ref is not None and account["session_ref"] != expected_session_ref:
+        raise ShareError(409, "SESSION_CHANGED", "账号已切换，请重新打开共享设置")
     if account["signed_in"] and not account["account_id"]:
         raise ShareError(503, "ACCOUNT_UNAVAILABLE", "暂时无法确认当前账号，请刷新后重试")
     return account
 
 
-def _check_session(account):
-    if cloud_account.local_status()["session_ref"] != account["session_ref"]:
+def _check_session(account, expected_session_ref: str | None = None):
+    cur_ref = cloud_account.local_status()["session_ref"]
+    if cur_ref != account["session_ref"] or (expected_session_ref is not None and cur_ref != expected_session_ref):
         raise ShareError(409, "SESSION_CHANGED", "账号已切换，请重新打开共享设置")
 
 
@@ -213,6 +219,7 @@ def create_share(
     target_label: str = "",
     owner_label: str = "",
     route_url: str = "",
+    expected_session_ref: str | None = None,
 ) -> dict[str, Any]:
     """Resource owner (e.g. 老王) creates a revocable cross-account Agent share grant."""
     pid = str(agent_id or "").strip()
@@ -227,7 +234,7 @@ def create_share(
 
     resolved_account = target
     resolved_label = str(target_label or "").strip()
-    account = _snapshot()
+    account = _snapshot(expected_session_ref)
     signed_in = account["signed_in"]
     if signed_in:
         st, looked = cloud_account.social_request("user_lookup", {"query": target, "session_ref": account["session_ref"]})
@@ -332,7 +339,13 @@ def create_share(
     return {"ok": True, "share": _public_share(row), "share_card": share_card}
 
 
-def accept_share(card: dict[str, Any], *, room_id: str = "", label: str = "") -> dict[str, Any]:
+def accept_share(
+    card: dict[str, Any],
+    *,
+    room_id: str = "",
+    label: str = "",
+    expected_session_ref: str | None = None,
+) -> dict[str, Any]:
     """Grantee (e.g. 小李) accepts a share card and registers a shared_agent contact."""
     if not isinstance(card, dict):
         raise ShareError(400, "INVALID_CARD", "共享卡数据无效")
@@ -355,7 +368,7 @@ def accept_share(card: dict[str, Any], *, room_id: str = "", label: str = "") ->
     raw_caps = card.get("caps")
     caps = dict(SHARE_PRESETS[preset]["caps"], **(raw_caps if isinstance(raw_caps, dict) else {}))
 
-    account = _snapshot()
+    account = _snapshot(expected_session_ref)
     local_only = card.get("local_only") is True and not card.get("cloud_share_id")
     if not local_only:
         if not account["signed_in"]:
@@ -424,13 +437,13 @@ def accept_share(card: dict[str, Any], *, room_id: str = "", label: str = "") ->
     return {"ok": True, "contact_id": cid, "share": _public_share(record), "room_id": room_id}
 
 
-def list_shares() -> dict[str, Any]:
-    account = _snapshot()
+def list_shares(*, expected_session_ref: str | None = None) -> dict[str, Any]:
+    account = _snapshot(expected_session_ref)
     with LOCK:
         issued = [_public_share(r) for r in _load_list("agent_shares_issued.json", "shares") if _visible(r, account)]
         received = [_public_share(r) for r in _load_list("agent_shares_received.json", "shares") if _visible(r, account, "grantee_account")]
         tasks = _load_list("agent_share_tasks.json", "tasks")
-    _check_session(account)
+    _check_session(account, expected_session_ref)
     ids = {row["id"] for row in issued}
     pending = [t for t in tasks if t.get("share_id") in ids and t.get("state") in ("pending_approval", "pending_review", "running")]
     return {
@@ -454,11 +467,11 @@ def _find_issued_by_token(token: str) -> dict[str, Any] | None:
     return None
 
 
-def revoke_share(share_id: str, *, by: str = "owner") -> dict[str, Any]:
+def revoke_share(share_id: str, *, by: str = "owner", expected_session_ref: str | None = None) -> dict[str, Any]:
     sid = str(share_id or "").strip()
     now = int(time.time())
     found = False
-    account = cloud_account.local_status()
+    account = cloud_account.local_status() if by.startswith("account_") else _snapshot(expected_session_ref)
     cloud_bound = False
     cancelled_tasks: list[str] = []
     with LOCK:
@@ -520,7 +533,12 @@ def revoke_share(share_id: str, *, by: str = "owner") -> dict[str, Any]:
         try:
             _check_response(status, result, sid)
         except ShareError as exc:
-            raise ShareError(exc.status, exc.error_code, "本机已撤销，云端尚未确认，请重试") from exc
+            raise ShareError(
+                exc.status,
+                exc.error_code,
+                "本机已撤销，云端尚未确认，请重试",
+                extra={"local_revoked": True, "cloud_unconfirmed": True, "share_id": sid},
+            ) from exc
     return {"ok": True, "id": sid, "cancelled_tasks": cancelled_tasks}
 
 
@@ -793,8 +811,10 @@ def decide_task_approval(
     auto_deliver: bool = False,
     reason: str = "",
     run_sync: bool = False,
+    expected_session_ref: str | None = None,
 ) -> dict[str, Any]:
     """Resource owner (老王) approves or rejects a pending Stage 2/3 request."""
+    account = _snapshot(expected_session_ref)
     tid = str(task_id or "").strip()
     with LOCK:
         tasks = _load_list("agent_share_tasks.json", "tasks")
@@ -804,8 +824,9 @@ def decide_task_approval(
         if task.get("state") != "pending_approval":
             raise ShareError(409, "TASK_NOT_PENDING", "该审批请求已处理或已失效")
         share = next((r for r in _load_list("agent_shares_issued.json", "shares") if r.get("id") == task["share_id"]), None)
-        if share is None or not _visible(share, cloud_account.local_status()):
+        if share is None or not _visible(share, account):
             raise ShareError(404, "TASK_NOT_FOUND", "找不到该审批请求")
+        _check_session(account, expected_session_ref)
         if not _grant_still_valid(task["share_id"], int(task["grant_rev"])):
             task["state"] = "revoked"
             task["reason"] = "共享授权已变更或撤销"
@@ -864,15 +885,18 @@ def decide_task_delivery(
     deliver: bool,
     selected_files: list[str] | None = None,
     include_text: bool = True,
+    expected_session_ref: str | None = None,
 ) -> dict[str, Any]:
     """Resource owner (老王) reviews output/diff & leak warnings and releases or discards."""
+    account = _snapshot(expected_session_ref)
     tid = str(task_id or "").strip()
     with LOCK:
         tasks = _load_list("agent_share_tasks.json", "tasks")
         task = next((t for t in tasks if t.get("id") == tid), None)
-        if task is None or not any(r.get("id") == task["share_id"] and _visible(r, cloud_account.local_status())
+        if task is None or not any(r.get("id") == task["share_id"] and _visible(r, account)
                                    for r in _load_list("agent_shares_issued.json", "shares")):
             raise ShareError(404, "TASK_NOT_FOUND", "找不到待审核结果")
+        _check_session(account, expected_session_ref)
         if task.get("state") != "pending_review":
             raise ShareError(409, "TASK_NOT_IN_REVIEW", "该结果已处理或未就绪")
         if not deliver:
@@ -984,8 +1008,10 @@ def invoke_received_share(
     retry_of: str = "",
     caller_is_agent: bool = False,
     wait_seconds: float = 30.0,
+    expected_session_ref: str | None = None,
 ) -> dict[str, Any]:
     """Caller-side (小李) HTTP client invoking resource owner's host over relay/HTTPS."""
+    account = _snapshot(expected_session_ref)
     rec = find_received_by_contact(contact_id)
     if rec is None:
         raise ShareError(404, "SHARE_NOT_FOUND", "未找到该共享 Agent 的本地授权记录")
@@ -993,6 +1019,7 @@ def invoke_received_share(
         raise ShareError(403, "SHARE_REVOKED", "该共享 Agent 权限已被收回")
     if rec.get("expires_at") and float(rec["expires_at"]) <= time.time():
         raise ShareError(403, "SHARE_EXPIRED", "该共享 Agent 已过期")
+    _check_session(account, expected_session_ref)
 
     base = str(rec.get("owner_route_url") or "").rstrip("/")
     token = str(rec.get("share_token") or "")

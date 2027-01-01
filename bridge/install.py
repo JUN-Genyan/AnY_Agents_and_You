@@ -342,6 +342,91 @@ def entry_exists(host):
     return any(True for _ in _entries(host))
 
 
+def inspect_entry(host, pid=None):
+    """Inspect a host MCP config file safely (never returns secrets)."""
+    if not host or not isinstance(host, dict):
+        return {"exists": False, "valid": False, "issue": "", "reason": "", "custom_adapter": False, "mtime": None}
+    kind = host.get("kind") or ""
+    path = os.path.join(HOME, ".claude.json") if kind == "claude" else str(host.get("path") or "")
+    mtime = None
+    if path and os.path.isfile(path):
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            mtime = None
+    if not path or not os.path.isfile(path):
+        return {"exists": False, "valid": False, "issue": "", "reason": "", "custom_adapter": False, "mtime": None}
+    try:
+        if kind == "toml":
+            with open(path, "rb") as stream:
+                roots = [tomllib.load(stream)]
+            key = "mcp_servers"
+        else:
+            data = _read_json(path)
+            if not isinstance(data, dict):
+                return {"exists": True, "valid": False, "issue": "malformed_file",
+                        "reason": "配置文件根节点不是对象", "custom_adapter": False, "mtime": mtime}
+            roots = [data]
+            if kind == "claude" and isinstance(data.get("projects"), dict):
+                roots.extend(data["projects"].values())
+            key = "servers" if kind == "json-servers" else "mcpServers"
+    except (OSError, ValueError, KeyError):
+        return {"exists": True, "valid": False, "issue": "malformed_file",
+                "reason": "配置文件无法解析，已保留原文件，请先检查语法", "custom_adapter": False, "mtime": mtime}
+    entries = []
+    for root in roots:
+        if not isinstance(root, dict):
+            continue
+        servers = root.get(key)
+        if servers is not None and not isinstance(servers, dict):
+            return {"exists": True, "valid": False, "issue": "malformed_file",
+                    "reason": f"{key} 字段结构异常（应为对象）", "custom_adapter": False, "mtime": mtime}
+        if isinstance(servers, dict) and SERVER_NAME in servers:
+            entries.append(servers[SERVER_NAME])
+    if not entries:
+        return {"exists": False, "valid": False, "issue": "", "reason": "", "custom_adapter": False, "mtime": mtime}
+    for item in entries:
+        if _valid_entry(kind, item, pid):
+            return {"exists": True, "valid": True, "issue": "", "reason": "", "custom_adapter": False, "mtime": mtime}
+    item = entries[0]
+    if not isinstance(item, dict):
+        return {"exists": True, "valid": False, "issue": "malformed_entry",
+                "reason": "ai-bridge 配置项不是对象", "custom_adapter": False, "mtime": mtime}
+    if item.get("disabled", False) is not False or item.get("enabled", True) is not True:
+        return {"exists": True, "valid": False, "issue": "disabled",
+                "reason": "已有的 ai-bridge 服务处于禁用状态", "custom_adapter": False, "mtime": mtime}
+    if kind == "json-stdio":
+        if (item.get("command"), item.get("args")) != _stdio_command():
+            return {"exists": True, "valid": False, "issue": "custom_adapter",
+                    "reason": "检测到自定义 STDIO 转接命令，无法仅凭文件自动验证，请按需保留或确认替换",
+                    "custom_adapter": True, "mtime": mtime}
+        env = item.get("env")
+        if not isinstance(env, dict) or env.get("AI_BRIDGE_URL") != URL:
+            return {"exists": True, "valid": False, "issue": "wrong_url",
+                    "reason": "ai-bridge 地址与当前 AnY 不一致", "custom_adapter": False, "mtime": mtime}
+        value = env.get("AI_BRIDGE_TOKEN")
+    else:
+        if item.get("command"):
+            return {"exists": True, "valid": False, "issue": "custom_adapter",
+                    "reason": "检测到自定义转接命令，无法仅凭文件自动验证，请按需保留或确认替换",
+                    "custom_adapter": True, "mtime": mtime}
+        url_key = "serverUrl" if kind == "json-serverurl" else "url"
+        if item.get(url_key) != URL:
+            return {"exists": True, "valid": False, "issue": "wrong_url",
+                    "reason": f"ai-bridge 地址与当前 AnY 不一致（应为 {URL}）", "custom_adapter": False, "mtime": mtime}
+        headers = item.get("http_headers" if kind == "toml" else "headers")
+        auth = headers.get("Authorization") if isinstance(headers, dict) else None
+        if not isinstance(auth, str) or not auth.startswith("Bearer "):
+            return {"exists": True, "valid": False, "issue": "key_mismatch",
+                    "reason": "缺少有效的 Bearer 接入密钥", "custom_adapter": False, "mtime": mtime}
+        value = auth[7:]
+    if not isinstance(value, str) or not value.strip():
+        return {"exists": True, "valid": False, "issue": "key_mismatch",
+                "reason": "ai-bridge 接入密钥为空", "custom_adapter": False, "mtime": mtime}
+    return {"exists": True, "valid": False, "issue": "key_mismatch",
+            "reason": "ai-bridge 接入密钥与当前联系人不匹配或已过期", "custom_adapter": False, "mtime": mtime}
+
+
 def _valid_entry(kind, item, pid=None, token=None):
     if not isinstance(item, dict) or item.get("disabled", False) is not False or item.get("enabled", True) is not True:
         return False
