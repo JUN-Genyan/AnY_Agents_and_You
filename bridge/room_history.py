@@ -88,6 +88,7 @@ _log_cache: dict[str, tuple[tuple[Any, ...], int, int, str]] = {}   # 会议目�
 
 
 def log_stats(d):
+    sig: tuple[Any, ...]
     db_path = os.path.join(d, room_sqlite.DB_NAME)
     db_sig = _signature(db_path)
     if db_sig != (0, 0):

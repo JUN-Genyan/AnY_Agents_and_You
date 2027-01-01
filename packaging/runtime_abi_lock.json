@@ -1,18 +1,18 @@
 {
   "files": {
     "bridge_boot.py": "cd25d6cf24cd6dc3df61bb9af9d44327fb6d1e45feb608afbd7e644d6573d73b",
-    "desktop_electron/core.cjs": "b810bed8c8e246b74a32f48945b82cc1577746c31f670611661d870bfcf0443d",
-    "desktop_electron/main.cjs": "e508fe6529c6df32542e7855bd9c3a6d7d7b0830ee801d2375d68a1093706dd4",
+    "desktop_electron/core.cjs": "821a00e659adc131d6cb950c056804224d095aead505616728e32461cd8d9769",
+    "desktop_electron/main.cjs": "0cfc5a03c60d630e27ebaa773df3137ab47228eb31aa0b00221822e376cb2487",
     "desktop_electron/package-desktop.cjs": "a6686b86707fd87431c6e2a587547a6080fa7d1e22217aa154c99b1a7d36c45c",
-    "desktop_electron/preload.cjs": "9ca86dc1372609715c66a1e48e8c08988e9b8cbb48f6ef3e164135a9127d2bd8",
+    "desktop_electron/preload.cjs": "10ce3aaf5ee003674fd9e0c52b9616758751ef180a06e5098f279bd00f79e699",
     "desktop_electron/protocol.cjs": "ee989ce4eb2727aed0f721deefce6567cae1e492fdb2b4d924287e8843407632",
     "desktop_electron/renderer/startup.css": "5d8b4ca2901f2296ff6fcef23612652258ee7f8e4121aae421c04ad386ec29d9",
-    "desktop_electron/renderer/startup.html": "4ccc08f2ea825615107ff8526d288025808d4241f8e8526ee46d2ff698dfad76",
-    "desktop_electron/renderer/startup.js": "d7d3b0723b0a9facb49ac9c2125f5596be72da8259cbe14c23359d1cbf9a875d",
+    "desktop_electron/renderer/startup.html": "4cd667ced0fa8a5885cf8253b528850481de0c69a2a69b00a6a9efa72d6f5ef2",
+    "desktop_electron/renderer/startup.js": "dba0e8038c0c85cdf08517e9e9d518ec99da0f907d5635dd8cf65889036158f0",
     "desktop_electron/renderer/workspace.css": "f4c1677b4fc8e1e6dfed62138d495a0966cfdb27679305d87228aa821bb7311b",
-    "desktop_electron/renderer/workspace.js": "a52848725dda1cd5b9ec5c6ca2b7f6f27cb8641193da7b05fab7fe3336002d01",
-    "desktop_electron/startup-fallback.html": "ca6b898ba3a8b2023e692ed183bf90b4529f86bc2fe26632139acc828398d8c9",
+    "desktop_electron/renderer/workspace.js": "5e2b6e6d36d2f253556b1c7aeb2588f498b13d88a1656e578702b9000fbc716b",
+    "desktop_electron/startup-fallback.html": "f3e5c9e8b10e53cc99cc725f0224c885053eaad2cb98e8e77485bf2f50b6e746",
     "roundtable.py": "188407d5c8b4f589d97e193b981e638900ed155491dada07e432ff01d5e779de"
   },
-  "runtime_abi": 12
+  "runtime_abi": 13
 }
