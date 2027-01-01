@@ -61,7 +61,7 @@ def configure_stdio() -> None:
         except (ValueError, OSError, LookupError):
             try:
                 stream.reconfigure(errors="replace")
-            except (ValueError, OSError):
+            except (ValueError, OSError):  # Expected: redirected or closed stream may reject reconfigure.
                 pass
     stdin = sys.stdin
     if stdin is not None and hasattr(stdin, "reconfigure") and not _is_utf8_encoding(getattr(stdin, "encoding", "")):
@@ -72,7 +72,7 @@ def configure_stdio() -> None:
         if sys.platform != "win32" or not stdin_tty:
             try:
                 stdin.reconfigure(encoding="utf-8", errors="replace")
-            except (ValueError, OSError, LookupError):
+            except (ValueError, OSError, LookupError):  # Expected: pipe or closed stdin may reject reconfigure.
                 pass
 
 

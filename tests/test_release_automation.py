@@ -180,8 +180,8 @@ class ReleaseAutomationTests(unittest.TestCase):
             self.assertNotIn(old_v, dl_html)
             self.assertNotIn(old_cv, dl_html)
             self.assertIn("https://get.microsoft.com/installer/download/9NZST5K4R2LT", dl_html)
-            self.assertNotIn(f"AnY-Setup-{new_v}.exe", dl_html)
-            self.assertNotIn(f"AnY-Portable-{new_v}.exe", dl_html)
+            self.assertIn(f"AnY-Setup-{new_v}.exe", dl_html)
+            self.assertIn(f"AnY-Portable-{new_v}.exe", dl_html)
             self.assertIn(new_cv, dl_html)
 
             update_json = json.loads((troot / "website" / "update.json").read_text(encoding="utf-8"))
