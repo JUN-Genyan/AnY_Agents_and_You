@@ -31,7 +31,9 @@ export ROUNDTABLE_LOG_DIR="${ROUNDTABLE_LOG_DIR:-$any_support}"
 export ROUNDTABLE_DEFAULT_DIR="${ROUNDTABLE_DEFAULT_DIR:-$HOME}"
 export ROUNDTABLE_NO_BROWSER=0
 export ROUNDTABLE_OWNER_LIFECYCLE=1
+export PYTHONUTF8=1
+export PYTHONIOENCODING=utf-8:replace
 cd "$any_dir"
 echo '正在启动 AnY，浏览器将自动打开。此终端窗口运行期间请保持打开。'
 echo "会议数据：$ROUNDTABLE_LOG_DIR"
-exec "$any_python" "$any_dir/roundtable.py"
+exec "$any_python" -X utf8 "$any_dir/roundtable.py"

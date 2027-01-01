@@ -381,6 +381,12 @@ def argument_values(self: "AnYTerminal", command, args, index, participants):
                 "get": tr("查看字段", "Get a setting"),
                 "set": tr("修改字段", "Update a setting"),
             }, " "
+        if command == "lang":
+            return {
+                "auto": tr("自动跟随系统语言", "Follow system locale"),
+                "zh-CN": tr("简体中文", "Simplified Chinese"),
+                "en": "English",
+            }, ""
         if command == "board":
             return {"settings": tr("设置看板显示内容", "Configure visible board sections")}, ""
         if command == "mode":
@@ -549,6 +555,33 @@ def send_message(self: "AnYTerminal", event):
             self.push_screen(SettingsCenterModal(self.client, initial_tab="app"))
         else:
             self._run_host_command(command, arg)
+        return
+    if command == "lang":
+        from . import i18n
+        from .terminal_settings import LanguagePicker, _format_ui_lang_pref
+        self.composer.set_text("")
+        arg = argument.strip()
+
+        def _apply_lang(choice: str | None):
+            if not choice:
+                self.focus_main()
+                return
+            i18n.save_lang_pref(choice)
+            self.refresh_locale()
+            self.notify(tr(
+                f"界面语言已切换：{_format_ui_lang_pref(i18n.get_lang_pref())}（当前生效：{i18n.get_lang()}）",
+                f"UI language switched to: {_format_ui_lang_pref(i18n.get_lang_pref())} (active: {i18n.get_lang()})",
+            ), markup=False)
+            self.focus_main()
+
+        if not arg:
+            self.push_screen(LanguagePicker(), _apply_lang)
+        else:
+            norm = i18n._normalize_pref(arg)
+            if norm not in ("auto", "zh-CN", "en"):
+                self.notify(tr("用法 /lang [auto|zh-CN|en]", "Usage: /lang [auto|zh-CN|en]"), severity="warning")
+                return
+            _apply_lang(norm)
         return
     if command == "device":
         self.composer.set_text("")

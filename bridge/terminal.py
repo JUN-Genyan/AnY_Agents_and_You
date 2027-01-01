@@ -458,11 +458,14 @@ class AnYTerminal(App):
         with suppress(Exception):
             self.query_one("#home-search", HomeSearch).placeholder = tr("搜索或 / 命令", "Search or / command")
         with suppress(Exception):
+            self.query_one("#projects-heading", Label).update(tr("项目与会话", "Projects & Sessions"))
             self.query_one("#home-refresh", Button).label = tr("刷新 F5", "Refresh F5")
             self.query_one("#home-new", Button).label = tr("新建会话 Ctrl+N", "New Session Ctrl+N")
             self.query_one("#home-project", Button).label = tr("新建项目", "New Project")
             self.query_one("#home-tools", Static).update("")
+            self.query_one("#home-help", Static).update(tr("F4 账号 · F6 主机 · F1 帮助", "F4 Account · F6 Hosts · F1 Help"))
             self.query_one("#show-members", Button).label = tr("看板 Tab", "Board Tab")
+            self.query_one("#details-label", Label).update(tr("看板与成员", "Board & Members"))
             self.query_one("#approval-allow", Button).label = tr("F7 批准", "F7 Approve")
             self.query_one("#approval-deny", Button).label = tr("F8 拒绝", "F8 Reject")
             self.query_one("#hide-members", Button).label = tr("关闭 Tab", "Close Tab")

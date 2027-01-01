@@ -99,7 +99,8 @@ function samePath(left, right) {
 
 function coreEnvironment(app, location, port) {
   const env = { ...process.env, ROUNDTABLE_NO_BROWSER: '1', ROUNDTABLE_OWNER_LIFECYCLE: '1',
-    ROUNDTABLE_LOG_DIR: location.data, ROUNDTABLE_PORT: String(port) };
+    ROUNDTABLE_LOG_DIR: location.data, ROUNDTABLE_PORT: String(port),
+    PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8:replace' };
   delete env.ANY_ACTIVE_BUNDLE_DIR;
   if (app.isPackaged) env.ROUNDTABLE_CORE_BOOT_LOG = '1';
   if (location.isMsix || location.distribution?.channel === 'microsoft_store') {

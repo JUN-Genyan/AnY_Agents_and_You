@@ -110,7 +110,7 @@ def _launchd_plist_path() -> Path:
 def _serve_command(port: int) -> list[str]:
     if getattr(sys, "frozen", False):
         return [sys.executable, "--port", str(port), "serve"]
-    return [sys.executable, "-m", "bridge.cli", "--port", str(port), "serve"]
+    return [sys.executable, "-X", "utf8", "-m", "bridge.cli", "--port", str(port), "serve"]
 
 
 def host_status(port: int = 8765) -> dict[str, Any]:
@@ -201,6 +201,8 @@ def start_host(port: int = 8765) -> dict[str, Any]:
     env["ROUNDTABLE_LOG_DIR"] = str(log_dir.resolve())
     env["ROUNDTABLE_NO_BROWSER"] = "1"
     env["ROUNDTABLE_OWNER_LIFECYCLE"] = "0"
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8:replace"
     cmd = _serve_command(port)
     kwargs: dict[str, Any] = {
         "env": env,
@@ -295,6 +297,8 @@ def enable_host(port: int = 8765) -> dict[str, Any]:
             f"Environment=ROUNDTABLE_LOG_DIR={data_dir}\n"
             "Environment=ROUNDTABLE_NO_BROWSER=1\n"
             "Environment=ROUNDTABLE_OWNER_LIFECYCLE=0\n"
+            "Environment=PYTHONUTF8=1\n"
+            "Environment=PYTHONIOENCODING=utf-8:replace\n"
             f"ExecStart={exec_start}\n"
             "Restart=on-failure\n"
             "RestartSec=5\n\n"
@@ -337,6 +341,8 @@ def enable_host(port: int = 8765) -> dict[str, Any]:
             f'    <key>ROUNDTABLE_LOG_DIR</key><string>{data_dir}</string>\n'
             '    <key>ROUNDTABLE_NO_BROWSER</key><string>1</string>\n'
             '    <key>ROUNDTABLE_OWNER_LIFECYCLE</key><string>0</string>\n'
+            '    <key>PYTHONUTF8</key><string>1</string>\n'
+            '    <key>PYTHONIOENCODING</key><string>utf-8:replace</string>\n'
             '  </dict>\n'
             '  <key>RunAtLoad</key><true/>\n'
             '  <key>KeepAlive</key><true/>\n'

@@ -31,6 +31,8 @@ def _show(spec):
 
 
 def main(argv):
+    from . import i18n
+    i18n.configure_stdio()
     registry.load()
     args = [a for a in argv if not a.startswith("-")]
     if not args:

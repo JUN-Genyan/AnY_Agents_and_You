@@ -15,6 +15,7 @@ import json
 import locale
 import os
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -22,19 +23,95 @@ _OVERRIDE: str | None = None
 _VALID_PREFS = ("auto", "zh-CN", "en")
 
 
+def _is_utf8_encoding(encoding: str | None) -> bool:
+    norm = str(encoding or "").strip().lower().replace("_", "-")
+    return norm in ("utf-8", "utf8", "utf-8-sig", "cp65001")
+
+
+def configure_stdio() -> None:
+    """Make CLI/backend stdin/stdout/stderr UTF-8 safe across all OSes and locales.
+
+    - Redirected/piped streams (logs, subprocesses, JSON pipes) and POSIX C/ASCII
+      locales are reconfigured to ``utf-8`` with ``errors='replace'`` so Chinese
+      output is preserved as valid UTF-8 instead of crashing or turning into '?'.
+    - Real Windows consoles on Python 3.6+ already use UTF-8 via ``WriteConsoleW``;
+      legacy non-UTF-8 Windows consoles degrade with ``errors='replace'`` (or
+      switch to UTF-8 inside modern terminals / SSH) so prints never raise
+      ``UnicodeEncodeError``.
+    """
+    modern_win_tty = sys.platform == "win32" and any(
+        os.environ.get(var)
+        for var in ("WT_SESSION", "TERM_PROGRAM", "ConEmuPID", "SSH_TTY", "SSH_CONNECTION", "ANSICON")
+    )
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None or not hasattr(stream, "reconfigure"):
+            continue
+        enc = getattr(stream, "encoding", "")
+        try:
+            is_tty = bool(stream.isatty())
+        except Exception:
+            is_tty = False
+        try:
+            if _is_utf8_encoding(enc):
+                stream.reconfigure(errors="replace")
+            elif sys.platform != "win32" or not is_tty or modern_win_tty:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            else:
+                stream.reconfigure(errors="replace")
+        except (ValueError, OSError, LookupError):
+            try:
+                stream.reconfigure(errors="replace")
+            except (ValueError, OSError):
+                pass
+    stdin = sys.stdin
+    if stdin is not None and hasattr(stdin, "reconfigure") and not _is_utf8_encoding(getattr(stdin, "encoding", "")):
+        try:
+            stdin_tty = bool(stdin.isatty())
+        except Exception:
+            stdin_tty = False
+        if sys.platform != "win32" or not stdin_tty:
+            try:
+                stdin.reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError, LookupError):
+                pass
+
+
+def display_width(text: str) -> int:
+    """Return terminal cell width (CJK/fullwidth = 2, combining = 0, others = 1)."""
+    width = 0
+    for ch in str(text or ""):
+        if unicodedata.combining(ch) or unicodedata.category(ch) == "Cf":
+            continue
+        width += 2 if unicodedata.east_asian_width(ch) in ("F", "W") else 1
+    return width
+
+
+def pad_cells(text: str, width: int) -> str:
+    """Right-pad ``text`` with spaces to reach at least ``width`` terminal cells."""
+    s = str(text or "")
+    gap = width - display_width(s)
+    return s + (" " * gap if gap > 0 else "")
+
+
 def _normalize_pref(value: str | None) -> str:
     raw = str(value or "").strip()
     low = raw.lower().replace("_", "-")
-    if low in ("en", "en-us", "en-gb") or low.startswith("en-"):
+    if low in ("en", "en-us", "en-gb", "english") or low.startswith("en-"):
         return "en"
-    if low in ("zh", "zh-cn", "zh-hans", "zh-tw", "zh-hk", "zh-sg") or low.startswith("zh-"):
+    if low in ("zh", "cn", "zh-cn", "zh-hans", "zh-tw", "zh-hk", "zh-sg", "chinese") or low.startswith("zh-"):
         return "zh-CN"
-    if low == "auto":
+    if low in ("auto", "system"):
         return "auto"
     return ""
 
 
-def _prefs_path() -> Path | None:
+def _cli_prefs_path() -> Path:
+    custom = (os.environ.get("ANY_CLI_HOME") or "").strip()
+    base = Path(custom).expanduser() if custom else (Path.home() / ".any")
+    return base / "cli_prefs.json"
+
+
+def _legacy_prefs_path() -> Path | None:
     try:
         from . import common
         return Path(common.app_context().log_dir) / "cli_prefs.json"
@@ -42,16 +119,26 @@ def _prefs_path() -> Path | None:
         return None
 
 
+def _prefs_path() -> Path | None:
+    return _cli_prefs_path()
+
+
 def _read_saved_pref() -> str:
-    path = _prefs_path()
-    if path is None or not path.is_file():
-        return ""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return _normalize_pref(data.get("lang"))
-    except Exception:
-        return ""
+    candidates: list[Path] = [_cli_prefs_path()]
+    legacy = _legacy_prefs_path()
+    if legacy is not None and legacy != candidates[0]:
+        candidates.append(legacy)
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                norm = _normalize_pref(data.get("lang"))
+                if norm:
+                    return norm
+        except Exception:
+            continue
     return ""
 
 

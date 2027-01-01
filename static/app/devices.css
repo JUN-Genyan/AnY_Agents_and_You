@@ -98,7 +98,7 @@
 
 /* Claude-aligned settings coverage: client appearance controls */
 .settings-field-label{font-size:12px;font-weight:650;color:var(--mut);margin:10px 0 6px}
-.field-row{display:grid;grid-template-columns:128px minmax(0,1fr);gap:10px;align-items:center;margin:10px 0}
+.field-row{display:grid;grid-template-columns:minmax(140px,176px) minmax(0,1fr);gap:10px;align-items:center;margin:10px 0}
 .field-row label{font-size:13px;color:var(--mut)}
 .field-row input,.field-row select,#appGlobalInstructions,#appResponseLanguage,#appDefaultMode{box-sizing:border-box;width:100%;max-width:640px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:9px 10px;font:inherit}
 #appGlobalInstructions{resize:vertical;min-height:126px;line-height:1.55}
@@ -130,7 +130,8 @@ body.ui-high-contrast button,body.ui-high-contrast input,body.ui-high-contrast t
 @media(max-width:760px){.field-row{grid-template-columns:1fr;gap:6px}.remote-qr-body{grid-template-columns:1fr}}
 
 #settingsSearch { width:100%; min-width:0; margin-bottom:8px; }
-#settingsSection, #appSettingsModal [hidden] { display:none !important; }
+#appSettingsModal [hidden] { display:none !important; }
+@media(min-width:681px) { #settingsSection { display:none !important; } }
 #appSettingsModal .settings-main, #appSettingsModal .settings-nav { min-height:0; }
 #appSettingsModal .settings-nav-group { flex-shrink:0; }
 #appSettingsModal .settings-nav-group + .settings-nav-group { margin-top:4px; padding-top:6px; }
@@ -148,7 +149,7 @@ body.ui-high-contrast button,body.ui-high-contrast input,body.ui-high-contrast t
 @media(max-width:680px) {
   #mbox #appSettingsModal { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); height:82dvh; min-height:0; }
   #mbox #appSettingsModal .settings-nav { display:none; }
-  #mbox #settingsSection { display:block !important; margin:0; flex:1; min-width:0; width:auto; min-height:40px; }
+  #mbox #settingsSection { margin:0; flex:1; min-width:0; width:auto; min-height:40px; box-sizing:border-box; }
   #mbox .settings-head h3 { display:none; }
   #mbox .settings-head { padding:8px 16px; }
   #mbox #appSettingsModal .settings-body { padding:14px 16px 20px; }

@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import io
 import json
+import locale
 import os
 import re
 import secrets
@@ -17,6 +18,60 @@ import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path, PurePosixPath
+
+
+def _configure_stdio():
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None or not hasattr(stream, "reconfigure"):
+            continue
+        enc = str(getattr(stream, "encoding", "") or "").lower().replace("_", "-")
+        try:
+            is_tty = bool(stream.isatty())
+        except Exception:
+            is_tty = False
+        try:
+            if enc in ("utf-8", "utf8", "utf-8-sig", "cp65001"):
+                stream.reconfigure(errors="replace")
+            elif sys.platform != "win32" or not is_tty:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            else:
+                stream.reconfigure(errors="replace")
+        except (ValueError, OSError, LookupError):
+            pass
+
+
+def _is_zh():
+    pref = (os.environ.get("ANY_LANG") or "").strip().lower().replace("_", "-")
+    if pref.startswith("en"):
+        return False
+    if pref.startswith("zh"):
+        return True
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        val = (os.environ.get(var) or "").strip().lower()
+        if val:
+            if val.startswith("zh"):
+                return True
+            if val not in ("c", "posix", "c.utf-8", "c.utf8"):
+                return False
+    try:
+        loc = (locale.getlocale()[0] or "").lower()
+        if loc.startswith("zh") or "chinese" in loc:
+            return True
+        if loc and loc not in ("c", "posix"):
+            return False
+    except Exception:
+        pass
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            return (int(ctypes.windll.kernel32.GetUserDefaultUILanguage()) & 0x3FF) == 0x04
+        except Exception:
+            pass
+    return False
+
+
+def _msg(zh, en):
+    return zh if _is_zh() else en
 
 BASE = "https://jun-genyan.github.io/AnY_Agents_and_You/"
 if re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/", os.environ.get("ANY_CLI_TEST_SOURCE", "")):
@@ -152,10 +207,10 @@ def install(root):
         except OSError:
             continue
 
-    print("正在下载并安装 AnY CLI…", file=sys.stderr, flush=True)
+    print(_msg("正在下载并安装 AnY CLI…", "Downloading and installing AnY CLI..."), file=sys.stderr, flush=True)
     bundle = download(f"cli/any-cli-{commit}.tar.gz", size)
     if len(bundle) != size or hashlib.sha256(bundle).hexdigest() != digest:
-        raise ValueError("CLI 安装文件的校验未通过，请重试。")
+        raise ValueError(_msg("CLI 安装文件的校验未通过，请重试。", "CLI bundle checksum verification failed. Please retry."))
     generation = _create_generation_dir(root, f"release-{commit[:12]}-")
     interpreter = python_in(generation)
     try:
@@ -169,12 +224,13 @@ def install(root):
 
 
 def main(argv=None):
+    _configure_stdio()
     if sys.version_info < (3, 11):
-        print("AnY CLI 需要 Python 3.11 或更新版本。", file=sys.stderr)
+        print(_msg("AnY CLI 需要 Python 3.11 或更新版本。", "AnY CLI requires Python 3.11 or newer."), file=sys.stderr)
         return 1
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--install-only", action="store_true", help="只安装，安装后不打开聊天界面")
-    parser.add_argument("--print-launcher", action="store_true", help="安装并输出启动脚本路径")
+    parser.add_argument("--install-only", action="store_true", help=_msg("只安装，安装后不打开聊天界面", "Install only without opening the terminal UI"))
+    parser.add_argument("--print-launcher", action="store_true", help=_msg("安装并输出启动脚本路径", "Install and print the launcher path"))
     args = parser.parse_args(argv)
     try:
         root = Path(os.environ.get("ANY_CLI_INSTALL_DIR") or os.environ.get("COJAM_CLI_INSTALL_DIR") or install_root()).expanduser().resolve()
@@ -182,14 +238,14 @@ def main(argv=None):
         if args.print_launcher:
             print(launcher, flush=True)
             return 0
-        print(f"AnY CLI 已就绪。下次也可运行：{launcher}", flush=True)
+        print(_msg(f"AnY CLI 已就绪。下次也可运行：{launcher}", f"AnY CLI is ready. Run anytime: {launcher}"), flush=True)
         if not args.install_only:
             return subprocess.call([str(interpreter), "-I", "-X", "utf8", "-m", "bridge.cli"])
         return 0
     except KeyboardInterrupt:
         return 130
     except (OSError, ValueError, tarfile.TarError, subprocess.CalledProcessError) as error:
-        print(f"AnY CLI 安装失败：{error}", file=sys.stderr)
+        print(_msg(f"AnY CLI 安装失败：{error}", f"AnY CLI installation failed: {error}"), file=sys.stderr)
         return 1
 
 

@@ -25,6 +25,7 @@ python -m pip install -e ".[cli]"
 | 命令 | 用途 |
 | --- | --- |
 | `any doctor [--json]` | 一键诊断 Python 环境、后台端口与本机 Harness |
+| `any lang [auto\|zh-CN\|en] [--json]` | 查看或永久切换 CLI / TUI 界面语言（`auto` 跟随系统，单次可用 `--lang` 或 `ANY_LANG`） |
 | `any agents [--scan] [--verify ID] [--set-window ID TOKENS] [--json]` | 按桌面端/CLI 端查看扫描状态、验证接入或设置上下文窗口 |
 | `any update [--check] [--json]` | 独立检查或升级 AnY CLI（与桌面端更新互不干扰） |
 
@@ -138,7 +139,7 @@ python -m pip install -e ".[cli]"
   - 脚本可用 `any task 房间编号 branch list`、`any task 房间编号 branch create Linux`、`any send 房间编号 --branch 分支编号 "继续"`。从分支切出或合并时指定当前编号，例如 `any task 房间编号 branch merge "已核对" --branch 分支编号`。同样支持 `any task 房间编号 routing lead codex claude`、`takeover` 和 `check`，含竖线的参数请整体加引号。
   - 协作与论道：`/model` `/debate` `/debate-continue` `/debate-finish` `/debate-resume` `/stop` `/retry` `/recall` `/reply` `/copy` `/attach` `/compact` `/session-reset`
   - 安全与交接：`/mode` `/approve` `/reject` `/claim` `/unclaim` `/diff` `/undo` `/wrapup` `/handoff` `/return`
-  - 看板与系统：`/board` `/announce` `/note` `/todo` `/done` `/undone` `/board-del` `/account` `/login` `/logout` `/device`（交互式 5 标签设备中心） `/workspace` `/rooms` `/more` `/contacts` `/friends` `/settings` `/hosts` `/network` `/theme` `/update` `/help`
+  - 看板与系统：`/board` `/announce` `/note` `/todo` `/done` `/undone` `/board-del` `/account` `/login` `/logout` `/device`（交互式 5 标签设备中心） `/workspace` `/rooms` `/more` `/contacts` `/friends` `/settings` `/lang` `/hosts` `/network` `/theme` `/update` `/help`
 
 ## 脚本入口（JSON 输出）
 

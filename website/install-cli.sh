@@ -131,7 +131,7 @@ if [[ $BASE == https://* ]]; then
 fi
 curl "${protocol[@]+"${protocol[@]}"}" -fsSL "${BASE}install-cli.py" -o "$tmp_py"
 
-launcher=$("$py" "$tmp_py" --print-launcher)
+launcher=$("$py" -X utf8 "$tmp_py" --print-launcher)
 rm -f "$tmp_py"
 
 mkdir -p "$HOME/.local/bin"

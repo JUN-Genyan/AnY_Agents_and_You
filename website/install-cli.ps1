@@ -131,7 +131,7 @@ if (-not $pythonExe) {
 $tmpPy = Join-Path $env:TEMP ("any-install-cli-" + [guid]::NewGuid().ToString('N') + '.py')
 try {
   Invoke-WebRequest -UseBasicParsing -Uri ($BaseUrl + 'install-cli.py') -OutFile $tmpPy
-  $launcher = & $pythonExe $tmpPy --print-launcher
+  $launcher = & $pythonExe -X utf8 $tmpPy --print-launcher
   if ($LASTEXITCODE -ne 0 -or -not $launcher) { throw 'AnY CLI installation failed.' }
   $launcher = $launcher.Trim()
   $binDir = Split-Path -Parent $launcher

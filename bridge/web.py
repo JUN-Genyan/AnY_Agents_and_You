@@ -350,6 +350,8 @@ def owner_lifecycle_enabled(env: Mapping[str, str] | None = None) -> bool:
 
 
 def main(*, headless: bool = False) -> None:
+    from . import i18n
+    i18n.configure_stdio()
     common.setup_logging()
     url = "http://%s:%d/" % (HOST, PORT)
     try:
@@ -498,13 +500,14 @@ def _serve_core(srv, url, *, headless):
     discovery.ensure_scanned(async_scan=True)
     detached_jobs.reset_shutdown()
     common.context_thread(target=detached_jobs.recover_all, args=(R.rooms,), daemon=True, name="detached-recover").start()
-    print("会议室已启动：" + url)
+    from .i18n import tr as _tr
+    print(_tr("会议室已启动：", "AnY started: ") + url)
     if lan_url:
-        print("同一局域网（同一个 WiFi）可扫码或打开：" + lan_url)
+        print(_tr("同一局域网（同一个 WiFi）可扫码或打开：", "LAN (same Wi-Fi): ") + lan_url)
     if tailscale_url:
-        print("Tailscale 网络可打开：" + tailscale_url)
+        print(_tr("Tailscale 网络可打开：", "Tailscale URL: ") + tailscale_url)
     if tailscale_serve_url:
-        print("Tailscale Serve HTTPS 可打开：" + tailscale_serve_url)
+        print(_tr("Tailscale Serve HTTPS 可打开：", "Tailscale Serve HTTPS: ") + tailscale_serve_url)
     if os.environ.get("ROUNDTABLE_NO_BROWSER") != "1":
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     if getattr(sys, "frozen", False):

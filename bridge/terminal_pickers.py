@@ -14,7 +14,7 @@ from textual.widgets import Button, Input, Label, OptionList, SelectionList, Sta
 from textual.widgets.option_list import Option
 
 from .cli import CliError, room_path
-from .i18n import tr
+from .i18n import pad_cells, tr
 from .terminal_input import plain
 from .terminal_settings import TextPromptModal
 from .terminal_widgets import CLI_VIAS
@@ -705,7 +705,7 @@ class PermissionsModal(ModalScreen):
         for key, label, desc in defs:
             on_flag = bool(cfg.get(key))
             opts.append(Option(
-                Text.assemble(("✓ " if on_flag else "✗ ", "bold green" if on_flag else "dim"), (f"{label:<22}", "bold"), f"  ·  {desc}"),
+                Text.assemble(("✓ " if on_flag else "✗ ", "bold green" if on_flag else "dim"), (pad_cells(label, 22), "bold"), f"  ·  {desc}"),
                 id=key,
             ))
         if not is_human and self._can_split_work(self.member):
@@ -713,7 +713,7 @@ class PermissionsModal(ModalScreen):
             opts.append(Option(
                 Text.assemble(
                     ("✓ " if split_on else "✗ ", "bold yellow" if split_on else "dim"),
-                    (tr("只改代码禁Shell       ", "Code only (no shell)  "), "bold"),
+                    (pad_cells(tr("只改代码禁Shell", "Code only (no shell)"), 22), "bold"),
                     tr("  ·  Claude 专用：可编辑文件但禁用 Bash 命令", "  ·  Claude only: edit files without running Bash commands"),
                 ),
                 id="code_only_toggle",

@@ -27,10 +27,31 @@ def _attach_console():
         return False
 
 
+def _reconfigure_stdio_utf8():
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None or not hasattr(stream, "reconfigure"):
+            continue
+        enc = str(getattr(stream, "encoding", "") or "").lower().replace("_", "-")
+        try:
+            is_tty = bool(stream.isatty())
+        except Exception:
+            is_tty = False
+        try:
+            if enc in ("utf-8", "utf8", "utf-8-sig", "cp65001"):
+                stream.reconfigure(errors="replace")
+            elif sys.platform != "win32" or not is_tty:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            else:
+                stream.reconfigure(errors="replace")
+        except (ValueError, OSError, LookupError):
+            pass
+
+
 def ensure_stdio():
     """没控制台时（双击打包好的应用）：先接父控制台，接不上就把输出写进 data/any.log。"""
     if os.environ.get("ROUNDTABLE_CORE_BOOT_LOG") != "1":
         if sys.stdout is not None and sys.stderr is not None:
+            _reconfigure_stdio_utf8()
             return
         if _attach_console():
             return

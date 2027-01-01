@@ -16,7 +16,7 @@ from textual.widgets.option_list import Option
 
 from . import app_settings, network_settings
 from .cli import CliError, target_label
-from .i18n import get_lang_pref, save_lang_pref, tr
+from .i18n import get_lang, get_lang_pref, pad_cells, save_lang_pref, tr
 from .terminal_appearance import (
     ACCENT_SWATCHES,
     BG_MODES,
@@ -429,13 +429,13 @@ class SettingsCenterModal(ModalScreen):
                 loc_label = tr(label, _SETTING_LABEL_EN.get(key, label))
                 val_str = _format_setting_value(key, self.app_cfg.get(key), kind, meta)
                 options.append(Option(
-                    Text.assemble((f"{loc_label:<24}", "bold"), f"  {val_str}"),
+                    Text.assemble((pad_cells(loc_label, 28), "bold"), f"  {val_str}"),
                     id=f"app:{key}",
                 ))
                 if idx == 0:
                     ui_lang_label = tr("界面语言 (Language)", "UI Language")
                     options.append(Option(
-                        Text.assemble((f"{ui_lang_label:<24}", "bold"), f"  {_format_ui_lang_pref(get_lang_pref())}"),
+                        Text.assemble((pad_cells(ui_lang_label, 28), "bold"), f"  {_format_ui_lang_pref(get_lang_pref())}"),
                         id="app:__ui_lang__",
                     ))
             options.append(Option(Text(tr("↺ 恢复全部默认设置", "↺ Reset all defaults"), style="bold yellow"), id="app:__reset__"))
@@ -519,22 +519,22 @@ class SettingsCenterModal(ModalScreen):
                 ))
             options.append(Option(Text(tr("── 细节外观定制 ──", "── Fine-tuned Appearance ──"), style="dim"), disabled=True))
             options.append(Option(
-                Text.assemble((f"{tr('主强调色', 'Accent color'):<18}", "bold"), f"  {format_accent_label(cfg.accent)}"),
+                Text.assemble((pad_cells(tr("主强调色", "Accent color"), 20), "bold"), f"  {format_accent_label(cfg.accent)}"),
                 id="appearance:accent",
             ))
             options.append(Option(
-                Text.assemble((f"{tr('自定义强调色', 'Custom accent'):<18}", "bold"), tr("  输入 #RRGGBB 十六进制色", "  Enter #RRGGBB hex color")),
+                Text.assemble((pad_cells(tr("自定义强调色", "Custom accent"), 20), "bold"), tr("  输入 #RRGGBB 十六进制色", "  Enter #RRGGBB hex color")),
                 id="appearance:accent_custom",
             ))
             for field_name, label, choices in _APPEARANCE_CYCLE_FIELDS:
                 val = str(getattr(cfg, field_name))
                 loc_field = tr(label, _APPEARANCE_FIELD_EN.get(field_name, label))
                 options.append(Option(
-                    Text.assemble((f"{loc_field:<18}", "bold"), f"  {format_option_label(choices, val)}"),
+                    Text.assemble((pad_cells(loc_field, 20), "bold"), f"  {format_option_label(choices, val)}"),
                     id=f"appearance:{field_name}",
                 ))
             options.append(Option(
-                Text.assemble((f"{tr('启动动画', 'Startup splash'):<18}", "bold"), f"  {tr('✓ 开启', '✓ On') if cfg.splash else tr('✗ 关闭', '✗ Off')}"),
+                Text.assemble((pad_cells(tr("启动动画", "Startup splash"), 20), "bold"), f"  {tr('✓ 开启', '✓ On') if cfg.splash else tr('✗ 关闭', '✗ Off')}"),
                 id="appearance:splash",
             ))
             options.append(Option(Text(tr("↺ 恢复默认外观", "↺ Reset appearance"), style="bold yellow"), id="appearance:__reset__"))
@@ -928,3 +928,53 @@ class UpdateModal(ModalScreen[bool]):
 
     def action_cancel(self):
         self.dismiss(False)
+
+
+class LanguagePicker(ModalScreen[str | None]):
+    """Quick keyboard language switcher (`/lang`) working online or offline."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+    DEFAULT_CSS = """
+    LanguagePicker { align: center middle; }
+    #lang-panel { width: 60; max-width: 94%; height: auto;
+                  background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
+    #lang-sub { color: $text-muted; margin: 0 0 1 0; height: auto; }
+    #lang-list { height: auto; max-height: 6; border: none; background: $any-list-bg; }
+    #lang-hint { color: $text-muted; margin-top: 1; }
+    """
+
+    def compose(self):
+        pref = get_lang_pref()
+        active = get_lang()
+        items = [
+            ("auto", tr("自动跟随系统 (Auto)", "Auto (Follow System)"), tr(f"当前系统解析为 {active}", f"System resolves to {active}")),
+            ("zh-CN", "简体中文 (zh-CN)", tr("强制显示简体中文", "Always display Simplified Chinese")),
+            ("en", "English (en)", tr("强制显示英文", "Always display English")),
+        ]
+        opts = [
+            Option(
+                Text.assemble(("● " if code == pref else "○ ", "bold" if code == pref else "dim"), (label, "bold" if code == pref else ""), f"  ·  {desc}"),
+                id=code,
+            )
+            for code, label, desc in items
+        ]
+        with Vertical(id="lang-panel"):
+            yield Label(tr("切换界面语言 (Language)", "Switch UI Language"), classes="heading")
+            yield Static(tr(f"当前生效：{active}（偏好：{pref}）", f"Active: {active} (preference: {pref})"), id="lang-sub", markup=False)
+            yield OptionList(*opts, id="lang-list", compact=True)
+            yield Static(tr("Enter 确认 · Esc 返回 · 命令行：any lang auto|zh-CN|en", "Enter select · Esc back · Shell: any lang auto|zh-CN|en"), id="lang-hint", markup=False)
+
+    def on_mount(self):
+        ol = self.query_one("#lang-list", OptionList)
+        pref = get_lang_pref()
+        order = ("auto", "zh-CN", "en")
+        ol.highlighted = order.index(pref) if pref in order else 0
+        ol.focus()
+
+    @on(OptionList.OptionSelected, "#lang-list")
+    def choose(self, event):
+        if event.option_id:
+            self.dismiss(str(event.option_id))
+
+    def action_cancel(self):
+        self.dismiss(None)

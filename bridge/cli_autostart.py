@@ -109,12 +109,14 @@ def ensure_backend(port):
         ROUNDTABLE_PORT=str(target_port),
         ROUNDTABLE_OWNER_LIFECYCLE="1",
         ROUNDTABLE_CLI_MODE="1",
+        PYTHONUTF8="1",
+        PYTHONIOENCODING="utf-8:replace",
     )
     options = pal.subprocess_kwargs() if pal.IS_WINDOWS else {"start_new_session": True}
     try:
         directory.mkdir(parents=True, exist_ok=True)
         with log.open("ab") as stream:
-            child = subprocess.Popen([sys.executable, "-m", "bridge.cli", "--port", str(target_port), "serve"],
+            child = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "bridge.cli", "--port", str(target_port), "serve"],
                                      cwd=Path(__file__).resolve().parents[1], stdin=subprocess.DEVNULL,
                                      stdout=stream, stderr=stream, env=env, **options)
         ready = False

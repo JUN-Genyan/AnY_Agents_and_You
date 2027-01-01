@@ -13,17 +13,10 @@ from threading import Lock
 from urllib.parse import quote, urlsplit
 
 from . import i18n, network_settings
-from .i18n import get_lang, get_lang_pref, save_lang_pref, tr
+from .i18n import get_lang, get_lang_pref, pad_cells, save_lang_pref, tr
 from .version import CLI_VERSION, VERSION
 
-# Non-Chinese Windows consoles (e.g. cp1252 on English Windows Server) cannot
-# encode Chinese output; make prints degrade to "?" instead of crashing the CLI.
-for _stream in (sys.stdout, sys.stderr):
-    if hasattr(_stream, "reconfigure"):
-        try:
-            _stream.reconfigure(errors="replace")
-        except (ValueError, OSError):
-            pass
+i18n.configure_stdio()
 
 
 class CliError(Exception):
@@ -1202,11 +1195,11 @@ def _extract_cli_lang(argv: list[str]) -> str | None:
         if tok == "--":
             break
         if tok.startswith("--lang="):
-            val = tok.split("=", 1)[1].strip()
-            return val if val in ("auto", "en", "zh-CN") else None
+            val = i18n._normalize_pref(tok.split("=", 1)[1].strip())
+            return val or None
         if tok == "--lang" and i + 1 < len(argv):
-            val = argv[i + 1].strip()
-            return val if val in ("auto", "en", "zh-CN") else None
+            val = i18n._normalize_pref(argv[i + 1].strip())
+            return val or None
         if tok in ("--port", "--host"):
             i += 2
             continue
@@ -1247,7 +1240,7 @@ def _main_impl(argv, saved_lang):
     parser.add_argument("--port", type=port_number, default=os.environ.get("ROUNDTABLE_PORT", "8765"),
                         help=tr("本机后台端口（默认 8765 或 ROUNDTABLE_PORT）", "Local backend port (default: 8765 or ROUNDTABLE_PORT)"))
     parser.add_argument("--host", default="", help=tr("指定远程主机别名（由 any connect 保存，填 local 强制使用本机）", "Remote host alias saved by `any connect` (use `local` for this machine)"))
-    parser.add_argument("--lang", choices=("auto", "en", "zh-CN"), default=None,
+    parser.add_argument("--lang", choices=("auto", "en", "zh", "zh-CN"), default=None,
                         help=tr("覆盖本次命令输出语言（auto / en / zh-CN，也支持环境变量 ANY_LANG）", "Override output language for this invocation (auto / en / zh-CN; or set ANY_LANG)"))
     commands = parser.add_subparsers(dest="command")
     overview = commands.add_parser("status", help=tr("查看主机、账号、设备、成员和任务状态", "Show host, account, device, member, and task status"))
@@ -1348,7 +1341,7 @@ def _main_impl(argv, saved_lang):
                         help=tr("设置指定 Agent 的上下文窗口上限（如 200000 / 1M，填 0 清空）", "Set context window limit for an Agent (e.g. 200000 / 1M, or 0 to clear)"))
     ag_cmd.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
     lang_cmd = commands.add_parser("lang", help=tr("查看或切换 AnY CLI / TUI 显示语言（auto / en / zh-CN）", "View or set the AnY CLI/TUI display language (auto / en / zh-CN)"))
-    lang_cmd.add_argument("value", nargs="?", choices=("auto", "en", "zh-CN"),
+    lang_cmd.add_argument("value", nargs="?", choices=("auto", "en", "zh", "zh-CN"),
                           help=tr("目标语言偏好（auto 跟随系统，en 英文，zh-CN 简体中文）", "Target language preference (auto, en, or zh-CN)"))
     lang_cmd.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
     desk_cmd = commands.add_parser("desktop", help=tr("跨 Harness 桌面会话接入工具（OpenCode 共享服务桥、插件包路径与校验）", "Cross-Harness desktop session bridge (OpenCode shared server adapter, plugin bundles, and validation)"))
@@ -1614,7 +1607,7 @@ def _main_impl(argv, saved_lang):
                 print(tr(f"当前默认目标主机：{res['default']}", f"Default target host: {res['default']}"))
                 for row in res["hosts"]:
                     mark = " *" if row["default"] else "  "
-                    print(f"{mark} {row['alias']:<16} {row['base']}  ({row['label']})")
+                    print(f"{mark} {pad_cells(row['alias'], 16)} {row['base']}  ({row['label']})")
                 if not res["hosts"]:
                     print(tr("  （暂无远程主机）", "  (No saved remote hosts)"))
             return 0
@@ -1755,8 +1748,8 @@ def _main_impl(argv, saved_lang):
                         badge = row.get("identity_badge") or row.get("identity_kind")
                         stage_lbl = row.get("stage_label")
                         print(tr(
-                            f"{row['id']:<26} {row['label']:<16} [{badge}]  阶段：{stage_lbl}",
-                            f"{row['id']:<26} {row['label']:<16} [{badge}]  stage: {stage_lbl}",
+                            f"{pad_cells(row['id'], 26)} {pad_cells(row['label'], 16)} [{badge}]  阶段：{stage_lbl}",
+                            f"{pad_cells(row['id'], 26)} {pad_cells(row['label'], 16)} [{badge}]  stage: {stage_lbl}",
                         ))
                     return 0
             elif act == "standby":

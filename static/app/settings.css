@@ -113,6 +113,20 @@
   font-size: 13.5px !important;
   color: var(--fg) !important;
 }
+.settings-group .agent-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--fg);
+  cursor: pointer;
+}
+.settings-group .agent-check input[type="checkbox"] {
+  margin-top: 3px;
+  flex: none;
+}
 .settings-segmented {
   display: inline-flex;
   gap: 4px;

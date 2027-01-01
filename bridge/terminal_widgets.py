@@ -20,7 +20,7 @@ from textual.widgets import Button, Input, Label, OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
 from .cli import target_label
-from .i18n import tr
+from .i18n import pad_cells, tr
 from .terminal_appearance import (
     GlyphSet,
     TerminalPalette,
@@ -456,12 +456,12 @@ def render_rooms(self: "AnYTerminal", payload, *, force=False):
         key = resolve_command_name(name)
         choices = []
         if not space:
-            choices = [Option(Text.assemble((f"/{cmd:<15}", "bold"), COMMANDS[cmd].description), id="/" + cmd)
+            choices = [Option(Text.assemble((pad_cells("/" + cmd, 16), "bold"), COMMANDS[cmd].description), id="/" + cmd)
                        for cmd in command_matches(name, home=True)]
         elif key in HOME_COMMANDS:
             spec = COMMANDS[key]
             candidates = self.complete_argument(key, argument)
-            choices = [Option(Text.assemble((f"{c.label:<16}", "bold"), c.hint), id=c.value) for c in candidates]
+            choices = [Option(Text.assemble((pad_cells(c.label, 16), "bold"), c.hint), id=c.value) for c in candidates]
             if not choices:
                 choices.append(Option(Text(f"/{key} {spec.arguments}    {spec.description}"), id=query))
         widget.set_options(choices or [Option(tr("没有匹配的命令 · Esc 返回", "No matching commands · Esc Back"), disabled=True)])

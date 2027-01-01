@@ -41,7 +41,7 @@
     },
     cli: {
       title: 'CLI Documentation · AnY',
-      description: 'AnY CLI documentation: one-line install, full-screen TUI and shortcuts, 84 slash commands, all subcommands, cross-device pairing, JSON scripting, and troubleshooting.',
+      description: 'AnY CLI documentation: one-line install, full-screen TUI and shortcuts, 85 slash commands, all subcommands, cross-device pairing, JSON scripting, and troubleshooting.',
     },
     support: {
       title: 'Docs & Support · AnY',
@@ -355,7 +355,7 @@
     'sup.cliQuick1': '<b>Rooms & navigation</b>: <code>F2</code> Home, <code>Tab</code> Board, <code>F4</code> Account & Devices, <code>F5</code> Board settings, <code>Ctrl+R</code> Search rooms, <code>Ctrl+N</code> New room, <code>@name</code> Autocomplete members.',
     'sup.cliQuick2': '<b>Collaboration & control</b>: <code>/mode discuss|work</code> Switch mode, <code>/model</code> Change model & effort, <code>/debate</code> Start debate (<code>/debate-finish</code> to wrap up), <code>/compact</code> Compact context, double-press <code>Esc</code> or <code>/stop</code> to stop generation.',
     'sup.cliQuick3': '<b>Setup & handoff</b>: <code>/scan</code> Scan local harnesses, <code>/connect</code> Verify harness, <code>/handoff</code> & <code>/return</code> Hand off to native terminal, <code>/update</code> Check & update CLI independently.',
-    'sup.cliFullBtn': 'Read Full CLI Documentation (Shortcuts, 84 Slash Commands & All Subcommands) ↗',
+    'sup.cliFullBtn': 'Read Full CLI Documentation (Shortcuts, 85 Slash Commands & All Subcommands) ↗',
     'sup.connectH2': 'Connecting Members & Devices',
     'sup.connectNote': 'Main entry: Contacts → + Connect in the left sidebar. Personal devices: bottom-left Account Menu → Settings → Personal Settings.',
     'sup.connectTabsAria': 'Member connection methods',
@@ -616,6 +616,7 @@
     'cli.cDevice': 'Open the 5-tab interactive Device Center, or list, approve, rename, and revoke devices',
     'cli.cNetwork': 'Inspect network endpoints; run <code>/network cloud_relay</code> to enable Cloud Relay',
     'cli.cTheme': 'Open Theme & Appearance Center or switch terminal color presets directly (persisted)',
+    'cli.cLang': 'View or switch CLI / TUI display language (persisted in ~/.any/cli_prefs.json; opens picker with no args)',
     'cli.cAppearance': 'Open live-preview appearance config (transparent bg, borders, accents, icons, message styles, density & 16-color high contrast)',
     'cli.cUpdate': 'Check for or install AnY CLI updates independently',
     'cli.cHelp': 'Open the in-terminal shortcuts & command reference modal',
@@ -666,6 +667,7 @@
     'cli.scStatus': 'Show current host, network mode, authorized devices, members, and tasks',
     'cli.scSettingsSig': '<code>any settings list</code> / <code>get &lt;key&gt;</code> / <code>set &lt;key&gt; &lt;val&gt;</code>',
     'cli.scSettings': 'Inspect or update desktop-shared settings on the host (supports <code>--json</code>)',
+    'cli.scLang': 'View or save CLI / TUI display language (also supports per-run <code>--lang</code> and <code>ANY_LANG</code>)',
     'cli.scDevQrSig': '<code>any device qr [--ttl 30d] [--json]</code> / <code>any device cancel &lt;code-id&gt;</code>',
     'cli.scDevQr': 'Generate or cancel a one-time direct pairing code (new codes replace old unused codes without affecting paired devices)',
     'cli.scDevList': 'List paired & worker devices, or view pending device approval requests',

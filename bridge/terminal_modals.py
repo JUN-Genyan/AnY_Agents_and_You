@@ -521,6 +521,10 @@ class HelpModal(ModalScreen):
                 "  any workspace policy --mode ...    — 配置本机跨设备共享模式",
                 "  any workspace policy --mode ...    — Configure local cross-device sharing mode",
             ),
+            tr(
+                "  any lang [auto|zh-CN|en]           — 查看或永久切换 CLI / TUI 语言（也支持 --lang / ANY_LANG）",
+                "  any lang [auto|zh-CN|en]           — View or set CLI / TUI language (also --lang / ANY_LANG)",
+            ),
             "",
             tr("终端内命令", "TUI Commands"),
         ]

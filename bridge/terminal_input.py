@@ -137,6 +137,7 @@ COMMANDS = {
     "endpoint": Command("切换成员执行端（cli / desktop）", "Switch member execution endpoint (cli / desktop)", "[成员 cli|desktop]", "[member cli|desktop]", optional=True),
     "theme": Command("配置外观与主题预设", "Configure appearance and theme presets", "[cozy|light|sky|clay|midnight|ansi]", "[cozy|light|sky|clay|midnight|ansi]", optional=True),
     "appearance": Command("外观详细配置", "Appearance settings", "[reset|border|transparent|accent]", "[reset|border|transparent|accent]", optional=True),
+    "lang": Command("查看或切换界面语言（auto / zh-CN / en）", "View or switch UI language (auto / zh-CN / en)", "[auto|zh-CN|en]", "[auto|zh-CN|en]", optional=True),
     "account": Command("账号、主机授权与云登录设备", "Account, host authorization, and cloud devices"),
     "settings": Command("查看或修改本机应用设置", "View or edit local app settings", "[list|get 字段|set 字段 值]", "[list|get key|set key value]", optional=True),
     "hosts": Command("切换主机 (F6)", "Switch host (F6)", "[别名|local]", "[alias|local]", optional=True),
@@ -217,6 +218,8 @@ COMMAND_ALIASES = {
     "主题": "theme",
     "外观": "appearance",
     "配色": "appearance",
+    "语言": "lang",
+    "language": "lang",
     "账号": "account",
     "设备": "device",
     "网络": "network",
@@ -261,7 +264,7 @@ class Completion:
     cursor: int | None = None
 
 
-HOME_TOOLS = ("update", "account", "device", "workspace", "network", "settings", "hosts", "rooms", "refresh", "join", "agents", "contact-add", "contacts", "friends",
+HOME_TOOLS = ("update", "account", "device", "workspace", "network", "settings", "lang", "hosts", "rooms", "refresh", "join", "agents", "contact-add", "contacts", "friends",
               "scan", "connect", "theme", "appearance", "trash", "login", "logout")
 HOME_COMMANDS = ("new", "resume", "project", *HOME_TOOLS, "help", "quit")
 FREQUENT = ("new", "resume", "model", "mode", "board", "todo", "invite", "debate", "help")
