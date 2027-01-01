@@ -768,6 +768,79 @@ def _run_agents(client, args):
         cfg = client.call("/api/agents/config?id=" + quote(pid, safe=""))
         rev = cfg.get("revision") or ""
         return client.call("/api/agents/config", {"id": pid, "revision": rev, "changes": {"context_window": raw_win}})
+    if getattr(args, "connect", ""):
+        raw_pid = str(args.connect).strip().lstrip("@").lower()
+        disc = client.call("/api/discovery/scan", {}) if args.scan else client.call("/api/discovery")
+        detected = list(disc.get("detected") or [])
+        cand = next(
+            (row for row in detected
+             if str(row.get("id") or "").lower() == raw_pid or str(row.get("desktop_member") or "").lower() == raw_pid),
+            None,
+        )
+        if cand is None and not args.scan:
+            disc = client.call("/api/discovery/scan", {})
+            detected = list(disc.get("detected") or [])
+            cand = next(
+                (row for row in detected
+                 if str(row.get("id") or "").lower() == raw_pid or str(row.get("desktop_member") or "").lower() == raw_pid),
+                None,
+            )
+        if not cand:
+            raise CliError(tr(
+                f"未检测到本机 Harness「{raw_pid}」，请先运行 any agents --scan 查看已发现列表。",
+                f"Local Harness '{raw_pid}' was not detected. Run `any agents --scan` to view detected harnesses.",
+            ))
+        options = list(cand.get("options") or [])
+        level = str(cand.get("level") or "")
+        req_via = str(getattr(args, "via", "auto") or "auto").lower()
+        cli_vias = ("cli", "codex", "claude")
+        chosen_via = None
+        if req_via == "auto":
+            if level == "bridge" or "bridge" in options:
+                chosen_via = "bridge"
+            elif level == "mcp" and not any(m in cli_vias or m == "acp" for m in options):
+                chosen_via = "mcp"
+            elif cand.get("via") in options:
+                chosen_via = str(cand["via"])
+            elif options:
+                chosen_via = str(options[0])
+            elif level == "mcp":
+                chosen_via = "mcp"
+        elif req_via == "cli":
+            chosen_via = next((m for m in options if m in cli_vias), None)
+        elif req_via == "acp":
+            chosen_via = "acp" if "acp" in options else None
+        elif req_via == "mcp":
+            chosen_via = "mcp" if ("mcp" in options or level == "mcp") else None
+        elif req_via == "bridge":
+            chosen_via = "bridge" if ("bridge" in options or level == "bridge") else None
+        if not chosen_via:
+            raise CliError(tr(
+                f"「{cand['id']}」不支持接入方式 {req_via}（可用：{', '.join(options) or level or '无'}）。",
+                f"'{cand['id']}' does not support connection mode '{req_via}' (available: {', '.join(options) or level or 'none'}).",
+            ))
+        if chosen_via == "bridge":
+            binfo = cand.get("bridge") if isinstance(cand.get("bridge"), dict) else {}
+            if not binfo.get("trusted"):
+                mpath = str(binfo.get("path") or "")
+                if not getattr(args, "trust", False):
+                    raise CliError(tr(
+                        f"桌面协议桥清单尚未信任：{mpath}\n请确认后加 --trust 重新运行：any agents --connect {cand['id']} --via bridge --trust",
+                        f"Desktop bridge manifest is not trusted yet: {mpath}\nRe-run with --trust: any agents --connect {cand['id']} --via bridge --trust",
+                    ))
+                client.call("/api/discovery/trust", {"path": mpath})
+        res = client.call("/api/discovery/connect", {"id": cand["id"], "via": chosen_via})
+        if not args.json:
+            msg = res.get("msg") or tr("接入成功", "Connected")
+            print(f"{res.get('id') or cand['id']} ({res.get('via') or chosen_via}) · {msg}")
+            instr = str(res.get("standby_instruction") or "").strip()
+            if instr and instr != msg:
+                print(instr)
+            prompt = str(res.get("standby_prompt") or "").strip()
+            if prompt:
+                print(tr(f"待命指令：{prompt}", f"Standby command: {prompt}"))
+            return None
+        return res
     if args.verify:
         pid = args.verify
         if pid != "cursor_desktop":
@@ -1334,8 +1407,12 @@ def _main_impl(argv, saved_lang):
     upd.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
     doc = commands.add_parser("doctor", help=tr("一键诊断本机 AnY CLI 与 Harness 环境", "Diagnose local AnY CLI and Harness environment"))
     doc.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果", "Output result as JSON"))
-    ag_cmd = commands.add_parser("agents", help=tr("按桌面端与 CLI 端查看本机 Harness 扫描状态、验证或设置上下文窗口", "Inspect local Desktop/CLI Harnesses, verify connectivity, or set context window"))
+    ag_cmd = commands.add_parser("agents", help=tr("按桌面端与 CLI 端查看、接入或验证本机 Harness，或设置上下文窗口", "Inspect, connect, or verify local Desktop/CLI Harnesses, or set context window"))
     ag_cmd.add_argument("--scan", action="store_true", help=tr("立即重新扫描本机已安装的桌面端与 CLI 端 Harness", "Rescan installed local Desktop and CLI Harnesses"))
+    ag_cmd.add_argument("--connect", metavar="AGENT_ID", help=tr("接入指定本机桌面端或 CLI Harness（支持 cli / acp / mcp / bridge）", "Connect a detected local Desktop or CLI Harness (cli / acp / mcp / bridge)"))
+    ag_cmd.add_argument("--via", choices=("auto", "cli", "acp", "mcp", "bridge"), default="auto",
+                        help=tr("指定接入方式（默认 auto，桌面软件可传 mcp 或 bridge）", "Connection mode (default: auto; use mcp or bridge for desktop apps)"))
+    ag_cmd.add_argument("--trust", action="store_true", help=tr("信任尚未授信的本机桌面协议桥清单后自动配对（配合 --connect --via bridge）", "Trust an untrusted local bridge manifest before pairing (with --connect --via bridge)"))
     ag_cmd.add_argument("--verify", metavar="AGENT_ID", help=tr("一键准备并检测验证指定本机 Harness", "Prepare and verify a specific local Harness"))
     ag_cmd.add_argument("--set-window", nargs=2, metavar=("AGENT_ID", "TOKENS"),
                         help=tr("设置指定 Agent 的上下文窗口上限（如 200000 / 1M，填 0 清空）", "Set context window limit for an Agent (e.g. 200000 / 1M, or 0 to clear)"))

@@ -363,6 +363,19 @@ async function serve(request) {
   }
   if (request.initiatorOrigin !== origin) return new Response(null, { status: 403 });
   if (!core || status.phase !== 'ready') return Response.json({ error: '本机核心未连接' }, { status: 503 });
+  // Bypass Chromium's per-origin HTTP/1.1 socket pool for lightweight health probes
+  // so SSE streams or slow discovery/cloud calls cannot falsely trigger a "host slow" banner.
+  if (request.method === 'GET' && route === '/api/server/health') {
+    try {
+      const health = await core.checkHealth(request.signal);
+      return new Response(health.body, {
+        status: health.status,
+        headers: { 'content-type': health.contentType, 'cache-control': 'no-store' },
+      });
+    } catch {
+      return Response.json({ error: '本机核心暂时不可用' }, { status: 503 });
+    }
+  }
   const updateRead = request.method === 'GET' &&
     (route === '/api/update/check' || route === '/api/update/status');
   const updateWrite = request.method === 'POST' &&

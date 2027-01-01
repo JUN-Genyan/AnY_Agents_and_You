@@ -719,6 +719,28 @@ function createCore(app) {
     });
   }
 
+  function checkHealth(signal = null) {
+    return new Promise((resolve, reject) => {
+      const req = http.get({
+        hostname: '127.0.0.1', port, path: '/api/server/health', agent: false,
+        signal: combineSignals(signal, 4000), headers: token ? { 'X-RT-Token': token } : {},
+      }, response => {
+        let body = '';
+        response.setEncoding('utf8');
+        response.on('data', chunk => { body += chunk; });
+        response.on('error', reject);
+        response.on('end', () => {
+          resolve({
+            status: response.statusCode || 503,
+            contentType: response.headers['content-type'] || 'application/json; charset=utf-8',
+            body,
+          });
+        });
+      });
+      req.on('error', reject);
+    });
+  }
+
   function backgroundActivity() {
     return new Promise((resolve, reject) => {
       const req = http.get({
@@ -757,7 +779,7 @@ function createCore(app) {
   }
 
   return {
-    connect, lease, confirmLease, backgroundActivity, request, restartForBundleUpdate, shutdown,
+    connect, lease, confirmLease, checkHealth, backgroundActivity, request, restartForBundleUpdate, shutdown,
     hasManagedChild: () => Boolean(child),
     activeAssetsDir: () => currentBundle.assetsDir,
     get origin() { return origin; },

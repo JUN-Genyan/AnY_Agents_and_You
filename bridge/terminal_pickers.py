@@ -211,12 +211,12 @@ class TrashModal(ModalScreen[bool]):
 
 
 class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
-    """Interactive local CLI/ACP harness scanner & connector (`/scan`, `/connect`)."""
+    """Interactive local Desktop / CLI / ACP harness scanner & connector (`/scan`, `/connect`)."""
 
     BINDINGS = [("escape", "close", "返回"), ("r", "rescan", "重新扫描")]
     DEFAULT_CSS = """
     ScanConnectModal { align: center middle; }
-    #scn-box { width: 80; max-width: 94%; height: auto; max-height: 88%;
+    #scn-box { width: 84; max-width: 94%; height: auto; max-height: 88%;
                background: $any-modal-bg; border: $any-border $any-border-color; padding: 1 2; }
     #scn-list { height: auto; max-height: 16; border: none; background: $any-modal-bg; margin: 1 0; }
     #scn-status { color: $warning; height: auto; }
@@ -235,16 +235,43 @@ class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
         lines: list[str] = []
         for item in raw:
             options = item.get("options") or []
-            modes = ["cli"] if any(m in CLI_VIAS for m in options) else []
+            level = str(item.get("level") or "")
+            modes: list[str] = []
+            if any(m in CLI_VIAS for m in options):
+                modes.append("cli")
             if "acp" in options:
                 modes.append("acp")
+            if "mcp" in options or level == "mcp":
+                modes.append("mcp")
+            if "bridge" in options or level == "bridge":
+                modes.append("bridge")
             if modes:
-                items.append({"id": str(item["id"]), "label": str(item.get("label") or item["id"]), "modes": modes})
-                lines.append(f"{item['id']}  ·  {item.get('label') or item['id']}  ·  {' / '.join(modes)}")
+                is_desktop = bool(item.get("has_desktop") or level in ("mcp", "bridge") or item.get("kind") in ("desktop", "both"))
+                is_cli = bool(any(m in CLI_VIAS for m in options) or "acp" in options)
+                kind_tag = (
+                    tr("桌面+CLI", "Desktop+CLI") if (is_desktop and is_cli)
+                    else tr("桌面端", "Desktop") if is_desktop
+                    else tr("CLI 端", "CLI")
+                )
+                label = str(
+                    (item.get("desktop_label") if is_desktop and not is_cli else item.get("label"))
+                    or item.get("label")
+                    or item["id"]
+                )
+                bridge_info = item.get("bridge") if isinstance(item.get("bridge"), dict) else {}
+                items.append({
+                    "id": str(item["id"]),
+                    "label": label,
+                    "modes": modes,
+                    "kind_tag": kind_tag,
+                    "bridge_path": str(bridge_info.get("path") or ""),
+                    "bridge_trusted": bool(bridge_info.get("trusted")),
+                })
+                lines.append(f"{item['id']}  ·  {label}  ·  {' / '.join(modes)}  [{kind_tag}]")
         self.detected = items
         self._text = "\n".join(lines) if lines else tr(
-            "没有发现可直连的本机 CLI 或 ACP 程序。",
-            "No directly connectable local CLI or ACP tools found.",
+            "没有发现可接入的本机桌面端、CLI 或 ACP 程序。",
+            "No connectable local Desktop, CLI, or ACP tools found.",
         )
 
     @property
@@ -253,7 +280,7 @@ class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
 
     def compose(self):
         with Vertical(id="scn-box"):
-            yield Label(tr("本机接入 · CLI / ACP", "Local Connect · CLI / ACP"), classes="heading")
+            yield Label(tr("本机接入 · 桌面端 / CLI / ACP", "Local Connect · Desktop / CLI / ACP"), classes="heading")
             yield OptionList(id="scn-list", compact=True)
             yield Static("", id="scn-status", markup=False)
             yield Static(tr("Enter 接入 · r 重扫", "Enter connect · r rescan"), id="scn-hint")
@@ -265,15 +292,41 @@ class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
         ol = self.query_one("#scn-list", OptionList)
         opts = [
             Option(
-                Text.assemble((plain(row["label"]), "bold"), f"  ({row['id']})  ·  {' / '.join(row['modes'])}"),
+                Text.assemble(
+                    (plain(row["label"]), "bold"),
+                    f"  ({row['id']})  [{row['kind_tag']}]  ·  {' / '.join(row['modes'])}",
+                ),
                 id=row["id"],
             )
             for row in self.detected
         ]
-        ol.set_options(opts or [Option(tr("没有发现可直连的本机 CLI 或 ACP 程序。", "No directly connectable local CLI or ACP tools found."), disabled=True)])
+        ol.set_options(opts or [Option(tr("没有发现可接入的本机桌面端、CLI 或 ACP 程序。", "No connectable local Desktop, CLI, or ACP tools found."), disabled=True)])
         if opts:
             ol.highlighted = 0
         ol.focus()
+
+    def _finish_pick(self, row: dict[str, Any], via: str) -> None:
+        if via == "bridge" and not row.get("bridge_trusted") and row.get("bridge_path"):
+            from .terminal_modals import ConfirmModal
+            path = row["bridge_path"]
+            def _confirmed(ok: bool | None) -> None:
+                if ok:
+                    self.dismiss({"id": row["id"], "via": "bridge", "trust_path": path})
+                else:
+                    self.query_one("#scn-list", OptionList).focus()
+            self.app.push_screen(
+                ConfirmModal(
+                    tr(f"信任并接入桌面协议桥 · {row['label']}", f"Trust & Connect Desktop Bridge · {row['label']}"),
+                    tr(
+                        f"即将信任本机协议桥清单并完成配对：\n{path}",
+                        f"Trust this local bridge manifest and pair:\n{path}",
+                    ),
+                    confirm_label=tr("信任并接入", "Trust & Connect"),
+                ),
+                _confirmed,
+            )
+            return
+        self.dismiss({"id": row["id"], "via": via})
 
     @on(OptionList.OptionSelected, "#scn-list")
     def pick_harness(self, event):
@@ -282,20 +335,24 @@ class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
         if not row:
             return
         if len(row["modes"]) == 1:
-            self.dismiss({"id": row["id"], "via": row["modes"][0]})
+            self._finish_pick(row, row["modes"][0])
             return
+        mode_meta = {
+            "cli": (tr("原生命令行 (cli)", "Native CLI (cli)"), tr("直接驱动命令行客户端", "Run the native command-line client directly")),
+            "acp": (tr("ACP 协议 (acp)", "ACP Protocol (acp)"), tr("通过 Agent Client Protocol 接入", "Connect via Agent Client Protocol")),
+            "mcp": (tr("桌面端 MCP 接入 (mcp)", "Desktop MCP (mcp)"), tr("写入桌面软件 MCP 配置，并在桌面软件内开启待命", "Write desktop MCP config and enable standby inside the app")),
+            "bridge": (tr("桌面协议桥 (bridge)", "Desktop Bridge (bridge)"), tr("通过本机桌面协议桥直连配对", "Pair directly via local desktop bridge protocol")),
+        }
+        choices = [(m, *mode_meta[m]) for m in row["modes"] if m in mode_meta]
         def _picked_via(via: str | None) -> None:
             if via:
-                self.dismiss({"id": row["id"], "via": via})
+                self._finish_pick(row, via)
             else:
                 self.query_one("#scn-list", OptionList).focus()
         self.app.push_screen(
             ChoicePickerModal(
                 tr(f"选择接入方式 · {row['label']}", f"Choose Connection Mode · {row['label']}"),
-                [
-                    ("cli", tr("原生命令行 (cli)", "Native CLI (cli)"), tr("直接驱动命令行客户端", "Run the native command-line client directly")),
-                    ("acp", tr("ACP 协议 (acp)", "ACP Protocol (acp)"), tr("通过 Agent Client Protocol 接入", "Connect via Agent Client Protocol")),
-                ],
+                choices,
             ),
             _picked_via,
         )

@@ -113,6 +113,14 @@ const coreLink={
     banner.hidden=!reason;
     if(reason)document.getElementById('connBannerText').textContent=this.message(reason);
   },
+  clear(){
+    this.blocked=false;
+    this.misses=0;
+    clearTimeout(this.timer);
+    this.timer=0;
+    this.display('');
+    roomNavigation.controls();
+  },
   pause(reason){
     this.blocked=true;
     roomNavigation.controls();
@@ -124,19 +132,23 @@ const coreLink={
   verify(force=false,manual=false){
     if(this.check){
       if(!manual)return this.check;
+      if(this.reconcileAbort){try{this.reconcileAbort.abort()}catch{}}
       return this.check.then(()=>{if(this.blocked)return this.verify(force,true)});
     }
     if(!force&&(this.timer||document.hidden||(!this.blocked&&Date.now()-this.lastCheck<700)))return;
     clearTimeout(this.timer);
     this.timer=0;
     this.lastCheck=Date.now();
-    this.check=this.reconcile(force,manual).catch(()=>this.pause('busy')).finally(()=>{this.check=null});
+    this.check=this.reconcile(force,manual).catch(()=>this.pause('busy')).finally(()=>{this.check=null;this.reconcileAbort=null});
     return this.check;
   },
   async reconcile(force,manual){
     let status=await window.probeAnYCore();
     if(manual&&['down','auth','busy'].includes(status)&&window.anyDesktop?.recoverCore){
-      await window.anyDesktop.recoverCore();
+      await Promise.race([
+        Promise.resolve(window.anyDesktop.recoverCore()).catch(()=>{}),
+        new Promise(resolve=>setTimeout(resolve,12000)),
+      ]);
       status=await window.probeAnYCore();
     }
     if(status!=='ready'&&status!=='renewed')return this.pause(status);
@@ -147,20 +159,23 @@ const coreLink={
     if(view&&!view.host){
       view.controller.abort();
       view.controller=new AbortController();
+      this.reconcileAbort=view.controller;
       view.generation=++roomViewGeneration;
       discardPendingStates();
       const stateSeq=stateAppliedSeq;
-      await loadState();
-      if(view===roomNavigation.current){
-        if(stateAppliedSeq<=stateSeq)return this.pause('room');
-        const synced=await poll();
-        if(view===roomNavigation.current&&!synced)return this.pause('room');
+      const watchdog=setTimeout(()=>{try{view.controller.abort()}catch{}},10000);
+      try{
+        await loadState();
+        if(view===roomNavigation.current){
+          if(stateAppliedSeq<=stateSeq)return this.pause('room');
+          const synced=await poll();
+          if(view===roomNavigation.current&&!synced)return this.pause('room');
+        }
+      }finally{
+        clearTimeout(watchdog);
       }
     }
-    this.blocked=false;
-    this.misses=0;
-    this.display('');
-    roomNavigation.controls();
+    this.clear();
     watchEvents();
     if(view?.host)void window.anyWorkspaceDir?.retryRemote?.();
     if(initialRoomLoadFailed&&!RID)void pickRoom();
@@ -168,13 +183,28 @@ const coreLink={
   }
 };
 function syncConnectionBanner(failed){
-  if(failed||coreLink.blocked)void coreLink.verify();
+  if(failed){void coreLink.verify();return}
+  if(coreLink.blocked&&['busy','room','down'].includes(coreLink.reason)){
+    coreLink.clear();
+    return;
+  }
+  if(coreLink.blocked)void coreLink.verify(true);
 }
 const connRetryBtn=document.getElementById('connRetry');
 if(connRetryBtn)connRetryBtn.onclick=async()=>{
+  if(connRetryBtn.disabled)return;
+  const origText=connRetryBtn.textContent;
   connRetryBtn.disabled=true;
-  try{await coreLink.verify(true,true)}
-  finally{connRetryBtn.disabled=false}
+  connRetryBtn.textContent=tr('正在重试…','Retrying…');
+  try{
+    await Promise.race([
+      Promise.resolve(coreLink.verify(true,true)),
+      new Promise(resolve=>setTimeout(resolve,18000)),
+    ]);
+  }finally{
+    connRetryBtn.disabled=false;
+    connRetryBtn.textContent=origText;
+  }
 };
 const connDiag=document.getElementById('connDiag');
 if(connDiag)connDiag.onclick=()=>{

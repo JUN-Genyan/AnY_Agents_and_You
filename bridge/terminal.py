@@ -813,13 +813,46 @@ class AnYTerminal(App):
 
     async def connect_harness(self, data):
         discovery = await self.request("/api/discovery")
-        pid = data["id"].lower()
-        candidate: dict[str, Any] = next((row for row in discovery["detected"] if row["id"] == pid), {})
-        wanted = CLI_VIAS if data["via"] == "cli" else ("acp",)
-        via = next((mode for mode in candidate.get("options", []) if mode in wanted), None)
+        pid = str(data.get("id") or "").lower()
+        req_via = str(data.get("via") or "").lower()
+        candidate: dict[str, Any] = next(
+            (row for row in discovery.get("detected") or []
+             if str(row.get("id") or "").lower() == pid or str(row.get("desktop_member") or "").lower() == pid),
+            {},
+        )
+        if not candidate:
+            discovery = await self.request("/api/discovery/scan", {})
+            candidate = next(
+                (row for row in discovery.get("detected") or []
+                 if str(row.get("id") or "").lower() == pid or str(row.get("desktop_member") or "").lower() == pid),
+                {},
+            )
+        options = list(candidate.get("options") or [])
+        level = str(candidate.get("level") or "")
+        via = None
+        if req_via == "cli":
+            via = next((mode for mode in options if mode in CLI_VIAS), None)
+        elif req_via == "acp":
+            via = "acp" if "acp" in options else None
+        elif req_via == "mcp":
+            via = "mcp" if ("mcp" in options or level == "mcp") else None
+        elif req_via == "bridge":
+            via = "bridge" if ("bridge" in options or level == "bridge") else None
         if via is None:
-            raise CliError(tr("未找到对应的本机程序或接入方式，请用 /scan 查看可用接入。", "No matching local CLI or harness found. Run /scan to see available options."))
-        return await self.request("/api/discovery/connect", {"id": pid, "via": via})
+            raise CliError(tr("未找到对应的本机程序或接入方式，请用 /scan 查看可用接入。", "No matching local Desktop, CLI, or ACP harness found. Run /scan to see available options."))
+        target_id = str(candidate.get("id") or pid)
+        if via == "bridge":
+            binfo = candidate.get("bridge") if isinstance(candidate.get("bridge"), dict) else {}
+            if not binfo.get("trusted"):
+                trust_path = str(data.get("trust_path") or (binfo.get("path") if data.get("trust") else "") or "")
+                if not trust_path:
+                    mpath = binfo.get("path") or ""
+                    raise CliError(tr(
+                        f"该桌面协议桥尚未信任：{mpath}\n请用 /scan 确认信任，或运行 /connect {target_id} bridge --trust",
+                        f"This desktop bridge manifest is not trusted yet: {mpath}\nRun /scan to confirm trust, or /connect {target_id} bridge --trust",
+                    ))
+                await self.request("/api/discovery/trust", {"path": trust_path})
+        return await self.request("/api/discovery/connect", {"id": target_id, "via": via})
 
     def select_room(self, room, *, remote_host=None):
         target_host_id = remote_host["host_id"] if isinstance(remote_host, dict) else "local"

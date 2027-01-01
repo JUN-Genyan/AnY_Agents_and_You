@@ -212,6 +212,24 @@ class TestDiscovery(unittest.TestCase):
         self.assertIn("acp", item["options"])
         self.assertIn("cli", item["options"])
         self.assertIn("mcp", item["options"])
+        self.assertNotIn("WorkBuddy", entry["desktop"]["uninstall"])
+
+    def test_workbuddy_catalog_is_separate_from_codebuddy_with_own_mcp_path(self):
+        catalog = {row["id"]: row for row in discovery.load_catalog()}
+        self.assertIn("workbuddy", catalog)
+        entry = catalog["workbuddy"]
+        self.assertEqual(entry["label"], "WorkBuddy")
+        self.assertEqual(entry["mcp"]["id"], "workbuddy")
+        self.assertEqual(entry["mcp"]["path"], "~/.workbuddy/mcp.json")
+        self.assertIn("WorkBuddy", entry["desktop"]["uninstall"])
+        self.assertNotIn("WorkBuddy", catalog["codebuddy"]["desktop"]["uninstall"])
+        with patch.object(discovery, "_find_desktop", return_value="C:/Users/u/AppData/Local/Programs/WorkBuddy/WorkBuddy.exe"):
+            item = discovery._inspect_entry(entry, {"workbuddy"}, {}, {}, {}, set())
+        self.assertTrue(item["present"])
+        self.assertEqual(item["id"], "workbuddy")
+        self.assertEqual(item["kind"], "desktop")
+        self.assertEqual(item["level"], "mcp")
+        self.assertIn("mcp", item["options"])
 
     def test_qoder_catalog_and_prepare_upgrade_from_external_preset(self):
         catalog = discovery.load_catalog()

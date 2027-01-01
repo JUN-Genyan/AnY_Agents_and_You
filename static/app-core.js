@@ -25,7 +25,7 @@
   const revision=document.querySelector('meta[name=rt-api-rev]')?.content;
   const loopback=token&&!device&&owner&&['localhost','127.0.0.1'].includes(location.hostname);
   async function probe(){
-    const options={redirect:'error',cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(4000)};
+    const options={redirect:'error',cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(6000)};
     const health=key=>raw.call(window,'/api/server/health',{...options,headers:key?{'X-RT-Token':key}:{}});
     const valid=async response=>{
       if(!response.ok)return false;

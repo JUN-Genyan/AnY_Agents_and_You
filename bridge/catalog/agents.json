@@ -762,7 +762,6 @@
           "%LOCALAPPDATA%\\Programs\\CodeBuddy IDE CN\\CodeBuddy IDE CN.exe",
           "%ProgramFiles%\\CodeBuddy\\CodeBuddy.exe",
           "%ProgramFiles%\\CodeBuddy CN\\CodeBuddy CN.exe",
-          "%LOCALAPPDATA%\\Programs\\WorkBuddy\\WorkBuddy.exe",
           "/Applications/CodeBuddy.app",
           "/Applications/CodeBuddy CN.app",
           "/Applications/CodeBuddy IDE.app",
@@ -772,12 +771,10 @@
         "shortcuts": [
           "CodeBuddy",
           "CodeBuddy CN",
-          "CodeBuddy IDE",
-          "WorkBuddy"
+          "CodeBuddy IDE"
         ],
         "uninstall": [
-          "CodeBuddy",
-          "WorkBuddy"
+          "CodeBuddy"
         ]
       },
       "mcp": {
@@ -792,7 +789,6 @@
           "%LOCALAPPDATA%\\Programs\\CodeBuddy IDE CN\\CodeBuddy IDE CN.exe",
           "%ProgramFiles%\\CodeBuddy\\CodeBuddy.exe",
           "%ProgramFiles%\\CodeBuddy CN\\CodeBuddy CN.exe",
-          "%LOCALAPPDATA%\\Programs\\WorkBuddy\\WorkBuddy.exe",
           "/Applications/CodeBuddy.app",
           "/Applications/CodeBuddy CN.app",
           "/Applications/CodeBuddy IDE.app",
@@ -800,12 +796,54 @@
           "~/Applications/CodeBuddy CN.app"
         ],
         "uninstall": [
-          "CodeBuddy",
-          "WorkBuddy"
+          "CodeBuddy"
         ],
         "restart": "重启 CodeBuddy"
       },
       "install_hint": "https://copilot.tencent.com"
+    },
+    {
+      "id": "workbuddy",
+      "label": "WorkBuddy",
+      "desktop_label": "WorkBuddy",
+      "color": "#2563eb",
+      "desktop": {
+        "detect": [
+          "%LOCALAPPDATA%\\Programs\\WorkBuddy\\WorkBuddy.exe",
+          "%ProgramFiles%\\WorkBuddy\\WorkBuddy.exe",
+          "%ProgramFiles(x86)%\\WorkBuddy\\WorkBuddy.exe",
+          "/Applications/WorkBuddy.app",
+          "~/Applications/WorkBuddy.app",
+          "/opt/WorkBuddy/workbuddy",
+          "/usr/bin/workbuddy"
+        ],
+        "shortcuts": [
+          "WorkBuddy"
+        ],
+        "uninstall": [
+          "WorkBuddy"
+        ]
+      },
+      "mcp": {
+        "id": "workbuddy",
+        "label": "WorkBuddy",
+        "kind": "json",
+        "path": "~/.workbuddy/mcp.json",
+        "detect": [
+          "%LOCALAPPDATA%\\Programs\\WorkBuddy\\WorkBuddy.exe",
+          "%ProgramFiles%\\WorkBuddy\\WorkBuddy.exe",
+          "%ProgramFiles(x86)%\\WorkBuddy\\WorkBuddy.exe",
+          "/Applications/WorkBuddy.app",
+          "~/Applications/WorkBuddy.app",
+          "/opt/WorkBuddy/workbuddy",
+          "/usr/bin/workbuddy"
+        ],
+        "uninstall": [
+          "WorkBuddy"
+        ],
+        "restart": "重启 WorkBuddy"
+      },
+      "install_hint": "https://copilot.tencent.com/work/"
     },
     {
       "id": "iflow",

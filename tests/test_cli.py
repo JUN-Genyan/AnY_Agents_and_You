@@ -1012,6 +1012,101 @@ class CojamCliTest(unittest.TestCase):
         terminal_src = (ROOT / "bridge" / "terminal_modals.py").read_text(encoding="utf-8")
         self.assertIn(expected_url, terminal_src)
 
+    def test_cli_and_tui_support_desktop_harness_connect(self):
+        from bridge import cli as cli_mod
+        from bridge.terminal_pickers import ScanConnectModal
+
+        detected = [
+            {
+                "id": "workbuddy",
+                "label": "WorkBuddy",
+                "desktop_label": "WorkBuddy",
+                "kind": "desktop",
+                "has_desktop": True,
+                "level": "mcp",
+                "via": "mcp",
+                "options": ["mcp"],
+            },
+            {
+                "id": "custom_bridge",
+                "label": "Custom Bridge",
+                "desktop_label": "Custom Bridge",
+                "kind": "desktop",
+                "has_desktop": True,
+                "level": "bridge",
+                "via": "bridge",
+                "options": ["bridge"],
+                "bridge": {"path": "/tmp/bridge.json", "trusted": False},
+            },
+        ]
+
+        modal = ScanConnectModal(detected)
+        ids_and_modes = {row["id"]: row["modes"] for row in modal.detected}
+        self.assertEqual(ids_and_modes["workbuddy"], ["mcp"])
+        self.assertEqual(ids_and_modes["custom_bridge"], ["bridge"])
+
+        calls = []
+
+        class _FakeClient:
+            def call(self, path, data=None):
+                calls.append((path, data))
+                if path == "/api/discovery":
+                    return {"detected": detected}
+                if path == "/api/discovery/trust":
+                    return {"ok": True}
+                if path == "/api/discovery/connect":
+                    return {
+                        "ok": True,
+                        "id": data["id"],
+                        "via": data["via"],
+                        "msg": "written ~/.workbuddy/mcp.json",
+                        "staged": data["via"] == "mcp",
+                        "standby_prompt": "/any_standby" if data["via"] == "mcp" else "",
+                        "standby_instruction": "Restart WorkBuddy and run /any_standby" if data["via"] == "mcp" else "",
+                    }
+                raise AssertionError(path)
+
+        args = type("Args", (), {
+            "set_window": None,
+            "connect": "workbuddy",
+            "via": "mcp",
+            "trust": False,
+            "scan": False,
+            "verify": None,
+            "json": True,
+        })()
+        res = cli_mod._run_agents(_FakeClient(), args)
+        self.assertEqual(res["id"], "workbuddy")
+        self.assertEqual(res["via"], "mcp")
+        self.assertIn(("/api/discovery/connect", {"id": "workbuddy", "via": "mcp"}), calls)
+
+        calls.clear()
+        args_untrusted = type("Args", (), {
+            "set_window": None,
+            "connect": "custom_bridge",
+            "via": "bridge",
+            "trust": False,
+            "scan": False,
+            "verify": None,
+            "json": True,
+        })()
+        with self.assertRaises(cli_mod.CliError):
+            cli_mod._run_agents(_FakeClient(), args_untrusted)
+
+        args_trusted = type("Args", (), {
+            "set_window": None,
+            "connect": "custom_bridge",
+            "via": "bridge",
+            "trust": True,
+            "scan": False,
+            "verify": None,
+            "json": True,
+        })()
+        res_b = cli_mod._run_agents(_FakeClient(), args_trusted)
+        self.assertEqual(res_b["via"], "bridge")
+        self.assertIn(("/api/discovery/trust", {"path": "/tmp/bridge.json"}), calls)
+        self.assertIn(("/api/discovery/connect", {"id": "custom_bridge", "via": "bridge"}), calls)
+
 
 if __name__ == "__main__":
     unittest.main()

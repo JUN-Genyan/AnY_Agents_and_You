@@ -529,16 +529,21 @@ def send_message(self: "AnYTerminal", event):
             self.composer.set_text("")
             self.submit("/api/discovery/scan", {}, draft=event.text)
             return
-        if len(parts) != 2 or parts[1] not in ("cli", "acp"):
+        trust_flag = "--trust" in parts[2:]
+        clean_parts = [p for p in parts if p != "--trust"]
+        if len(clean_parts) != 2 or clean_parts[1] not in ("cli", "acp", "mcp", "bridge"):
             self.notify(
                 tr(
-                    "用法 /connect ID cli 或 /connect ID acp，或直接输入 /connect 弹窗选择。",
-                    "Usage: /connect <id> cli | /connect <id> acp, or run /connect to pick interactively.",
+                    "用法 /connect ID cli|acp|mcp|bridge [--trust]，或直接输入 /connect 弹窗选择。",
+                    "Usage: /connect <id> cli|acp|mcp|bridge [--trust], or run /connect to pick interactively.",
                 ),
                 severity="warning",
             )
             return
-        self.submit("/api/discovery/connect", {"id": parts[0], "via": parts[1]}, draft=event.text)
+        payload = {"id": clean_parts[0], "via": clean_parts[1]}
+        if trust_flag:
+            payload["trust"] = True
+        self.submit("/api/discovery/connect", payload, draft=event.text)
         return
     if command == "hosts":
         self.composer.set_text("")
@@ -2877,29 +2882,54 @@ async def submit(self: "AnYTerminal", path, data, *, draft=None, created=False, 
             detected = list(result.get("detected") or [])
             for item in detected:
                 options = item.get("options", [])
+                level = str(item.get("level") or "")
                 modes = ["cli"] if any(mode in CLI_VIAS for mode in options) else []
                 if "acp" in options:
                     modes.append("acp")
+                if "mcp" in options or level == "mcp":
+                    modes.append("mcp")
+                if "bridge" in options or level == "bridge":
+                    modes.append("bridge")
                 if modes:
-                    self.discovered[item["id"]] = item["label"]
+                    self.discovered[item["id"]] = item.get("desktop_label") if (level in ("mcp", "bridge") and item.get("desktop_label")) else item["label"]
             from .terminal_pickers import ScanConnectModal
 
             def _after_scan(picked):
                 if picked and picked.get("id") and picked.get("via"):
-                    self.submit("/api/discovery/connect", {"id": picked["id"], "via": picked["via"]})
+                    payload = {"id": picked["id"], "via": picked["via"]}
+                    if picked.get("trust_path"):
+                        payload["trust_path"] = picked["trust_path"]
+                    self.submit("/api/discovery/connect", payload)
 
             self.push_screen(
                 ScanConnectModal(detected, rescan_cb=lambda: self.request("/api/discovery/scan", {})),
                 _after_scan,
             )
         elif path == "/api/discovery/connect":
-            self.show_result(
-                tr("本机接入", "Local Connect"),
-                tr(
-                    f"{result['id']}  ·  {result.get('msg') or '接入成功'}\n用 /invite {result['id']} 加入会话。",
-                    f"{result['id']}  ·  {result.get('msg') or 'Connected'}\nUse /invite {result['id']} to add to a room.",
-                ),
-            )
+            cid = result["id"]
+            via_used = str(result.get("via") or "")
+            msg = result.get("msg") or tr("接入成功", "Connected")
+            if via_used == "mcp" or result.get("staged"):
+                lines = [f"{cid}  ·  {msg}"]
+                instr = str(result.get("standby_instruction") or "").strip()
+                prompt = str(result.get("standby_prompt") or "").strip()
+                if instr and instr != msg:
+                    lines.append(instr)
+                if prompt:
+                    lines.append(tr(f"待命指令：{prompt}", f"Standby command: {prompt}"))
+                lines.append(tr(
+                    f"完成重启/待命后，用 /invite {cid} 加入会话即可自动响应。",
+                    f"After restarting / starting standby in the desktop app, run /invite {cid} to add it to a room.",
+                ))
+                self.show_result(tr("桌面端 MCP 接入", "Desktop MCP Connect"), "\n".join(lines))
+            else:
+                self.show_result(
+                    tr("本机接入", "Local Connect"),
+                    tr(
+                        f"{cid}  ·  {msg}\n用 /invite {cid} 加入会话。",
+                        f"{cid}  ·  {msg}\nUse /invite {cid} to add to a room.",
+                    ),
+                )
             if self.room:
                 selected = self.room
                 state = await self.request(room_path(selected, "state"))
