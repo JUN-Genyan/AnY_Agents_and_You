@@ -598,7 +598,9 @@ async function bindSettingsTab(tab) {
         }
         if (!force && personalDevicesCache && Date.now() - personalDevicesCacheAt < 15000) {
           paintPersonal(personalDevicesCache);
-          return;
+          if (Date.now() - personalDevicesCacheAt < 5000) return;
+          // Refresh silently in background without blocking or flashing skeletons.
+          force = true;
         }
         readingDevices = (async () => {
           const response = await fetch('/api/devices', { cache: 'no-store' });
@@ -627,7 +629,7 @@ async function bindSettingsTab(tab) {
         }).finally(() => { readingDevices = null; });
         return readingDevices;
       };
-      loadPersonalDevices(true);
+      loadPersonalDevices(false);
       if (pendingEl) {
         pendingEl.refreshRequests = rows => {
           if (!readingDevices && !pendingEl.contains(document.activeElement) &&
@@ -1432,9 +1434,13 @@ function bindHostCenter(body) {
     });
   }
   draw();
-  const findHosts = async () => {
+  let findingHosts = false;
+  let foundHostsAt = 0;
+  const findHosts = async (force = false) => {
     const rows = get('foundHosts');
     const refresh = get('findHosts');
+    if (findingHosts && !force) return;
+    if (!force && foundHostsAt && Date.now() - foundHostsAt < 15000) return;
     const expectedGen = liveGen();
     const cloudSt = root.anyCloudAccount?.getStatus?.() || {};
     if (!cloudSt.signed_in && !lastDevicesData?.cloud_signed_in) {
@@ -1444,9 +1450,15 @@ function bindHostCenter(body) {
       if (btn) btn.onclick = () => { pushModalBack(() => openAppSettings('hosts')); openAppSettings('cloud'); };
       return;
     }
+    findingHosts = true;
     refresh.disabled = true;
     rows.textContent = tr('正在查找主机…', 'Searching for hosts…');
-    const result = await root.anyCloudAccount.listHosts();
+    let result;
+    try {
+      result = await root.anyCloudAccount.listHosts();
+    } finally {
+      findingHosts = false;
+    }
     if (!rows.isConnected || liveGen() !== expectedGen) return;
     refresh.disabled = false;
     rows.replaceChildren();
@@ -1458,6 +1470,7 @@ function bindHostCenter(body) {
       }
       return;
     }
+    foundHostsAt = Date.now();
     const others = (result.hosts || []).filter(host => host && !host.current && host.host_ref);
     for (const host of others) {
       const button = document.createElement('button');
@@ -1487,7 +1500,7 @@ function bindHostCenter(body) {
         + '<p class="hint">' + esc(tr('在另一台电脑打开 AnY，对照两边的账号编号。编号一致后，再到那台电脑的主机与连接检查共享范围。', 'Open AnY on the other computer and compare Account ID prefixes. Once matched, check Sharing Mode under Hosts & Connections on that computer.')) + '</p>';
     }
   };
-  get('findHosts').onclick = findHosts;
+  get('findHosts').onclick = () => void findHosts(true);
   get('hostConnect').onsubmit = event => {
     event.preventDefault();
     launch(workspaceTarget(address.value.trim()), nickname.value.trim());
@@ -1536,7 +1549,7 @@ function bindHostCenter(body) {
       devices.textContent = count && data.can_manage
         ? tr('处理审批（' + count + '）', 'Review Approvals (' + count + ')')
         : data.local_workspace ? tr('添加设备', 'Add Device') : tr('我的设备', 'My Devices');
-      if (data.local_workspace && root.anyCloudAccount?.listHosts) void findHosts();
+      if (data.local_workspace && root.anyCloudAccount?.listHosts) void findHosts(false);
       if (activeGuide) renderGuidePanel();
     }).catch(() => {
       if (facts.isConnected && liveGen() === expectedGen) {
@@ -1545,6 +1558,10 @@ function bindHostCenter(body) {
     });
   };
   loadHostFacts();
+  // Fire host discovery in parallel when cloud account is already signed in locally.
+  if (isLocalWorkspace() && root.anyCloudAccount?.getStatus?.()?.signed_in && root.anyCloudAccount?.listHosts) {
+    void findHosts(false);
+  }
 
   if (typeof root.addEventListener === 'function') {
     if (typeof body._hostCloudListener === 'function' && typeof root.removeEventListener === 'function') {
@@ -1559,6 +1576,7 @@ function bindHostCenter(body) {
       if (nextGen !== hostGen) {
         hostGen = nextGen;
         lastDevicesData = null;
+        foundHostsAt = 0;
         const rows = get('foundHosts');
         if (rows) rows.textContent = tr('账号已变更，正在刷新…', 'Account changed; refreshing…');
         loadHostFacts();

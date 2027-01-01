@@ -16,7 +16,7 @@ r"""参与者注册表：会议室里能有哪些 AI、每一个怎么叫。
 
 加载后 common.AIS 会被原地改成当前启用的 id 列表（别的模块 import 到的是同一个 list 对象，所以不用改 import）。
 """
-import copy, glob, json, os, re, shutil, threading
+import copy, glob, json, os, re, shutil, threading, time
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -105,16 +105,36 @@ def _shortcut_target_exists(path):
     return bool(_shortcut_target_path(path))
 
 
+_SHORTCUT_INDEX_LOCK = threading.Lock()
+_SHORTCUT_INDEX: tuple[tuple[str, ...], float, dict[str, list[str]]] = ((), 0.0, {})
+_SHORTCUT_INDEX_TTL = 15.0
+
+
+def _start_menu_shortcut_index() -> dict[str, list[str]]:
+    global _SHORTCUT_INDEX
+    dirs = tuple(_start_menu_dirs())
+    now = time.monotonic()
+    with _SHORTCUT_INDEX_LOCK:
+        if _SHORTCUT_INDEX[0] == dirs and now - _SHORTCUT_INDEX[1] < _SHORTCUT_INDEX_TTL:
+            return _SHORTCUT_INDEX[2]
+    index: dict[str, list[str]] = {}
+    for base in dirs:
+        for root, _, files in os.walk(base):
+            for filename in files:
+                low = filename.lower()
+                if low.endswith(".lnk"):
+                    index.setdefault(low, []).append(os.path.join(root, filename))
+    with _SHORTCUT_INDEX_LOCK:
+        _SHORTCUT_INDEX = (dirs, now, index)
+    return index
+
+
 def _shortcut_present_path(name):
     """Return existing target executable path for a Start Menu shortcut, if valid."""
     wanted = (str(name).strip() + ".lnk").lower()
-    for base in _start_menu_dirs():
-        for root, _, files in os.walk(base):
-            for filename in files:
-                if filename.lower() == wanted:
-                    lnk = os.path.join(root, filename)
-                    if _shortcut_target_exists(lnk):
-                        return _shortcut_target_path(lnk) or lnk
+    for lnk in _start_menu_shortcut_index().get(wanted, ()):
+        if _shortcut_target_exists(lnk):
+            return _shortcut_target_path(lnk) or lnk
     return None
 
 

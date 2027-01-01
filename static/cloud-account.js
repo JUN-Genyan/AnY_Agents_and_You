@@ -47,10 +47,14 @@
   let selected = 'wechat', snapshot, profile, conflict, status = '';
   let signedOutMessage = '';
   let sessionGeneration = 0, sessionProbe = null, deviceRequest = 0;
+  let lastSessionAt = 0, devicesCache = null, devicesCacheAt = 0;
 
   function resetAccount() {
     sessionGeneration++;
     sessionProbe = null;
+    lastSessionAt = 0;
+    devicesCache = null;
+    devicesCacheAt = 0;
     clearTimeout(syncTimer);
     closeSocket();
     session = snapshot = conflict = profile = null;
@@ -269,6 +273,7 @@
       profile = readProfile(next.account);
     }
     session = next;
+    lastSessionAt = Date.now();
     if (caps) caps.signed_in = true;
     updateAccountMenu();
     watchSession(next);
@@ -690,7 +695,9 @@
             const result = await api('revoke', { id: row.id, code: code.trim() });
             if (owner !== sessionGeneration) return;
             if (!result.ok) return say(errMsg(result.error) || tr('下线失败。', 'Failed to sign out device.'));
-            await showDevices();
+            devicesCache = null;
+            devicesCacheAt = 0;
+            await showDevices(true);
             say(tr('设备已下线。', 'Device signed out.'));
           } finally {
             remove.disabled = false;
@@ -702,9 +709,13 @@
     }
   }
 
-  async function showDevices() {
+  async function showDevices(force = false) {
     const list = currentView() && pane.querySelector('[data-devices]');
     if (!list || !session) return;
+    if (!force && devicesCache && Date.now() - devicesCacheAt < 30000) {
+      paintDevices(list, devicesCache);
+      if (Date.now() - devicesCacheAt < 8000) return;
+    }
     const request = ++deviceRequest;
     const owner = sessionGeneration;
     list.setAttribute?.('aria-busy', 'true');
@@ -712,9 +723,11 @@
     if (request !== deviceRequest || owner !== sessionGeneration || !list.isConnected || !currentView()) return;
     list.setAttribute?.('aria-busy', 'false');
     if (!Array.isArray(available.devices)) {
-      if (available.error !== 'signed_out') say(errMsg(available.error) || tr('无法读取登录设备，请点击刷新重试。', 'Unable to load signed-in devices. Click Refresh to retry.'));
+      if (available.error !== 'signed_out' && !devicesCache) say(errMsg(available.error) || tr('无法读取登录设备，请点击刷新重试。', 'Unable to load signed-in devices. Click Refresh to retry.'));
       return;
     }
+    devicesCache = available;
+    devicesCacheAt = Date.now();
     paintDevices(list, available);
   }
 
@@ -723,7 +736,7 @@
     if (!button) return;
     const output = pane.querySelector('[data-pair-output]');
     let expiry;
-    pane.querySelector('[data-refresh-devices]').onclick = () => void mount(pane);
+    pane.querySelector('[data-refresh-devices]').onclick = () => void showDevices(true);
     button.onclick = async () => {
       const owner = sessionGeneration;
       clearTimeout(expiry);
@@ -797,7 +810,11 @@
         const owner = sessionGeneration;
         const result = await api('rename', { name: nameForm.elements.name.value });
         if (!nameForm.isConnected || owner !== sessionGeneration) return;
-        if (result.ok) await showDevices();
+        if (result.ok) {
+          devicesCache = null;
+          devicesCacheAt = 0;
+          await showDevices(true);
+        }
         if (owner !== sessionGeneration || !nameForm.isConnected) return;
         if (result.error !== 'signed_out') say(result.ok ? tr('设备名称已保存。', 'Device name saved.') : errMsg(result.error) || tr('名称未保存。', 'Could not save name.'));
       };
@@ -899,9 +916,18 @@
   async function mount(element) {
     pane = element;
     selected = 'wechat';
+    const capsFresh = Boolean(caps && Date.now() - capabilitiesAt < 120000);
+    // Stale-while-revalidate: render cached account/login state immediately instead of blocking on a cloud roundtrip.
+    if (capsFresh && (session || !caps.signed_in)) {
+      render();
+      if (caps.enabled && (session || caps.signed_in) && Date.now() - lastSessionAt >= 20000) {
+        void verifySession();
+      }
+      return;
+    }
     pane.innerHTML = '<p class="hint" role="status" data-account-loading>' + escapeHtml(tr('正在加载账号设置…', 'Loading account settings…')) + '</p>';
     // Only cache provider availability. A CLI or another tab can switch the shared login.
-    if (!caps || Date.now() - capabilitiesAt >= 120000) {
+    if (!capsFresh) {
       const ready = await api('capabilities');
       if (pane !== element || !currentView()) return;
       if (ready.error) {
@@ -913,14 +939,20 @@
       if (!ready.signed_in && session) return signedOut('');
       updateAccountMenu();
     }
-    const verified = caps.enabled && await verifySession();
+    if (!caps.enabled || (!session && !caps.signed_in)) {
+      render();
+      return;
+    }
+    const verified = await verifySession();
     if (pane !== element || !currentView()) return;
     if (!verified && (session || caps.signed_in)) return say(errMsg('cloud_unavailable'));
     if (!verified || pane.querySelector('[data-account-loading]')) render();
   }
 
-  async function tick() {
-    if (caps?.enabled && !oauth && await verifySession()) {
+  async function tick(force = false) {
+    if (!caps?.enabled || oauth) return;
+    if (!force && session && Date.now() - lastSessionAt < 25000) return;
+    if (await verifySession()) {
       if (profile?.enabled) scheduleSync(0);
     }
   }

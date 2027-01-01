@@ -122,50 +122,59 @@ def _serve_file(self: "Handler", rel, private_share=False):
 
 
 
-def _render_oauth_callback_page(detail: dict) -> tuple[int, str, dict[str, str]]:
+def _render_oauth_callback_page(detail: dict, accept_language: str = "") -> tuple[int, str, dict[str, str]]:
     import html as html_lib
     import json as json_lib
     import secrets as secrets_lib
     from urllib.parse import quote as url_quote
+    from .. import i18n
+
+    al = str(accept_language or "").strip().lower()
+    if al:
+        first_lang = al.split(",", 1)[0].split(";", 1)[0].strip()
+        en = not first_lang.startswith("zh")
+    else:
+        en = i18n.is_en()
+    pick = (lambda zh, en_text: en_text if en else zh)
 
     accepted = bool(detail.get("accepted"))
     outcome = str(detail.get("outcome") or "invalid")
     provider_map = {"google": "Google", "azure": "Microsoft", "github": "GitHub"}
-    provider_label = provider_map.get(str(detail.get("provider") or ""), "第三方账号")
+    provider_label = provider_map.get(str(detail.get("provider") or ""), pick("第三方账号", "third-party account"))
     desktop_return = bool(accepted and detail.get("desktop_return") and detail.get("attempt_id"))
 
     if outcome == "ok":
         tone = "ok"
         badge = "✓"
-        heading = "授权已完成"
+        heading = pick("授权已完成", "Authorization Complete")
         desc = (
-            f"已完成 {provider_label} 验证，正在返回 AnY。"
+            pick(f"已完成 {provider_label} 验证，正在返回 AnY。", f"{provider_label} verification succeeded. Returning to AnY.")
             if desktop_return
-            else f"已完成 {provider_label} 验证，可关闭此标签页。"
+            else pick(f"已完成 {provider_label} 验证，可关闭此标签页。", f"{provider_label} verification succeeded. You can close this tab.")
         )
     elif outcome == "cancelled":
         tone = "warn"
         badge = "!"
-        heading = "已取消授权"
+        heading = pick("已取消授权", "Authorization Cancelled")
         desc = (
-            f"你取消了 {provider_label} 授权，正在返回 AnY。如需登录可重新选择方式。"
+            pick(f"你取消了 {provider_label} 授权，正在返回 AnY。如需登录可重新选择方式。", f"You cancelled {provider_label} sign-in. Returning to AnY.")
             if desktop_return
-            else f"你取消了 {provider_label} 授权。你可以关闭此标签页并返回 AnY。"
+            else pick(f"你取消了 {provider_label} 授权。你可以关闭此标签页并返回 AnY。", f"You cancelled {provider_label} sign-in. You can close this tab and return to AnY.")
         )
     elif outcome == "failed":
         tone = "err"
         badge = "×"
-        heading = "授权未完成"
+        heading = pick("授权未完成", "Authorization Failed")
         desc = (
-            f"{provider_label} 授权返回了错误，请返回 AnY 重新发起登录。"
+            pick(f"{provider_label} 授权返回了错误，请返回 AnY 重新发起登录。", f"{provider_label} returned an error. Return to AnY and try signing in again.")
             if desktop_return
-            else f"{provider_label} 授权返回了错误。请关闭此标签页并返回 AnY 重试。"
+            else pick(f"{provider_label} 授权返回了错误。请关闭此标签页并返回 AnY 重试。", f"{provider_label} returned an error. Close this tab and try again in AnY.")
         )
     else:
         tone = "err"
         badge = "×"
-        heading = "链接无效或已过期"
-        desc = "这次授权回调已失效或已被使用。请返回 AnY 重新发起登录。"
+        heading = pick("链接无效或已过期", "Link Invalid or Expired")
+        desc = pick("这次授权回调已失效或已被使用。请返回 AnY 重新发起登录。", "This authorization link is invalid or already used. Return to AnY and start sign-in again.")
 
     return_url = ""
     action_html = ""
@@ -180,9 +189,9 @@ def _render_oauth_callback_page(detail: dict) -> tuple[int, str, dict[str, str]]
         script_nonce = secrets_lib.token_urlsafe(16)
         action_html = (
             f'<div class="actions">'
-            f'<a class="btn" id="openApp" href="{html_lib.escape(return_url, quote=True)}">立即返回 AnY</a>'
+            f'<a class="btn" id="openApp" href="{html_lib.escape(return_url, quote=True)}">{html_lib.escape(pick("立即返回 AnY", "Return to AnY"))}</a>'
             f'</div>'
-            f'<p class="sub">若浏览器弹出「打开 AnY」确认框，勾选始终允许后以后将自动切回应用。</p>'
+            f'<p class="sub">{html_lib.escape(pick("若浏览器弹出「打开 AnY」确认框，勾选始终允许后以后将自动切回应用。", "If your browser asks to open AnY, check Always allow so future sign-ins return automatically."))}</p>'
         )
         script_html = f'<script nonce="{script_nonce}">window.location.href={json_lib.dumps(return_url)};</script>'
         headers["Content-Security-Policy"] = (
@@ -195,11 +204,14 @@ def _render_oauth_callback_page(detail: dict) -> tuple[int, str, dict[str, str]]
             "img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         )
 
+    html_lang = "en" if en else "zh-CN"
+    page_title = pick("AnY 云账号", "AnY Cloud Account")
+    brand_label = pick("AnY · 云账号", "AnY · Cloud Account")
     page = (
-        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+        f'<!doctype html><html lang="{html_lang}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="color-scheme" content="light dark">'
-        '<title>AnY 云账号</title>'
+        f'<title>{html_lib.escape(page_title)}</title>'
         '<style>'
         ':root{--bg:#f4f3f0;--card:#ffffff;--fg:#1d1c1a;--mut:#62605b;--line:#e4e1d9;'
         '--pri:#1d1c1a;--pri-fg:#ffffff;--ok:#2f7d4d;--warn:#b7791f;--err:#c93d2b}'
@@ -220,7 +232,7 @@ def _render_oauth_callback_page(detail: dict) -> tuple[int, str, dict[str, str]]
         'border-radius:10px;background:var(--pri);color:var(--pri-fg);text-decoration:none;font-weight:600;font-size:14px}'
         '.sub{margin-top:14px;font-size:12px}'
         '</style></head><body><main>'
-        '<p class="brand">AnY · 云账号</p>'
+        f'<p class="brand">{html_lib.escape(brand_label)}</p>'
         f'<div class="badge {tone}" aria-hidden="true">{badge}</div>'
         f'<h1>{html_lib.escape(heading)}</h1>'
         f'<p>{html_lib.escape(desc)}</p>'
@@ -240,7 +252,7 @@ def oauth(self: "Handler", path, qs):
         )
     else:
         detail = {"accepted": False, "outcome": "invalid", "attempt_id": "", "provider": "", "desktop_return": False}
-    status, page, headers = _render_oauth_callback_page(detail)
+    status, page, headers = _render_oauth_callback_page(detail, accept_language=self.headers.get("Accept-Language") or "")
     return self._send(status, page.encode("utf-8"), "text/html; charset=utf-8", headers)
 
 

@@ -61,6 +61,7 @@ def scan(base, *, creation_index=None):
                          "project": m.get("project", ""),
                          "standalone": bool(m.get("standalone")) and not (m.get("project") or ""),
                          "participants": m.get("participants", ["claude", "codex"]),
+                         "dispatch_devices": [str(d) for d in (m.get("dispatch_devices") or []) if isinstance(d, str)],
                          "parent_id": (m.get("lineage") or {}).get("parent_id", ""),
                          "mode": m.get("mode", "discuss"), "_creation": m.get("_creation")}
             with _scan_lock:
@@ -73,6 +74,8 @@ def scan(base, *, creation_index=None):
                 creation_index[receipt[0]] = (name, receipt[1])
             if isinstance(item.get("participants"), list):
                 item["participants"] = list(item["participants"])
+            if isinstance(item.get("dispatch_devices"), list):
+                item["dispatch_devices"] = list(item["dispatch_devices"])
             out.append(item)
     with _scan_lock:
         for k in [k for k in _scan_cache if k[0] == base_key and k[1] not in seen]:
@@ -81,13 +84,25 @@ def scan(base, *, creation_index=None):
 
 
 _log_cache_lock = threading.Lock()
-_log_cache: dict[str, tuple[tuple[int, float], int, int, str]] = {}   # 会议目录 -> ((大小, 修改时间), 条数, 最后一条 → 用户 的编号, 最后一条的时间)
+_log_cache: dict[str, tuple[tuple[Any, ...], int, int, str]] = {}   # 会议目录 -> (签名, 条数, 最后一条 → 用户 的编号, 最后一条的时间)
 
 
 def log_stats(d):
-    if os.path.isfile(os.path.join(d, room_sqlite.DB_NAME)):
+    db_path = os.path.join(d, room_sqlite.DB_NAME)
+    db_sig = _signature(db_path)
+    if db_sig != (0, 0):
+        sig = ("db", db_sig, _signature(db_path + "-wal"))
+        with _log_cache_lock:
+            hit = _log_cache.get(d)
+        if hit and hit[0] == sig:
+            return hit[1:]
         try:
-            return room_sqlite.stats(d)
+            n, last_tu, last_t = room_sqlite.stats(d)
+            with _log_cache_lock:
+                if len(_log_cache) >= 512 and d not in _log_cache:
+                    del _log_cache[next(iter(_log_cache))]
+                _log_cache[d] = (sig, n, last_tu, last_t)
+            return n, last_tu, last_t
         except sqlite3.Error as error:
             common.get_logger(__name__).warning("Cannot read room index %s: %s", d, error)
     p = os.path.join(d, "log.jsonl")
@@ -95,7 +110,7 @@ def log_stats(d):
         st = os.stat(p)
     except OSError:
         return 0, -1, ""
-    sig = (st.st_size, st.st_mtime)
+    sig = ("jsonl", st.st_size, st.st_mtime)
     with _log_cache_lock:
         hit = _log_cache.get(d)
     if hit and hit[0] == sig:

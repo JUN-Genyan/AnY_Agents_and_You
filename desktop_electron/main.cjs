@@ -40,7 +40,32 @@ protocol.registerSchemesAsPrivileged([{
 
 let window;
 let core;
-let status = { phase: 'starting', message: '正在连接本机核心…' };
+let desktopLangPref = 'auto';
+let desktopLang = 'en';
+
+function normalizeDesktopLangPref(value) {
+  const raw = String(value || '').trim().toLowerCase().replace('_', '-');
+  if (raw === 'zh-cn' || raw === 'zh' || raw.startsWith('zh-')) return 'zh-CN';
+  if (raw === 'en' || raw.startsWith('en-')) return 'en';
+  return 'auto';
+}
+
+function resolveDesktopLang(pref = desktopLangPref) {
+  const norm = normalizeDesktopLangPref(pref);
+  if (norm === 'zh-CN' || norm === 'en') return norm;
+  try {
+    const sys = String((typeof app.getLocale === 'function' ? app.getLocale() : '') || process.env.LC_ALL || process.env.LANG || '').toLowerCase();
+    return sys.startsWith('zh') ? 'zh-CN' : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
+function dt(zh, en) {
+  return desktopLang === 'en' ? en : zh;
+}
+
+let status = { phase: 'starting', message: '' };
 let connection;
 let connectAbort = null;
 let renderCrashCount = 0;
@@ -106,17 +131,28 @@ async function loadWorkspace({ forceClearCache = false } = {}) {
 
 // The raw exception may contain proxy responses, request URLs or user paths.
 function coreProblem(error) {
+  const code = String(error?.anyCode || '');
   const text = String(error?.message || error || '');
-  if (/另一份\s*AnY|由外部启动/.test(text)) return '已有另一份 AnY 正在运行。请关闭旧窗口后重试（C101）。';
-  if (/端口|占用/.test(text)) return '本机端口暂不可用。请检查其他实例后重试（C102）。';
-  if (/版本/.test(text)) return '核心版本与工作台不一致。请退出旧版后重试（C103）。';
-  if (/身份|认证|授权/.test(text)) return '无法验证本机核心身份。请重新连接（C104）。';
-  if (/超时|无法启动|找不到/.test(text)) return '本机核心启动超时或无法启动。请重试（C105）。';
-  return '与本机核心的连接中断，请重新连接（C106）。';
+  if (code === 'C101' || /另一份\s*AnY|由外部启动|another instance|external/i.test(text)) {
+    return dt('已有另一份 AnY 正在运行。请关闭旧窗口后重试（C101）。', 'Another AnY instance is already running. Close the older window and retry (C101).');
+  }
+  if (code === 'C102' || /端口|占用|port/i.test(text)) {
+    return dt('本机端口暂不可用。请检查其他实例后重试（C102）。', 'Local port is unavailable. Check other running instances and retry (C102).');
+  }
+  if (code === 'C103' || /版本|version/i.test(text)) {
+    return dt('核心版本与工作台不一致。请退出旧版后重试（C103）。', 'Core version does not match the desktop app. Quit the older AnY version and retry (C103).');
+  }
+  if (code === 'C104' || /身份|认证|授权|credential|identity/i.test(text)) {
+    return dt('无法验证本机核心身份。请重新连接（C104）。', 'Unable to verify local core identity. Please reconnect (C104).');
+  }
+  if (code === 'C105' || /超时|无法启动|找不到|timeout|failed to start/i.test(text)) {
+    return dt('本机核心启动超时或无法启动。请重试（C105）。', 'Local core failed to start or timed out. Please retry (C105).');
+  }
+  return dt('与本机核心的连接中断，请重新连接（C106）。', 'Connection to the local core was lost. Please reconnect (C106).');
 }
 
-function setStatus(phase, message) {
-  status = { phase, message };
+function setStatus(phase, message, extra = {}) {
+  status = { phase, message, lang: desktopLang, ...extra };
   if (window && !window.isDestroyed()) window.webContents.send('desktop:status', status);
 }
 
@@ -144,13 +180,13 @@ function withTimeout(promise, ms) {
   ]).finally(() => clearTimeout(timer));
 }
 
-function connect(message = '正在连接本机核心…', preserve = false) {
+function connect(message = dt('正在连接本机核心…', 'Connecting to local core…'), preserve = false, reconnecting = false) {
   if (connection || closing || updating) return connection;
   clearInterval(heartbeatTimer);
   const controller = new AbortController();
   connectAbort = controller;
   connection = (async () => {
-    setStatus('starting', message);
+    setStatus('starting', message, { reconnecting });
     try {
       core ||= createCore(app);
       await core.connect({ signal: controller.signal });
@@ -158,7 +194,7 @@ function connect(message = '正在连接本机核心…', preserve = false) {
       await core.lease(tab, 'open');
       if (closing || controller.signal.aborted) return;
       heartbeatMisses = 0;
-      setStatus('ready', '本机核心已连接');
+      setStatus('ready', dt('本机核心已连接', 'Local core connected'));
       // A normal restart renews the main-process credential. Keep the renderer,
       // its draft and any open settings alive unless the UI bundle changed.
       if (!preserve || lastLoadedAssetsDir !== activeAssets()) await loadWorkspace();
@@ -168,7 +204,7 @@ function connect(message = '正在连接本机核心…', preserve = false) {
       setStatus('error', coreProblem(error));
       await logStartupError(error);
       if (preserve && !closing && !updating) {
-        heartbeatTimer = setTimeout(() => connect(message, true), 10000);
+        heartbeatTimer = setTimeout(() => connect(message, true, reconnecting), 10000);
       }
     }
   })().finally(() => {
@@ -194,7 +230,7 @@ async function recoverCore() {
     }
   }
   rememberWorkspace();
-  return connect('与本机核心的连接中断，正在重新连接…', true);
+  return connect(dt('与本机核心的连接中断，正在重新连接…', 'Disconnected from local core, reconnecting…'), true, true);
 }
 
 function tick() {
@@ -218,7 +254,7 @@ function tick() {
     }
     if (closing || updating) return;
     rememberWorkspace();
-    await connect('与本机核心的连接中断，正在重新连接…', true);
+    await connect(dt('与本机核心的连接中断，正在重新连接…', 'Disconnected from local core, reconnecting…'), true, true);
   }).catch(error => setStatus('error', coreProblem(error)))
     .finally(() => { heartbeat = null; });
 }
@@ -268,14 +304,14 @@ async function restartCoreForUpdate() {
   stopUpdatePoll();
   clearInterval(heartbeatTimer);
   rememberWorkspace();
-  const message = '正在应用更新并重启本机核心…';
+  const message = dt('正在应用更新并重启本机核心…', 'Applying update and restarting local core…');
   setStatus('starting', message);
   try {
     if (window && !window.isDestroyed()) await window.loadURL(startup);
     await core.restartForBundleUpdate();
     if (closing) return;
     await core.lease(tab, 'open');
-    setStatus('ready', '本机核心已连接');
+    setStatus('ready', dt('本机核心已连接', 'Local core connected'));
     if (window && !window.isDestroyed()) await loadWorkspace({ forceClearCache: true });
     heartbeatTimer = setInterval(tick, 5000);
   } catch (error) {
@@ -362,7 +398,7 @@ async function serve(request) {
     return new Response(null, { status: 404 });
   }
   if (request.initiatorOrigin !== origin) return new Response(null, { status: 403 });
-  if (!core || status.phase !== 'ready') return Response.json({ error: '本机核心未连接' }, { status: 503 });
+  if (!core || status.phase !== 'ready') return Response.json({ error: dt('本机核心未连接', 'Local core is not connected') }, { status: 503 });
   // Bypass Chromium's per-origin HTTP/1.1 socket pool for lightweight health probes
   // so SSE streams or slow discovery/cloud calls cannot falsely trigger a "host slow" banner.
   if (request.method === 'GET' && route === '/api/server/health') {
@@ -373,7 +409,7 @@ async function serve(request) {
         headers: { 'content-type': health.contentType, 'cache-control': 'no-store' },
       });
     } catch {
-      return Response.json({ error: '本机核心暂时不可用' }, { status: 503 });
+      return Response.json({ error: dt('本机核心暂时不可用', 'Local core is temporarily unavailable') }, { status: 503 });
     }
   }
   const updateRead = request.method === 'GET' &&
@@ -388,23 +424,24 @@ async function serve(request) {
     if (request.headers.has(name)) headers.set(name, request.headers.get(name));
   }
   const body = request.body ? Buffer.from(await request.arrayBuffer()) : undefined;
-  if (body?.length > 25 * 1024 * 1024) return Response.json({ error: '文件超过 25 MB' }, { status: 413 });
+  if (body?.length > 25 * 1024 * 1024) return Response.json({ error: dt('文件超过 25 MB', 'File exceeds 25 MB') }, { status: 413 });
   try {
-    const response = await core.request(route + url.search, {
+    const forward = typeof core.proxyRequest === 'function' ? core.proxyRequest : core.request;
+    const response = await forward(route + url.search, {
       method: request.method, headers, body, signal: request.signal,
     });
     const result = new Headers(response.headers);
     result.delete('set-cookie');
     return new Response(response.body, { status: response.status, headers: result });
   } catch {
-    return Response.json({ error: '本机核心暂时不可用' }, { status: 503 });
+    return Response.json({ error: dt('本机核心暂时不可用', 'Local core is temporarily unavailable') }, { status: 503 });
   }
 }
 
 function external(value) {
   const url = new URL(value);
   if (['http:', 'https:', 'mailto:'].includes(url.protocol) && !url.username && !url.password) {
-    void shell.openExternal(url.href).catch(() => console.error('无法打开外部链接。'));
+    void shell.openExternal(url.href).catch(() => console.error(dt('无法打开外部链接。', 'Unable to open external link.')));
   }
 }
 
@@ -427,9 +464,16 @@ async function closeWindow(event) {
     const busy = await core.backgroundActivity().catch(() => undefined);
     if (busy === true) {
       const result = await dialog.showMessageBox(window, {
-        type: 'warning', buttons: ['继续使用', '关闭 AnY'], defaultId: 0, cancelId: 0,
-        message: '还有 AI 任务正在后台运行',
-        detail: '关闭 AnY 窗口不会中断正在后台工作的 AI，重新打开后会自动接回结果。',
+        title: 'AnY',
+        type: 'warning',
+        buttons: [dt('继续使用', 'Keep Open'), dt('关闭 AnY', 'Close AnY')],
+        defaultId: 0,
+        cancelId: 0,
+        message: dt('还有 AI 任务正在后台运行', 'AI tasks are still running in the background'),
+        detail: dt(
+          '关闭 AnY 窗口不会中断正在后台工作的 AI，重新打开后会自动接回结果。',
+          'Closing the AnY window will not interrupt background AI tasks. Reopen AnY later to resume and receive results automatically.'
+        ),
       });
       if (result.response === 0) { closing = false; return; }
     }
@@ -517,6 +561,32 @@ function destroyTray() {
   }
 }
 
+function refreshTrayMenu() {
+  if (!tray) return;
+  tray.setToolTip(dt('AnY · 本地多 AI 协作工作台', 'AnY · Local Multi-AI Collaboration Workbench'));
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: dt('显示 AnY 窗口', 'Show AnY Window'), click: () => showMainWindow() },
+    { type: 'separator' },
+    { label: dt('退出 AnY', 'Quit AnY'), click: () => { forceQuit = true; window?.close(); } },
+  ]));
+}
+
+function applyAppMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    { label: dt('编辑', 'Edit'), submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+      { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: dt('视图', 'View'), submenu: [
+      { role: 'resetZoom', label: dt('实际大小', 'Actual Size') },
+      { role: 'zoomIn', label: dt('放大', 'Zoom In') },
+      { role: 'zoomOut', label: dt('缩小', 'Zoom Out') },
+      { type: 'separator' },
+      { role: 'togglefullscreen', label: dt('全屏', 'Toggle Full Screen') },
+    ] },
+    { label: dt('窗口', 'Window'), submenu: [{ role: 'minimize' }, { role: 'close' }] },
+  ]));
+}
+
 function ensureTray() {
   if (tray) return tray;
   try {
@@ -524,12 +594,7 @@ function ensureTray() {
     const iconFile = fsSync.existsSync(activeIcon) ? activeIcon : path.join(defaultAssets, 'static', 'icon-192.png');
     const img = nativeImage.createFromPath(iconFile);
     tray = new Tray(img.isEmpty() ? img : img.resize({ width: 16, height: 16 }));
-    tray.setToolTip('AnY · 本地多 AI 协作工作台');
-    tray.setContextMenu(Menu.buildFromTemplate([
-      { label: '显示 AnY 窗口', click: () => showMainWindow() },
-      { type: 'separator' },
-      { label: '退出 AnY', click: () => { forceQuit = true; window?.close(); } },
-    ]));
+    refreshTrayMenu();
     tray.on('click', () => showMainWindow());
     tray.on('double-click', () => showMainWindow());
   } catch {
@@ -616,7 +681,7 @@ async function openHostWindow(address) {
     (url.pathname === '/enroll' && /^#(?:device=[\w.-]+|code=[\w.-]+(?:&quick=1)?)$/.test(url.hash)) ||
     (url.pathname === '/join' && (!url.hash || /^#(?:invite|key)=[\w.-]+$/.test(url.hash)));
   if (!valid || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search) {
-    throw Error('无效的主机链接');
+    throw Error(dt('无效的主机链接', 'Invalid host URL'));
   }
   const key = url.origin;
   const existing = hostWindows.get(key);
@@ -645,11 +710,16 @@ async function openHostWindow(address) {
     const target = new URL(next);
     if (['http:', 'https:'].includes(target.protocol) && !target.username && !target.password) {
       void dialog.showMessageBox(remote, {
-        type: 'question', message: '在独立窗口打开此主机？', detail: target.origin,
-        buttons: ['取消', '打开主机'], cancelId: 0, defaultId: 0,
+        title: 'AnY',
+        type: 'question',
+        message: dt('在独立窗口打开此主机？', 'Open this host in a separate window?'),
+        detail: target.origin,
+        buttons: [dt('取消', 'Cancel'), dt('打开主机', 'Open Host')],
+        cancelId: 0,
+        defaultId: 0,
       }).then(({ response }) => {
         if (response === 1 && !remote.isDestroyed()) return openHostWindow(next);
-      }).catch(() => dialog.showErrorBox('打开失败', '请核对主机地址和连接链接。'));
+      }).catch(() => dialog.showErrorBox(dt('打开失败', 'Failed to Open'), dt('请核对主机地址和连接链接。', 'Check the host URL and connection link.')));
     }
     return { action: 'deny' };
   });
@@ -660,7 +730,7 @@ async function openHostWindow(address) {
     await remote.loadURL(url.href);
   } catch (error) {
     if (!remote.isDestroyed()) remote.destroy();
-    throw Error('无法打开主机，请检查地址和网络。');
+    throw Error(dt('无法打开主机，请检查地址和网络。', 'Unable to open host. Check the URL and network.'));
   }
   if (remote.isDestroyed()) return;
   if (url.pathname !== '/join') hostWindows.set(key, remote);
@@ -669,13 +739,13 @@ async function openHostWindow(address) {
 
 function registerIpc() {
   ipcMain.handle('desktop:open-host', (_event, address) => {
-    if (!workspaceEventAllowed(_event, '/')) throw Error('仅本机工作台可打开主机');
+    if (!workspaceEventAllowed(_event, '/')) throw Error(dt('仅本机工作台可打开主机', 'Only the local workbench can open hosts'));
     return openHostWindow(address);
   });
   function handle(name, action, allowedPath) {
     ipcMain.handle(`desktop:${name}`, event => {
       if (!workspaceEventAllowed(event, allowedPath)) {
-        throw Error('此窗口无法调用 AnY 桌面功能。');
+        throw Error(dt('此窗口无法调用 AnY 桌面功能。', 'This window cannot access AnY desktop features.'));
       }
       return action();
     });
@@ -688,6 +758,21 @@ function registerIpc() {
       try { window.setTitleBarOverlay(captionOverlay(theme)); } catch { /* unsupported on this platform */ }
     }
   });
+  ipcMain.on('desktop:lang', (event, pref) => {
+    const allowed = workspaceEventAllowed(event, '/') || workspaceEventAllowed(event, '/renderer/startup.html');
+    if (!allowed) return;
+    const nextPref = normalizeDesktopLangPref(pref);
+    const nextLang = resolveDesktopLang(nextPref);
+    const changed = nextPref !== desktopLangPref || nextLang !== desktopLang;
+    desktopLangPref = nextPref;
+    desktopLang = nextLang;
+    void writeDesktopPrefs({ lang: nextPref });
+    if (changed) {
+      applyAppMenu();
+      refreshTrayMenu();
+    }
+  });
+  handle('get-lang', () => ({ pref: desktopLangPref, lang: desktopLang }));
   ipcMain.on('desktop:update-state', (event, state) => {
     if (!workspaceEventAllowed(event, '/') || typeof state !== 'string') return;
     watchUpdateState(state);
@@ -716,7 +801,7 @@ function registerIpc() {
     };
   }, '/');
   ipcMain.handle('desktop:set-prefs', async (event, patch) => {
-    if (!workspaceEventAllowed(event, '/')) throw Error('此窗口无法调用 AnY 桌面功能。');
+    if (!workspaceEventAllowed(event, '/')) throw Error(dt('此窗口无法调用 AnY 桌面功能。', 'This window cannot access AnY desktop features.'));
     const next = {};
     if (patch && typeof patch.minimizeToTray === 'boolean') {
       next.minimizeToTray = patch.minimizeToTray;
@@ -768,7 +853,7 @@ function registerIpc() {
   handle('logs', async () => {
     if (!core) return false;
     const result = await shell.openPath(core.log);
-    if (result) await dialog.showMessageBox(window, { message: '暂时没有可打开的本机日志。' });
+    if (result) await dialog.showMessageBox(window, { title: 'AnY', message: dt('暂时没有可打开的本机日志。', 'No local log file is available to open yet.') });
     return !result;
   });
   handle('open-data-dir', async () => {
@@ -778,7 +863,7 @@ function registerIpc() {
     return !result;
   }, '/');
   ipcMain.handle('desktop:open-path', async (event, targetPath) => {
-    if (!workspaceEventAllowed(event, '/')) throw Error('此窗口无法调用 AnY 桌面功能。');
+    if (!workspaceEventAllowed(event, '/')) throw Error(dt('此窗口无法调用 AnY 桌面功能。', 'This window cannot access AnY desktop features.'));
     if (typeof targetPath !== 'string' || !targetPath.trim() || !path.isAbsolute(targetPath)) return false;
     const stat = await fs.stat(targetPath).catch(() => null);
     if (!stat) return false;
@@ -790,7 +875,7 @@ function registerIpc() {
     return true;
   });
   ipcMain.handle('desktop:open-terminal', async (event, targetPath) => {
-    if (!workspaceEventAllowed(event, '/')) throw Error('此窗口无法调用 AnY 桌面功能。');
+    if (!workspaceEventAllowed(event, '/')) throw Error(dt('此窗口无法调用 AnY 桌面功能。', 'This window cannot access AnY desktop features.'));
     if (typeof targetPath !== 'string' || !targetPath.trim() || !path.isAbsolute(targetPath)) return false;
     const stat = await fs.stat(targetPath).catch(() => null);
     if (!stat) return false;
@@ -872,6 +957,9 @@ else {
       }
     });
     const initialPrefs = readDesktopPrefs();
+    desktopLangPref = normalizeDesktopLangPref(initialPrefs.lang);
+    desktopLang = resolveDesktopLang(desktopLangPref);
+    status = { phase: 'starting', message: dt('正在连接本机核心…', 'Connecting to local core…'), lang: desktopLang };
     const initialTheme = initialPrefs.theme === 'dark' ? 'dark' : 'light';
     const initialBounds = resolveWindowBounds(initialPrefs.windowBounds, screen.getAllDisplays());
     window = new BrowserWindow({
@@ -897,19 +985,7 @@ else {
     window.on('unmaximize', () => { sendWindowState(); scheduleSaveWindowBounds(); });
     window.on('enter-full-screen', sendWindowState);
     window.on('leave-full-screen', sendWindowState);
-    Menu.setApplicationMenu(Menu.buildFromTemplate([
-      ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
-      { label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' },
-        { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-      { label: '视图', submenu: [
-        { role: 'resetZoom', label: '实际大小' },
-        { role: 'zoomIn', label: '放大' },
-        { role: 'zoomOut', label: '缩小' },
-        { type: 'separator' },
-        { role: 'togglefullscreen', label: '全屏' },
-      ] },
-      { label: '窗口', submenu: [{ role: 'minimize' }, { role: 'close' }] },
-    ]));
+    applyAppMenu();
     window.on('page-title-updated', event => event.preventDefault());
     window.on('close', closeWindow);
     window.on('unresponsive', () => {
@@ -917,12 +993,13 @@ else {
       void logStartupError(Error('Renderer window became unresponsive'));
       unresponsiveDialogOpen = true;
       void dialog.showMessageBox(window, {
+        title: 'AnY',
         type: 'warning',
-        buttons: ['继续等待', '重新加载界面', '强制退出'],
+        buttons: [dt('继续等待', 'Keep Waiting'), dt('重新加载界面', 'Reload UI'), dt('强制退出', 'Force Quit')],
         defaultId: 0,
         cancelId: 0,
-        message: 'AnY 界面暂时无响应',
-        detail: '重新加载不会丢失后台会话。',
+        message: dt('AnY 界面暂时无响应', 'AnY window is not responding'),
+        detail: dt('重新加载不会丢失后台会话。', 'Reloading will not lose background sessions.'),
       }).then(({ response }) => {
         if (response === 1 && window && !window.isDestroyed()) {
           renderCrashCount = 0;
@@ -954,12 +1031,16 @@ else {
         return;
       }
       void dialog.showMessageBox(window, {
+        title: 'AnY',
         type: 'error',
-        buttons: ['重新加载', '打开日志', '退出 AnY'],
+        buttons: [dt('重新加载', 'Reload'), dt('打开日志', 'Open Logs'), dt('退出 AnY', 'Quit AnY')],
         defaultId: 0,
         cancelId: 2,
-        message: 'AnY 界面进程意外退出',
-        detail: `原因：${reason}（代码：${exitCode}）。后台会话数据不会丢失。`,
+        message: dt('AnY 界面进程意外退出', 'AnY renderer process exited unexpectedly'),
+        detail: dt(
+          `原因：${reason}（代码：${exitCode}）。后台会话数据不会丢失。`,
+          `Reason: ${reason} (code: ${exitCode}). Background session data will not be lost.`
+        ),
       }).then(({ response }) => {
         if (response === 0 && window && !window.isDestroyed()) {
           renderCrashCount = 0;
@@ -1001,7 +1082,7 @@ else {
     connect();
   }).catch(async error => {
     await logStartupError(error);
-    dialog.showErrorBox('无法打开 AnY', coreProblem(error));
+    dialog.showErrorBox(dt('无法打开 AnY', 'Unable to Open AnY'), coreProblem(error));
     app.exit(1);
   });
 }

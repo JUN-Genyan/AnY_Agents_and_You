@@ -28,7 +28,30 @@
   const slowHint = document.getElementById('slowHint');
   const slowLogsBtn = document.getElementById('slowLogs');
 
-  let currentStatus = { phase: 'starting', message: '正在连接本机核心…' };
+  let currentLang = (() => {
+    try {
+      const pref = localStorage.getItem('any_lang') || localStorage.getItem('cojam_lang') || 'auto';
+      if (pref === 'en' || pref === 'zh-CN') return pref;
+    } catch {}
+    return String(navigator.language || '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+  })();
+  const tr = (zh, en) => (currentLang === 'en' ? en : zh);
+
+  function applyStaticLang() {
+    rootEl.lang = currentLang;
+    const isEn = currentLang === 'en';
+    document.querySelectorAll('[data-i18n-en]').forEach(el => {
+      if (el.dataset.i18nZh === undefined) el.dataset.i18nZh = el.textContent;
+      el.textContent = isEn ? el.dataset.i18nEn : el.dataset.i18nZh;
+    });
+    document.querySelectorAll('[data-i18n-aria-en]').forEach(el => {
+      if (el.dataset.i18nAriaZh === undefined) el.dataset.i18nAriaZh = el.getAttribute('aria-label') || '';
+      el.setAttribute('aria-label', isEn ? el.dataset.i18nAriaEn : el.dataset.i18nAriaZh);
+    });
+  }
+  applyStaticLang();
+
+  let currentStatus = { phase: 'starting', message: tr('正在连接本机核心…', 'Connecting to local core…') };
   let slowTimer = null;
   let copyResetTimer = null;
   let retrying = false;
@@ -38,39 +61,40 @@
     if (item) item.dataset.state = state;
   }
 
-  function isReconnectMessage(message) {
-    return /中断|重连/.test(String(message || ''));
+  function isReconnectMessage(status) {
+    if (status?.reconnecting) return true;
+    return /中断|重连|reconnect|disconnect/i.test(String(status?.message || ''));
   }
 
   function buildDiagnosis(message) {
     const text = String(message || '');
-    if (/另一份\s*AnY/.test(text)) {
+    if (/C101|另一份\s*AnY|another AnY/i.test(text)) {
       return {
-        title: '已有另一份 AnY 正在运行',
-        hint: '请先退出已打开的旧窗口或后台进程。',
+        title: tr('已有另一份 AnY 正在运行', 'Another AnY instance is running'),
+        hint: tr('请先退出已打开的旧窗口或后台进程。', 'Close any existing AnY window or background process first.'),
       };
     }
-    if (/端口|占用/.test(text)) {
+    if (/C102|端口|占用|port/i.test(text)) {
       return {
-        title: '本地服务端口冲突',
-        hint: '默认本地端口可能被其他进程占用。',
+        title: tr('本地服务端口冲突', 'Local service port conflict'),
+        hint: tr('默认本地端口可能被其他进程占用。', 'The default local port may be in use by another process.'),
       };
     }
-    if (/版本/.test(text)) {
+    if (/C103|版本|version/i.test(text)) {
       return {
-        title: '核心版本不一致',
-        hint: '请先完全退出后台旧版 AnY 进程。',
+        title: tr('核心版本不一致', 'Core version mismatch'),
+        hint: tr('请先完全退出后台旧版 AnY 进程。', 'Quit any older AnY background process and retry.'),
       };
     }
-    if (/超时|无法启动|找不到/.test(text)) {
+    if (/C105|超时|无法启动|找不到|timed out|failed to start/i.test(text)) {
       return {
-        title: '本机核心未能启动',
-        hint: '可能受初始化耗时、杀软拦截或环境缺失影响。',
+        title: tr('本机核心未能启动', 'Local core failed to start'),
+        hint: tr('可能受初始化耗时、杀软拦截或环境缺失影响。', 'This may be caused by slow initialization, security software, or a missing runtime.'),
       };
     }
     return {
-      title: '本机核心连接失败',
-      hint: '可重试或查看日志排查。',
+      title: tr('本机核心连接失败', 'Unable to connect to local core'),
+      hint: tr('可重试或查看日志排查。', 'Try reconnecting or open the logs for details.'),
     };
   }
 
@@ -102,9 +126,15 @@
   }
 
   function render(status) {
+    if (status?.lang === 'en' || status?.lang === 'zh-CN') {
+      if (status.lang !== currentLang) {
+        currentLang = status.lang;
+        applyStaticLang();
+      }
+    }
     const phase = status?.phase === 'ready' || status?.phase === 'error' ? status.phase : 'starting';
-    const message = String(status?.message || (phase === 'ready' ? '本机核心已连接' : '正在连接本机核心…'));
-    currentStatus = { phase, message };
+    const message = String(status?.message || (phase === 'ready' ? tr('本机核心已连接', 'Local core connected') : tr('正在连接本机核心…', 'Connecting to local core…')));
+    currentStatus = { phase, message, reconnecting: Boolean(status?.reconnecting) };
 
     document.body.dataset.phase = phase;
     phaseBadge.dataset.phase = phase;
@@ -112,10 +142,10 @@
     showInlineFeedback('');
 
     if (phase === 'starting') {
-      const reconnecting = isReconnectMessage(message);
-      phaseBadge.textContent = reconnecting ? '重连中' : '启动中';
-      heading.textContent = reconnecting ? '正在重新连接本机核心' : '正在启动 AnY 工作台';
-      subTitle.textContent = reconnecting ? '正在自动恢复连接' : '';
+      const reconnecting = isReconnectMessage(currentStatus);
+      phaseBadge.textContent = reconnecting ? tr('重连中', 'Reconnecting') : tr('启动中', 'Starting');
+      heading.textContent = reconnecting ? tr('正在重新连接本机核心', 'Reconnecting to Local Core') : tr('正在启动 AnY 工作台', 'Starting AnY Workbench');
+      subTitle.textContent = reconnecting ? tr('正在自动恢复连接', 'Restoring connection automatically') : '';
       setStepState('env', reconnecting ? 'done' : 'active');
       setStepState('auth', reconnecting ? 'active' : 'pending');
       setStepState('ui', 'pending');
@@ -131,9 +161,9 @@
     slowHint.hidden = true;
 
     if (phase === 'ready') {
-      phaseBadge.textContent = '已就绪';
-      heading.textContent = '本机核心已连接';
-      subTitle.textContent = '正在进入桌面工作区…';
+      phaseBadge.textContent = tr('已就绪', 'Ready');
+      heading.textContent = tr('本机核心已连接', 'Local Core Connected');
+      subTitle.textContent = tr('正在进入桌面工作区…', 'Opening desktop workbench…');
       setStepState('env', 'done');
       setStepState('auth', 'done');
       setStepState('ui', 'active');
@@ -143,10 +173,10 @@
     }
 
     // phase === 'error'
-    phaseBadge.textContent = '连接异常';
-    heading.textContent = '无法连接 AnY 本机核心';
+    phaseBadge.textContent = tr('连接异常', 'Error');
+    heading.textContent = tr('无法连接 AnY 本机核心', 'Cannot Connect to AnY Local Core');
     subTitle.textContent = '';
-    const isAuthOrVerifyError = /版本|身份|另一份/.test(message);
+    const isAuthOrVerifyError = /C101|C103|C104|版本|身份|另一份|version|identity|another/i.test(message);
     setStepState('env', isAuthOrVerifyError ? 'done' : 'error');
     setStepState('auth', isAuthOrVerifyError ? 'error' : 'pending');
     setStepState('ui', 'pending');
@@ -170,7 +200,7 @@
     } catch (err) {
       retrying = false;
       retryBtn.disabled = false;
-      showInlineFeedback(err?.message || '重试请求失败，请再试一次。');
+      showInlineFeedback(err?.message || tr('重试请求失败，请再试一次。', 'Retry failed. Please try again.'));
     }
   }
 
@@ -180,29 +210,29 @@
     try {
       const opened = await window.anyDesktop.openLogs();
       if (opened === false) {
-        showInlineFeedback('暂时没有找到可打开的本机日志文件。');
+        showInlineFeedback(tr('暂时没有找到可打开的本机日志文件。', 'No local log file is available to open yet.'));
       }
     } catch {
-      showInlineFeedback('无法打开本机日志文件。');
+      showInlineFeedback(tr('无法打开本机日志文件。', 'Unable to open local log file.'));
     }
   }
 
   async function triggerCopyDiagnosis() {
     const payload = [
-      'AnY Desktop 诊断信息',
-      `时间: ${new Date().toISOString()}`,
-      `状态: ${currentStatus.phase}`,
-      `建议: ${diagnosisTitle.textContent} - ${diagnosisHint.textContent}`,
+      tr('AnY Desktop 诊断信息', 'AnY Desktop Diagnostics'),
+      `${tr('时间', 'Time')}: ${new Date().toISOString()}`,
+      `${tr('状态', 'Phase')}: ${currentStatus.phase}`,
+      `${tr('建议', 'Suggestion')}: ${diagnosisTitle.textContent} - ${diagnosisHint.textContent}`,
     ].join('\n');
     try {
       await navigator.clipboard.writeText(payload);
-      copyDiagBtn.textContent = '已复制';
+      copyDiagBtn.textContent = tr('已复制', 'Copied');
       clearTimeout(copyResetTimer);
       copyResetTimer = setTimeout(() => {
-        copyDiagBtn.textContent = '复制诊断信息';
+        copyDiagBtn.textContent = tr('复制诊断信息', 'Copy Diagnostics');
       }, 1800);
     } catch {
-      showInlineFeedback('无法自动复制到剪贴板，请直接选中上方文字复制。');
+      showInlineFeedback(tr('无法自动复制到剪贴板，请直接选中上方文字复制。', 'Unable to copy automatically. Select and copy the text above.'));
     }
   }
 
@@ -221,6 +251,16 @@
       triggerRetry();
     }
   });
+
+  if (window.anyDesktop?.getLang) {
+    window.anyDesktop.getLang().then(info => {
+      if (info && (info.lang === 'en' || info.lang === 'zh-CN') && info.lang !== currentLang) {
+        currentLang = info.lang;
+        applyStaticLang();
+        render(currentStatus);
+      }
+    }).catch(() => {});
+  }
 
   const unsubscribe = window.anyDesktop?.onStatus?.(render);
   window.addEventListener('beforeunload', () => {

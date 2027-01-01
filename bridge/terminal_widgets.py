@@ -1050,7 +1050,7 @@ def render_messages(self: "AnYTerminal", batch):
         for idx, rec in enumerate(self._transcript_records):
             if rec and rec.get("id") in newly_recalled and not rec.get("recalled"):
                 rec["recalled"] = True
-                rec["text"] = "消息已撤回"
+                rec["text"] = tr("消息已撤回", "Message recalled")
                 rec["attachments"] = []
                 self._transcript_items[idx] = transcript_entry(
                     rec, agents, colors, members,
@@ -1069,7 +1069,7 @@ def render_messages(self: "AnYTerminal", batch):
             if len(self.composer.history) > 50:
                 del self.composer.history[0]
         if message.get("id") in self._recalled_ids:
-            message = {**message, "recalled": True, "text": "消息已撤回", "attachments": []}
+            message = {**message, "recalled": True, "text": tr("消息已撤回", "Message recalled"), "attachments": []}
         self._append_transcript(
             transcript_entry(
                 message, agents, colors, members,

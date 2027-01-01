@@ -6,22 +6,92 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 import hashlib
 import hmac
+import http.client
 import json
 import os
 from pathlib import Path
 import platform
 import re
 import secrets
+import ssl
 import tempfile
 import threading
 import time
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import unquote, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener, getproxies, proxy_bypass
 from uuid import UUID, uuid4
 import webbrowser
 from . import common
+
+_DEFAULT_BUILD_OPENER = build_opener
+_SSL_CONTEXT: ssl.SSLContext | None = None
+_SSL_LOCK = threading.Lock()
+_CONN_LOCK = threading.Lock()
+_CONN_POOL: dict[tuple[str, str, int, str, int], list[tuple[http.client.HTTPConnection, float]]] = {}
+_PROXY_LOCK = threading.Lock()
+_PROXY_CACHE: tuple[float, dict[str, str]] = (0.0, {})
+_CAPS_LOCK = threading.Lock()
+_CAPS_CACHE: tuple[tuple[str, bool, str], float, dict[str, Any]] | None = None
+_CAPS_TTL = 60.0
+_CONN_IDLE_TTL = 45.0
+_CONN_MAX_PER_KEY = 4
+
+
+def _ssl_context() -> ssl.SSLContext:
+    global _SSL_CONTEXT
+    if _SSL_CONTEXT is None:
+        with _SSL_LOCK:
+            if _SSL_CONTEXT is None:
+                _SSL_CONTEXT = ssl.create_default_context()
+    return _SSL_CONTEXT
+
+
+def _cached_proxies() -> dict[str, str]:
+    global _PROXY_CACHE
+    now = time.monotonic()
+    with _PROXY_LOCK:
+        if now - _PROXY_CACHE[0] < 15.0:
+            return _PROXY_CACHE[1]
+    try:
+        proxies = getproxies()
+    except Exception:
+        proxies = {}
+    with _PROXY_LOCK:
+        _PROXY_CACHE = (now, proxies)
+    return proxies
+
+
+def _resolve_cloud_proxy(scheme: str, host: str) -> tuple[str, int, str] | None:
+    if host.lower() in ("127.0.0.1", "localhost", "::1") or host.startswith("127."):
+        return None
+    try:
+        if proxy_bypass(host):
+            return None
+    except Exception:
+        pass
+    proxies = _cached_proxies()
+    raw = str(proxies.get(scheme) or proxies.get("https") or proxies.get("http") or "").strip()
+    if not raw:
+        return None
+    if "://" not in raw:
+        raw = "http://" + raw
+    parsed = urlsplit(raw)
+    if parsed.scheme != "http" or not parsed.hostname:
+        return None
+    port = parsed.port or 8080
+    auth = ""
+    if parsed.username is not None:
+        creds = f"{unquote(parsed.username)}:{unquote(parsed.password or '')}".encode("utf-8")
+        auth = "Basic " + base64.b64encode(creds).decode("ascii")
+    return parsed.hostname, port, auth
+
+
+def _invalidate_caps_cache() -> None:
+    global _CAPS_CACHE
+    with _CAPS_LOCK:
+        _CAPS_CACHE = None
 
 logger = common.get_logger(__name__)
 _LOCK = threading.RLock()
@@ -136,6 +206,7 @@ def _save(state: dict[str, Any]) -> None:
         temp.replace(path)
     finally:
         temp.unlink(missing_ok=True)
+    _invalidate_caps_cache()
 
 
 def is_signed_in() -> bool:
@@ -159,6 +230,105 @@ def _state() -> dict[str, Any]:
     return state
 
 
+def _pooled_post(url: str, body: bytes, headers: dict[str, str], timeout: float) -> tuple[int, bytes] | None:
+    """Perform a Keep-Alive POST using stdlib http.client without following redirects.
+    Returns None if the proxy scheme requires falling back to urllib.
+    """
+    parsed = urlsplit(url)
+    scheme = parsed.scheme.lower()
+    host = parsed.hostname or ""
+    if scheme not in ("http", "https") or not host:
+        return None
+    port = parsed.port or (443 if scheme == "https" else 80)
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
+    proxy = _resolve_cloud_proxy(scheme, host)
+    if proxy is None:
+        # Check if a non-http proxy (e.g. socks/https) is configured; if so, let urllib handle it.
+        if host.lower() not in ("127.0.0.1", "localhost", "::1") and not host.startswith("127."):
+            raw_p = str(_cached_proxies().get(scheme) or _cached_proxies().get("https") or _cached_proxies().get("http") or "").strip()
+            if raw_p:
+                try:
+                    if not proxy_bypass(host):
+                        return None
+                except Exception:
+                    return None
+        pool_key = (scheme, host, port, "", 0)
+    else:
+        pool_key = (scheme, host, port, proxy[0], proxy[1])
+
+    req_headers = dict(headers)
+    req_headers["Connection"] = "keep-alive"
+    req_headers["Content-Length"] = str(len(body))
+
+    def _borrow() -> tuple[http.client.HTTPConnection, bool]:
+        now = time.monotonic()
+        with _CONN_LOCK:
+            bucket = _CONN_POOL.get(pool_key)
+            while bucket:
+                conn, ts = bucket.pop()
+                if now - ts <= _CONN_IDLE_TTL and conn.sock is not None:
+                    return conn, True
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        if proxy is not None:
+            if scheme == "https":
+                conn = http.client.HTTPSConnection(proxy[0], proxy[1], timeout=timeout, context=_ssl_context())
+                tunnel_headers = {"Proxy-Authorization": proxy[2]} if proxy[2] else None
+                conn.set_tunnel(host, port, headers=tunnel_headers)
+            else:
+                conn = http.client.HTTPConnection(proxy[0], proxy[1], timeout=timeout)
+        elif scheme == "https":
+            conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=_ssl_context())
+        else:
+            conn = http.client.HTTPConnection(host, port, timeout=timeout)
+        return conn, False
+
+    def _release(conn: http.client.HTTPConnection) -> None:
+        with _CONN_LOCK:
+            bucket = _CONN_POOL.setdefault(pool_key, [])
+            if len(bucket) < _CONN_MAX_PER_KEY:
+                bucket.append((conn, time.monotonic()))
+                return
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+    target_path = url if (proxy is not None and scheme == "http") else path
+    if proxy is not None and scheme == "http" and proxy[2]:
+        req_headers["Proxy-Authorization"] = proxy[2]
+
+    for attempt in range(2):
+        conn, reused = _borrow()
+        try:
+            conn.timeout = timeout
+            if conn.sock is not None:
+                conn.sock.settimeout(timeout)
+            conn.request("POST", target_path, body=body, headers=req_headers)
+            resp = conn.getresponse()
+            raw = resp.read(65537)
+            status = resp.status
+            keep = not resp.will_close and len(raw) <= 65536
+            if keep:
+                _release(conn)
+            else:
+                conn.close()
+            return status, raw
+        except (http.client.HTTPException, OSError):
+            try:
+                conn.close()
+            except Exception:
+                pass
+            if reused and attempt == 0:
+                continue
+            raise
+    return None
+
+
 def _call(url: str, payload: dict[str, Any], token: str, timeout: float | None = None):
     headers = {"Content-Type": "application/json"}
     if token:
@@ -166,13 +336,21 @@ def _call(url: str, payload: dict[str, Any], token: str, timeout: float | None =
     test = os.environ.get("ANY_TEST_CLOUD_KEY")
     if test and os.environ.get("ANY_TEST_CLOUD_URL") and url != _OFFICIAL_ENDPOINT:
         headers["X-AnY-Test-Key"] = test
-    request = Request(url, json.dumps(payload).encode(), headers, method="POST")
-    try:
-        with build_opener(NoRedirect).open(request, timeout=16 if timeout is None else timeout) as response:
-            status, raw = response.status, response.read(65537)
-    except HTTPError as response:
-        with response:
-            status, raw = response.code, response.read(65537)
+    eff_timeout = 16.0 if timeout is None else float(timeout)
+    body = json.dumps(payload).encode()
+    pooled = None
+    if build_opener is _DEFAULT_BUILD_OPENER:
+        pooled = _pooled_post(url, body, headers, eff_timeout)
+    if pooled is not None:
+        status, raw = pooled
+    else:
+        request = Request(url, body, headers, method="POST")
+        try:
+            with build_opener(NoRedirect).open(request, timeout=eff_timeout) as response:
+                status, raw = response.status, response.read(65537)
+        except HTTPError as response:
+            with response:
+                status, raw = response.code, response.read(65537)
     if len(raw) > 65536:
         raise ValueError("Cloud response too large")
     result = json.loads(raw)
@@ -630,7 +808,7 @@ def _session_ref(token: str) -> str:
 
 
 def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, Any]]:
-    global _attempt
+    global _attempt, _CAPS_CACHE
     payload = {key: data[key] for key in _ACTION_FIELDS[action] if key in data}
     if action.startswith("social_"):
         return social_request(action, dict(payload, session_ref=data.get("session_ref")))
@@ -674,6 +852,12 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
                 return 409, {"error": "already_signed_in"}
             if action == "session" and not old_token:
                 return 401, {"error": "signed_out"}
+            caps_key = (url, bool(old_token), str(state.get("name") or "")) if action == "capabilities" else None
+        if caps_key is not None and not os.environ.get("ANY_TEST_CLOUD_URL"):
+            with _CAPS_LOCK:
+                cached = _CAPS_CACHE
+            if cached is not None and cached[0] == caps_key and (time.monotonic() - cached[1]) < _CAPS_TTL:
+                return 200, dict(cached[2])
         status, result = _call(url, payload, old_token)
         hook_event = ""
         hook_info: dict[str, Any] = {}
@@ -703,6 +887,9 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
                 result = {k: result[k] for k in ("wechat", "sms", "email", "device_reauth", "workspace_access",
                           "agent_shares", "oauth", "pairing", "relay", "relay_sharing", "test", "consent_version") if k in result}
                 result.update(enabled=True, signed_in=same_session and bool(old_token), name=state["name"])
+                if caps_key is not None and not os.environ.get("ANY_TEST_CLOUD_URL"):
+                    with _CAPS_LOCK:
+                        _CAPS_CACHE = (caps_key, time.monotonic(), dict(result))
             if status == 401 and old_token and same_session:
                 hook_info["account_id"] = state.get("account_id", "")
                 _clear_identity(state)

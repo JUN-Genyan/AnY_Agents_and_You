@@ -845,6 +845,6 @@
   setTimeout(() => { void fetchDirectory(false); }, 600);
   dirPollTimer = setInterval(() => {
     if (!document.hidden) void fetchDirectory(false);
-  }, 15000);
+  }, 30000);
   void dirPollTimer;
 })();

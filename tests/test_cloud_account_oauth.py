@@ -222,6 +222,27 @@ class CloudAccountOAuthTests(unittest.TestCase):
         self.assertNotIn("any://auth/return", html)
         self.assertEqual(headers.get("Cache-Control"), "no-store")
 
+    def test_oauth_callback_page_respects_accept_language(self):
+        detail = {
+            "accepted": True,
+            "outcome": "ok",
+            "attempt_id": "att-en",
+            "provider": "google",
+            "desktop_return": True,
+        }
+        st_en, html_en, _ = route_system._render_oauth_callback_page(detail, accept_language="en-US,en;q=0.9")
+        self.assertEqual(st_en, 200)
+        self.assertIn('<html lang="en">', html_en)
+        self.assertIn("Authorization Complete", html_en)
+        self.assertIn("Return to AnY", html_en)
+        self.assertNotIn("授权已完成", html_en)
+
+        st_zh, html_zh, _ = route_system._render_oauth_callback_page(detail, accept_language="zh-CN,zh;q=0.9")
+        self.assertEqual(st_zh, 200)
+        self.assertIn('<html lang="zh-CN">', html_zh)
+        self.assertIn("授权已完成", html_zh)
+        self.assertIn("立即返回 AnY", html_zh)
+
 
 if __name__ == "__main__":
     unittest.main()

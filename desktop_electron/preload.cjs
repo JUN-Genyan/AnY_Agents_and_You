@@ -20,6 +20,8 @@ if (process.isMainFrame) {
       return () => ipcRenderer.removeListener('desktop:window-state', listener);
     },
     syncTheme: theme => ipcRenderer.send('desktop:titlebar-theme', theme),
+    syncLang: lang => ipcRenderer.send('desktop:lang', lang),
+    getLang: () => ipcRenderer.invoke('desktop:get-lang'),
     notify: payload => ipcRenderer.send('desktop:notify', payload),
     onFocusRoom: callback => {
       const listener = (_event, roomId) => callback(roomId);

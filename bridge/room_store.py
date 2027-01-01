@@ -221,6 +221,8 @@ class Rooms:
             if room is not None:
                 with room.lock:
                     devs = list(room.meta.get("dispatch_devices", []))
+            elif isinstance(row.get("dispatch_devices"), list):
+                devs = list(row["dispatch_devices"])
             else:
                 meta = read_metadata(os.path.join(common.MEET_DIR, rid))
                 raw = meta.get("dispatch_devices", []) if isinstance(meta, dict) else []

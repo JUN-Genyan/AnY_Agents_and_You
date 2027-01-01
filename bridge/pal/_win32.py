@@ -84,7 +84,18 @@ def _registry() -> Any:
     raise ImportError("Windows registry is unavailable")
 
 
+_CMD_DIRS_LOCK = threading.Lock()
+_CMD_DIRS_CACHE: dict[tuple[str, str, str], tuple[float, list[str]]] = {}
+_CMD_DIRS_TTL = 30.0
+
+
 def platform_command_dirs(home: str) -> list[str]:
+    cache_key = (home, os.environ.get("APPDATA", ""), os.environ.get("LOCALAPPDATA", ""))
+    now = time.monotonic()
+    with _CMD_DIRS_LOCK:
+        hit = _CMD_DIRS_CACHE.get(cache_key)
+        if hit is not None and now - hit[0] < _CMD_DIRS_TTL:
+            return list(hit[1])
     paths = common_dot_dirs(home)
     try:
         winreg = _registry()
@@ -116,6 +127,10 @@ def platform_command_dirs(home: str) -> list[str]:
         os.path.join(local_app, "cursor-agent"),
         os.path.join(local_app, "codebuddy", "bin"),
     ])
+    with _CMD_DIRS_LOCK:
+        if len(_CMD_DIRS_CACHE) >= 16:
+            _CMD_DIRS_CACHE.clear()
+        _CMD_DIRS_CACHE[cache_key] = (now, list(paths))
     return paths
 
 
@@ -462,11 +477,82 @@ def start_menu_dirs() -> list[str]:
     return [root for root in roots if root and os.path.isdir(root)]
 
 
+def _parse_lnk_target(path: str) -> str:
+    """Fast pure-Python MS-SHLLINK (.lnk) local target extractor (<1ms, avoids spawning powershell.exe)."""
+    import struct
+
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read(65536)
+    except OSError:
+        return ""
+    if len(data) < 0x4C:
+        return ""
+    header_size, clsid_low = struct.unpack_from("<I4s", data, 0)
+    if header_size != 0x4C or data[4:20] != b"\x01\x14\x02\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46":
+        return ""
+    flags = struct.unpack_from("<I", data, 0x14)[0]
+    has_id_list = bool(flags & 0x01)
+    has_link_info = bool(flags & 0x02)
+    pos = 0x4C
+    if has_id_list:
+        if pos + 2 > len(data):
+            return ""
+        id_list_size = struct.unpack_from("<H", data, pos)[0]
+        pos += 2 + id_list_size
+    if has_link_info and pos + 28 <= len(data):
+        info_size, info_hdr_size, info_flags = struct.unpack_from("<III", data, pos)
+        if info_size >= 28 and pos + info_size <= len(data) and (info_flags & 0x01):
+            local_base_off = struct.unpack_from("<I", data, pos + 16)[0]
+            common_suffix_off = struct.unpack_from("<I", data, pos + 24)[0]
+            # Prefer Unicode offsets when LinkInfoHeaderSize >= 0x24
+            if info_hdr_size >= 0x24 and pos + 36 <= len(data):
+                u_base_off, u_suffix_off = struct.unpack_from("<II", data, pos + 28)
+                if u_base_off and pos + u_base_off < pos + info_size:
+                    raw_base = data[pos + u_base_off : pos + info_size]
+                    end = raw_base.find(b"\x00\x00")
+                    if end >= 0:
+                        end += end % 2
+                        base = raw_base[:end].decode("utf-16le", errors="ignore")
+                        suffix = ""
+                        if u_suffix_off and pos + u_suffix_off < pos + info_size:
+                            raw_suf = data[pos + u_suffix_off : pos + info_size]
+                            send = raw_suf.find(b"\x00\x00")
+                            if send >= 0:
+                                send += send % 2
+                                suffix = raw_suf[:send].decode("utf-16le", errors="ignore")
+                        candidate = (base + suffix).strip()
+                        if candidate:
+                            return candidate
+            if local_base_off and pos + local_base_off < pos + info_size:
+                raw_base = data[pos + local_base_off : pos + info_size]
+                end = raw_base.find(b"\x00")
+                if end > 0:
+                    base = raw_base[:end].decode("mbcs", errors="ignore") if sys.platform == "win32" else raw_base[:end].decode("latin-1", errors="ignore")
+                    suffix = ""
+                    if common_suffix_off and pos + common_suffix_off < pos + info_size:
+                        raw_suf = data[pos + common_suffix_off : pos + info_size]
+                        send = raw_suf.find(b"\x00")
+                        if send > 0:
+                            suffix = raw_suf[:send].decode("mbcs", errors="ignore") if sys.platform == "win32" else raw_suf[:send].decode("latin-1", errors="ignore")
+                    candidate = (base + suffix).strip()
+                    if candidate:
+                        return candidate
+    return ""
+
+
 def resolve_shortcut_target(path: str, modified_ns: int, size: int) -> str:
     key = (path, modified_ns, size)
     with _shortcut_targets_lock:
         if key in _shortcut_targets:
             return _shortcut_targets[key]
+    fast = _parse_lnk_target(path)
+    if fast:
+        with _shortcut_targets_lock:
+            if len(_shortcut_targets) >= SHORTCUT_CACHE_MAX:
+                _shortcut_targets.clear()
+            _shortcut_targets[key] = fast
+        return fast
     quoted = path.replace("'", "''")
     script = (
         "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "

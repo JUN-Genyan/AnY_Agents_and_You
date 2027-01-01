@@ -60,7 +60,8 @@ _INSTALL_HELPER = r'''
 $ErrorActionPreference = 'Stop'
 function ReportFailure($message) {
   Add-Type -AssemblyName System.Windows.Forms
-  [System.Windows.Forms.MessageBox]::Show($message, 'AnY 更新') | Out-Null
+  $title = if ($env:ANY_UPDATE_MSG_TITLE) { $env:ANY_UPDATE_MSG_TITLE } else { 'AnY Update' }
+  [System.Windows.Forms.MessageBox]::Show($message, $title) | Out-Null
 }
 try {
   Add-Type -TypeDefinition @'
@@ -95,7 +96,7 @@ public static class AnYUpdateWindows {
     $core = Get-Process -Id $target -ErrorAction SilentlyContinue
     if (-not $core -and $cores.Count -eq 0 -and $shells.Count -eq 0) { break }
     foreach ($shell in $shells) { [AnYUpdateWindows]::Close($shell.Id) }
-    if ((Get-Date) -ge $deadline) { throw 'AnY 未能安全退出，请关闭 AnY 后手动运行已下载的安装程序。' }
+    if ((Get-Date) -ge $deadline) { throw $(if ($env:ANY_UPDATE_MSG_EXIT) { $env:ANY_UPDATE_MSG_EXIT } else { 'AnY could not exit cleanly. Close AnY and run the downloaded installer manually.' }) }
     Start-Sleep -Milliseconds 250
   }
   $arguments = @('/SP-', '/SILENT', '/NORESTART', '/CLOSEAPPLICATIONS',
@@ -106,10 +107,10 @@ public static class AnYUpdateWindows {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $hash = [BitConverter]::ToString($sha.ComputeHash($file)).Replace('-', '') }
     finally { $sha.Dispose() }
-    if ($hash -ne $env:ANY_UPDATE_SHA256) { throw '更新包校验失败，请重新下载。' }
+    if ($hash -ne $env:ANY_UPDATE_SHA256) { throw $(if ($env:ANY_UPDATE_MSG_HASH) { $env:ANY_UPDATE_MSG_HASH } else { 'Update checksum verification failed. Please download again.' }) }
     $setup = Start-Process -FilePath $env:ANY_UPDATE_INSTALLER -ArgumentList $arguments -Wait -PassThru
   } finally { $file.Dispose() }
-  if ($setup.ExitCode -ne 0) { throw '更新安装未完成，请手动运行已下载的安装程序。' }
+  if ($setup.ExitCode -ne 0) { throw $(if ($env:ANY_UPDATE_MSG_FAILED) { $env:ANY_UPDATE_MSG_FAILED } else { 'Update installation did not finish. Please run the downloaded installer manually.' }) }
   Start-Process -FilePath $shellPath -WorkingDirectory $env:ANY_UPDATE_DIRECTORY | Out-Null
 } catch { ReportFailure $_.Exception.Message; exit 1 }
 '''
@@ -118,13 +119,14 @@ _PORTABLE_INSTALL_HELPER = r'''
 $ErrorActionPreference = 'Stop'
 function ReportFailure($message) {
   Add-Type -AssemblyName System.Windows.Forms
-  [System.Windows.Forms.MessageBox]::Show($message, 'AnY 更新') | Out-Null
+  $title = if ($env:ANY_UPDATE_MSG_TITLE) { $env:ANY_UPDATE_MSG_TITLE } else { 'AnY Update' }
+  [System.Windows.Forms.MessageBox]::Show($message, $title) | Out-Null
 }
 try {
   $targetPid = [int]$env:ANY_UPDATE_CORE_PID
   $deadline = (Get-Date).AddSeconds(45)
   while (Get-Process -Id $targetPid -ErrorAction SilentlyContinue) {
-    if ((Get-Date) -ge $deadline) { throw 'AnY 未能安全退出，请关闭 AnY 后手动运行已下载的新版程序。' }
+    if ((Get-Date) -ge $deadline) { throw $(if ($env:ANY_UPDATE_MSG_EXIT) { $env:ANY_UPDATE_MSG_EXIT } else { 'AnY could not exit cleanly. Close AnY and run the downloaded portable binary manually.' }) }
     Start-Sleep -Milliseconds 200
   }
   $exe = $env:ANY_UPDATE_CORE_EXECUTABLE
@@ -134,7 +136,7 @@ try {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $hash = [BitConverter]::ToString($sha.ComputeHash($file)).Replace('-', '') }
     finally { $sha.Dispose() }
-    if ($hash -ne $env:ANY_UPDATE_SHA256) { throw '更新包校验失败，请重新下载。' }
+    if ($hash -ne $env:ANY_UPDATE_SHA256) { throw $(if ($env:ANY_UPDATE_MSG_HASH) { $env:ANY_UPDATE_MSG_HASH } else { 'Update checksum verification failed. Please download again.' }) }
     Move-Item -LiteralPath $exe -Destination $bak -Force
     try {
       Copy-Item -LiteralPath $env:ANY_UPDATE_INSTALLER -Destination $exe -Force
@@ -142,7 +144,7 @@ try {
       $sha = [Security.Cryptography.SHA256]::Create()
       try { $hash = [BitConverter]::ToString($sha.ComputeHash($copy)).Replace('-', '') }
       finally { $copy.Dispose(); $sha.Dispose() }
-      if ($hash -ne $env:ANY_UPDATE_SHA256) { throw '复制校验失败。' }
+      if ($hash -ne $env:ANY_UPDATE_SHA256) { throw $(if ($env:ANY_UPDATE_MSG_COPY) { $env:ANY_UPDATE_MSG_COPY } else { 'Copied binary checksum verification failed.' }) }
     } catch {
       Move-Item -LiteralPath $bak -Destination $exe -Force
       throw
@@ -703,10 +705,15 @@ def start_install(stop_backend=None):
                 raise ValueError('便携版新程序已丢失或被更改，请重新下载。')
             if _hash_file(str(installer))[1] != release['sha256']:
                 raise ValueError('便携版新程序校验失败，请重新下载。')
+            from .i18n import tr as _tr
             environment = _relaunch_environment(
                 ANY_UPDATE_CORE_PID=str(os.getpid()),
                 ANY_UPDATE_CORE_EXECUTABLE=str(Path(sys.executable).resolve()),
                 ANY_UPDATE_SHA256=release['sha256'], ANY_UPDATE_INSTALLER=str(installer),
+                ANY_UPDATE_MSG_TITLE=_tr('AnY 更新', 'AnY Update'),
+                ANY_UPDATE_MSG_EXIT=_tr('AnY 未能安全退出，请关闭 AnY 后手动运行已下载的新版程序。', 'AnY could not exit cleanly. Close AnY and run the downloaded portable binary manually.'),
+                ANY_UPDATE_MSG_HASH=_tr('更新包校验失败，请重新下载。', 'Update checksum verification failed. Please download again.'),
+                ANY_UPDATE_MSG_COPY=_tr('复制校验失败。', 'Copied binary checksum verification failed.'),
             )
             encoded = base64.b64encode(_PORTABLE_INSTALL_HELPER.encode('utf-16le')).decode('ascii')
             proc = pal.launch_hidden_powershell(encoded, environment, popen=subprocess.Popen)
@@ -746,9 +753,14 @@ def start_install(stop_backend=None):
                     digest.update(chunk)
             if digest.hexdigest() != release['sha256']:
                 raise ValueError('安装包校验失败，请重新下载。')
+            from .i18n import tr as _tr
             environment = _relaunch_environment(
                 ANY_UPDATE_CORE_PID=str(os.getpid()), ANY_UPDATE_CORE_EXECUTABLE=str(core),
                 ANY_UPDATE_SHA256=release['sha256'], ANY_UPDATE_INSTALLER=str(installer), ANY_UPDATE_DIRECTORY=str(root),
+                ANY_UPDATE_MSG_TITLE=_tr('AnY 更新', 'AnY Update'),
+                ANY_UPDATE_MSG_EXIT=_tr('AnY 未能安全退出，请关闭 AnY 后手动运行已下载的安装程序。', 'AnY could not exit cleanly. Close AnY and run the downloaded installer manually.'),
+                ANY_UPDATE_MSG_HASH=_tr('更新包校验失败，请重新下载。', 'Update checksum verification failed. Please download again.'),
+                ANY_UPDATE_MSG_FAILED=_tr('更新安装未完成，请手动运行已下载的安装程序。', 'Update installation did not finish. Please run the downloaded installer manually.'),
             )
             encoded = base64.b64encode(_INSTALL_HELPER.encode('utf-16le')).decode('ascii')
             proc = pal.launch_hidden_powershell(encoded, environment, popen=subprocess.Popen)

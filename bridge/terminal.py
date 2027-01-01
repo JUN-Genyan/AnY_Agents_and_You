@@ -213,10 +213,10 @@ class AnYTerminal(App):
     TITLE = "AnY"
     ENABLE_COMMAND_PALETTE = False
     BINDINGS = [
-        ("f2", "show_projects", "项目与会话"), ("f3", "toggle_details", "会话详情"),
-        ("f4", "account", "AnY 账号"), Binding("f6", "hosts", "切换主机", priority=True),
+        ("f2", "show_projects", tr("项目与会话", "Sessions")), ("f3", "toggle_details", tr("会话详情", "Details")),
+        ("f4", "account", tr("AnY 账号", "Account")), Binding("f6", "hosts", tr("切换主机", "Hosts"), priority=True),
         Binding("tab", "board_tab", show=False, priority=True),
-        Binding("ctrl+r", "resume", "切换会话", priority=True), ("ctrl+q", "quit", "退出"),
+        Binding("ctrl+r", "resume", tr("切换会话", "Switch"), priority=True), ("ctrl+q", "quit", tr("退出", "Quit")),
         Binding("left", "switch_to_rooms", show=False),
         Binding("right", "switch_to_chat", show=False, priority=True),
         Binding("ctrl+n", "new_room", show=False, priority=True), Binding("ctrl+l", "compose_message", show=False, priority=True),

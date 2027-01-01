@@ -304,7 +304,8 @@ function applyTheme(pref, persist = true) {
     const resolvedDark = value === 'dark' || (value === 'system' && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches);
     const resolvedMode = resolvedDark ? 'dark' : 'light';
     if (root.pywebview?.api?.set_theme) root.pywebview.api.set_theme(resolvedMode);
-    if (root.anyDesktop?.setTheme) root.anyDesktop.setTheme(resolvedMode);
+    if (root.anyDesktop?.syncTheme) root.anyDesktop.syncTheme(resolvedMode);
+    else if (root.anyDesktop?.setTheme) root.anyDesktop.setTheme(resolvedMode);
   } catch (e) {}
   return value;
 }
@@ -313,6 +314,7 @@ function applyLang(pref) {
   const value = (pref === 'zh-CN' || pref === 'en') ? pref : 'auto';
   safeStorageSet(LANG_KEY, value);
   const resolved = resolveLang(value);
+  try { root.anyDesktop?.syncLang?.(value); } catch (e) {}
   if (typeof document === 'undefined') return resolved;
   document.documentElement.lang = resolved;
   applyDomI18n(document);

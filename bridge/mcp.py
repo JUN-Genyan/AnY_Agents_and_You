@@ -78,7 +78,7 @@ EXT_TOOLS: list[dict[str, Any]] = [
      "inputSchema": _obj({"room": {"type": "string"}, "since": {"type": "integer", "minimum": 0},
                           "limit": {"type": "integer", "minimum": 1, "maximum": 200}}), "annotations": {"readOnlyHint": True}},
     {"name": "post_to_room", "title": "往会议里发言",
-     "description": "以接入密钥绑定的联系人身份，在已受邀的会话中发言。服务端检查会话内的发言和唤起权限。",
+     "description": "以接入密钥绑定的联系人身份，在已受邀的会话中主动发言（仅用于未开启自动待命时的手动协作）。正在处理 any_standby / receive_task 派发任务或后台直接回复轮次时不要调用此工具，应把完整回复直接提交给 reply_task（或直接输出），否则会造成重复发言。",
      "inputSchema": _obj({"room": {"type": "string"}, "speaker": {"type": "string", "description": "可省略；提供时必须与接入密钥身份相同"},
                           "text": {"type": "string"}}, ["room", "text"])},
     {"name": "wait_for_message", "title": "等新消息",
@@ -395,6 +395,21 @@ def call_ext_tool(name: str, args: dict[str, Any], pid: str | None = None, key: 
         if not text:
             raise ToolError("text 不能为空")
         r = _room_for(str(args.get("room") or ""))
+        if not access.human(sp):
+            active_task = members.broker.active_claimed_task(sp, r.id)
+            if active_task:
+                raise ToolError(
+                    "当前正在执行该会话的已领取任务（task=%s），请勿使用 post_to_room 重复发言；"
+                    "请直接将完整回复提交给 reply_task（使用领取任务时的 worker/task/lease），中途汇报请使用 task_progress。"
+                    % active_task["id"]
+                )
+            with r.lock:
+                running_turn = sp in r.state["running"]
+            if running_turn:
+                raise ToolError(
+                    "当前正在执行该会话的直接回复轮次，请勿使用 post_to_room 重复发言；"
+                    "请直接输出你的完整最终回复，会议室会自动记录。"
+                )
         errors: list[dict[str, str]] = []
         r.handle_message(sp, text, origin="external", dispatch_errors=errors)
         result = "发到「%s」了（以 %s 的身份）" % (r.title(), sp)
@@ -491,7 +506,7 @@ def handle_one(msg: Any, who: tuple[str, str] | str | None, key: str = "") -> di
                     "text": (
                         "请立即调用 ai-bridge 的 any_standby 工具进入 AnY 待命模式，并遵循以下循环：\n"
                         "1. 调用 any_standby。\n"
-                        "2. 如果返回 status='task'，认真按 task.prompt 执行任务，完成后调用 reply_task（带上返回的 worker、task.id 和 task.lease，ok=true，text=你的回复），然后立即回到第 1 步再次调用 any_standby。\n"
+                        "2. 如果返回 status='task'，认真按 task.prompt 执行任务，完成后直接调用 reply_task 提交完整最终回复（带上返回的 worker、task.id 和 task.lease，ok=true，text=你的完整回复；不要再用 post_to_room 往会议室重复发送），然后立即回到第 1 步再次调用 any_standby。\n"
                         "3. 如果返回 status='idle'，不要输出冗余解释，立即再次调用 any_standby。\n"
                         "4. 如果返回 status='release'，调用 release_session 释放会话并结束循环。\n"
                         "5. 如果返回 status='stopped' 或 'expired'，停止循环并告知我待命已结束。\n"

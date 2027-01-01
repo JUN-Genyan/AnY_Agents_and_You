@@ -40,6 +40,21 @@ def _external_post(self: "Handler", recall=False):
     text = str(data.get("text", "")).strip()
     if not text:
         return self._json(400, {"error": "empty"})
+    if not access.human(speaker):
+        active_task = members.broker.active_claimed_task(speaker, r.id)
+        if active_task:
+            return self._json(409, {
+                "error": (
+                    "当前正在执行该会话的已领取任务（task=%s），请勿使用 /api/post 重复发言；"
+                    "请直接调用 reply_task 提交完整回复。"
+                ) % active_task["id"],
+            })
+        with r.lock:
+            running_turn = speaker in r.state["running"]
+        if running_turn:
+            return self._json(409, {
+                "error": "当前正在执行该会话的直接回复轮次，请勿使用 /api/post 重复发言；请直接输出最终回复。",
+            })
     dispatch_errors: list[dict[str, str]] = []
     r.handle_message(speaker, text, origin="external", dispatch_errors=dispatch_errors)
     connections.seen(speaker, self._bearer(), "http")

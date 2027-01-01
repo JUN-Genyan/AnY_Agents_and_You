@@ -167,6 +167,7 @@ body.no-room .greet-guide,.greet-guide[hidden],.greet-guide:empty{display:none}
  body.chat-empty #feed{visibility:hidden}
 }
 body.chat-empty .quick:has(button)::before{content:'快速点名';flex-basis:100%;text-align:center;font-size:12px;color:var(--faint);margin-bottom:2px}
+:root[lang="en"] body.chat-empty .quick:has(button)::before{content:'Quick mention'}
 body.chat-empty .quick button{height:30px;box-sizing:border-box;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--text-secondary,var(--mut));font-size:13px;padding:3px 14px}
 body.chat-empty .quick button:hover{border-color:var(--accent);color:var(--accent);background:transparent}
 body.no-room footer>:is(.composer-box,.quick,.composer-meta){display:none}

@@ -10,22 +10,36 @@
 </style>
 <main>
   <h1>AnY</h1>
-  <p id="status" role="status">正在启动 AnY…</p>
+  <p id="status" role="status">Starting AnY…</p>
   <div id="actions" hidden>
-    <button type="button" id="retry">重试</button>
-    <button type="button" id="logs">查看日志</button>
+    <button type="button" id="retry">Retry</button>
+    <button type="button" id="logs">View Logs</button>
   </div>
 </main>
 <script>
   const statusLine = document.getElementById('status');
   const actions = document.getElementById('actions');
+  const retryBtn = document.getElementById('retry');
+  const logsBtn = document.getElementById('logs');
+  const isZh = (() => {
+    try {
+      const pref = localStorage.getItem('any_lang') || localStorage.getItem('cojam_lang') || 'auto';
+      if (pref === 'zh-CN') return true;
+      if (pref === 'en') return false;
+    } catch {}
+    return String(navigator.language || '').toLowerCase().startsWith('zh');
+  })();
+  document.documentElement.lang = isZh ? 'zh-CN' : 'en';
+  statusLine.textContent = isZh ? '正在启动 AnY…' : 'Starting AnY…';
+  retryBtn.textContent = isZh ? '重试' : 'Retry';
+  logsBtn.textContent = isZh ? '查看日志' : 'View Logs';
   function render(status) {
-    statusLine.textContent = status.message;
-    actions.hidden = status.phase !== 'error';
+    if (status?.message) statusLine.textContent = status.message;
+    actions.hidden = status?.phase !== 'error';
   }
   anyDesktop.onStatus(render);
   anyDesktop.getStatus().then(render);
-  document.getElementById('retry').onclick = () => anyDesktop.retry();
-  document.getElementById('logs').onclick = () => anyDesktop.openLogs();
+  retryBtn.onclick = () => anyDesktop.retry();
+  logsBtn.onclick = () => anyDesktop.openLogs();
 </script>
 </html>

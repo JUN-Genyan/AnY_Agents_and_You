@@ -355,7 +355,17 @@
     const syncTheme = () => {
       window.anyDesktop?.syncTheme?.(effectiveTheme());
     };
+    const syncLang = () => {
+      try {
+        const pref = localStorage.getItem('any_lang') || localStorage.getItem('cojam_lang') || 'auto';
+        window.anyDesktop?.syncLang?.(pref);
+      } catch {
+        window.anyDesktop?.syncLang?.('auto');
+      }
+    };
     syncTheme();
+    syncLang();
+    window.addEventListener('any:lang-changed', syncLang);
     if (typeof MutationObserver === 'function') {
       new MutationObserver(syncTheme).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
     }

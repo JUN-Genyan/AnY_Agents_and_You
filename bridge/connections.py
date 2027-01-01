@@ -63,15 +63,11 @@ def seen(pid, key, channel, client=""):
             write_json(_path(), data)
 
 
-def status(pid):
-    spec = registry.get(pid)
+def _status_from(pid, spec, keys, conn_data):
     if not spec:
         return {"state": "missing", "label": "联系人不存在", "label_en": "Contact not found", "has_key": False}
-    with access.LOCK:
-        keys = read_json(os.path.join(common.LOG_DIR, "contact_keys.json")) or {}
-        digest = keys.get(pid)
-        with LOCK:
-            evidence = (read_json(_path()) or {}).get(pid, {})
+    digest = keys.get(pid)
+    evidence = conn_data.get(pid, {}) if isinstance(conn_data, dict) else {}
     mcp_seen = evidence.get("mcp_seen") if digest and evidence.get("digest") == digest else None
     mcp_recent = bool(mcp_seen and time.time() - mcp_seen <= fresh_seconds(pid))
     if spec["driver"] == "external":
@@ -95,8 +91,24 @@ def status(pid):
             "version": evidence.get("version") if valid else None}
 
 
+def status(pid):
+    spec = registry.get(pid)
+    if not spec:
+        return {"state": "missing", "label": "联系人不存在", "label_en": "Contact not found", "has_key": False}
+    with access.LOCK:
+        keys = read_json(os.path.join(common.LOG_DIR, "contact_keys.json")) or {}
+        with LOCK:
+            conn_data = read_json(_path()) or {}
+    return _status_from(pid, spec, keys, conn_data)
+
+
 def catalog():
-    return {s["id"]: status(s["id"]) for s in registry.all_specs()}
+    specs = registry.all_specs()
+    with access.LOCK:
+        keys = read_json(os.path.join(common.LOG_DIR, "contact_keys.json")) or {}
+        with LOCK:
+            conn_data = read_json(_path()) or {}
+    return {s["id"]: _status_from(s["id"], s, keys, conn_data) for s in specs}
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

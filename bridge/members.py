@@ -419,6 +419,16 @@ class Broker:
                     return False, reason, session, []
                 self.condition.wait(.2)
 
+    def active_claimed_task(self, pid: str, room_id: str) -> dict[str, Any] | None:
+        """Return active claimed task metadata if pid is currently executing a leased turn in room_id."""
+        now = time.time()
+        with self.condition:
+            for t in self.tasks.values():
+                if (t["member"] == pid and t["room"] == room_id and t["state"] == "claimed"
+                        and now < t["deadline"]):
+                    return {"id": t["id"], "worker": t.get("worker") or "", "transport": t.get("transport") or ""}
+        return None
+
     def _leased_task(self, pid: str, key: str, data: dict[str, Any]) -> dict[str, Any]:
         with self.condition:
             task = self.tasks.get(str(data.get("task") or ""))
@@ -749,8 +759,9 @@ class Broker:
                 "task": task,
                 "room": scope, **scoped_fields,
                 "settings_rev": res.get("settings_rev"),
-                "next_step": ("收到 AnY 会话「%s」的任务！请按 prompt 要求处理，完成后调用 "
-                              "reply_task(worker=%r, task=%r, lease=%r, ok=true, text='你的回复')，"
+                "next_step": ("收到 AnY 会话「%s」的任务！请按 prompt 要求处理，完成后直接调用 "
+                              "reply_task(worker=%r, task=%r, lease=%r, ok=true, text='你的完整回复') 提交最终结果"
+                              "（不要再用 post_to_room 往会议室发一遍，否则会重复回复；中途汇报进度请用 task_progress），"
                               "提交后再调用 any_standby 继续待命。") % (task.get("title") or task.get("room"), worker, task["id"], task["lease"]),
             }
         return {

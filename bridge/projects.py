@@ -20,8 +20,18 @@ end try'''
 
 
 def choose_macos_workdir():
+    from .i18n import tr
+    prompt = tr("选择 AnY 项目的工作文件夹", "Choose working folder for AnY project")
+    script = (
+        "try\n"
+        f'    return POSIX path of (choose folder with prompt "{prompt}")\n'
+        "on error messageText number errorNumber\n"
+        '    if errorNumber is -128 then return ""\n'
+        "    error messageText number errorNumber\n"
+        "end try"
+    )
     result = subprocess.run(
-        ["/usr/bin/osascript", "-e", MACOS_FOLDER_PROMPT],
+        ["/usr/bin/osascript", "-e", script],
         check=True, capture_output=True, encoding="utf-8", timeout=180,
     )
     path = result.stdout.removesuffix("\n")

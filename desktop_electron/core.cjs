@@ -437,6 +437,7 @@ function createCore(app) {
   let childPort = null;
   let childError;
   let activeConnectController = null;
+  const proxyAgent = new http.Agent({ keepAlive: true, maxSockets: 32, maxFreeSockets: 16 });
   const logPath = path.join(location.data, 'bridge.log');
   const bootLogPath = path.join(location.data, 'any.log');
 
@@ -454,6 +455,108 @@ function createCore(app) {
     // Keep loopback response streaming off Node's Undici HTTP parser.
     return net.fetch(url.href, { ...options, headers, redirect: 'error', cache: 'no-store', credentials: 'omit',
       signal: options.signal || AbortSignal.timeout(3000) });
+  }
+
+  // Dedicated Node loopback HTTP transport for renderer /api/* and /files/* traffic.
+  // Bypasses Chromium's 6-connection per-origin HTTP/1.1 socket pool so SSE streams
+  // and slow cloud/discovery calls never head-of-line block local settings/device reads.
+  function proxyRequest(route, options = {}) {
+    const url = new URL(origin + route);
+    if (url.origin !== origin || !route.startsWith('/')) throw Error('AnY 本机请求地址无效。');
+    const method = String(options.method || 'GET').toUpperCase();
+    const body = options.body;
+    const reqHeaders = {};
+    if (options.headers) {
+      for (const [k, v] of new Headers(options.headers).entries()) {
+        reqHeaders[k] = v;
+      }
+    }
+    if (token) reqHeaders['x-rt-token'] = token;
+    if (body !== undefined && body !== null && !('content-length' in reqHeaders)) {
+      reqHeaders['content-length'] = String(Buffer.byteLength(body));
+    }
+    const signal = options.signal || null;
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(makeAbortError());
+        return;
+      }
+      let settled = false;
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port,
+        path: url.pathname + url.search,
+        method,
+        headers: reqHeaders,
+        agent: proxyAgent,
+      }, res => {
+        if (settled) { res.resume(); return; }
+        settled = true;
+        if (signal) signal.removeEventListener('abort', onAbort);
+        const respHeaders = new Headers();
+        for (const [name, value] of Object.entries(res.headers || {})) {
+          if (value === undefined) continue;
+          const lower = name.toLowerCase();
+          if (lower === 'set-cookie' || lower === 'connection' || lower === 'keep-alive' || lower === 'transfer-encoding') continue;
+          if (Array.isArray(value)) {
+            for (const item of value) respHeaders.append(name, item);
+          } else {
+            respHeaders.set(name, String(value));
+          }
+        }
+        const statusCode = res.statusCode || 502;
+        if (method === 'HEAD' || statusCode === 204 || statusCode === 304) {
+          res.resume();
+          resolve(new Response(null, { status: statusCode, headers: respHeaders }));
+          return;
+        }
+        const stream = new ReadableStream({
+          start(controller) {
+            const onStreamAbort = () => {
+              res.destroy();
+              try { controller.close(); } catch {}
+            };
+            if (signal) {
+              if (signal.aborted) { onStreamAbort(); return; }
+              signal.addEventListener('abort', onStreamAbort, { once: true });
+            }
+            res.on('data', chunk => {
+              try { controller.enqueue(chunk); } catch { res.destroy(); }
+            });
+            res.on('end', () => {
+              if (signal) signal.removeEventListener('abort', onStreamAbort);
+              try { controller.close(); } catch {}
+            });
+            res.on('error', err => {
+              if (signal) signal.removeEventListener('abort', onStreamAbort);
+              try { controller.error(err); } catch {}
+            });
+          },
+          cancel() {
+            res.destroy();
+            req.destroy();
+          },
+        });
+        resolve(new Response(stream, { status: statusCode, headers: respHeaders }));
+      });
+      const onAbort = () => {
+        req.destroy();
+        if (!settled) {
+          settled = true;
+          reject(makeAbortError());
+        }
+      };
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      req.on('error', err => {
+        if (signal) signal.removeEventListener('abort', onAbort);
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      });
+      if (body !== undefined && body !== null) req.end(body);
+      else req.end();
+    });
   }
 
   async function identity({ starting = false, signal = null } = {}) {
@@ -779,7 +882,7 @@ function createCore(app) {
   }
 
   return {
-    connect, lease, confirmLease, checkHealth, backgroundActivity, request, restartForBundleUpdate, shutdown,
+    connect, lease, confirmLease, checkHealth, backgroundActivity, request, proxyRequest, restartForBundleUpdate, shutdown,
     hasManagedChild: () => Boolean(child),
     activeAssetsDir: () => currentBundle.assetsDir,
     get origin() { return origin; },

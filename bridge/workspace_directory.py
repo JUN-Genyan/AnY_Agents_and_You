@@ -23,6 +23,7 @@ HOST_CATALOG_CONCURRENCY = 3
 HOST_CATALOG_TIMEOUT = 5.0
 REMOTE_IO_TIMEOUT = 12.0
 SESSION_RENEW_MARGIN = 15.0
+DIRECTORY_CACHE_TTL = 20.0
 
 _LOCK = threading.RLock()
 _ACTIVE_ACCOUNT_SCOPE = ""
@@ -32,6 +33,7 @@ _SESSIONS: dict[tuple[str, str], dict[str, Any]] = {}
 _HOST_INDEX: dict[tuple[str, str], dict[str, Any]] = {}
 # Cached last successful directory snapshot for fast lookup by alias/label
 _LAST_DIRECTORY: dict[str, Any] = {}
+_LAST_DIRECTORY_AT = 0.0
 
 
 def _is_loopback_host(hostname: str | None) -> bool:
@@ -68,7 +70,7 @@ def _current_account_info() -> tuple[bool, str]:
 
 
 def _sync_account_scope() -> tuple[bool, str]:
-    global _ACTIVE_ACCOUNT_SCOPE
+    global _ACTIVE_ACCOUNT_SCOPE, _LAST_DIRECTORY_AT
     signed_in, scope = _current_account_info()
     with _LOCK:
         if _ACTIVE_ACCOUNT_SCOPE and _ACTIVE_ACCOUNT_SCOPE != scope:
@@ -76,6 +78,7 @@ def _sync_account_scope() -> tuple[bool, str]:
             _SESSIONS.clear()
             _HOST_INDEX.clear()
             _LAST_DIRECTORY.clear()
+            _LAST_DIRECTORY_AT = 0.0
             _ACTIVE_ACCOUNT_SCOPE = scope
         else:
             _ACTIVE_ACCOUNT_SCOPE = scope
@@ -134,15 +137,18 @@ def _best_effort_logout(entry: dict[str, Any]) -> None:
 
 def clear_sessions(host_id: str | None = None) -> None:
     """Drop cached remote workspace sessions (all or one host) and notify remote hosts best-effort."""
+    global _LAST_DIRECTORY_AT
     with _LOCK:
         if host_id is None:
             entries = list(_SESSIONS.values())
             _SESSIONS.clear()
             _HOST_INDEX.clear()
             _LAST_DIRECTORY.clear()
+            _LAST_DIRECTORY_AT = 0.0
         else:
             keys = [k for k in _SESSIONS if k[1] == host_id]
             entries = [_SESSIONS.pop(k) for k in keys]
+            _LAST_DIRECTORY_AT = 0.0
     for entry in entries:
         _best_effort_logout(entry)
 
@@ -441,11 +447,37 @@ def _fetch_one_remote_host(scope: str, raw: dict[str, Any], *, device_trusted: b
 
 def fetch_directory(*, force_refresh: bool = False, catalog_hosts: set[str] | None = None) -> dict[str, Any]:
     """Return unified directory across local host and same-account remote hosts."""
+    global _LAST_DIRECTORY_AT
     signed_in, scope = _sync_account_scope()
     local_entry = _local_host_entry()
     local_host_id = workspace_access.host_id()
     remote_entries: list[dict[str, Any]] = []
     cloud_error = ""
+
+    if signed_in and not force_refresh:
+        with _LOCK:
+            cached = dict(_LAST_DIRECTORY) if _LAST_DIRECTORY else None
+            cached_at = _LAST_DIRECTORY_AT
+        if (
+            cached is not None
+            and cached.get("account_scope") == scope
+            and cached.get("signed_in") is True
+            and not cached.get("cloud_error")
+            and (time.monotonic() - cached_at) < DIRECTORY_CACHE_TTL
+        ):
+            cached_remotes = [dict(h) for h in (cached.get("hosts") or []) if isinstance(h, dict) and not h.get("is_local")]
+            needs_fetch = False
+            for h in cached_remotes:
+                if h.get("deferred") and (catalog_hosts is None or h.get("host_id") in catalog_hosts):
+                    needs_fetch = True
+                    break
+            if not needs_fetch:
+                return {
+                    **cached,
+                    "local_host_id": local_host_id,
+                    "local_policy": workspace_access.get_policy(),
+                    "hosts": [local_entry, *cached_remotes],
+                }
 
     if signed_in:
         c_status, cloud_res = cloud_account.workspace_request("workspace_hosts", {})
@@ -525,6 +557,7 @@ def fetch_directory(*, force_refresh: bool = False, catalog_hosts: set[str] | No
     with _LOCK:
         _LAST_DIRECTORY.clear()
         _LAST_DIRECTORY.update(result)
+        _LAST_DIRECTORY_AT = time.monotonic() if not cloud_error else 0.0
     return result
 
 
@@ -651,6 +684,8 @@ def trust_action(kind: str, data: dict[str, Any]) -> dict[str, Any]:
         raise WorkspaceAccessError(400, code if code in ERROR_MESSAGES else "TRUST_REQUIRED")
     host_id = str((data or {}).get("host_id") or "").strip()
     if kind in ("verify", "approve") and host_id:
+        global _LAST_DIRECTORY_AT
         with _LOCK:
             _SESSIONS.pop((scope, host_id), None)
+            _LAST_DIRECTORY_AT = 0.0
     return res

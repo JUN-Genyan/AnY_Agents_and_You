@@ -365,6 +365,70 @@ class MCP(unittest.TestCase):
         self.assertTrue(res2["isError"])
         self.assertIn("room 必填", res2["content"][0]["text"])
 
+    def test_post_to_room_and_api_post_blocked_during_active_turn(self):
+        from bridge import members
+        registry.save_agent({"id": "external-codex", "driver": "external", "enabled": True})
+        r = R.rooms.create("防双发测试", "", WD, participants=["external-codex", "codex"])
+        ext_key = access.credential("external-codex")
+        before = len(r.messages)
+        # Simulate an active claimed standby task for external-codex
+        tid = "task_dup_guard_test"
+        secret_lease = "lease_should_not_leak_123"
+        with members.broker.condition:
+            members.broker.tasks[tid] = {
+                "id": tid,
+                "member": "external-codex",
+                "room": r.id,
+                "state": "claimed",
+                "worker": "standby-ext",
+                "transport": "standby",
+                "lease": secret_lease,
+                "deadline": time.time() + 120,
+            }
+        try:
+            res = self.rpc("tools/call", {
+                "name": "post_to_room",
+                "arguments": {"room": r.id, "text": "试图提前发言"},
+            }, key=ext_key)[1]["result"]
+            self.assertTrue(res["isError"])
+            msg_text = res["content"][0]["text"]
+            self.assertIn("reply_task", msg_text)
+            self.assertNotIn(secret_lease, msg_text)
+            self.assertEqual(len(r.messages), before)
+
+            st, body = raw("POST", "/api/post", {"room": r.id, "text": "HTTP 提前发言"},
+                           {"Authorization": "Bearer " + ext_key})
+            self.assertEqual(st, 409)
+            self.assertIn("reply_task", body.get("error", ""))
+            self.assertNotIn(secret_lease, body.get("error", ""))
+            self.assertEqual(len(r.messages), before)
+        finally:
+            with members.broker.condition:
+                members.broker.tasks.pop(tid, None)
+
+        # Once task is gone, manual post_to_room works normally
+        res_ok = self.rpc("tools/call", {
+            "name": "post_to_room",
+            "arguments": {"room": r.id, "text": "无活跃任务时的手动发言"},
+        }, key=ext_key)[1]["result"]
+        self.assertFalse(res_ok["isError"])
+        self.assertEqual(len(r.messages), before + 1)
+
+        # Direct running turn without claimed broker task also blocks post_to_room
+        with r.lock:
+            r.state["running"].append("external-codex")
+        try:
+            res_cli = self.rpc("tools/call", {
+                "name": "post_to_room",
+                "arguments": {"room": r.id, "text": "直接回复轮次中误调 post_to_room"},
+            }, key=ext_key)[1]["result"]
+            self.assertTrue(res_cli["isError"])
+            self.assertIn("直接回复轮次", res_cli["content"][0]["text"])
+        finally:
+            with r.lock:
+                if "external-codex" in r.state["running"]:
+                    r.state["running"].remove("external-codex")
+
 
 if __name__ == "__main__":
     unittest.main()
