@@ -540,7 +540,7 @@ def send_message(self: "AnYTerminal", event):
                 severity="warning",
             )
             return
-        payload = {"id": clean_parts[0], "via": clean_parts[1]}
+        payload: dict[str, Any] = {"id": clean_parts[0], "via": clean_parts[1]}
         if trust_flag:
             payload["trust"] = True
         self.submit("/api/discovery/connect", payload, draft=event.text)

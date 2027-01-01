@@ -258,7 +258,8 @@ class ScanConnectModal(ModalScreen[dict[str, Any] | None]):
                     or item.get("label")
                     or item["id"]
                 )
-                bridge_info = item.get("bridge") if isinstance(item.get("bridge"), dict) else {}
+                raw_bridge = item.get("bridge")
+                bridge_info: dict[str, Any] = raw_bridge if isinstance(raw_bridge, dict) else {}
                 items.append({
                     "id": str(item["id"]),
                     "label": label,

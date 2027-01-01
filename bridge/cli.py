@@ -1825,8 +1825,8 @@ def _main_impl(argv, saved_lang):
                         badge = row.get("identity_badge") or row.get("identity_kind")
                         stage_lbl = row.get("stage_label")
                         print(tr(
-                            f"{pad_cells(row['id'], 26)} {pad_cells(row['label'], 16)} [{badge}]  阶段：{stage_lbl}",
-                            f"{pad_cells(row['id'], 26)} {pad_cells(row['label'], 16)} [{badge}]  stage: {stage_lbl}",
+                            f"{pad_cells(str(row['id']), 26)} {pad_cells(str(row['label']), 16)} [{badge}]  阶段：{stage_lbl}",
+                            f"{pad_cells(str(row['id']), 26)} {pad_cells(str(row['label']), 16)} [{badge}]  stage: {stage_lbl}",
                         ))
                     return 0
             elif act == "standby":

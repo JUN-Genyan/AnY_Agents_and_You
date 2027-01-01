@@ -842,7 +842,8 @@ class AnYTerminal(App):
             raise CliError(tr("未找到对应的本机程序或接入方式，请用 /scan 查看可用接入。", "No matching local Desktop, CLI, or ACP harness found. Run /scan to see available options."))
         target_id = str(candidate.get("id") or pid)
         if via == "bridge":
-            binfo = candidate.get("bridge") if isinstance(candidate.get("bridge"), dict) else {}
+            raw_binfo = candidate.get("bridge")
+            binfo: dict[str, Any] = raw_binfo if isinstance(raw_binfo, dict) else {}
             if not binfo.get("trusted"):
                 trust_path = str(data.get("trust_path") or (binfo.get("path") if data.get("trust") else "") or "")
                 if not trust_path:
