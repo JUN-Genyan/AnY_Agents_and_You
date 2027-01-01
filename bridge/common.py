@@ -637,12 +637,19 @@ def installed_app_names(ttl: float = 30.0) -> frozenset[str]:
     return pal.installed_app_names(ttl)
 
 
-def app_installed(tokens: Iterable[str] | None) -> bool:
+def app_installed(tokens: Iterable[str] | None, names: Iterable[str] | None = None) -> bool:
     """软件名里出现任意一个 token 就算装了（大小写不敏感）。"""
     toks = [str(t).strip().lower() for t in (tokens or ()) if str(t).strip()]
     if not toks:
         return False
-    return any(tok in name for name in installed_app_names() for tok in toks)
+    for name in installed_app_names() if names is None else names:
+        name = name.lower()
+        for tok in toks:
+            if tok == "workbuddy" and re.search(r"workbuddy[ _-]*ai\b", name):
+                continue
+            if tok in name:
+                return True
+    return False
 
 
 def resolve_cmd(name: str) -> list[str] | None:

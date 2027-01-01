@@ -120,6 +120,9 @@ def list_audit(limit: int = 50) -> list[dict[str, Any]]:
                     continue
     except OSError:
         return []
+    visible = list_shares()
+    ids = {r["id"] for r in visible["issued"] + visible["received"]}
+    rows = [r for r in rows if r.get("share_id") in ids]
     return rows[-max(1, min(int(limit or 50), 200)) :][::-1]
 
 
@@ -162,6 +165,43 @@ def _share_contact_id(share_id: str) -> str:
     return "share-" + hashlib.sha256(share_id.encode("utf-8")).hexdigest()[:10]
 
 
+def _visible(row, account, field="owner_account"):
+    if not row.get("cloud_share_id"):
+        return row.get("local_only") is True and not account["signed_in"]
+    return bool(account["account_id"] and row.get(field) == account["account_id"])
+
+
+def _check_response(status, result, share_id=None):
+    if 200 <= status < 300 and not result.get("error") and result.get("ok") is True:
+        if share_id is None or result.get("share_id") == share_id:
+            return
+    messages = {
+        "session_changed": "账号已切换，请重新打开共享设置",
+        "signed_out": "请先登录 AnY 账号",
+        "user_not_found": "未找到目标账号",
+        "forbidden": "此共享卡仅限指定的账号接收",
+        "blocked": "对方账号无法接收共享",
+        "self_share": "不能共享给自己",
+        "share_revoked": "共享已被撤销或已过期",
+    }
+    error = str(result.get("error") or "")
+    if error not in messages:
+        raise ShareError(503, "CLOUD_UNAVAILABLE", "云端未确认共享操作，请稍后重试")
+    raise ShareError(status if 400 <= status < 600 else 409, error.upper(), messages[error])
+
+
+def _snapshot():
+    account = cloud_account.account_snapshot()
+    if account["signed_in"] and not account["account_id"]:
+        raise ShareError(503, "ACCOUNT_UNAVAILABLE", "暂时无法确认当前账号，请刷新后重试")
+    return account
+
+
+def _check_session(account):
+    if cloud_account.local_status()["session_ref"] != account["session_ref"]:
+        raise ShareError(409, "SESSION_CHANGED", "账号已切换，请重新打开共享设置")
+
+
 def create_share(
     agent_id: str,
     target_account: str,
@@ -187,13 +227,16 @@ def create_share(
 
     resolved_account = target
     resolved_label = str(target_label or "").strip()
-    signed_in = cloud_account.local_status().get("signed_in")
+    account = _snapshot()
+    signed_in = account["signed_in"]
     if signed_in:
-        st, looked = cloud_account.social_request("user_lookup", {"query": target})
-        if 200 <= st < 300 and looked.get("found") and isinstance(looked.get("user"), dict):
+        st, looked = cloud_account.social_request("user_lookup", {"query": target, "session_ref": account["session_ref"]})
+        _check_response(st, looked)
+        if looked.get("found") and isinstance(looked.get("user"), dict):
             resolved_account = str(looked["user"].get("account_id") or target)
             resolved_label = resolved_label or str(looked["user"].get("display_name") or looked["user"].get("handle") or target)
-
+        elif not cloud_account.is_account_id(target):
+            raise ShareError(404, "USER_NOT_FOUND", "未找到目标账号")
     days = max(1, min(int(expires_days or 7), 30))
     limit = max(1, min(int(daily_limit or 20), 500))
     now = int(time.time())
@@ -206,12 +249,15 @@ def create_share(
     except network_settings.NetworkSettingsError as exc:
         raise ShareError(exc.code, "SHARE_UNAVAILABLE", str(exc)) from exc
     resolved_route = (public_origin or _resolve_owner_route_url()).rstrip("/")
-    owner_acct = str(cloud_account.local_status().get("account") or devices.account()["id"])
-    resolved_owner_label = str(owner_label or cloud_account.local_status().get("name") or devices.account().get("label") or "主机所有者")
+    if not resolved_route:
+        raise ShareError(409, "SHARE_UNAVAILABLE", "请先配置对方可访问的主机地址")
+    owner_acct = account["account_id"] or devices.account()["id"]
+    resolved_owner_label = str(owner_label or account["label"] or devices.account().get("label") or "主机所有者")
 
     cloud_share_id = ""
     if signed_in:
         st, c_res = cloud_account.share_request("share_create", {
+            "session_ref": account["session_ref"],
             "share_id": share_id,
             "grantee_account": resolved_account,
             "owner_host_id": host_id,
@@ -223,12 +269,14 @@ def create_share(
             "daily_limit": limit,
             "expires_days": days,
         })
-        if 200 <= st < 300 and c_res.get("ok"):
-            cloud_share_id = str(c_res.get("share_id") or share_id)
+        _check_response(st, c_res, share_id)
+        cloud_share_id = share_id
+    _check_session(account)
 
     row: dict[str, Any] = {
         "id": share_id,
         "cloud_share_id": cloud_share_id,
+        "local_only": not signed_in,
         "token_hash": _digest(share_token),
         "owner_account": owner_acct,
         "owner_label": resolved_owner_label[:40],
@@ -264,6 +312,8 @@ def create_share(
         "expires_at": row["expires_at"],
     })
     share_card = {
+        "cloud_share_id": cloud_share_id,
+        "local_only": not signed_in,
         "id": share_id,
         "token": share_token,
         "owner_account": owner_acct,
@@ -305,15 +355,26 @@ def accept_share(card: dict[str, Any], *, room_id: str = "", label: str = "") ->
     raw_caps = card.get("caps")
     caps = dict(SHARE_PRESETS[preset]["caps"], **(raw_caps if isinstance(raw_caps, dict) else {}))
 
+    account = _snapshot()
+    local_only = card.get("local_only") is True and not card.get("cloud_share_id")
+    if not local_only:
+        if not account["signed_in"]:
+            raise ShareError(401, "ACCOUNT_REQUIRED", "请登录受邀账号后接收共享卡")
+        if card.get("grantee_account") != account["account_id"]:
+            raise ShareError(403, "ACCOUNT_MISMATCH", "当前账号不是共享对象")
+    elif account["signed_in"]:
+        raise ShareError(409, "LOCAL_ONLY", "本机离线卡不能作为账号共享卡接收")
     record = {
         "id": share_id,
+        "cloud_share_id": "" if local_only else share_id,
+        "local_only": local_only,
         "contact_id": cid,
         "share_token": token,
         "owner_account": str(card.get("owner_account") or ""),
         "owner_label": owner_label,
         "owner_host_id": str(card.get("owner_host_id") or ""),
         "owner_route_url": route_url,
-        "grantee_account": str(card.get("grantee_account") or cloud_account.local_status().get("account") or devices.account()["id"]),
+        "grantee_account": str(card.get("grantee_account") or account["account_id"] or devices.account()["id"]),
         "agent_id": str(card.get("agent_id") or ""),
         "agent_label": agent_label,
         "display_label": display_label,
@@ -325,6 +386,10 @@ def accept_share(card: dict[str, Any], *, room_id: str = "", label: str = "") ->
         "accepted_at": int(time.time()),
         "revoked": False,
     }
+    if not local_only:
+        st, result = cloud_account.share_request("share_accept", {"share_id": share_id, "session_ref": account["session_ref"]})
+        _check_response(st, result, share_id)
+    _check_session(account)
     with LOCK:
         rows = [r for r in _load_list("agent_shares_received.json", "shares") if r.get("id") != share_id]
         rows.append(record)
@@ -356,18 +421,18 @@ def accept_share(card: dict[str, Any], *, room_id: str = "", label: str = "") ->
                 all_perms[cid] = dict(access.ROLE_PRESETS["shared_agent"][preset]["perms"])
                 r.set_members(ids, all_perms)
 
-    if cloud_account.local_status().get("signed_in"):
-        cloud_account.share_request("share_accept", {"share_id": share_id})
-
     return {"ok": True, "contact_id": cid, "share": _public_share(record), "room_id": room_id}
 
 
 def list_shares() -> dict[str, Any]:
+    account = _snapshot()
     with LOCK:
-        issued = [_public_share(r) for r in _load_list("agent_shares_issued.json", "shares")]
-        received = [_public_share(r) for r in _load_list("agent_shares_received.json", "shares")]
+        issued = [_public_share(r) for r in _load_list("agent_shares_issued.json", "shares") if _visible(r, account)]
+        received = [_public_share(r) for r in _load_list("agent_shares_received.json", "shares") if _visible(r, account, "grantee_account")]
         tasks = _load_list("agent_share_tasks.json", "tasks")
-    pending = [t for t in tasks if t.get("state") in ("pending_approval", "pending_review", "running")]
+    _check_session(account)
+    ids = {row["id"] for row in issued}
+    pending = [t for t in tasks if t.get("share_id") in ids and t.get("state") in ("pending_approval", "pending_review", "running")]
     return {
         "ok": True,
         "issued": issued,
@@ -384,7 +449,7 @@ def _find_issued_by_token(token: str) -> dict[str, Any] | None:
     digest = _digest(raw)
     with LOCK:
         for row in _load_list("agent_shares_issued.json", "shares"):
-            if secrets.compare_digest(str(row.get("token_hash") or ""), digest):
+            if secrets.compare_digest(str(row.get("token_hash") or ""), digest) and _visible(row, cloud_account.local_status()):
                 return dict(row)
     return None
 
@@ -393,11 +458,14 @@ def revoke_share(share_id: str, *, by: str = "owner") -> dict[str, Any]:
     sid = str(share_id or "").strip()
     now = int(time.time())
     found = False
+    account = cloud_account.local_status()
+    cloud_bound = False
     cancelled_tasks: list[str] = []
     with LOCK:
         issued = _load_list("agent_shares_issued.json", "shares")
         for row in issued:
-            if row.get("id") == sid:
+            if row.get("id") == sid and (by.startswith("account_") or _visible(row, account, "owner_account")):
+                cloud_bound = bool(row.get("cloud_share_id"))
                 row["revoked"] = True
                 row["revoked_at"] = now
                 row["revoked_by"] = by
@@ -410,7 +478,8 @@ def revoke_share(share_id: str, *, by: str = "owner") -> dict[str, Any]:
         rec_changed = False
         contact_id = ""
         for row in received:
-            if row.get("id") == sid:
+            if row.get("id") == sid and (by.startswith("account_") or _visible(row, account, "grantee_account")):
+                cloud_bound = bool(row.get("cloud_share_id"))
                 row["revoked"] = True
                 row["revoked_at"] = now
                 contact_id = str(row.get("contact_id") or "")
@@ -422,7 +491,7 @@ def revoke_share(share_id: str, *, by: str = "owner") -> dict[str, Any]:
         tasks = _load_list("agent_share_tasks.json", "tasks")
         tasks_changed = False
         for t in tasks:
-            if t.get("share_id") == sid and t.get("state") in ("pending_approval", "queued", "running", "pending_review"):
+            if found and t.get("share_id") == sid and t.get("state") in ("pending_approval", "queued", "running", "pending_review"):
                 t["state"] = "revoked"
                 t["reason"] = "资源所有人已撤权，任务已停止且结果已丢弃"
                 t["updated_at"] = now
@@ -446,17 +515,22 @@ def revoke_share(share_id: str, *, by: str = "owner") -> dict[str, Any]:
                     r.revoke_agent(contact_id)
 
     _append_audit({"event": "share_revoked", "share_id": sid, "by": by, "cancelled_tasks": cancelled_tasks})
-    if cloud_account.local_status().get("signed_in"):
-        cloud_account.share_request("share_revoke", {"share_id": sid})
+    if cloud_bound and not by.startswith("account_"):
+        status, result = cloud_account.share_request("share_revoke", {"share_id": sid, "session_ref": account["session_ref"]})
+        try:
+            _check_response(status, result, sid)
+        except ShareError as exc:
+            raise ShareError(exc.status, exc.error_code, "本机已撤销，云端尚未确认，请重试") from exc
     return {"ok": True, "id": sid, "cancelled_tasks": cancelled_tasks}
 
 
-def on_account_event(event: str) -> None:
-    """Auto-revoke all issued cross-account shares when switching or signing out of cloud account."""
+def on_account_event(event: str, *, account_id: str = "") -> None:
+    """Sign-out must not revoke another account's shares on the same host."""
     if event not in ("logout", "expired", "revoked", "switch"):
         return
     with LOCK:
-        ids = [str(r["id"]) for r in _load_list("agent_shares_issued.json", "shares") if not r.get("revoked")]
+        ids = [str(r["id"]) for r in _load_list("agent_shares_issued.json", "shares")
+               if not r.get("revoked") and (r.get("owner_account") == account_id if account_id else r.get("local_only"))]
     for sid in ids:
         try:
             revoke_share(sid, by="account_" + event)
@@ -481,7 +555,7 @@ def _grant_still_valid(share_id: str, expected_rev: int) -> bool:
     now = time.time()
     with LOCK:
         row = next((r for r in _load_list("agent_shares_issued.json", "shares") if r.get("id") == share_id), None)
-    if not row or row.get("revoked"):
+    if not row or row.get("revoked") or not _visible(row, cloud_account.local_status()):
         return False
     if int(row.get("grant_rev") or 0) != expected_rev:
         return False
@@ -730,7 +804,9 @@ def decide_task_approval(
         if task.get("state") != "pending_approval":
             raise ShareError(409, "TASK_NOT_PENDING", "该审批请求已处理或已失效")
         share = next((r for r in _load_list("agent_shares_issued.json", "shares") if r.get("id") == task["share_id"]), None)
-        if share is None or not _grant_still_valid(task["share_id"], int(task["grant_rev"])):
+        if share is None or not _visible(share, cloud_account.local_status()):
+            raise ShareError(404, "TASK_NOT_FOUND", "找不到该审批请求")
+        if not _grant_still_valid(task["share_id"], int(task["grant_rev"])):
             task["state"] = "revoked"
             task["reason"] = "共享授权已变更或撤销"
             _save_list("agent_share_tasks.json", "tasks", tasks)
@@ -794,7 +870,8 @@ def decide_task_delivery(
     with LOCK:
         tasks = _load_list("agent_share_tasks.json", "tasks")
         task = next((t for t in tasks if t.get("id") == tid), None)
-        if task is None:
+        if task is None or not any(r.get("id") == task["share_id"] and _visible(r, cloud_account.local_status())
+                                   for r in _load_list("agent_shares_issued.json", "shares")):
             raise ShareError(404, "TASK_NOT_FOUND", "找不到待审核结果")
         if task.get("state") != "pending_review":
             raise ShareError(409, "TASK_NOT_IN_REVIEW", "该结果已处理或未就绪")
@@ -890,7 +967,7 @@ def cancel_task_for_caller(token: str, task_id: str) -> dict[str, Any]:
 def find_received_by_contact(contact_id: str) -> dict[str, Any] | None:
     with LOCK:
         for row in _load_list("agent_shares_received.json", "shares"):
-            if row.get("contact_id") == contact_id:
+            if row.get("contact_id") == contact_id and _visible(row, cloud_account.local_status(), "grantee_account"):
                 return dict(row)
     return None
 
@@ -924,7 +1001,7 @@ def invoke_received_share(
 
     payload = {
         "caller_account": rec.get("grantee_account") or "",
-        "caller_label": str(cloud_account.local_status().get("name") or devices.account().get("label") or "好友"),
+        "caller_label": str(cloud_account.local_status().get("label") or devices.account().get("label") or "好友"),
         "room_id": room_id,
         "room_title": room_title,
         "stage": stage,

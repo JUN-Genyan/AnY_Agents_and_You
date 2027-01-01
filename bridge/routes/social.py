@@ -46,7 +46,7 @@ def handle_post(self: "Handler", path: str) -> bool:
     if not (path.startswith("/api/social/") or path in ("/api/contacts/onboard", "/api/contacts/probe", "/api/contacts/revoke")):
         return False
 
-    # Directed invite redemption is called by the invited friend (with their cloud bearer token), NOT the host owner.
+    # Only a local owner may initiate redemption with the session stored on this machine.
     if path == "/api/social/invites/redeem":
         data = self._read_json()
         if data is None:
@@ -54,11 +54,13 @@ def handle_post(self: "Handler", path: str) -> bool:
         auth = (self.headers.get("Authorization") or "").strip()
         bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else str(data.get("cloud_token") or "").strip()
         try:
-            res = contacts_social.redeem_directed_invite(
-                str(data.get("code") or ""),
-                caller_cloud_token=bearer,
-                device_label=str(data.get("device_label") or ""),
-            )
+            code = str(data.get("code") or "")
+            label = str(data.get("device_label") or "")
+            ticket = str(data.get("ticket") or "")
+            if not auth and not bearer and not ticket and self._from_browser() and self._is_host_owner():
+                res = contacts_social.join_directed_invite(code, label)
+            else:
+                res = contacts_social.redeem_directed_invite(code, caller_cloud_token=bearer, ticket=ticket, device_label=label)
             self._json(200, res)
         except SocialError as err:
             self._json(err.status, err.payload())
@@ -76,6 +78,9 @@ def handle_post(self: "Handler", path: str) -> bool:
             return True
         if path == "/api/social/lookup":
             self._json(200, contacts_social.lookup_user(str(data.get("query") or "")))
+            return True
+        if path in ("/api/social/blocks/add", "/api/social/blocks/remove"):
+            self._json(200, contacts_social.friend_action("block" if path.endswith("/add") else "unblock", data))
             return True
         if path.startswith("/api/social/friends/"):
             act = path[len("/api/social/friends/"):]

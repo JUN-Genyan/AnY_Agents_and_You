@@ -846,6 +846,53 @@
       "install_hint": "https://copilot.tencent.com/work/"
     },
     {
+      "id": "workbuddy_ai",
+      "label": "WorkBuddy AI",
+      "desktop_label": "WorkBuddy AI",
+      "color": "#2563eb",
+      "desktop": {
+        "detect": [
+          "%LOCALAPPDATA%\\Programs\\WorkBuddy AI\\WorkBuddy AI.exe",
+          "%LOCALAPPDATA%\\Programs\\WorkBuddyAI\\WorkBuddyAI.exe",
+          "%ProgramFiles%\\WorkBuddy AI\\WorkBuddy AI.exe",
+          "%ProgramFiles(x86)%\\WorkBuddy AI\\WorkBuddy AI.exe",
+          "/Applications/WorkBuddy AI.app",
+          "~/Applications/WorkBuddy AI.app",
+          "/opt/WorkBuddy AI/workbuddy-ai",
+          "/usr/bin/workbuddy-ai"
+        ],
+        "shortcuts": [
+          "WorkBuddy AI"
+        ],
+        "uninstall": [
+          "WorkBuddy AI",
+          "WorkBuddyAI"
+        ]
+      },
+      "mcp": {
+        "id": "workbuddy_ai",
+        "label": "WorkBuddy AI",
+        "kind": "json",
+        "path": "~/.workbuddy-ai/mcp.json",
+        "detect": [
+          "%LOCALAPPDATA%\\Programs\\WorkBuddy AI\\WorkBuddy AI.exe",
+          "%LOCALAPPDATA%\\Programs\\WorkBuddyAI\\WorkBuddyAI.exe",
+          "%ProgramFiles%\\WorkBuddy AI\\WorkBuddy AI.exe",
+          "%ProgramFiles(x86)%\\WorkBuddy AI\\WorkBuddy AI.exe",
+          "/Applications/WorkBuddy AI.app",
+          "~/Applications/WorkBuddy AI.app",
+          "/opt/WorkBuddy AI/workbuddy-ai",
+          "/usr/bin/workbuddy-ai"
+        ],
+        "uninstall": [
+          "WorkBuddy AI",
+          "WorkBuddyAI"
+        ],
+        "restart": "重启 WorkBuddy AI"
+      },
+      "install_hint": "https://copilot.tencent.com/work/"
+    },
+    {
       "id": "iflow",
       "label": "iFlow CLI",
       "color": "#6366f1",

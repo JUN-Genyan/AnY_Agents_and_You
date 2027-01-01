@@ -16,6 +16,7 @@ r"""把会议室接进别人家的工具里（一键，不用改它们的代码�
 """
 import json, os, re, shutil, subprocess, sys, time
 import tempfile
+import tomllib
 from typing import Any
 
 from .common import PORT, app_installed, get_logger, write_json
@@ -117,7 +118,7 @@ _load_catalog_hosts()
 
 def _backup(path):
     if os.path.exists(path):
-        dst = "%s.bak-%s" % (path, time.strftime("%Y%m%d-%H%M%S"))
+        dst = "%s.bak-%s" % (path, time.strftime("%Y%m%d-%H%M%S") + "-" + str(time.time_ns()))
         shutil.copy2(path, dst)
         return dst
     return None
@@ -150,31 +151,17 @@ def _write_text_atomic(path, text):
 def _read_json(path):
     if not os.path.exists(path) or os.path.getsize(path) == 0:
         return {}
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:
         return json.load(f)
 
 
 def install_json(host):
-    path = host["path"]
-    parent = os.path.dirname(path)
-    os.makedirs(parent, exist_ok=True)
-    try:
-        data = _read_json(path)
-    except Exception as e:
-        return False, "%s 现在不是合法 JSON（%s），不敢动它。手动加吧：\n%s" % (path, e, _sample())
-    if not isinstance(data, dict):
-        return False, "%s 顶层不是对象，不敢动它。手动加吧：\n%s" % (path, _sample())
-    servers = data.get("mcpServers")
-    if not isinstance(servers, dict):
-        servers = {}
-    bak = _backup(path)
-    servers[SERVER_NAME] = {"url": URL}
-    token = host.get("token") or os.environ.get("AI_BRIDGE_TOKEN")
-    if token:
-        servers[SERVER_NAME]["headers"] = {"Authorization": "Bearer " + token}
-    data["mcpServers"] = servers
-    write_json(path, data)
-    return True, "写好了：%s%s" % (path, ("（原文件备份在 %s）" % os.path.basename(bak)) if bak else "")
+    def build(token):
+        item: dict[str, Any] = {"url": URL}
+        if token:
+            item["headers"] = {"Authorization": "Bearer " + token}
+        return item
+    return _install_json_variant(host, "mcpServers", build)
 
 
 def install_claude(host):
@@ -183,7 +170,7 @@ def install_claude(host):
         return False, "找不到 claude 命令。手动接的话：\n  claude mcp add --transport http %s %s" % (SERVER_NAME, URL)
     cmd = [exe, "mcp", "add", "--transport", "http", SERVER_NAME, URL]
     token = host.get("token") or os.environ.get("AI_BRIDGE_TOKEN")
-    if token and installed(host):
+    if token and entry_exists(host):
         return False, "Claude 已有 ai-bridge 配置，请在 Claude 的 MCP 设置中更新 Authorization 密钥；或移除该项后重新配置"
     if token:
         cmd += ["--header", "Authorization: Bearer " + token]
@@ -193,7 +180,9 @@ def install_claude(host):
     tail = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
     msg = tail[-1] if tail else ""
     if not ok and "already" in msg.lower():
-        return True, "已经接过了（claude mcp list 能看到 %s）" % SERVER_NAME
+        return False, "Claude 已有 ai-bridge 配置，请检查现有服务"
+    if token:
+        msg = msg.replace(token, "***")
     return ok, msg or ("claude mcp add 退出码 %s" % r.returncode)
 
 
@@ -208,7 +197,15 @@ def install_toml(host):
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             txt = f.read()
-    if "[mcp_servers.%s]" % SERVER_NAME in txt:
+    try:
+        servers = tomllib.loads(txt).get("mcp_servers", {})
+    except ValueError:
+        return False, "无法解析 TOML，已保留原文件"
+    if not isinstance(servers, dict):
+        return False, "mcp_servers 不是配置表，已保留原文件"
+    if SERVER_NAME in servers:
+        if host.get("replace_key") is False:
+            return False, "配置中已有 ai-bridge，请确认备份并替换原连接"
         if not token:
             return True, "已经接过了（%s 里有 [mcp_servers.%s]）；请在联系人接入页复制含密钥的配置" % (path, SERVER_NAME)
         if "[mcp_servers.%s." % SERVER_NAME in txt:
@@ -225,10 +222,20 @@ def install_toml(host):
         rest = re.sub(r'(?m)^(?:url|http_headers|bearer_token_env_var)\s*=.*\n?', '', old.split('\n', 1)[1])
         replacement = block.lstrip() + rest + ('\n' if rest and not rest.endswith('\n') else '')
         txt = txt[:section.start()] + replacement + txt[section.end():]
+        try:
+            updated = tomllib.loads(txt)
+        except ValueError:
+            return False, "无法安全更新 TOML，已保留原文件"
+        if not _valid_entry("toml", updated["mcp_servers"][SERVER_NAME], token=token):
+            return False, "请先检查已有配置中的启动方式或启用状态"
         _write_text_atomic(path, txt)
         return True, "已更新接入密钥，原配置已备份：%s" % bak
     bak = _backup(path)
     new_txt = (txt + ("\n" if txt and not txt.endswith("\n") else "")) + block
+    try:
+        tomllib.loads(new_txt)
+    except ValueError:
+        return False, "无法安全合并 TOML，已保留原文件"
     _write_text_atomic(path, new_txt)
     return True, "写好了：%s%s" % (path, ("（备份在 %s）" % os.path.basename(bak)) if bak else "")
 
@@ -253,9 +260,11 @@ def _install_json_variant(host, root_key="mcpServers", entry_builder=None):
         return False, "%s 现在不是合法 JSON（%s），不敢动它。手动加吧：\n%s" % (path, e, _sample())
     if not isinstance(data, dict):
         return False, "%s 顶层不是对象，不敢动它。手动加吧：\n%s" % (path, _sample())
-    servers = data.get(root_key)
+    servers = data.get(root_key, {})
     if not isinstance(servers, dict):
-        servers = {}
+        return False, "%s 中的 %s 不是对象，已保留原文件" % (path, root_key)
+    if SERVER_NAME in servers and host.get("replace_key") is False:
+        return False, "配置中已有 ai-bridge，请确认备份并替换原连接"
     bak = _backup(path)
     token = host.get("token") or os.environ.get("AI_BRIDGE_TOKEN")
     servers[SERVER_NAME] = entry_builder(token)
@@ -306,32 +315,62 @@ INSTALLERS = {
 }
 
 
-def _claude_has_it():
-    """Claude Code 的 MCP 存在 ~/.claude.json 里（按项目分）。不用起 claude 去问，读文件就行。"""
-    p = os.path.join(HOME, ".claude.json")
+def _entries(host):
+    kind = host["kind"]
     try:
-        with open(p, encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        return False
-    if SERVER_NAME in (data.get("mcpServers") or {}):
-        return True
-    for proj in (data.get("projects") or {}).values():
-        if isinstance(proj, dict) and SERVER_NAME in (proj.get("mcpServers") or {}):
-            return True
-    return False
+        if kind == "toml":
+            with open(host["path"], "rb") as stream:
+                roots = [tomllib.load(stream)]
+            key = "mcp_servers"
+        else:
+            path = os.path.join(HOME, ".claude.json") if kind == "claude" else host["path"]
+            data = _read_json(path)
+            roots = [data]
+            if kind == "claude" and isinstance(data, dict) and isinstance(data.get("projects"), dict):
+                roots.extend(data["projects"].values())
+            key = "servers" if kind == "json-servers" else "mcpServers"
+        for root in roots:
+            servers = root.get(key) if isinstance(root, dict) else None
+            if isinstance(servers, dict) and SERVER_NAME in servers:
+                yield servers[SERVER_NAME]
+    except (OSError, ValueError, KeyError):
+        return
 
 
-def installed(host):
-    """看这个宿主那边是不是已经有 ai-bridge 了。"""
-    if host["kind"] == "claude":
-        return _claude_has_it()
-    path = host.get("path") or ""
-    try:
-        with open(path, encoding="utf-8") as f:
-            return SERVER_NAME in f.read()
-    except Exception:
+def entry_exists(host):
+    """Even disabled, malformed or foreign entries need replacement consent."""
+    return any(True for _ in _entries(host))
+
+
+def _valid_entry(kind, item, pid=None, token=None):
+    if not isinstance(item, dict) or item.get("disabled", False) is not False or item.get("enabled", True) is not True:
         return False
+    if kind == "json-stdio":
+        env = item.get("env")
+        if (item.get("command"), item.get("args")) != _stdio_command():
+            return False
+        if not isinstance(env, dict) or env.get("AI_BRIDGE_URL") != URL:
+            return False
+        value = env.get("AI_BRIDGE_TOKEN")
+    else:
+        if item.get("command") or item.get("url" if kind != "json-serverurl" else "serverUrl") != URL:
+            return False
+        headers = item.get("http_headers" if kind == "toml" else "headers")
+        auth = headers.get("Authorization") if isinstance(headers, dict) else None
+        if not isinstance(auth, str) or not auth.startswith("Bearer "):
+            return False
+        value = auth[7:]
+    if not isinstance(value, str) or not value.strip():
+        return False
+    if token is not None:
+        return value == token
+    from . import access
+    owner = access.identify(value)
+    return bool(owner and (pid is None or owner == pid))
+
+
+def installed(host, pid=None):
+    return any(_valid_entry(host["kind"], item, pid) for item in _entries(host))
 
 
 def present(host):
@@ -342,9 +381,7 @@ def present(host):
         if os.path.exists(os.path.expandvars(os.path.expanduser(p))):
             return True
     # 装在非默认目录的软件，只能靠系统应用列表认；扫描用同一份数据，避免两边结论相反
-    if app_installed(host.get("uninstall")):
-        return True
-    return False
+    return app_installed(host.get("uninstall"))
 
 
 def join(argv):
@@ -386,7 +423,7 @@ def host_install(hid, token=None):
         return False, "不认识这个工具：%s" % hid
     if not present(host):
         return False, "这台机器上没装 %s" % host["label"]
-    ok, detail = INSTALLERS[host["kind"]](dict(host, token=token))
+    ok, detail = INSTALLERS[host["kind"]](dict(host, token=token, replace_key=False))
     if not ok:
         return False, detail
     return True, "%s：接好了。\n%s\n%s" % (host["label"], host["restart"], detail)
@@ -412,11 +449,13 @@ def main(argv):
     for hid in ids:
         host = next(h for h in HOSTS if h["id"] == hid)
         print("\n== %s ==" % host["label"])
-        if not present(host) and not all_flag:
+        if not present(host):
+            if all_flag:
+                continue
             print("  这台机器上好像没装（没找到 %s）" % ((host.get("bin") or host.get("detect") or ["-"])[0]))
             rc = 1
             continue
-        ok, msg = INSTALLERS[host["kind"]](host)
+        ok, msg = INSTALLERS[host["kind"]](dict(host, replace_key=False))
         print(("  OK " if ok else "  失败 ") + msg)
         if ok:
             print("  下一步：%s" % host["restart"])

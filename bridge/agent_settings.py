@@ -42,9 +42,41 @@ def _revision(spec):
     return hashlib.sha256(json.dumps(values, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+_drafts: dict[tuple[str, str], dict[str, Any]] = {}
+
+
+def stage_desktop(pid, item, host_id):
+    """Opening setup is a preview. Publish a contact only after explicit save/install."""
+    desktop = {"host": host_id}
+    if os.path.isabs(item.get("desktop_path") or ""):
+        desktop["path"] = item["desktop_path"]
+    with LOCK:
+        _drafts[registry.LOG_DIR, pid] = {
+            "id": pid, "label": item["label"], "driver": "external",
+            "enabled": True, "desktop": desktop, "default_join": False,
+        }
+
+
+def _spec(pid):
+    current = registry.get(pid)
+    draft = _drafts.get((registry.LOG_DIR, pid))
+    if not current and draft:
+        return registry._norm(overlay(draft, patches()))
+    return current
+
+
+def _commit_draft(pid):
+    draft = _drafts.get((registry.LOG_DIR, pid))
+    if draft and not registry.get(pid):
+        ok, error = registry.save_agent(draft)
+        if not ok:
+            raise ValueError(error)
+    _drafts.pop((registry.LOG_DIR, pid), None)
+
+
 def view(pid):
     from . import connections, discovery, install, model_catalog
-    spec = registry.get(pid)
+    spec = _spec(pid)
     if not spec or spec["kind"] == "user":
         raise ValueError("Agent 不存在")
     values = {key: copy.deepcopy(spec.get(key)) for key in EDITABLE}
@@ -61,14 +93,18 @@ def view(pid):
         desktop["path"] = next((os.path.expandvars(os.path.expanduser(p)) for p in candidates
                                 if os.path.exists(os.path.expandvars(os.path.expanduser(p)))), "")
     values["desktop"] = desktop
+    mcp_path = os.path.expandvars(os.path.expanduser(desktop["mcp_path"] or host.get("path", "")))
+    connection = connections.status(pid) if registry.get(pid) else {
+        "state": "unconfigured", "label": "尚未配置连接", "has_key": False,
+    }
     capabilities = model_catalog.capabilities(None, pid)
     resolved = model_catalog.resolve_effective(None, pid, capabilities)
     return {"id": pid, "driver": spec["driver"], "builtin": spec["builtin"], "enabled": spec["enabled"],
             "cli_available": bool(spec.get("cli_available")),
-            "desktop_entry": host_id in ("antigravity", "cursor") and install.installed(dict(host, path=desktop["mcp_path"])),
+            "desktop_entry": bool(host and install.entry_exists(dict(host, path=mcp_path))),
             "revision": _revision(spec), "values": values, "capabilities": capabilities,
             "program_default": {"model": resolved["default_model"], "effort": resolved["default_effort"]},
-            "connection": connections.status(pid),
+            "connection": connection,
             "hosts": [{"id": h["id"], "label": h["label"], "kind": h["kind"], "path": h.get("path", "")}
                       for h in install.HOSTS]}
 
@@ -187,7 +223,7 @@ def save(pid, changes, revision):
     with LOCK:
         with registry._locker():
             registry.load()
-            spec = registry.get(pid)
+            spec = _spec(pid)
             if not spec or spec["kind"] == "user":
                 raise ValueError("Agent 不存在")
             if revision != _revision(spec):
@@ -209,6 +245,7 @@ def save(pid, changes, revision):
                 choices = dict(agents.codex_catalog()).get(model, choices)
             if effort and any(key in patch for key in ("default", "efforts", "model_efforts")) and effort not in choices:
                 raise ValueError("默认 effort 不在此模型的可选范围内")
+            _commit_draft(pid)
             saved[pid] = merged
             write_json(_path(), saved)
             registry.load()
@@ -284,21 +321,34 @@ def install_mcp(pid, replace_key, revision):
                 original = stream.read()
         token = secrets.token_urlsafe(32)
         # Credential resets and incoming authentication cannot race with this commit.
-        with access.LOCK:
+        with registry._locker(), access.LOCK:
+            current = _spec(pid)
+            if not current or _revision(current) != revision:
+                raise ValueError("配置已更新，请重新打开设置")
             key_path = os.path.join(registry.LOG_DIR, "contact_keys.json")
             keys = read_json(key_path, {}) or {}
             if keys.get(pid) and not replace_key:
                 raise ValueError("接入密钥已更新，请重新打开设置并确认")
+            if not replace_key and install.entry_exists(host):
+                raise ValueError("配置中已有 ai-bridge，请确认备份并替换原连接")
             try:
-                ok, message = install.INSTALLERS[host["kind"]](dict(host, token=token))
+                ok, message = install.INSTALLERS[host["kind"]](dict(host, token=token, replace_key=replace_key))
                 if not ok:
                     raise ValueError(message)
                 updated = dict(keys, **{pid: hashlib.sha256(token.encode()).hexdigest()})
                 write_json(key_path, updated)
+                try:
+                    _commit_draft(pid)
+                except Exception:
+                    write_json(key_path, keys)
+                    raise
             except Exception:
                 if path and existed:
-                    with open(path, "wb") as stream:
-                        stream.write(original)
+                    with open(path, "rb") as stream:
+                        changed = stream.read() != original
+                    if changed:
+                        with open(path, "wb") as stream:
+                            stream.write(original)
                 elif path and os.path.isfile(path):
                     os.remove(path)
                 raise

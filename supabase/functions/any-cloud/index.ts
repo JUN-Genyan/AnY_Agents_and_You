@@ -660,6 +660,19 @@ async function handle(req: Request) {
   if (action.startsWith("social_")) {
     if (!token) return json({ error: "signed_out" }, 401);
     const sub = action.slice("social_".length);
+    if (sub === "directed_invite_prepare" || sub === "directed_invite_claim") {
+      if (!gatewayEnabled) return json({ error: "host_offline" }, 503);
+      const result = await rpc("any_cloud_invite_ticket", { p_action: sub, p_token: token, p_data: data });
+      if (result.error) {
+        const status = result.error === "signed_out" ? 401 : result.error === "host_offline" ? 503
+          : result.error === "invite_used" ? 409 : result.error === "invite_expired" ? 410 : 403;
+        return json({ error: result.error }, status);
+      }
+      if (sub === "directed_invite_claim") return json(result);
+      const origin = await gatewayFor(field(result, "slug"));
+      if (!origin) return json({ error: "host_offline" }, 503);
+      return json({ ok: true, origin, ticket: result.ticket, invite_id: result.invite_id });
+    }
     const allowedSocial = [
       "profile_get", "profile_set", "user_lookup",
       "friend_request_send", "friend_request_accept", "friend_request_reject", "friend_request_withdraw",
@@ -667,6 +680,8 @@ async function handle(req: Request) {
       "directed_invite_create", "directed_invite_list", "directed_invite_revoke", "directed_invite_redeem",
     ];
     if (!allowedSocial.includes(sub)) return json({ error: "invalid_action" }, 400);
+    const key = sub === "friend_request_send" ? "target" : sub === "user_lookup" ? "query" : sub === "profile_set" ? "handle" : "";
+    if (key && typeof data[key] === "string") data[key] = field(data, key).trim().replace(/^@/, "").trim();
     const sRes = await socialRpc(sub, token, data);
     const sCode = sRes?.error === "signed_out" ? 401
       : (sRes?.error === "account_mismatch" || sRes?.error === "blocked" || sRes?.error === "invite_revoked" || sRes?.error === "forbidden") ? 403

@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import secrets
 import threading
 import time
 from typing import Any
+from urllib.error import HTTPError
+from urllib.request import Request, build_opener
 
 from . import access, cloud_account, common, devices, members, network_settings, registry, workspace_access
 from . import room as R
@@ -76,6 +79,17 @@ def _social_rpc(action: str, data: dict[str, Any] | None = None, *, token_overri
     if not (200 <= st < 300) or res.get("error"):
         code = str(res.get("error_code") or res.get("error") or "cloud_unavailable")
         messages = {
+            "session_changed": "账号已切换，请重新打开好友与邀请。",
+            "host_offline": "邀请方主机暂不可达，请让对方打开 AnY 并检查网络共享后重试。",
+            "ticket_invalid": "本次验证已失效，请用原邀请码重试。",
+            "invite_invalid": "定向邀请码无效。",
+            "invalid_handle": "用户名需为 3 到 32 位小写字母、数字或 ._-。",
+            "handle_taken": "该用户名已被占用。",
+            "request_not_found": "好友申请不存在或已处理。",
+            "request_expired": "好友申请已过期。",
+            "forbidden": "当前账号无法操作该记录。",
+            "invalid_request": "请检查输入的账号或用户名。",
+            "ACCESS_REVOKED": "邀请已撤销或对方已限制接收邀请。",
             "signed_out": "请先登录 AnY 云账号。",
             "cloud_unavailable": "暂时无法连接 AnY 云服务。",
             "account_mismatch": "此定向邀请仅限指定受邀账号使用。",
@@ -91,7 +105,7 @@ def _social_rpc(action: str, data: dict[str, Any] | None = None, *, token_overri
             "rate_limited": "请求过于频繁，请稍后再试。",
         }
         if code not in messages:
-            code = "cloud_unavailable"
+            code = str(res.get("error")) if res.get("error") in messages else "cloud_unavailable"
         msg = messages[code]
         raise SocialError(st if 400 <= st < 600 else 503, code, msg)
     return res
@@ -128,10 +142,26 @@ def friend_action(action: str, data: dict[str, Any]) -> dict[str, Any]:
     rpc_act = allowed.get(action)
     if not rpc_act:
         raise SocialError(400, "invalid_request", "不支持的好友操作")
+    if action in ("remove", "block", "unblock") and not data.get("account_id") and data.get("target"):
+        data = dict(data, account_id=data["target"])
     return _social_rpc(rpc_act, data)
 
 
 # ---------- Account-Bound Directed Room Invites ----------
+
+def _invite_account():
+    account = cloud_account.account_snapshot()
+    if not account["signed_in"]:
+        raise SocialError(401, "ACCOUNT_REQUIRED", "请登录 AnY 账号后使用定向邀请")
+    if not account["account_id"]:
+        raise SocialError(503, "cloud_unavailable", "暂时无法确认当前账号，请刷新后重试")
+    return account
+
+
+def _check_session(account):
+    if cloud_account.local_status()["session_ref"] != account["session_ref"]:
+        raise SocialError(409, "session_changed", "账号已切换，请重新打开好友与邀请")
+
 
 def create_directed_invite(
     room_id: str,
@@ -150,11 +180,13 @@ def create_directed_invite(
     # Resolve handle -> account_id via cloud lookup if needed
     resolved_account = target
     resolved_label = target_label.strip()
-    if cloud_account.local_status().get("signed_in"):
-        looked = _social_rpc("user_lookup", {"query": target})
-        if looked.get("found") and isinstance(looked.get("user"), dict):
-            resolved_account = str(looked["user"].get("account_id") or target)
-            resolved_label = resolved_label or str(looked["user"].get("display_name") or looked["user"].get("handle") or target)
+    account = _invite_account()
+    looked = _social_rpc("user_lookup", {"query": target, "session_ref": account["session_ref"]})
+    if looked.get("found") and isinstance(looked.get("user"), dict):
+        resolved_account = str(looked["user"].get("account_id") or target)
+        resolved_label = resolved_label or str(looked["user"].get("display_name") or looked["user"].get("handle") or target)
+    elif not cloud_account.is_account_id(target):
+        raise SocialError(404, "user_not_found", "未找到目标账号。")
 
     perms = dict(access.HUMAN_PERMISSIONS)
     if isinstance(permissions, dict):
@@ -167,22 +199,19 @@ def create_directed_invite(
     code = inv_id + "." + secrets.token_urlsafe(24)
     hid = workspace_access.host_id()
 
-    cloud_invite_id = ""
-    if cloud_account.local_status().get("signed_in"):
-        c_res = _social_rpc("directed_invite_create", {
-            "to_account": resolved_account,
-            "code": code,
-            "host_id": hid,
-            "room_id": r.id,
-            "room_label": r.title(),
-            "scope": perms,
-            "expires_days": days,
-        })
-        cloud_invite_id = str(c_res.get("invite_id") or "")
-
+    c_res = _social_rpc("directed_invite_create", {
+        "session_ref": account["session_ref"], "to_account": resolved_account,
+        "code": code, "host_id": hid, "room_id": r.id, "room_label": r.title(),
+        "scope": perms, "expires_days": days,
+    })
+    cloud_invite_id = str(c_res.get("invite_id") or "")
+    if not c_res.get("ok") or not cloud_invite_id:
+        raise SocialError(503, "cloud_unavailable", "云端未确认邀请，请稍后重试")
+    _check_session(account)
     row = {
         "id": inv_id,
         "cloud_invite_id": cloud_invite_id,
+        "from_account": account["account_id"],
         "code_hash": _digest(code),
         "room_id": r.id,
         "room_label": r.title(),
@@ -211,54 +240,102 @@ def create_directed_invite(
 
 
 def list_directed_invites() -> dict[str, Any]:
+    account = _invite_account()
+    cloud_data = _social_rpc("directed_invite_list", {"session_ref": account["session_ref"]})
+    sent = {r["id"] for r in cloud_data.get("sent", []) if r.get("id")}
     with LOCK:
+        rows = _directed_invites_load()
+        # Older records lack an issuer. Only a matching cloud sent-list can establish it.
+        legacy = [r for r in rows if not r.get("from_account") and r.get("cloud_invite_id") in sent]
+        if legacy:
+            for row in legacy:
+                row["from_account"] = account["account_id"]
+            _directed_invites_save(rows)
         local_rows = [
             {k: v for k, v in r.items() if k != "code_hash"}
-            for r in _directed_invites_load()
+            for r in rows if r.get("from_account") == account["account_id"]
         ]
-    cloud_data: dict[str, Any] = {"sent": [], "received": []}
-    if cloud_account.local_status().get("signed_in"):
-        try:
-            cloud_data = _social_rpc("directed_invite_list")
-        except SocialError as err:
-            logger.debug("Cloud directed invite list unavailable: %s", err)
+    _check_session(account)
     return {"ok": True, "local": local_rows, "sent": cloud_data.get("sent", []), "received": cloud_data.get("received", [])}
 
 
 def revoke_directed_invite(invite_id: str) -> dict[str, Any]:
+    account = _invite_account()
     target_id = str(invite_id or "").strip()
+    if not target_id:
+        raise SocialError(400, "invalid_request", "请指定邀请")
     cloud_id = ""
     with LOCK:
         rows = _directed_invites_load()
         found = False
         for row in rows:
-            if row.get("id") == target_id or row.get("cloud_invite_id") == target_id:
+            if (row.get("id") == target_id or row.get("cloud_invite_id") == target_id) and row.get("from_account") == account["account_id"]:
                 row["revoked"] = True
                 cloud_id = str(row.get("cloud_invite_id") or "")
                 found = True
         if found:
             _directed_invites_save(rows)
-    if cloud_id and cloud_account.local_status().get("signed_in"):
-        try:
-            _social_rpc("directed_invite_revoke", {"invite_id": cloud_id})
-        except SocialError as err:
-            logger.debug("Cloud directed invite revoke skipped: %s", err)
+    if cloud_id:
+        _social_rpc("directed_invite_revoke", {"invite_id": cloud_id, "session_ref": account["session_ref"]})
     if not found:
         raise SocialError(404, "invite_not_found", "未找到该定向邀请")
     return {"ok": True, "id": target_id}
+
+
+def _post_invite_ticket(origin, code, ticket, device_label):
+    # The URL comes exclusively from the authenticated cloud gateway, never from the invitation.
+    url = origin + "/api/social/invites/redeem"
+    body = json.dumps({"code": code, "ticket": ticket, "device_label": device_label[:60]}).encode()
+    request = Request(url, body, {"Content-Type": "application/json"}, method="POST")
+    try:
+        try:
+            response = build_opener(cloud_account.NoRedirect).open(request, timeout=16)
+        except HTTPError as error:
+            response = error
+        with response:
+            data = json.loads(response.read(65537))
+        if not isinstance(data, dict):
+            raise ValueError()
+        if response.code != 200 or not data.get("ok"):
+            if data.get("error_code") in ("INVITE_USED", "INVITE_EXPIRED", "ROOM_GONE", "ACCESS_REVOKED", "ticket_invalid"):
+                raise SocialError(response.code, data["error_code"], "邀请已失效或会话不可用，请刷新邀请状态")
+            raise ValueError()
+        return data
+    except (ValueError, OSError) as exc:
+        raise SocialError(503, "host_offline", "未收到邀请方确认，请检查对方的网络共享和 AnY 版本") from exc
+
+
+def join_directed_invite(code, device_label=""):
+    account = _invite_account()
+    if not code.strip():
+        raise SocialError(400, "INVITE_INVALID", "请输入定向邀请码")
+    prepared = _social_rpc("directed_invite_prepare", {"code": code.strip(), "session_ref": account["session_ref"]})
+    try:
+        origin = network_settings.clean_base_url(prepared.get("origin"))
+    except network_settings.NetworkSettingsError:
+        origin = ""
+    if not origin.startswith("https://") or not prepared.get("ticket"):
+        raise SocialError(503, "host_offline", "暂时无法连接邀请方主机")
+    _check_session(account)
+    joined = _post_invite_ticket(origin, code.strip(), prepared["ticket"], device_label)
+    _check_session(account)
+    if not joined.get("key") or not joined.get("room") or (joined.get("contact") or {}).get("account_id") != account["account_id"]:
+        raise SocialError(409, "ACCOUNT_MISMATCH", "无法确认受邀账号")
+    return {**joined, "origin": origin}
 
 
 def redeem_directed_invite(
     code: str,
     *,
     caller_cloud_token: str = "",
+    ticket: str = "",
     device_label: str = "",
 ) -> dict[str, Any]:
     """Redeem an account-bound directed invite. Strictly binds to target account (never anonymous guest)."""
     raw_code = str(code or "").strip()
     if not raw_code:
         raise SocialError(400, "INVITE_INVALID", "定向邀请码无效")
-    if not caller_cloud_token:
+    if not caller_cloud_token and not ticket:
         raise SocialError(401, "ACCOUNT_REQUIRED", "定向好友邀请必须登录受邀者的 AnY 云账号后兑换，不允许匿名访客使用。")
     digest = _digest(raw_code)
     with LOCK:
@@ -278,17 +355,26 @@ def redeem_directed_invite(
         _REDEEMING_INVITES.add(inv_id)
         inv = dict(inv)
 
-    redeemed_ok = False
     try:
-        # Verify caller's cloud token owns the invited account and atomically consume the invite on cloud
-        verified = _social_rpc("directed_invite_redeem", {"code": raw_code}, token_override=caller_cloud_token)
-        caller_account = str(verified.get("to_account") or "").strip()
-        if not caller_account or caller_account.lower() != str(inv["to_account"]).strip().lower():
-            raise SocialError(403, "ACCOUNT_MISMATCH", "当前登录账号与定向受邀账号不一致")
-
         r = R.rooms.get(str(inv["room_id"]))
         if r is None or is_archived(r.meta.get("status")):
             raise SocialError(404, "ROOM_GONE", "目标会话不存在或已归档")
+        account = _invite_account()
+        if inv.get("from_account") and inv["from_account"] != account["account_id"]:
+            raise SocialError(403, "ACCOUNT_MISMATCH", "签发邀请的账号已切换")
+        if ticket:
+            verified = _social_rpc("directed_invite_claim", {
+                "code": raw_code, "ticket": ticket, "host_id": workspace_access.host_id(),
+                "invite_id": inv["cloud_invite_id"], "session_ref": account["session_ref"],
+            })
+        else:
+            verified = _social_rpc("directed_invite_redeem", {"code": raw_code}, token_override=caller_cloud_token)
+        _check_session(account)
+        caller_account = str(verified.get("to_account") or "").strip()
+        if (not caller_account or caller_account.lower() != str(inv["to_account"]).strip().lower()
+                or verified.get("invite_id") != inv.get("cloud_invite_id")
+                or verified.get("from_account") != account["account_id"]):
+            raise SocialError(403, "ACCOUNT_MISMATCH", "当前登录账号与定向受邀账号不一致")
 
         # Mark single-use invite consumed locally immediately after cloud verification succeeds
         with LOCK:
@@ -303,12 +389,9 @@ def redeem_directed_invite(
                     row["redeemed_by"] = caller_account
                     break
             _directed_invites_save(rows)
-            redeemed_ok = True
     finally:
         with LOCK:
             _REDEEMING_INVITES.discard(inv_id)
-
-    _ = redeemed_ok
 
     # Deterministic single seat per account_id (multi-device = 1 seat; NEVER merged with guest-* or person-*)
     cid = account_contact_id(caller_account)
@@ -633,6 +716,7 @@ def revoke_external_agent(agent_id: str) -> dict[str, Any]:
     spec = registry.get(cid)
     if not spec:
         raise SocialError(404, "not_found", "未找到该联系人")
+    account = cloud_account.local_status()
     revoked_workers = []
     for w in devices.worker_devices():
         if cid in (w.get("agents") or []):
@@ -649,17 +733,18 @@ def revoke_external_agent(agent_id: str) -> dict[str, Any]:
             rows = _directed_invites_load()
             changed = False
             for row in rows:
-                if str(row.get("to_account") or "").strip().lower() == target_account and not row.get("revoked"):
+                if (row.get("from_account") == account["account_id"] and
+                        str(row.get("to_account") or "").strip().lower() == target_account and not row.get("revoked")):
                     row["revoked"] = True
                     changed = True
                     if row.get("cloud_invite_id"):
                         cloud_ids_to_revoke.append(str(row["cloud_invite_id"]))
             if changed:
                 _directed_invites_save(rows)
-    if cloud_ids_to_revoke and cloud_account.local_status().get("signed_in"):
+    if cloud_ids_to_revoke and account["signed_in"]:
         for ciid in cloud_ids_to_revoke:
             try:
-                _social_rpc("directed_invite_revoke", {"invite_id": ciid})
+                _social_rpc("directed_invite_revoke", {"invite_id": ciid, "session_ref": account["session_ref"]})
             except SocialError as err:
                 logger.debug("Cloud directed invite revoke skipped on contact revoke: %s", err)
     try:

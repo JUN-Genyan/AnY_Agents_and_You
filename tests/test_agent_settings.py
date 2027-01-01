@@ -223,6 +223,72 @@ class AgentSettings(unittest.TestCase):
         evidence=json.loads(Path(DATA,'connections.json').read_text(encoding='utf-8'))['editable']
         self.assertIn('digest',evidence);self.assertIn('signature',evidence)
 
+    def test_workbuddy_ai_preview_protects_existing_service_and_checks_key(self):
+        from bridge import discovery
+        hosts = {h["id"]: h for h in install.HOSTS}
+        self.assertEqual(Path(hosts["workbuddy_ai"]["path"]).parent.name, ".workbuddy-ai")
+        self.assertEqual(Path(hosts["workbuddy"]["path"]).parent.name, ".workbuddy")
+        with patch("bridge.common.installed_app_names", return_value={"workbuddy ai 5.13.4"}):
+            self.assertTrue(install.present(dict(hosts["workbuddy_ai"], detect=[])))
+            self.assertFalse(install.present(dict(hosts["workbuddy"], detect=[])))
+        for names, expected in [({"workbuddy"}, [True, False]), ({"workbuddy ai"}, [False, True]),
+                                ({"workbuddy", "workbuddy ai"}, [True, True])]:
+            found = [bool(discovery._find_desktop({"uninstall": hosts[h]["uninstall"]}, names))
+                     for h in ("workbuddy", "workbuddy_ai")]
+            self.assertEqual(found, expected)
+        pid = "workbuddy_ai"
+        path = Path(DATA, "workbuddy-ai-test.json")
+        host = dict(hosts[pid], path=str(path), detect=[sys.executable])
+        item = {"id": pid, "label": "WorkBuddy AI", "desktop_path": sys.executable, "present": True,
+                "options": ["mcp"], "mcp_host": pid}
+        with patch.dict(discovery._state, items=[item]), patch.object(install, "HOSTS", [host]):
+            discovery.prepare(pid, "mcp")
+            self.assertIsNone(registry.get(pid))
+            config = self.config(pid)
+            self.assertEqual(config["values"]["desktop"]["mcp_path"], str(path))
+            revision = config["revision"]
+            for original in ('{"note":"ai-bridge","mcpServers":[]}', '{"mcpServers":null}', '{bad json'):
+                path.write_text(original, encoding="utf8")
+                self.assertFalse(install.installed(host))
+                with self.assertRaises(ValueError):
+                    agent_settings.install_mcp(pid, True, revision)
+                self.assertEqual(path.read_text("utf8"), original)
+                self.assertIsNone(registry.get(pid))
+            original = '{"mcpServers":{"ai-bridge":{"disabled":true,"url":"other"},"keep":{}}}'
+            path.write_text(original, encoding="utf8")
+            self.assertTrue(self.config(pid)["desktop_entry"])
+            self.assertFalse(install.installed(host))
+            with self.assertRaisesRegex(ValueError, "已有 ai-bridge"):
+                agent_settings.install_mcp(pid, False, revision)
+            self.assertEqual(path.read_text("utf8"), original)
+            agent_settings.install_mcp(pid, True, revision)
+            self.assertTrue(registry.get(pid)["enabled"])
+            self.assertTrue(install.installed(host, pid))
+            self.assertFalse(install.installed(host, "editable"))
+            self.assertTrue(any(f.read_text("utf8") == original for f in path.parent.glob(path.name + ".bak-*")))
+            data = json.loads(path.read_text("utf8"))
+            self.assertIn("keep", data["mcpServers"])
+            for invalid in ({"enabled": False}, {"disabled": True}, {"url": "other"}, {"headers": {"Authorization": "Bearer stale"}}):
+                copy_data = copy.deepcopy(data)
+                copy_data["mcpServers"]["ai-bridge"].update(invalid)
+                path.write_text(json.dumps(copy_data), encoding="utf8")
+                self.assertFalse(install.installed(host))
+            entry = next(row for row in discovery.load_catalog() if row["id"] == pid)
+            with patch.object(discovery, "_find_desktop", return_value=sys.executable):
+                current = discovery._inspect_entry(entry, set(), {pid: registry.get(pid)},
+                                                   {pid: {"has_key": True}}, {pid: host}, set())
+            self.assertFalse(current["desktop_configured"])
+            self.assertFalse(current["mcp_configured"])
+
+    def test_unsupported_desktop_does_not_create_contact(self):
+        from bridge import discovery
+        for pid in ("opencode", "goose", "qoder", "devin"):
+            current = registry.get(pid)
+            with patch.dict(discovery._state, items=[{"id": pid, "present": True, "has_desktop": True}]):
+                with self.assertRaises(ValueError):
+                    discovery.prepare(pid, "mcp")
+            self.assertEqual(registry.get(pid), current)
+
     def test_mcp_install_success_and_failure_preserve_identity_and_old_key(self):
         host = {'id':'test-ui-host','label':'Test Desktop','kind':'json','detect':[sys.executable],
                 'path':str(Path(DATA,'test-mcp.json'))}

@@ -8,6 +8,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -15,6 +16,7 @@ from bridge import (
     access,
     agent_shares,
     agents,
+    cloud_account,
     common,
     isolated_runner,
     member,
@@ -47,6 +49,62 @@ class PermissionsAndCrossAccountSharingTests(unittest.TestCase):
         R.rooms.loaded.clear()
         common.LOG_DIR, common.MEET_DIR, common.ATT_BASE, common.PROJECT = self._old_paths
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_cloud_failure_and_session_change_never_publish_a_card(self):
+        url = "https://fixture.invalid"
+        def login(name):
+            cloud_account._save({"name": "Windows 设备", "installation": "host", "endpoint": url,
+                                 "token": name, "account_id": name, "label": "User " + name})
+
+        def lookup(endpoint, payload, token, **kwargs):
+            self.assertNotIn("session_ref", payload)
+            if payload["action"] == "social_user_lookup":
+                self.assertEqual(payload["query"], "bob")
+                return 200, {"ok": True, "found": True, "user": {"account_id": "b"}}
+            if payload["action"] == "share_create":
+                return 200, {"ok": True, "share_id": payload["share_id"]}
+            return 503, {"error": "cloud_unavailable"}
+
+        def create():
+            return agent_shares.create_share("codex", "@bob", route_url="https://host.invalid")
+
+        with patch.object(cloud_account, "endpoint", return_value=url), patch.object(cloud_account, "_call", side_effect=lookup):
+            login("a")
+            for failure in ((503, {"error": "cloud_unavailable"}), (200, {"ok": True, "share_id": "wrong"})):
+                with patch.object(cloud_account, "share_request", return_value=failure):
+                    with self.assertRaises(agent_shares.ShareError):
+                        create()
+                self.assertFalse(agent_shares.list_shares()["issued"])
+            created = create()
+            card = created["share_card"]
+            self.assertEqual(card["owner_account"], "a")
+            self.assertEqual(card["owner_label"], "User a")
+            self.assertEqual(len(agent_shares.list_shares()["issued"]), 1)
+            login("b")
+            self.assertFalse(agent_shares.list_shares()["issued"])
+            self.assertIsNone(agent_shares._find_issued_by_token(card["token"]))
+            with self.assertRaises(agent_shares.ShareError):
+                agent_shares.revoke_share(card["id"])
+            with self.assertRaises(agent_shares.ShareError):
+                agent_shares.accept_share(card)
+            self.assertFalse(agent_shares.list_shares()["received"])
+            agent_shares.on_account_event("logout", account_id="b")
+            login("a")
+            self.assertFalse(agent_shares.list_shares()["issued"][0]["revoked"])
+            with self.assertRaisesRegex(agent_shares.ShareError, "本机已撤销"):
+                agent_shares.revoke_share(card["id"])
+            self.assertTrue(agent_shares.list_shares()["issued"][0]["revoked"])
+
+            def switch(*args, **kwargs):
+                login("b")
+                return 200, {"ok": True, "friends": ["private"]}
+            for request in (cloud_account.social_request, cloud_account.share_request):
+                login("a")
+                old = cloud_account.local_status()["session_ref"]
+                with patch.object(cloud_account, "_call", side_effect=switch) as call:
+                    self.assertEqual(request("list"), (409, {"error": "session_changed"}))
+                    self.assertEqual(request("list", {"session_ref": old}), (409, {"error": "session_changed"}))
+                    self.assertEqual(call.call_count, 1)
 
     def test_claude_write_without_exec_and_codex_rejection(self):
         ok, err = self.room.set_members(

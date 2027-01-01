@@ -19,7 +19,7 @@ from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
-from uuid import uuid4
+from uuid import UUID, uuid4
 import webbrowser
 from . import common
 
@@ -330,10 +330,24 @@ def _handle_oauth(action: str, data: dict[str, Any], url: str, port: int) -> tup
     return status, result
 
 
+def _cache_identity(state, result):
+    account = result.get("account") or result.get("account_id")
+    if isinstance(account, str) and account:
+        state["account_id"] = account
+        state["label"] = str(result.get("display_name") or result.get("handle") or "").strip()[:80]
+
+
+def _clear_identity(state):
+    for field in ("account_id", "label", "email"):
+        state.pop(field, None)
+
+
 def _finish_login(state: dict[str, Any], url: str, result: dict[str, Any], *, consent: str = "") -> bool:
     global _attempt, _oauth
     token = result.pop("token", None)
     if token and not result.get("error"):
+        _clear_identity(state)
+        _cache_identity(state, result)
         state.update(token=token, endpoint=url)
         if consent:
             state["consent_version"] = consent
@@ -352,14 +366,34 @@ def local_status() -> dict[str, Any]:
     with _LOCK:
         state = _state()
     matched = bool(url and state.get("endpoint") == url and state.get("token"))
+    account = str(state.get("account_id") or "") if matched else ""
     return {
         "signed_in": matched,
+        "session_ref": _session_ref(str(state["token"])) if matched else "",
         "installation": str(state.get("installation") or ""),
         "name": str(state.get("name") or ""),
-        "label": str(state.get("label") or state.get("email") or state.get("name") or ""),
-        "account_id": str(state.get("account_id") or state.get("email") or ""),
+        "label": str(state.get("label") or account[:8]) if account else "",
+        "account_id": account,
         "endpoint": str(state.get("endpoint") or ""),
     }
+
+
+def is_account_id(value: str) -> bool:
+    try:
+        return str(UUID(value)) == value.lower()
+    except ValueError:
+        return False
+
+
+def account_snapshot() -> dict[str, Any]:
+    """Backfill old installations before writing account-bound records."""
+    status = local_status()
+    if status["signed_in"] and not status["account_id"]:
+        social_request("profile_get", {"session_ref": status["session_ref"]})
+        refreshed = local_status()
+        if refreshed["session_ref"] == status["session_ref"]:
+            return refreshed
+    return status
 
 
 def installation_id() -> str:
@@ -445,48 +479,50 @@ def relay_request(action: str, data: dict[str, Any] | None = None, *, timeout: f
     return status, result
 
 
-def social_request(action: str, data: dict[str, Any] | None = None, *, token_override: str = "", timeout: float = 10.0) -> tuple[int, dict[str, Any]]:
-    """Call cloud social/friends/directed-invite RPC using local or caller bearer token."""
+def _normalize_social(payload):
+    field = {"social_friend_request_send": "target", "social_user_lookup": "query",
+             "social_profile_set": "handle"}.get(payload["action"])
+    if field and isinstance(payload.get(field), str):
+        payload[field] = payload[field].strip().removeprefix("@").strip()
+
+
+def _account_request(action, data, token_override, timeout):
     url = endpoint()
     if not url:
         return 503, {"error": "cloud_unavailable"}
+    payload = dict(data or {}, action=action)
+    _normalize_social(payload)
+    expected = payload.pop("session_ref", None)
     token = token_override.strip()
     if not token:
         with _LOCK:
             state = _state()
-            if state.get("endpoint") != url:
-                return 401, {"error": "signed_out"}
-            token = str(state.get("token") or "")
+            token = str(state.get("token") or "") if state.get("endpoint") == url else ""
+            if expected is not None and expected != _session_ref(token):
+                return 409, {"error": "session_changed"}
     if not token:
         return 401, {"error": "signed_out"}
-    payload = dict(data or {})
-    payload["action"] = action if action.startswith("social_") else ("social_" + action)
     try:
-        return _call(url, payload, token, timeout=timeout)
+        status, result = _call(url, payload, token, timeout=timeout)
+        if not token_override.strip():
+            with _LOCK:
+                state = _state()
+                if state.get("endpoint") != url or state.get("token") != token or endpoint() != url:
+                    return 409, {"error": "session_changed"}
+                if action == "social_profile_get" and status == 200 and result.get("ok") and not state.get("account_id"):
+                    _cache_identity(state, result)
+                    _save(state)
+        return status, result
     except (OSError, ValueError, URLError):
         return 503, {"error": "cloud_unavailable"}
+
+
+def social_request(action: str, data: dict[str, Any] | None = None, *, token_override: str = "", timeout: float = 10.0) -> tuple[int, dict[str, Any]]:
+    return _account_request("social_" + action.removeprefix("social_"), data, token_override, timeout)
 
 
 def share_request(action: str, data: dict[str, Any] | None = None, *, token_override: str = "", timeout: float = 10.0) -> tuple[int, dict[str, Any]]:
-    """Call cloud cross-account Agent share metadata RPC."""
-    url = endpoint()
-    if not url:
-        return 503, {"error": "cloud_unavailable"}
-    token = token_override.strip()
-    if not token:
-        with _LOCK:
-            state = _state()
-            if state.get("endpoint") != url:
-                return 401, {"error": "signed_out"}
-            token = str(state.get("token") or "")
-    if not token:
-        return 401, {"error": "signed_out"}
-    payload = dict(data or {})
-    payload["action"] = action if action.startswith("share_") else ("share_" + action)
-    try:
-        return _call(url, payload, token, timeout=timeout)
-    except (OSError, ValueError, URLError):
-        return 503, {"error": "cloud_unavailable"}
+    return _account_request("share_" + action.removeprefix("share_"), data, token_override, timeout)
 
 
 def host_request(action, payload, url, *, signed_in, timeout: float | None = None):
@@ -585,6 +621,8 @@ def _session_ref(token: str) -> str:
 def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, Any]]:
     global _attempt
     payload = {key: data[key] for key in _ACTION_FIELDS[action] if key in data}
+    if action.startswith("social_"):
+        return social_request(action, dict(payload, session_ref=data.get("session_ref")))
     if action == "sync":
         prefs = payload.get("preferences")
         if (not isinstance(prefs, dict) or not prefs
@@ -631,9 +669,18 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
         with _LOCK:
             state = _state()
             same_session = str(state.get("token") or "") == old_token and state.get("endpoint") == url
-            if old_token and not same_session and (action == "session" or "session_ref" in data):
+            if old_token and not same_session and action not in _LOGIN_ACTIONS:
+                # Concurrent session probes can finish after another probe has
+                # already cleared a revoked token. There is no new account.
+                if not state.get("token"):
+                    return 401, {"error": "signed_out"}
                 return 409, {"error": "session_changed"}
             if action == "session" and status == 200 and result.get("account"):
+                updated = dict(state)
+                _cache_identity(updated, result)
+                if updated != state:
+                    state = updated
+                    _save(state)
                 result["session_ref"] = _session_ref(old_token)
             if action in ("hosts", "resolve_host", "workspace_hosts") and status != 401:
                 if not old_token or not same_session:
@@ -646,6 +693,8 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
                           "agent_shares", "oauth", "pairing", "relay", "relay_sharing", "test", "consent_version") if k in result}
                 result.update(enabled=True, signed_in=same_session and bool(old_token), name=state["name"])
             if status == 401 and old_token and same_session:
+                hook_info["account_id"] = state.get("account_id", "")
+                _clear_identity(state)
                 state.pop("token", None)
                 state.pop("consent_version", None)
                 _save(state)
@@ -668,6 +717,8 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
                 result.pop("token", None)
             if same_session and result.get("ok"):
                 if action == "logout" or (action == "revoke" and result.get("current")):
+                    hook_info["account_id"] = state.get("account_id", "")
+                    _clear_identity(state)
                     state.pop("token", None)
                     state.pop("consent_version", None)
                     _attempt = None

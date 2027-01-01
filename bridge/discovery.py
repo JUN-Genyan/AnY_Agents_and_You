@@ -129,10 +129,8 @@ def _find_desktop(desktop_cfg, installed_names):
         target = registry._shortcut_present_path(shortcut)
         if target:
             return target
-    for token in desktop_cfg.get("uninstall") or []:
-        low = str(token).lower()
-        if any(low in n for n in installed_names):
-            return "已安装（系统应用列表）"
+    if common.app_installed(desktop_cfg.get("uninstall"), installed_names):
+        return "已安装（系统应用列表）"
     return None
 
 
@@ -193,14 +191,6 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
     if desktop.get("path"):
         desktop_loc = _find_desktop({"detect": [desktop["path"]]}, installed_names)
     host_id = desktop.get("host") or _host_for(entry, bool(cli_exe or acp_exe), bool(desktop_loc))
-    host_info = host_map.get(host_id) if host_id else None
-    mcp_installed = bool(host_info and host_info.get("installed"))
-    if desktop.get("mcp_path"):
-        host = next((dict(row) for row in install.HOSTS if row["id"] == host_id), None)
-        if host:
-            host["path"] = os.path.expandvars(os.path.expanduser(desktop["mcp_path"]))
-            mcp_installed = install.installed(host)
-
     has_direct = bool(cli_exe or acp_exe)
     has_desktop = bool(desktop_loc)
     present = has_direct or has_desktop
@@ -213,6 +203,11 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
             desktop_pid = "cursor_desktop"
     desktop_spec = specs.get(desktop_pid) or {}
     desktop_conn = conn_cat.get(desktop_pid) or {}
+    desktop = desktop_spec.get("desktop") or desktop
+    host = dict(host_map[host_id]) if host_map.get(host_id, {}).get("kind") else None
+    if host and desktop.get("mcp_path"):
+        host["path"] = os.path.expandvars(os.path.expanduser(desktop["mcp_path"]))
+    mcp_installed = install.installed(host, desktop_pid) if host else bool(host_map.get(host_id, {}).get("installed"))
     member_status = {}
 
     # ---- 候选适配器（主模型）；level/via/options 只是它的兼容视图 ----
@@ -270,8 +265,8 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
             pane_cand["evidence"] = {"heartbeat": True, "worker_registered": True, "roundtrip": standby_roundtrip}
         cands.append(pane_cand)
     if host_id and (has_desktop or has_direct or mcp_installed):
-        if desktop_spec.get("enabled") and desktop_spec.get("driver") == "external" and (standby_live or desktop_conn.get("has_key")):
-            mcp_state = adapters.READY if standby_live else adapters.CONFIGURED
+        if desktop_spec.get("enabled") and desktop_spec.get("driver") == "external" and standby_live:
+            mcp_state = adapters.READY
         elif mcp_installed:
             mcp_state = adapters.CONFIGURED
         else:
@@ -294,7 +289,7 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
     cli_configured = bool(spec and spec.get("enabled") and spec.get("driver") in ("claude", "codex", "acp", "cli")
                           and (spec.get("user") or spec.get("settings_fields") or conn.get("state") in ("ready", "failed", "configured")))
     cli_via = "acp" if via == "acp" else (cli_drv if cli_drv in ("claude", "codex") else ("acp" if acp_exe else ("cli" if cli_exe else "")))
-    desktop_configured = bool(mcp_installed or (desktop_spec.get("driver") == "external" and desktop_conn.get("has_key")))
+    desktop_configured = mcp_installed
 
     if level == "direct":
         connected = cli_connected
@@ -356,7 +351,7 @@ def _inspect_entry(entry, installed_names, specs, conn_cat, host_map, dismissed)
         "desktop_path": desktop_loc or "",
         "mcp_host": host_id or "",
         "mcp_installed": mcp_installed,
-        "mcp_configured": bool(spec and mcp_installed and conn.get("has_key")),
+        "mcp_configured": mcp_installed,
         "connected": connected,
         "verified": verified,
         "dismissed": pid in dismissed,
@@ -502,7 +497,7 @@ def scan():
         registry.load()
         specs = {s["id"]: s for s in registry.all_specs()}
         conn_cat = connections.catalog()
-        host_map = {h["id"]: h for h in install.hosts_status()}
+        host_map = {h["id"]: h for h in install.HOSTS}
         dismissed = seen_ids()
         installed_names = _uninstall_names()
         items = []
@@ -668,11 +663,18 @@ def prepare(pid, via=None):
     allowed_cli = chosen in ("cli", "acp", "claude", "codex") and bool(item.get("has_cli") or item.get("exe"))
     if chosen not in item.get("options", []) and chosen != item.get("via") and not allowed_mcp and not allowed_cli:
         raise ValueError("此 Agent 未检测到所选接入方式")
+    if chosen == "mcp":
+        host_id = item.get("mcp_host") or ((registry.get(pid) or {}).get("desktop") or {}).get("host")
+        if not host_id or not any(h["id"] == host_id for h in install.HOSTS):
+            if pid == "opencode":
+                raise ValueError("OpenCode 桌面版请使用 OpenCode 共享服务接入")
+            raise ValueError("此程序暂不支持一键写入 MCP，请选择其他接入方式")
     registry.restore_preset(pid)
     current = registry.get(pid)
     if not current or (chosen != "mcp" and current.get("driver") == "external" and not current.get("user")):
         if chosen == "mcp":
-            spec = {"id":pid, "label":item["label"], "driver":"external", "enabled":True}
+            agent_settings.stage_desktop(pid, item, host_id)
+            return {"id": pid, "via": chosen, "tab": "desktop"}
         elif entry:
             spec = _build_direct_spec(entry, chosen, item.get("exe") or "")
         else:

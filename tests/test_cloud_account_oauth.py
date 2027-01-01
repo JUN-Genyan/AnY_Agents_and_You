@@ -70,6 +70,29 @@ class CloudAccountOAuthTests(unittest.TestCase):
             send.assert_called_once()
         self.assertEqual(cloud_account._state()["token"], "second-token")
 
+    def test_concurrent_expiry_and_cached_identity_are_distinct_from_switching(self):
+        state = cloud_account._state()
+        state.update(endpoint=cloud_account.endpoint(), token="first-token", name="Windows 设备")
+        cloud_account._save(state)
+        with patch.object(cloud_account, "_call", return_value=(200, {"account": "first", "display_name": "Alice"})):
+            cloud_account.handle({"action": "session"})
+        self.assertEqual(cloud_account.local_status()["label"], "Alice")
+        self.assertEqual(cloud_account.local_status()["name"], "Windows 设备")
+
+        def concurrent_expiry(*args):
+            cloud_account._save({**state, "token": ""})
+            return 200, {"account": "first", "display_name": "Alice"}
+
+        with patch.object(cloud_account, "_call", side_effect=concurrent_expiry):
+            self.assertEqual(cloud_account.handle({"action": "session"}), (401, {"error": "signed_out"}))
+        self.assertFalse(cloud_account.local_status()["label"])
+        self.assertFalse(cloud_account.local_status()["account_id"])
+
+        state.update(account_id="first", label="Alice")
+        cloud_account._finish_login(state, cloud_account.endpoint(), {"token": "second-token", "account": "second"})
+        self.assertEqual(cloud_account.local_status()["account_id"], "second")
+        self.assertNotEqual(cloud_account.local_status()["label"], "Alice")
+
     def _start_oauth(self, *, provider: str = "google", client: str | None = "desktop", port: int = 8765, env: dict | None = None):
         payload = {"action": "oauth_start", "provider": provider, "consent": "2026-11-test"}
         if client is not None:

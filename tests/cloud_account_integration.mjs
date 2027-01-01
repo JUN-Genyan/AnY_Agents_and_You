@@ -16,7 +16,8 @@ const modules = resolve(process.env.ANY_CLOUD_TEST_MODULES || '.test-tmp/cloud-t
 const { PGlite } = await import(pathToFileURL(resolve(modules, '@electric-sql/pglite/dist/index.js')).href);
 const deno = process.env.ANY_CLOUD_TEST_DENO || 'deno';
 const root = await mkdtemp(resolve(temporary, 'cloud-e2e-'));
-const db = new PGlite();
+const { pgcrypto } = await import(pathToFileURL(resolve(modules, '@electric-sql/pglite/dist/contrib/pgcrypto.js')).href);
+const db = new PGlite({ extensions: { pgcrypto } });
 const processes = [];
 const localBackends = [];
 const testKey = randomUUID() + randomUUID();
@@ -74,6 +75,7 @@ const queries = {
   any_cloud_host_security: ['p_action', 'p_token', 'p_data'],
   any_cloud_relay: ['p_action', 'p_token', 'p_data'],
   any_cloud_workspace: ['p_action', 'p_token', 'p_data'],
+  any_cloud_invite_ticket: ['p_action', 'p_token', 'p_data'],
   any_cloud_social: ['p_action', 'p_token', 'p_data'],
   any_cloud_shares: ['p_action', 'p_token', 'p_data'],
   any_cloud_cli_login: ['p_action', 'p_data'],
@@ -82,13 +84,14 @@ const queries = {
 };
 try {
   await db.exec('create role anon; create role authenticated; create role service_role;');
+  await db.exec('create schema extensions; create extension pgcrypto with schema extensions;');
   for (const migration of (await readdir('supabase/migrations')).filter(name => name.endsWith('.sql')).sort()) {
     await db.exec(await readFile(resolve('supabase/migrations', migration), 'utf8'));
   }
   for (const role of ['anon', 'authenticated']) {
     for (const fn of ['public.any_cloud_device(text,text,jsonb)', 'public.any_cloud_login(text,text,uuid,text)',
       'public.any_cloud_device_pair(text,text,jsonb)', 'public.any_cloud_host_security(text,text,jsonb)',
-      'public.any_cloud_workspace(text,text,jsonb)', 'public.any_cloud_social(text,text,jsonb)',
+      'public.any_cloud_workspace(text,text,jsonb)', 'public.any_cloud_invite_ticket(text,text,jsonb)', 'public.any_cloud_social(text,text,jsonb)',
       'public.any_cloud_shares(text,text,jsonb)', 'public.any_cloud_cli_login(text,jsonb)', 'public.any_cloud_relay(text,text,jsonb)', 'public.any_cloud_revoke_device(text,uuid,text)']) {
       assert.equal((await db.query('select has_function_privilege($1, $2, \'execute\') as allowed', [role, fn])).rows[0].allowed, false);
     }
@@ -206,6 +209,18 @@ def open_browser(url):
     Path(os.environ['ROUNDTABLE_LOG_DIR'], 'opened-url').write_text(url, encoding='utf-8')
     return True
 webbrowser.open = open_browser
+# Route only the test gateway alias to the issuing Python core.
+import urllib.request, json
+original_open = urllib.request.OpenerDirector.open
+def local_gateway(self, req, *args, **kwargs):
+    if isinstance(req, urllib.request.Request) and req.host.endswith('.product.test') and req.selector == '/api/social/invites/redeem':
+        assert not req.has_header('Authorization')
+        assert set(json.loads(req.data)) == {'code', 'ticket', 'device_label'}
+        base = Path(os.environ['ROUNDTABLE_LOG_DIR'], 'invite-target').read_text()
+        assert base.startswith('http://127.0.0.1:')
+        req.full_url = base + req.selector
+    return original_open(self, req, *args, **kwargs)
+urllib.request.OpenerDirector.open = local_gateway
 runpy.run_path('roundtable.py', run_name='__main__')
 `;
     start(process.env.ANY_CLOUD_TEST_PYTHON || 'python', ['-c', core], {
@@ -291,6 +306,66 @@ runpy.run_path('roundtable.py', run_name='__main__')
   const c = await login(third, 'account-b');
   assert.ok(c.signed_in && c.account !== a.account);
   assert.deepEqual(await third.call('preferences'), { version: 0, preferences: {} });
+
+  async function ownerPost(core, path, data) {
+    const res = await fetch(core.base + '/api/' + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RT-Token': core.token },
+      body: JSON.stringify(data),
+    });
+    return await res.json();
+  }
+  assert.ok((await first.call('social_profile_set', { handle: 'alice' })).ok);
+  assert.ok((await third.call('social_profile_set', { handle: '@bob' })).ok);
+  const sent = await ownerPost(first, 'social/friends/request', { target: '@bob' });
+  assert.equal(sent.to_account, c.account);
+  assert.ok((await third.call('social_friend_request_accept', { request_id: sent.request_id })).ok);
+  const room = await ownerPost(first, 'rooms/new', { title: 'Invite test' });
+  const invite = await ownerPost(first, 'social/invites/create', { room: room.id, target: '@bob' });
+  assert.ok(invite.code, invite.error);
+  const redeem = (core, code) => ownerPost(core, 'social/invites/redeem', { code });
+  assert.equal((await redeem(second, invite.code)).error_code, 'account_mismatch');
+  assert.equal((await redeem(third, invite.code)).error_code, 'host_offline');
+  const issuer = JSON.parse(await readFile(resolve(first.dataDir, 'cloud-account.json')));
+  assert.equal(issuer.account_id, a.account);
+  await db.query("insert into any_cloud.workspace_hosts(host_id, account, installation, label, online_until) select host_id, from_account, $1, 'Test', now()+interval '5 minutes' from any_cloud.directed_invites where id=$2 on conflict(host_id) do update set online_until=excluded.online_until", [issuer.installation, invite.cloud_invite_id]);
+  await db.query("insert into any_cloud.relay_hosts(account, installation, slug, region, public_url, label, online_until) values ($1, $2, 'test12345678', 'test', 'https://test12345678.relay.test.local', 'Test', now()+interval '5 minutes') on conflict(account,installation) do update set online_until=excluded.online_until", [a.account, issuer.installation]);
+  const edgeAs = async (core, action, args) => {
+    const { token } = JSON.parse(await readFile(resolve(core.dataDir, 'cloud-account.json')));
+    return await (await fetch(edge, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ...args }),
+    })).json();
+  };
+  const prepared = await edgeAs(third, 'social_directed_invite_prepare', { code: invite.code });
+  assert.ok(prepared.ticket && prepared.origin && !prepared.slug);
+  const hostId = (await db.query('select host_id from any_cloud.directed_invites where id=$1', [invite.cloud_invite_id])).rows[0].host_id;
+  const claim = { code: invite.code, ticket: prepared.ticket, invite_id: invite.cloud_invite_id, host_id: hostId };
+  assert.equal((await edgeAs(second, 'social_directed_invite_claim', claim)).error, 'ticket_invalid');
+  await db.query("update any_cloud.directed_invites set ticket_until = now()-interval '1 second' where id=$1", [invite.cloud_invite_id]);
+  assert.equal((await edgeAs(first, 'social_directed_invite_claim', claim)).error, 'ticket_invalid');
+  await writeFile(resolve(third.dataDir, 'invite-target'), first.base);
+  const joined = await redeem(third, invite.code);
+  assert.ok(joined.ok && joined.key, joined.error);
+  assert.equal(joined.room, room.id);
+  assert.equal(joined.contact.account_id, c.account);
+  assert.equal((await redeem(third, invite.code)).error_code, 'invite_used');
+  const withdrawn = await ownerPost(first, 'social/invites/create', { room: room.id, target: 'bob' });
+  assert.ok((await ownerPost(first, 'social/invites/revoke', { id: withdrawn.id })).ok);
+  assert.equal((await redeem(third, withdrawn.code)).error_code, 'invite_revoked');
+  const shareId = 'ashare_' + randomUUID().replaceAll('-', '').slice(0, 24);
+  const shared = await edgeAs(first, 'share_create', {
+    share_id: shareId, grantee_account: c.account, owner_host_id: hostId,
+    owner_route_url: 'https://test.invalid', agent_id: 'test', agent_label: 'Test',
+  });
+  assert.equal(shared.share_id, shareId);
+  const card = { id: shareId, token: shareId + '.test', owner_route_url: 'https://test.invalid',
+    owner_account: a.account, grantee_account: c.account, agent_id: 'test', cloud_share_id: shareId };
+  assert.equal((await ownerPost(second, 'shares/accept', card)).error_code, 'ACCOUNT_MISMATCH');
+  const acceptedCard = await ownerPost(third, 'shares/accept', card);
+  assert.ok(acceptedCard.ok, acceptedCard.error);
+  assert.ok((await edgeAs(first, 'share_revoke', { share_id: shareId })).ok);
+  assert.equal((await ownerPost(third, 'shares/accept', card)).error_code, 'SHARE_REVOKED');
+  console.log('Friends, directed invitation and share acceptance E2E passed across two cores');
 
   const next = await first.call('sync', { version: 1, preferences: { theme: 'light' } });
   assert.equal(next.version, 2);

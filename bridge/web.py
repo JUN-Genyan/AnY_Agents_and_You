@@ -463,7 +463,7 @@ def _serve_core(srv, url, *, headless):
         cloud_relay.refresh()
         workspace_access.on_account_event(event, info)
         from . import agent_shares
-        agent_shares.on_account_event(event)
+        agent_shares.on_account_event(event, account_id=str(info.get("account_id") or ""))
 
     cloud_account.set_relay_hook(_on_cloud_event)
     common.context_thread(target=cloud_host.monitor, args=(cloud_stop,), daemon=True, name="cloud-host-security").start()
