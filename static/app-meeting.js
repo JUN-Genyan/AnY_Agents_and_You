@@ -195,8 +195,10 @@ const meetingSide=document.getElementById('side'),meetingSideBg=document.getElem
 const meetingSidePin=document.getElementById('sidePin');
 const wideMeetingSide=typeof matchMedia==='function'?matchMedia('(min-width:1100px)'):null;
 let meetingSidePinned=(()=>{try{const v=localStorage.getItem('any_side_pinned');return v===null?true:v==='1'}catch(e){return true}})();
-function syncMeetingSideLayout(){
-  const open=meetingSide.classList.contains('on'),docked=open&&meetingSidePinned&&wideMeetingSide?.matches;
+function syncMeetingSideLayout(e){
+  const open=meetingSide.classList.contains('on'),wasDocked=document.body.classList.contains('meeting-side-docked');
+  if(e&&wasDocked&&open&&!wideMeetingSide?.matches){setMeetingSide(false);return;}
+  const docked=open&&meetingSidePinned&&wideMeetingSide?.matches;
   document.body.classList.toggle('meeting-side-docked',!!docked);
   meetingSideBg.classList.toggle('on',open&&!docked);
   meetingSide.setAttribute('role',docked?'complementary':'dialog');

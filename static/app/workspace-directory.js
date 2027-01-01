@@ -581,7 +581,7 @@
       const pop = document.getElementById('headerRosterPopover');
       if (pop) pop.hidden = true;
       const side = document.getElementById('side');
-      if (side && side.classList?.contains('open') && typeof window.setMeetingSide === 'function') {
+      if (side && side.classList?.contains('on') && typeof window.setMeetingSide === 'function') {
         window.setMeetingSide(false);
       }
     }

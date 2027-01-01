@@ -1184,6 +1184,7 @@ document.getElementById('contactList').onclick=async e=>{
 document.getElementById('projectAdd').onclick=()=>openProject();
 const NAV_COLLAPSE_KEY='any_nav_collapsed';
 const LEGACY_NAV_COLLAPSE_KEY='cojam_nav_collapsed';
+const desktopNavQuery=typeof matchMedia==='function'?matchMedia('(min-width:850px)'):null;
 const isDesktopNav=()=>typeof matchMedia==='function'&&matchMedia('(min-width:850px)').matches;
 function setNavCollapsed(collapsed){
   const on=!!collapsed;
@@ -1194,6 +1195,11 @@ function setNavCollapsed(collapsed){
   if(c)c.setAttribute('aria-expanded',String(!on));
   if(r&&'inert' in r)r.inert=isDesktopNav()&&on;
 }
+desktopNavQuery?.addEventListener?.('change',()=>{
+  document.body.classList.remove('nav-open');
+  const r=document.getElementById('rooms');
+  if(r&&'inert' in r)r.inert=isDesktopNav()&&document.body.classList.contains('nav-collapsed');
+});
 try{if((localStorage.getItem(NAV_COLLAPSE_KEY)||localStorage.getItem(LEGACY_NAV_COLLAPSE_KEY))==='1')setNavCollapsed(true)}catch(e){}
 document.getElementById('navToggle').onclick=()=>isDesktopNav()?setNavCollapsed(false):document.body.classList.toggle('nav-open');
 document.getElementById('navClose').onclick=()=>isDesktopNav()?setNavCollapsed(true):document.body.classList.remove('nav-open');

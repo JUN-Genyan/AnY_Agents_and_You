@@ -348,6 +348,28 @@ body.chat-empty #feed {
   #rooms {
     background: var(--bg-canvas);
   }
+  body:not(.nav-open) #rooms {
+    transform: translateX(-105%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform .2s ease-out, visibility 0s linear .2s;
+  }
+  body.nav-open #rooms {
+    transform: none;
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform .2s ease-out, visibility 0s linear 0s;
+  }
+  #side:not(.on) {
+    transform: translateX(105%);
+    visibility: hidden;
+    pointer-events: none;
+  }
+  #side.on {
+    transform: none;
+    visibility: visible;
+    pointer-events: auto;
+  }
   #mainCard {
     flex: 1;
     display: flex;
