@@ -1,5 +1,5 @@
 {
   "app": "AnY-CLI",
-  "version": "2.11.2",
-  "notes": "Network-mode-first device pairing (auto cloud pairing QR when gateway is unset, custom domain & LAN priority), LAN auto-detection fallback, and desktop standby improvements."
+  "version": "2.12.0",
+  "notes": "Add any desktop subcommands (status, plugins --validate, opencode shared-server bridge) and bundle Agent Plugins v1.1.0 + Claude/OpenCode desktop adapters."
 }
