@@ -37,6 +37,8 @@ async function availablePort() {
   await new Promise(resolve => sock.once('listening', resolve));
   const port = sock.address().port;
   await new Promise(resolve => sock.close(resolve));
+  // Windows can assign low ephemeral ports such as 10080, which Fetch blocks.
+  if (port <= 10080) return availablePort();
   return port;
 }
 
@@ -108,6 +110,7 @@ try {
         assert.ok(['google', 'azure', 'github'].includes(provider));
         assert.equal(url.searchParams.get('code_challenge_method'), 's256');
         assert.equal(url.searchParams.get('scopes'), provider === 'azure' ? 'email' : null);
+        assert.equal(url.searchParams.get('prompt'), provider === 'github' ? 'select_account' : null);
         const code = randomUUID();
         grants.set(code, { challenge: url.searchParams.get('code_challenge'), provider });
         redirect.searchParams.set('code', code);
@@ -818,8 +821,13 @@ runpy.run_path('roundtable.py', run_name='__main__')
       assert.ok(approved.ok, approved.error);
       assert.equal(approved.device.personal, true);
       assert.equal(approved.device.default_dispatch, true);
+      async function checkMobileRoom() {
+        await phone.locator('#mobileWorkbench [data-panel="rooms"]').click();
+        await phone.locator('#roomList').getByText('手机账号入口联调会议室', { exact: true }).waitFor();
+        await phone.locator('#navClose').click();
+      }
       await phone.waitForURL(phoneBase + '/');
-      await phone.getByText('手机账号入口联调会议室', { exact: true }).first().waitFor();
+      await checkMobileRoom();
       await phone.locator('#mobileWorkbench [data-panel="hosts"]').click();
       await phone.locator('#hostFacts').filter({ hasText: '可管理协作' }).waitFor();
       assert.match(await phone.locator('#hostIdentity').textContent(), /any-host\.test/);
@@ -848,7 +856,7 @@ runpy.run_path('roundtable.py', run_name='__main__')
       assert.equal(await phone.locator('#workspace-history a').textContent(), phoneBase);
       await workspaceLink.click();
       await phone.waitForURL(phoneBase + '/');
-      await phone.getByText('手机账号入口联调会议室', { exact: true }).first().waitFor();
+      await checkMobileRoom();
       const roomInvite = await (await fetch(first.base + '/api/invites', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RT-Token': first.token },
         body: JSON.stringify({ room: newRoom.id, base: phoneBase }),
@@ -958,6 +966,30 @@ runpy.run_path('roundtable.py', run_name='__main__')
       await pageB.locator('[data-email-form] [type="submit"]').click();
       await pageB.locator('[data-manage-logins]').click();
       await pageB.getByText('已登录 1 / 3 台设备').waitFor({ state: 'visible' });
+      // Another client sharing this core changes the login while the devices tab stays open.
+      const beforeSwitch = await second.call('session');
+      const accountLine = pageB.locator('[data-device-account]');
+      assert.ok((await accountLine.innerText()).includes(beforeSwitch.account.slice(0, 8)));
+      assert.ok((await second.call('logout')).ok);
+      const signIn = await beginOAuth(second, 'github');
+      assert.equal((await fetch(await grant(signIn.authorize))).status, 200);
+      assert.equal((await second.call('oauth_poll', signIn.start)).account, cloudAccount);
+      const afterSwitch = await second.call('session');
+      assert.notEqual(beforeSwitch.session_ref, afterSwitch.session_ref);
+      assert.equal((await second.call('rename', { session_ref: beforeSwitch.session_ref, name: 'stale' })).error, 'session_changed');
+      await pageB.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await pageB.getByText('已登录 2 / 3 台设备').waitFor({ state: 'visible' });
+      assert.ok((await accountLine.innerText()).includes(cloudAccount.slice(0, 8)));
+      assert.equal(await pageB.locator('#accountName').textContent(), afterSwitch.display_name);
+      assert.equal(await pageB.locator('[data-devices] li').count(), 2);
+      await pageB.locator('[data-settings-tab="cloud"]').click();
+      await pageB.locator('.cloud-profile-name').filter({ hasText: afterSwitch.display_name }).waitFor();
+      await pageB.locator('[data-manage-logins]').click();
+      await pageB.getByText('已登录 2 / 3 台设备').waitFor({ state: 'visible' });
+      await second.call('logout');
+      await pageB.locator('[data-refresh-devices]').click();
+      await pageB.locator('[data-login]').waitFor();
+      assert.equal(await pageB.locator('[data-devices]').count(), 0);
       console.log('Browser E2E passed: mobile workspace entry, room invite, account switching and tab isolation, device revocation, preferences, OAuth and email');
     } finally {
       await browser.close();

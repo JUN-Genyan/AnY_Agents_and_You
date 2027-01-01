@@ -69,6 +69,12 @@ https://jun-genyan.github.io/AnY_Agents_and_You/pair-device.html
 
 配对码在链接片段中传递，数据库仅存摘要；重新生成会替换该电脑的旧码。只有服务端验证为相同 Supabase 用户、设备登记成功后才核销。手机会话凭据保存在浏览器，使用官网测试时与该域名下其他页面同源。正式上线时应将配对页放在独立域名或子域，并再次确认浏览器会话存储方案。
 
+## 切换 GitHub 账号与核对设备
+
+退出 AnY 后，系统浏览器可能仍登录着原来的 GitHub 账号。重新授权时请核对 GitHub 用户名。若没有出现选择页，可先在默认浏览器切换到目标 GitHub 账号，再回到 AnY 登录。云函数在 GitHub 授权请求中加入 [GitHub 的账号选择参数](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) `prompt=select_account`，桌面、手机和终端设备码登录共用此入口。
+
+在两台电脑上打开「设置 → 我的设备 → 账号登录设备」，或运行 `any account status`。核对名字与账号 ID 前 8 位。前缀不同表示登录了不同的 AnY 账号。前缀仅用于辅助辨认，不能作为授权依据。切换账号时无需下线其他设备。桌面和 CLI 共用后台时，旧页面的设备操作可能被拒绝，重新打开页面并核对账号即可。
+
 ## 本地复验
 
 本地测试通过实际 Python 后台、Edge Function HTTP 接口和 PGlite 上的 PostgreSQL 迁移。第三方 OAuth、邮件投递、Supabase Auth 网关、微信和短信由本地夹具模拟。OAuth 夹具按 S256 验证 verifier，并为已关联的入口返回同一用户 UUID。

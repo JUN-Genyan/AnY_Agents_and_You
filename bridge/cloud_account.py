@@ -577,6 +577,11 @@ def _discovery_view(action: str, result: dict, token: str, current: str, ref: An
     return 200, {"hosts": rows, "trusted": bool(result.get("trusted"))}
 
 
+def _session_ref(token: str) -> str:
+    """Local concurrency check for views sharing this backend. Never sent upstream."""
+    return hmac.new(token.encode(), b"any/cloud/session", "sha256").hexdigest()[:32] if token else ""
+
+
 def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, Any]]:
     global _attempt
     payload = {key: data[key] for key in _ACTION_FIELDS[action] if key in data}
@@ -598,6 +603,8 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
             if state.get("endpoint") != url:
                 state.pop("token", None)
             old_token = str(state.get("token") or "")
+            if "session_ref" in data and data["session_ref"] != _session_ref(old_token):
+                return 409, {"error": "session_changed"}
             attempt = _attempt
             if action == "qr_create":
                 attempt = {
@@ -624,6 +631,10 @@ def _relay(action: str, data: dict[str, Any], url: str) -> tuple[int, dict[str, 
         with _LOCK:
             state = _state()
             same_session = str(state.get("token") or "") == old_token and state.get("endpoint") == url
+            if old_token and not same_session and (action == "session" or "session_ref" in data):
+                return 409, {"error": "session_changed"}
+            if action == "session" and status == 200 and result.get("account"):
+                result["session_ref"] = _session_ref(old_token)
             if action in ("hosts", "resolve_host", "workspace_hosts") and status != 401:
                 if not old_token or not same_session:
                     return 401, {"error": "signed_out"}

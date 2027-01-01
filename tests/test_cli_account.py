@@ -85,16 +85,33 @@ class CliAccountTests(unittest.TestCase):
         self.assertIn("当前未登录", errors)
         self.assertEqual(self.run_any("logout")[0], 0)
 
+    def test_revoke_keeps_the_confirmed_login_when_another_client_switches(self):
+        self.client.call.side_effect = [
+            {"account": "12345678-0000-4000-8000-123456789012", "session_ref": "first-login"},
+            {"ok": True, "verified": True},
+            CliError("session_changed", 409),
+        ]
+        with patch("bridge.cli_account.sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="y"):
+            code, output, errors = self.run_any("account", "revoke", "device")
+        self.assertNotEqual(code, 0)
+        self.assertIn("12345678", output)
+        self.assertIn("登录账号已变更", errors)
+        self.assertNotIn("first-login", output + errors)
+        for request in self.client.call.call_args_list[1:]:
+            self.assertEqual(request.args[1]["session_ref"], "first-login")
+
     def test_account_status_displays_real_email_and_display_name(self):
         self.client.call.side_effect = [
             {"enabled": True, "signed_in": True},
-            {"account": "acc-1", "display_name": "Alice", "email": "alice@example.test"},
+            {"account": "12345678-0000-4000-8000-123456789012", "display_name": "Alice", "email": "alice@example.test"},
             {"enabled": True, "signed_in": True},
             {"account": "acc-1", "email": "alice@example.test"},
         ]
         code, output, errors = self.run_any("account", "status")
         self.assertEqual((code, errors), (0, ""))
         self.assertIn("Alice (alice@example.test)", output)
+        self.assertIn("12345678", output)
+        self.assertNotIn("123456789012", output)
         code, output, errors = self.run_any("account", "status")
         self.assertEqual((code, errors), (0, ""))
         self.assertIn("alice@example.test", output)

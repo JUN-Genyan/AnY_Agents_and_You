@@ -581,6 +581,8 @@ async function handle(req: Request) {
       provider, redirect_to: redirect, code_challenge: challenge, code_challenge_method: "s256",
     }).toString();
     if (provider === "azure") authorize.searchParams.set("scopes", "email");
+    // Signing out of AnY leaves the browser's GitHub session intact.
+    if (provider === "github") authorize.searchParams.set("prompt", "select_account");
     return json({ authorize: authorize.href });
   }
   if (supabaseAuth && action === "oauth_exchange" && enrollment) {

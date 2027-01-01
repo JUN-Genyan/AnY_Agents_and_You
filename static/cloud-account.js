@@ -22,6 +22,7 @@
       email_failed: tr('邮件暂时未能发送，请核对邮箱地址后重试。', 'Unable to send email right now. Check the address and try again.'),
       auth_wait: tr('尝试次数过多，请稍后重试。', 'Too many attempts. Please try again shortly.'),
       already_signed_in: tr('此设备已登录云账号。', 'This device is already signed in.'),
+      session_changed: tr('登录账号已变更，请核对当前账号后重试。', 'Sign-in changed. Check the current account and try again.'),
       browser_unavailable: tr('无法打开系统浏览器，请检查默认浏览器设置后重试。', 'Unable to open your system browser. Check your default browser settings and try again.'),
       oauth_cancelled: tr('已取消浏览器授权。', 'Browser sign-in cancelled.'),
       oauth_expired: tr('本次授权已过期，请重新发起登录。', 'Sign-in session expired. Please try again.'),
@@ -45,6 +46,16 @@
   let protocolReturnReady = Promise.resolve(false);
   let selected = 'wechat', snapshot, profile, conflict, status = '';
   let signedOutMessage = '';
+  let sessionGeneration = 0, sessionProbe = null, deviceRequest = 0;
+
+  function resetAccount() {
+    sessionGeneration++;
+    sessionProbe = null;
+    clearTimeout(syncTimer);
+    closeSocket();
+    session = snapshot = conflict = profile = null;
+    status = signedOutMessage = '';
+  }
 
   function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, ch => ({
@@ -70,16 +81,9 @@
   }
 
   function signedOut(message) {
-    session = null;
-    snapshot = null;
-    conflict = null;
-    profile = null;
-    lastMountAt = 0;
-    devicesCache = null;
-    devicesCacheAt = 0;
+    resetAccount();
     caps && (caps.signed_in = false);
     status = signedOutMessage = message;
-    closeSocket();
     updateAccountMenu();
     if (currentView()) render();
   }
@@ -96,6 +100,11 @@
     const email = String(session.email || '').trim();
     const primary = accountDisplayLabel();
     return email && email.toLowerCase() !== primary.toLowerCase() ? email : '';
+  }
+
+  function accountHint() {
+    const id = String(session?.account || '').slice(0, 8);
+    return id ? tr('账号 ID 前 8 位 ', 'Account ID prefix ') + id : '';
   }
 
   function getStatus() {
@@ -155,17 +164,23 @@
   }
 
   async function api(action, data = {}) {
+    const generation = sessionGeneration;
+    const ref = action !== 'session' && action !== 'capabilities' && session?.session_ref;
     let result;
     try {
       const response = await fetch('/api/cloud/account', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...data, action }),
+        body: JSON.stringify({ ...data, action, session_ref: ref || undefined }),
       });
       result = await response.json();
     } catch (_) {
       result = { error: 'cloud_unavailable' };
     }
-    if (result.error === 'signed_out' && (session || caps?.signed_in)) {
+    if (generation !== sessionGeneration) return { error: 'session_changed' };
+    if (result.error === 'session_changed') {
+      signedOut(errMsg(result.error));
+      if (action !== 'session') void verifySession();
+    } else if (result.error === 'signed_out' && (session || caps?.signed_in)) {
       signedOut(tr('此设备的云账号已退出，可以继续使用本地功能。', 'Signed out of cloud account on this device. Local features remain available.'));
     }
     return result;
@@ -220,18 +235,30 @@
     try { localStorage.setItem(profileKey(session.account), JSON.stringify(profile)); } catch (_) {}
   }
 
-  async function verifySession() {
+  function verifySession() {
+    if (!sessionProbe) {
+      const probe = readSession().finally(() => {
+        if (sessionProbe === probe) sessionProbe = null;
+      });
+      sessionProbe = probe;
+    }
+    return sessionProbe;
+  }
+
+  async function readSession() {
     const next = await api('session');
-    if (next.error) return false;
-    if (!session || session.account !== next.account) {
+    if (next.error || !next.account) return false;
+    const changed = !session || session.account !== next.account || session.session_ref !== next.session_ref;
+    const repaint = changed || session.display_name !== next.display_name || session.email !== next.email;
+    if (changed) {
+      resetAccount();
       profile = readProfile(next.account);
-      snapshot = null;
-      conflict = null;
     }
     session = next;
     if (caps) caps.signed_in = true;
     updateAccountMenu();
     watchSession(next);
+    if (repaint && currentView()) render();
     return true;
   }
 
@@ -240,7 +267,10 @@
     profile.baseline = remote.preferences;
     saveProfile();
     for (const key of fields) {
-      if (!(key in profile.pending) && key in remote.preferences) hooks.apply(key, remote.preferences[key]);
+      // Reapplying the current language rebuilds the open settings dialog, losing device feedback.
+      if (!(key in profile.pending) && key in remote.preferences && hooks.read(key) !== remote.preferences[key]) {
+        hooks.apply(key, remote.preferences[key]);
+      }
     }
   }
 
@@ -373,11 +403,9 @@
   }
 
   async function loginComplete() {
+    resetAccount();
     if (caps) caps.signed_in = true;
-    signedOutMessage = '';
-    status = '';
     if (await verifySession()) {
-      if (currentView()) render();
       if (profile?.enabled) scheduleSync(0);
     }
   }
@@ -601,11 +629,8 @@
     box.querySelector('[data-use-cloud]').onclick = () => resolve(false);
   }
 
-  let devicesCache = null;
-  let devicesCacheAt = 0;
-  const DEVICES_TTL = 180000;   // 设备列表 3 分钟内重开不重新拉取；刷新按钮与变更操作强制更新
-
   function paintDevices(list, available) {
+    const owner = sessionGeneration;
     list.replaceChildren();
     pane.querySelector('[data-device-limit]').textContent = tr(
       '已登录 ' + available.devices.length + ' / ' + available.limit + ' 台设备',
@@ -634,16 +659,18 @@
             const ok = await window.uiConfirm(target + '\n' + tr('不影响单独授予的本机访问权限。', 'Separately granted local access is unaffected. ') + tr('首次下线需要邮箱验证，10 分钟内可免重复验证。设备「' + row.name + '」需要重新登录云账号。', 'Email verification is required the first time (valid for 10 minutes). "' + row.name + '" will need to sign in again.'), {
               title: tr('下线云账号设备', 'Sign Out Device'), confirmText: tr('确认下线', 'Sign Out'), danger: true,
             });
-            if (!ok) return;
+            if (!ok || owner !== sessionGeneration) return;
             const sent = await api('revoke_prepare', { id: row.id });
+            if (owner !== sessionGeneration) return;
             if (!sent.ok) return say(errMsg(sent.error) || tr('暂时无法发送验证邮件。', 'Unable to send verification email.'));
             const code = sent.verified ? '' : await window.uiPrompt(tr('请输入账号邮箱中的验证码。', 'Enter the verification code sent to your account email.'), {
               title: tr('验证并下线「' + row.name + '」', 'Verify & Sign Out "' + row.name + '"'), confirmText: tr('验证并下线', 'Verify & Sign Out'),
             });
-            if (typeof code !== 'string') return;
+            if (typeof code !== 'string' || owner !== sessionGeneration) return;
             const result = await api('revoke', { id: row.id, code: code.trim() });
+            if (owner !== sessionGeneration) return;
             if (!result.ok) return say(errMsg(result.error) || tr('下线失败。', 'Failed to sign out device.'));
-            await showDevices(true);
+            await showDevices();
             say(tr('设备已下线。', 'Device signed out.'));
           } finally {
             remove.disabled = false;
@@ -655,21 +682,17 @@
     }
   }
 
-  async function showDevices(force = false) {
+  async function showDevices() {
     const list = currentView() && pane.querySelector('[data-devices]');
-    if (!list) return;
-    if (!force && devicesCache && Date.now() - devicesCacheAt < DEVICES_TTL) {
-      paintDevices(list, devicesCache);
-      return;
-    }
+    if (!list || !session) return;
+    const request = ++deviceRequest;
+    const owner = sessionGeneration;
     const available = await api('devices');
-    if (!list.isConnected || !currentView()) return;
+    if (request !== deviceRequest || owner !== sessionGeneration || !list.isConnected || !currentView()) return;
     if (!Array.isArray(available.devices)) {
       if (available.error !== 'signed_out') say(errMsg(available.error) || tr('无法读取登录设备。', 'Unable to load signed-in devices.'));
       return;
     }
-    devicesCache = available;
-    devicesCacheAt = Date.now();
     paintDevices(list, available);
   }
 
@@ -678,7 +701,7 @@
     if (!button) return;
     const output = pane.querySelector('[data-pair-output]');
     let expiry;
-    pane.querySelector('[data-refresh-devices]').onclick = () => void showDevices(true);
+    pane.querySelector('[data-refresh-devices]').onclick = () => void mount(pane);
     button.onclick = async () => {
       clearTimeout(expiry);
       output.replaceChildren();
@@ -735,6 +758,7 @@
         return;
       }
       pane.innerHTML = '<section class="settings-group"><h4>' + escapeHtml(tr('账号登录设备', 'Signed-in Devices')) + '</h4>'
+        + '<p class="hint" data-device-account>' + escapeHtml([accountDisplayLabel(), accountHint()].filter(Boolean).join(' · ')) + '</p>'
         + '<p data-device-limit></p>'
         + (caps.pairing ? '<div class="cloud-actions"><button type="button" data-pair-create>' + escapeHtml(tr('添加登录设备', 'Add Signed-in Device')) + '</button>'
           + '<button type="button" data-refresh-devices>' + escapeHtml(tr('刷新设备列表', 'Refresh List')) + '</button></div><div class="cloud-pairing" data-pair-output></div>' : '')
@@ -744,7 +768,8 @@
       nameForm.onsubmit = async event => {
         event.preventDefault();
         const result = await api('rename', { name: nameForm.elements.name.value });
-        if (result.ok) await showDevices(true);
+        if (!nameForm.isConnected) return;
+        if (result.ok) await showDevices();
         if (result.error !== 'signed_out') say(result.ok ? tr('设备名称已保存。', 'Device name saved.') : errMsg(result.error) || tr('名称未保存。', 'Could not save name.'));
       };
       bindDevicePairing();
@@ -761,6 +786,7 @@
         + '<div class="cloud-profile-meta">'
         + '<div class="cloud-profile-name">' + escapeHtml(displayLabel) + '</div>'
         + (secondaryEmail ? '<div class="cloud-profile-sub">' + escapeHtml(secondaryEmail) + '</div>' : '')
+        + '<div class="cloud-profile-sub">' + escapeHtml(accountHint()) + '</div>'
         + '<span class="cloud-profile-badge">' + escapeHtml(tr('已登录', 'Signed in')) + '</span>'
         + '</div></section>'
         + '<section class="settings-group"><button type="button" data-manage-logins>' + escapeHtml(tr('管理账号登录设备', 'Manage Signed-in Devices')) + '</button></section>'
@@ -837,33 +863,33 @@
     say(signedOutMessage || (selected === 'wechat' && !caps.wechat ? tr('微信扫码暂未开放。', 'WeChat QR sign-in is not available yet.') : ''));
   }
 
-  let lastMountAt = 0;
-  const MOUNT_TTL = 120000;   // 2 分钟内重复打开直接用已验证状态渲染，不再闪加载
+  let capabilitiesAt = 0;
 
   async function mount(element) {
     pane = element;
     selected = 'wechat';
-    if (caps && Date.now() - lastMountAt < MOUNT_TTL) {
-      lastMountAt = Date.now();
-      render();
-      return;
+    pane.innerHTML = '<p class="hint" role="status" data-account-loading>' + escapeHtml(tr('正在加载账号设置…', 'Loading account settings…')) + '</p>';
+    // Only cache provider availability. A CLI or another tab can switch the shared login.
+    if (!caps || Date.now() - capabilitiesAt >= 120000) {
+      const ready = await api('capabilities');
+      if (pane !== element || !currentView()) return;
+      if (ready.error) {
+        say(errMsg(ready.error) || tr('请在运行 AnY 的设备上打开账号设置。', 'Open account settings on the computer running AnY.'));
+        return;
+      }
+      caps = ready;
+      capabilitiesAt = Date.now();
+      if (!ready.signed_in && session) return signedOut('');
+      updateAccountMenu();
     }
-    pane.innerHTML = '<p class="hint" role="status">' + escapeHtml(tr('正在加载账号设置…', 'Loading account settings…')) + '</p>';
-    const ready = await api('capabilities');
+    const verified = caps.enabled && await verifySession();
     if (pane !== element || !currentView()) return;
-    if (ready.error) {
-      say(errMsg(ready.error) || tr('请在运行 AnY 的设备上打开账号设置。', 'Open account settings on the computer running AnY.'));
-      return;
-    }
-    caps = ready;
-    updateAccountMenu();
-    if (ready.signed_in) await verifySession();
-    lastMountAt = Date.now();
-    if (pane === element && currentView()) render();
+    if (!verified && (session || caps.signed_in)) return say(errMsg('cloud_unavailable'));
+    if (!verified || pane.querySelector('[data-account-loading]')) render();
   }
 
   async function tick() {
-    if (caps?.signed_in && await verifySession()) {
+    if (caps?.enabled && !oauth && await verifySession()) {
       if (profile?.enabled) scheduleSync(0);
     }
   }
@@ -895,6 +921,7 @@
       void api('capabilities').then(result => {
         if (result.enabled && !caps) {
           caps = result;
+          capabilitiesAt = Date.now();
           updateAccountMenu();
           void tick();
         }

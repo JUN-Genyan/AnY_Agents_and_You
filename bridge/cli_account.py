@@ -54,6 +54,7 @@ ERRORS: Mapping[str, str] = _LocalizedMap({
     "reauth_unavailable": ("此账号暂时无法通过邮箱验证，未下线设备。", "Email verification is currently unavailable for this account; device was not signed out."),
     "device_unavailable": ("目标设备已下线，或已不在设备列表中。", "That device is already signed out or no longer in the device list."),
     "signed_out": ("当前未登录，请运行 any login。", "Not signed in. Run `any login` first."),
+    "session_changed": ("登录账号已变更，请重新打开账号页面或运行 any account status 核对。", "Sign-in changed. Reopen the account screen or check any account status."),
     "channel_unavailable": ("当前后台未开放这个账号功能。", "This account feature is not enabled on the current backend."),
 })
 
@@ -164,6 +165,15 @@ def account_display_label(session) -> str:
     return ""
 
 
+def account_summary(session) -> str:
+    label = account_display_label(session)
+    account = session.get("account")
+    if isinstance(account, str) and len(account) >= 8:
+        prefix = tr("账号 ID 前 8 位 ", "Account ID prefix ") + account[:8]
+        return f"{label} · {prefix}" if label else prefix
+    return label
+
+
 def available_providers(caps):
     return {key: label for key, label in PROVIDERS.items() if (
         caps.get("email") if key == "email"
@@ -178,7 +188,7 @@ def login(client: LocalClient, provider: str | None) -> int:
     if caps.get("signed_in"):
         session = cloud(client, "session")
         if session.get("account"):
-            label = account_display_label(session)
+            label = account_summary(session)
             print(
                 tr(f"当前后台已登录 AnY 云账号（{label}）。", f"Already signed in to AnY Cloud ({label}).")
                 if label
@@ -237,7 +247,7 @@ def run_account(client: LocalClient, args: Namespace) -> int:
             elif caps.get("signed_in"):
                 session = cloud(client, "session")
                 if session.get("account"):
-                    label = account_display_label(session)
+                    label = account_summary(session)
                     print(
                         tr(f"已登录 AnY 云账号（{label}）。", f"Signed in to AnY Cloud ({label}).")
                         if label
@@ -256,13 +266,18 @@ def run_account(client: LocalClient, args: Namespace) -> int:
                     "下线设备需要在交互终端完成邮箱验证。",
                     "Signing out a device requires email verification in an interactive terminal.",
                 ))
+            session = cloud(client, "session")
+            if not session.get("account"):
+                raise CliError(ERRORS["signed_out"])
+            print(account_summary(session))
+            guard = {"session_ref": session["session_ref"]} if session.get("session_ref") else {}
             if input(tr(
                 f"退出设备 {args.id}？[y/N] ",
                 f"Sign out device {args.id}? [y/N] ",
             )).strip().lower() != "y":
                 print(tr("已取消下线。", "Device sign-out cancelled."))
                 return 0
-            sent = cloud(client, "revoke_prepare", id=args.id)
+            sent = cloud(client, "revoke_prepare", id=args.id, **guard)
             if not sent.get("ok"):
                 raise CliError(ERRORS.get(sent.get("error"), tr("暂时无法发送验证邮件。", "Unable to send the verification email right now.")))
             code = ""
@@ -271,7 +286,7 @@ def run_account(client: LocalClient, args: Namespace) -> int:
                 if not code:
                     print(tr("已取消下线。", "Device sign-out cancelled."))
                     return 0
-            result = cloud(client, action, id=args.id, code=code)
+            result = cloud(client, action, id=args.id, code=code, **guard)
         else:
             result = cloud(client, "pair_create" if action == "pair" else action)
         if result.get("error") == "signed_out" and action != "logout":

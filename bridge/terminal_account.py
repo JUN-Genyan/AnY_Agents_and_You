@@ -14,7 +14,7 @@ from textual.widgets.option_list import Option
 
 from .terminal_input import plain
 from .cli import CliError, target_label
-from .cli_account import ERRORS, account_display_label, available_providers, cloud, device_instructions
+from .cli_account import ERRORS, account_summary, available_providers, cloud, device_instructions
 from .i18n import tr
 
 
@@ -31,7 +31,9 @@ async def account_state(client):
     if caps.get("signed_in"):
         session = await account_request(client, "session")
         if session.get("account"):
-            label = account_display_label(session)
+            label = account_summary(session)
+            if session.get("session_ref"):
+                caps["session_ref"] = session["session_ref"]
             if label:
                 caps["_account_label"] = label
             return "signed_in", caps
@@ -268,6 +270,9 @@ class AccountScreen(ModalScreen):
         logout.display = overview and self.account_status == "signed_in"
         logout.disabled = self.busy
 
+    def session_guard(self):
+        return {"session_ref": self.caps["session_ref"]} if self.caps.get("session_ref") else {}
+
     @work(exclusive=True, group="account-devices")
     async def show_devices(self):
         group = self.group
@@ -279,7 +284,7 @@ class AccountScreen(ModalScreen):
         try:
             host = group == "host"
             result = (await asyncio.to_thread(self.client.call, "/api/devices") if host
-                      else await account_request(self.client, "devices"))
+                      else await account_request(self.client, "devices", **self.session_guard()))
             if group != self.group or self.cancelled:
                 return
             if result.get("error"):
@@ -465,7 +470,8 @@ class AccountScreen(ModalScreen):
                 await asyncio.to_thread(self.client.call, "/api/devices/revoke", {"id": device_id})
                 self.feedback(tr("主机访问已撤销。", "Host access revoked."))
             else:
-                sent = await account_request(self.client, "revoke_prepare", id=device_id)
+                guard = self.session_guard()
+                sent = await account_request(self.client, "revoke_prepare", id=device_id, **guard)
                 if not sent.get("ok"):
                     raise CliError(ERRORS.get(sent.get("error"), tr("暂时无法发送验证邮件。", "Unable to send verification email right now.")))
                 if self.cancelled:
@@ -475,7 +481,7 @@ class AccountScreen(ModalScreen):
                     code = await self.app.push_screen_wait(DeviceVerificationScreen())
                     if not code or self.cancelled:
                         return
-                result = await account_request(self.client, "revoke", id=device_id, code=code)
+                result = await account_request(self.client, "revoke", id=device_id, code=code, **guard)
                 if result.get("error"):
                     raise CliError(ERRORS["signed_out"])
                 # Also disconnect any active same-account cross-device workspace sessions on this host.
@@ -558,7 +564,7 @@ class AccountScreen(ModalScreen):
     @work
     async def logout(self):
         try:
-            await account_request(self.client, "logout")
+            await account_request(self.client, "logout", **self.session_guard())
             self.account_status = "signed_out"
             self.feedback(tr("已退出 AnY 账号。", "Signed out of AnY account."))
         except CliError as error:

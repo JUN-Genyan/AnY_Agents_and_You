@@ -47,6 +47,29 @@ class CloudAccountOAuthTests(unittest.TestCase):
             cloud_account._oauth = None
             cloud_account._attempt = None
 
+    def test_shared_login_rejects_stale_device_requests_and_late_responses(self):
+        state = cloud_account._state()
+        state.update(endpoint=cloud_account.endpoint(), token="first-token")
+        cloud_account._save(state)
+        with patch.object(cloud_account, "_call", return_value=(200, {"account": "first"})):
+            _, session = cloud_account.handle({"action": "session"})
+        guard = {"session_ref": session["session_ref"]}
+        self.assertNotIn(state["token"], str(session))
+
+        def switch_during_request(url, payload, token):
+            self.assertEqual(payload, {"action": "devices"})
+            self.assertEqual(token, "first-token")
+            cloud_account._save({**state, "token": "second-token"})
+            return 200, {"devices": [{"name": "first account only"}]}
+
+        with patch.object(cloud_account, "_call", side_effect=switch_during_request) as send:
+            for action in ("devices", "rename", "revoke_prepare", "revoke", "logout", "pair_create"):
+                with self.subTest(action=action):
+                    self.assertEqual(cloud_account.handle({"action": action, "name": "test", **guard}),
+                                     (409, {"error": "session_changed"}))
+            send.assert_called_once()
+        self.assertEqual(cloud_account._state()["token"], "second-token")
+
     def _start_oauth(self, *, provider: str = "google", client: str | None = "desktop", port: int = 8765, env: dict | None = None):
         payload = {"action": "oauth_start", "provider": provider, "consent": "2026-11-test"}
         if client is not None:
