@@ -13,6 +13,7 @@ from textual import on, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Label, OptionList, Select, SelectionList, Static
 from textual.widgets.option_list import Option
@@ -575,7 +576,10 @@ class ConfirmModal(ModalScreen[bool]):
                 yield Button(tr("取消", "Cancel"), id="confirm-cancel")
 
     def on_mount(self):
-        self.query_one("#confirm-cancel" if self._default_cancel else "#confirm-ok", Button).focus()
+        try:
+            self.query_one("#confirm-cancel" if self._default_cancel else "#confirm-ok", Button).focus()
+        except NoMatches:
+            return
 
     @on(Button.Pressed, "#confirm-ok")
     def action_confirm(self):

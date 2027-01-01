@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from rich.text import Text
 from textual import on, work
+from textual.css.query import NoMatches
 from textual.widgets import Button, OptionList, Static
 
 from . import cli_updater, common, network_settings
@@ -279,7 +280,13 @@ async def refresh_account(self: "AnYTerminal"):
         state, caps = await account_state(self.client)
     except CliError:
         state = "unavailable"
-    self.screen_stack[0].query_one("#terminal-account", Button).label = account_label(state, caps) + " F4"
+    if not self.is_running or not self.screen_stack:
+        return
+    try:
+        button = self.screen_stack[0].query_one("#terminal-account", Button)
+    except NoMatches:
+        return
+    button.label = account_label(state, caps) + " F4"
 
 
 def action_resume(self: "AnYTerminal"):
