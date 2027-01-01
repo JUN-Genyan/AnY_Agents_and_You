@@ -328,7 +328,7 @@ async function openAgentSettings(id, focusMode = '', openAdvanced = false) {
   const canBack=typeof hasModalBack==='function'&&hasModalBack();
   document.body.classList.remove('nav-open');
   stopConnectionWizard();
-  showModal('<div id="agentSettingsLoading"><h3>'+tr('正在读取 Harness 配置…', 'Loading Harness Settings…')+'</h3><div class="btns">'+(canBack?'<button type="button" id="agentSettingsLoadingBack">'+tr('返回', 'Back')+'</button>':'')+'<button data-modal-close>'+tr('关闭', 'Close')+'</button></div></div>');
+  showModal('<div id="agentSettingsLoading"><h3>'+tr('正在读取 Harness 配置…', 'Loading Harness Settings…')+'</h3><div class="ui-skeleton-stack" aria-hidden="true"><div class="ui-skeleton-card"><div class="ui-skeleton-line is-title"></div><div class="ui-skeleton-line is-wide"></div></div><div class="ui-skeleton-card"><div class="ui-skeleton-line is-short"></div><div class="ui-skeleton-line is-wide"></div></div></div><div class="btns">'+(canBack?'<button type="button" id="agentSettingsLoadingBack">'+tr('返回', 'Back')+'</button>':'')+'<button data-modal-close>'+tr('关闭', 'Close')+'</button></div></div>');
   const loadingBack=canBack&&document.getElementById('agentSettingsLoadingBack');if(loadingBack)loadingBack.onclick=()=>popModalBack();
   const loading=document.getElementById('agentSettingsLoading');
   try{
@@ -677,7 +677,7 @@ function bindAgentSettings(config, opts = {}) {
     await pollRooms();if(!current())return;
     const box = get('agentJoinedRooms');
     if(!box) return;
-    box.innerHTML=ROOMS.filter(r=>!r.archived).map(r=>'<div class="agent-room-row"><span>'+esc(r.title)+'<small>'+((r.participants || []).includes(config.id)?tr('已加入', 'Joined'):tr('未加入', 'Not joined'))+'</small></span><button type="button" data-agent-room="'+esc(r.id)+'">'+tr('设置成员与权限', 'Members & Permissions')+'</button></div>').join('') || '<p class="hint">'+tr('暂无会话，创建后可在这里设置。', 'No sessions yet. Create a session to assign permissions here.')+'</p>';
+    box.innerHTML=ROOMS.filter(r=>!r.archived).map(r=>'<button type="button" class="agent-room-row agent-row-btn" data-agent-room="'+esc(r.id)+'"><span>'+esc(r.title)+'<small>'+((r.participants || []).includes(config.id)?tr('已加入', 'Joined'):tr('未加入', 'Not joined'))+'</small></span><span class="row-chevron" aria-hidden="true">›</span></button>').join('') || '<p class="hint">'+tr('暂无会话，创建后可在这里设置。', 'No sessions yet. Create a session to assign permissions here.')+'</p>';
     root.querySelectorAll('[data-agent-room]').forEach(button=>button.onclick=async()=>{
       if(hasDirtyChanges() && !await save(true))return;
       if(current()){
@@ -707,7 +707,7 @@ async function openAgentManager() {
   if(!agCat&&!await loadContactPanel(tr('Agent 与连接', 'Agents & Connections'),pollContacts(),openAgentManager))return;
   const local=agCat.local_workspace!==false;
   const {active,presets}=groupAgentSettings(CONTACTS,agCat);
-  const agentRows=agents=>agents.map(a=>'<div class="agent-room-row"><span><b>'+esc(a.label)+'</b><small>'+esc(a.enabled?contactStatusLabel(a):tr('未找到程序，可修改路径', 'Program not found — edit path'))+'</small></span><button type="button" data-agent-settings="'+esc(a.id)+'">'+tr('配置', 'Configure')+'</button></div>').join('');
+  const agentRows=agents=>agents.map(a=>'<button type="button" class="agent-room-row agent-row-btn" data-agent-settings="'+esc(a.id)+'"><span><b>'+esc(a.label)+'</b><small>'+esc(a.enabled?contactStatusLabel(a):tr('未找到程序，可修改路径', 'Program not found — edit path'))+'</small></span><span class="row-chevron" aria-hidden="true">›</span></button>').join('');
   showModal('<div id="agentManager"><div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="agentManagerBack">'+tr('← 返回', '← Back')+'</button>':'')+'<div><span class="eyebrow">'+tr('应用设置', 'Settings')+'</span><h3>'+tr('Agent 与连接', 'Agents & Connections')+(typeof helpTip==='function'?helpTip('harness-connect'):'')+'</h3></div><button id="agentManagerClose" aria-label="'+esc(tr('关闭设置', 'Close settings'))+'">×</button></div>'
     +'<div class="agent-manager-tools">'+(local?'<button id="contactsScan" class="pri">'+tr('扫描与接入 Harness', 'Scan & Connect Harness')+'</button>':'')+'<button id="connSettingsBtn">'+tr('连接与自动响应', 'Connection & auto-reply')+'</button></div>'
     +'<h4>'+tr('我的 Agent ', 'My Agents ')+'<span class="badge">'+active.length+'</span></h4>'

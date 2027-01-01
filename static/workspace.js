@@ -446,7 +446,7 @@ function drawRooms(){
   const row=m=>{
     const b=roomBadge(m),move=roomCanMove(m),isPin=pinned.has(m.id);
     const archTag=m.archived?'<span class="b arch">'+tr('归档','Archived')+'</span>':'';
-    return '<li class="'+(m.id===RID?'cur':'')+(isPin?' is-pinned':'')+(m.archived?' is-archived':'')+'"><a href="?r='+encodeURIComponent(m.id)+'" data-id="'+esc(m.id)+'" draggable="'+move+'"'+(m.id===RID?' aria-current="page"':'')+'>'+uiIcon('message')+'<span class="dot '+(b?(b[0]||'new'):'')+'"></span>'+(isPin?'<span class="pin-mark" aria-label="'+esc(tr('已置顶','Pinned'))+'">📌</span>':'')+'<span class="t">'+esc(m.title)+'</span>'+(b?'<span class="b '+b[0]+'">'+esc(b[1])+'</span>':archTag)+'</a></li>';
+    return '<li class="'+(m.id===RID?'cur':'')+(isPin?' is-pinned':'')+(m.archived?' is-archived':'')+'"><a href="?r='+encodeURIComponent(m.id)+'" data-id="'+esc(m.id)+'" draggable="'+move+'"'+(m.id===RID?' aria-current="page"':'')+'><span class="dot '+(b?(b[0]||'new'):'')+'"></span>'+(isPin?'<span class="pin-mark" aria-label="'+esc(tr('已置顶','Pinned'))+'">📌</span>':'')+'<span class="t">'+esc(m.title)+'</span>'+(b?'<span class="b '+b[0]+'">'+esc(b[1])+'</span>':archTag)+'</a></li>';
   };
   let standaloneHtml='';
   if(filtered.standaloneRooms.length){
@@ -821,11 +821,11 @@ function memberPermissionRow(a,selected,p,shared,editable=false){
     +'<option disabled hidden value="custom"'+(preset.id==='custom'?' selected':'')+'>'+tr('自定义','Custom')+'</option>'
     +presetOptions.map(([val,lbl])=>'<option value="'+val+'"'+(preset.id===val?' selected':'')+'>'+esc(lbl)+'</option>').join('')+'</select>';
   const sharing=shared!==undefined&&agCat?.guest_runners?.[a.id]?'<label><input type="checkbox" data-guest-discussion'+(shared?' checked':'')+'><span>'+tr('接受外部成员提问','Accept external questions')+'</span></label>':'';
-  const edit=editable?'<button type="button" class="member-detail-btn" data-contact-policy="'+esc(a.id)+'">'+(human?tr('调用与历史','Access & History'):tr('详情与策略','Details & Policy'))+'</button>':'';
+  const edit=editable?'<button type="button" class="member-detail-btn" data-contact-policy="'+esc(a.id)+'">'+(human?tr('调用与历史','Access & History'):tr('高级规则','Rules'))+'</button>':'';
   const roleTag=human?tr('成员','Member'):(isShared?tr('跨账号共享','Shared Agent'):(external?(externalConnected?tr('远端已连接','Remote Connected'):tr('远端待连接','Remote · Pending')):tr('本机 AI','Local AI')));
-  const badgeHtml='<span class="perm-pill is-'+preset.tone+'" data-member-badge>'+esc(preset.label)+'</span>'
+  const badgeHtml='<span class="perm-pill is-'+preset.tone+'" data-member-badge'+(preset.tone==='warn'?'':' hidden')+'>'+esc(preset.label)+'</span>'
     +(!human&&!isShared?'<span class="perm-pill" data-board-badge'+(p?.board?'':' hidden')+'>'+tr('看板','Board')+'</span>':'')
-    +(external&&!isShared&&!human?'<span class="perm-pill is-muted" data-remote-work-badge'+(p?.work?'':' hidden')+'>'+tr('需远端开干活','Needs remote work')+'</span>':'');
+    +(external&&!isShared&&!human?'<span class="perm-pill is-warn" data-remote-work-badge'+(p?.work?'':' hidden')+'>'+tr('需远端开干活','Needs remote work')+'</span>':'');
   const externalNote=external&&!isShared&&!externalConnected?'<p class="hint member-ext-note"'+(!selected?' hidden':'')+'>'+tr('尚未连接，需先通过 MCP 或成员连接端上线。','Not connected yet — connect via MCP or Member Connector.')+'</p>':'';
   return '<section class="member-row'+(selected?'':' is-collapsed')+'" data-member="'+esc(a.id)+'" data-permissions="'+esc(JSON.stringify(p))+'"><div class="member-row-head"><label class="contact-pick"><input type="checkbox" data-member-check'+(selected?' checked':'')+'><span><b>'+esc(a.label)+'</b> <small>'+esc(roleTag)+' · @'+esc(a.id)+'</small></span></label><div class="member-row-meta">'+badgeHtml+presetSelect+edit+'</div></div>'+externalNote+'<details class="perm-advanced"'+(selected?'':' hidden')+'><summary>'+tr('展开细项权限','Granular Permissions')+'</summary><div class="perm-grid"'+(selected?'':' hidden')+'>'+groups.filter(g=>!isShared||g.id==='chat').map(g=>'<label><input type="checkbox" data-perm-group="'+g.id+'"'+(groupPermValue(p,g)?' checked':'')+'><span>'+esc(g.label)+(g.hint?'<small class="perm-sub">'+esc(g.hint)+'</small>':'')+'</span></label>').join('')+sharing+'</div></details></section>';
 }
@@ -902,7 +902,7 @@ function bindMemberPermissionRow(row,onChange=()=>{}){
     const preset=memberRolePresetInfo(contact,p);
     if(select)select.value=preset.id;
     const badge=row.querySelector('[data-member-badge]');
-    if(badge){badge.textContent=preset.label;badge.className='perm-pill is-'+preset.tone}
+    if(badge){badge.textContent=preset.label;badge.className='perm-pill is-'+preset.tone;badge.hidden=preset.tone!=='warn'}
     const board=row.querySelector('[data-board-badge]');
     if(board)board.hidden=!p.board;
     const remote=row.querySelector('[data-remote-work-badge]');
@@ -966,7 +966,7 @@ async function openAgents(){
   const devicePermissions=devices.length?'<h4>'+tr('允许派活的配对设备','Paired Devices Allowed to Dispatch')+'</h4><div class="perm-grid">'+devices.map(d=>'<label><input type="checkbox" data-dispatch-device="'+esc(d.id)+'"'+(S?.dispatch_devices?.includes(d.id)?' checked':'')+'>'+esc(d.label||d.id)+'</label>').join('')+'</div>':'';
   const permGroups=typeof getPermGroups==='function'?getPermGroups():PERM_GROUPS;
   const bulkBar=canManage&&memberList.length?'<div class="perm-bulk-bar"><button type="button" class="perm-bulk-btn" id="mMembersAll"></button><div class="perm-bulk-perms">'+permGroups.map(g=>'<button type="button" class="perm-bulk-btn" data-perm-all="'+g.id+'"></button>').join('')+'</div><span id="mBulkFeedback" class="perm-bulk-feedback" role="status"></span></div>':'';
-  const shareBar=local?'<div class="members-share-bar"><button type="button" id="mShareAgentBtn">'+tr('共享我的 Agent…','Share My Agent…')+'</button><button type="button" id="mShareApprovalsBtn">'+tr('审批与共享中心','Approvals & Shares')+'</button><button type="button" id="mFriendsBtn">'+tr('好友与外部接入','Friends & External')+'</button></div>':'';
+  const shareSection=local?'<details class="members-cross-account"><summary>'+tr('跨账号共享与好友（外部协作）','Cross-Account Sharing & Friends')+'</summary><div class="members-share-bar"><button type="button" id="mShareAgentBtn">'+tr('共享我的 Agent…','Share My Agent…')+'</button><button type="button" id="mShareApprovalsBtn">'+tr('审批与共享中心','Approvals & Shares')+'</button><button type="button" id="mFriendsBtn">'+tr('好友与外部接入','Friends & External')+'</button></div></details>':'';
   const hint=!memberList.length?tr('暂无可邀请的联系人。','No contacts available.'):canManage?'':tr('请使用有管理权限的个人设备管理成员。','Use an authorized personal device to manage members.');
   const helpBtn=typeof helpTip==='function'?helpTip('members-permissions'):'';
   const footer=canManage?'<button id="mClose">'+tr('取消','Cancel')+'</button><button id="mSave" class="pri">'+tr('保存成员和权限','Save Members & Permissions')+'</button>':'<button id="mClose">'+tr('关闭','Close')+'</button>';
@@ -978,7 +978,7 @@ async function openAgents(){
   const connectFirst=local&&!memberList.length?'<p><button type="button" class="pri" id="mConnectFirst">'+tr('接入 AI 或成员','Connect an AI or Member')+'</button></p>':'';
   const groupedRows=(joinedList.length?'<div class="members-group-head">'+tr('本会话成员（','In This Session (')+joinedList.length+tr('）',')')+'</div>'+joinedList.map(rowHtml).join(''):'')
     +(unjoinedList.length?'<div class="members-group-head is-muted">'+tr('未加入的联系人（','Available Contacts (')+unjoinedList.length+tr('）',')')+'</div>'+unjoinedList.map(rowHtml).join(''):'');
-  showModal('<div id="membersModal">'+(canBack?'<div class="connection-heading"><button type="button" class="modal-back" id="mHeaderBack">'+tr('← 返回','← Back')+'</button><h3>'+tr('会话成员与权限','Members & Permissions')+helpBtn+'</h3><button type="button" id="mHeaderClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>':'<div class="connection-heading"><h3>'+tr('会话成员与权限','Members & Permissions')+helpBtn+'</h3><button type="button" id="mHeaderClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>')+(hint?'<p class="hint">'+hint+'</p>':'')+connectFirst+shareBar+revoked+workApprovals+bulkBar+'<div id="memberRows">'+groupedRows+'</div>'+hostAdvanced+'<div class="btns">'+footer+'</div></div>');
+  showModal('<div id="membersModal">'+(canBack?'<div class="connection-heading"><button type="button" class="modal-back" id="mHeaderBack">'+tr('← 返回','← Back')+'</button><h3>'+tr('会话成员与权限','Members & Permissions')+helpBtn+'</h3><button type="button" id="mHeaderClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>':'<div class="connection-heading"><h3>'+tr('会话成员与权限','Members & Permissions')+helpBtn+'</h3><button type="button" id="mHeaderClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>')+(hint?'<p class="hint">'+hint+'</p>':'')+connectFirst+revoked+workApprovals+bulkBar+'<div id="memberRows">'+groupedRows+'</div>'+shareSection+hostAdvanced+'<div class="btns members-footer-actions">'+footer+'</div></div>');
   if(canBack&&document.getElementById('mHeaderBack'))document.getElementById('mHeaderBack').onclick=()=>popModalBack();
   if(document.getElementById('mHeaderClose'))document.getElementById('mHeaderClose').onclick=hideModal;
   document.getElementById('mClose').onclick=()=>canBack?popModalBack():hideModal();

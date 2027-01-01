@@ -119,11 +119,19 @@ function renderNotificationsTab(){
     +'</div>';
 }
 
+function renderSkeletonCards(count = 3, ariaLabel) {
+  const cards = Array.from({ length: count }, () =>
+    '<div class="ui-skeleton-card"><div class="ui-skeleton-line is-title"></div><div class="ui-skeleton-line is-wide"></div></div>'
+  ).join('');
+  return '<div class="ui-skeleton-stack" role="status" aria-label="' + esc(ariaLabel || tr('正在加载…', 'Loading…')) + '">' + cards + '</div>';
+}
+
 function renderPrivacyTab(){
   const ht=typeof helpTip==='function'?helpTip('privacy-data'):'';
-  return '<div class="settings-group"><h4>'+esc(tr('本地数据','Local Data'))+ht+'</h4><p class="hint">'+esc(tr('会话与设置默认仅存于本机。','Sessions and settings stay local by default.'))+'</p>'
-    +'<div class="btns" style="justify-content:flex-start;margin-top:12px"><button type="button" id="privacyOpenDataDir">'+esc(tr('打开数据目录','Open Data Folder'))+'</button><button type="button" id="privacyOpenSessions">'+esc(tr('管理会话与回收站','Manage Sessions & Trash'))+'</button></div>'
-    +'<p class="hint" id="privacyDataHint">'+esc(tr('需在运行 AnY 的本机打开目录。','Open on the host computer.'))+'</p></div>'
+  const local=typeof isLocalWorkspace==='function'?isLocalWorkspace():true;
+  return '<div class="settings-group"><h4>'+esc(tr('本地数据','Local Data'))+ht+'</h4>'
+    +'<div class="btns" style="justify-content:flex-start;margin-top:10px"><button type="button" id="privacyOpenDataDir">'+esc(tr('打开数据目录','Open Data Folder'))+'</button><button type="button" id="privacyOpenSessions">'+esc(tr('管理会话与回收站','Manage Sessions & Trash'))+'</button></div>'
+    +(local?'':'<p class="hint" id="privacyDataHint">'+esc(tr('需在运行 AnY 的本机打开目录。','Open on the host computer.'))+'</p>')+'</div>'
     +'<div class="settings-group"><h4>'+esc(tr('导出与迁移','Export & Migration'))+'</h4><p class="hint">'+esc(tr('自动剔除设备密钥、邀请票与云凭据。','Excludes device keys, invites, and cloud credentials.'))+'</p>'
     +'<button type="button" class="pri" id="privacyExportData">'+esc(tr('导出本地数据','Export Local Data'))+'</button><div class="hint" id="privacyExportState" aria-live="polite" style="margin-top:8px"></div></div>'
     +'<div class="settings-group"><h4>'+esc(tr('回收站保留','Trash Retention'))+'</h4>'
@@ -207,14 +215,21 @@ function renderGeneralTab() {
 function renderAgentsTab() {
   const _tr = typeof tr === 'function' ? tr : (zh) => zh;
   const {active,presets} = groupAgentSettings(CONTACTS, agCat);
+  const isAbnormalStatus = (a, statusText) => {
+    if (!a.enabled) return true;
+    const s = String(statusText || '');
+    return /(待连接|离线|失败|未找到|不可用|异常|disconnected|offline|pending|missing|error|unavailable)/i.test(s);
+  };
   const rows = agents => agents.map(a => {
     const status = typeof contactStatusLabel === 'function' ? contactStatusLabel(a) : '';
     const channel = typeof contactChannelLabel === 'function' ? contactChannelLabel(a) : (a.driver || '');
-    return '<div class="ext-item"><div class="ext-item-top"><b>' + esc(a.label || a.id) + '</b>'
-      + '<span class="ext-badge">@' + esc(a.id) + '</span>'
-      + '<span class="ext-badge">' + esc(channel) + '</span>'
-      + (status ? '<span class="ext-badge">' + esc(status) + '</span>' : '')
-      + '<button type="button" style="margin-left:auto" data-settings-agent="' + esc(a.id) + '">' + esc(_tr('配置', 'Configure')) + '</button></div></div>';
+    const abnormal = isAbnormalStatus(a, status);
+    const metaParts = ['@' + a.id, channel, (!abnormal && status) ? status : ''].filter(Boolean);
+    return '<button type="button" class="ext-item ext-row-btn" data-settings-agent="' + esc(a.id) + '">'
+      + '<span class="ext-row-main"><span class="ext-row-title"><b>' + esc(a.label || a.id) + '</b>'
+      + (abnormal && status ? '<span class="ext-badge warn">' + esc(status) + '</span>' : '')
+      + '</span><span class="ext-row-sub">' + esc(metaParts.join(' · ')) + '</span></span>'
+      + '<span class="ext-row-chevron" aria-hidden="true">›</span></button>';
   }).join('');
   return '<div class="ext-toolbar"><p class="hint" style="margin:0">' + esc(_tr('本机与远端 Harness', 'Local & remote harnesses')) + (typeof helpTip === 'function' ? helpTip('harness-connect') : '') + '</p>'
     + '<div class="ext-actions"><button type="button" id="settingsOpenHeartbeat">' + esc(_tr('连接与自动响应', 'Connection & auto-reply')) + '</button><button type="button" id="settingsDebateDefaults">' + esc(_tr('论道默认轮数','Debate defaults')) + '</button><button type="button" class="pri" id="settingsAddAgent">' + esc(_tr('＋ 扫描与接入 Harness', '+ Scan & Connect Harness')) + '</button></div></div>'
@@ -645,7 +660,7 @@ async function bindSettingsTab(tab) {
             + '<div class="remote-qr-head"><h4>' + esc(tr('手机扫码直连', 'Quick Mobile QR Connect')) + (typeof helpTip === 'function' ? helpTip('device-pairing') : '') + '</h4><button type="button" class="link-btn" id="personalQuickQrNetwork">' + esc(tr('网络与访问', 'Network & Access')) + '</button></div>'
             + (addresses.length ? '<p class="hint" id="personalQuickQrLead">' + esc(tr('仅供本人使用，生成新码会作废旧码。', 'Personal use only; a new code replaces the previous one.')) + '</p>'
               + '<div class="remote-qr-body"><div class="remote-qr-visual">'
-              + '<div id="personalQuickQrBox" class="remote-qr-box" hidden></div>'
+              + '<div id="personalQuickQrBox" class="remote-qr-box is-empty">' + esc(tr('点击右侧按钮生成二维码', 'Generate QR code on the right')) + '</div>'
               + '<div id="personalQuickQrStatus" class="remote-qr-status" role="status">' + esc(tr('接入码一次有效，' + ttlMins + ' 分钟后过期', 'One-time code, expires in ' + ttlMins + ' min')) + '</div></div>'
               + '<div class="remote-qr-side"><label class="remote-qr-addr">' + esc(tr('主机地址', 'Host URL')) + '<select id="personalQuickQrBase">'
               + addresses.map(url => '<option value="' + esc(url) + '">' + esc(url || tr('官方云中继（云账号远程）', 'AnY Cloud Relay (Cloud Account)')) + '</option>').join('') + '</select></label>'
@@ -680,8 +695,9 @@ async function bindSettingsTab(tab) {
           const reset = message => {
             clearInterval(timer);
             active = null;
-            box.replaceChildren();
-            box.hidden = cancel.hidden = copy.hidden = true;
+            box.textContent = tr('点击右侧按钮生成二维码', 'Generate QR code on the right');
+            box.classList.add('is-empty');
+            cancel.hidden = copy.hidden = true;
             base.disabled = duration.disabled = issue.disabled = false;
             status.textContent = message;
             syncModeUi();
@@ -719,7 +735,8 @@ async function bindSettingsTab(tab) {
               if (!ok || !result?.url) return reset(result?.error || tr('暂时无法生成云账号配对码，请确认云账号已登录且网络畅通。', 'Unable to generate cloud pairing QR. Check cloud sign-in and network.'));
               active = { url: result.url, cloudPair: true };
               copy.textContent = tr('复制配对链接', 'Copy Pairing Link');
-              box.hidden = copy.hidden = false;
+              box.classList.remove('is-empty');
+              copy.hidden = false;
               base.disabled = issue.disabled = false;
               renderConnectionQrUrl('personalQuickQrBox', result.url);
               const expText = result.expires ? new Date(Date.parse(result.expires)).toLocaleTimeString() : '';
@@ -737,7 +754,8 @@ async function bindSettingsTab(tab) {
             if (!ok || !result?.url) return reset(result?.error || tr('生成失败，请检查网络', 'Generation failed. Check your network.'));
             active = result;
             copy.textContent = tr('复制直连链接', 'Copy Direct Link');
-            box.hidden = cancel.hidden = copy.hidden = false;
+            box.classList.remove('is-empty');
+            cancel.hidden = copy.hidden = false;
             renderConnectionQrUrl('personalQuickQrBox', result.url);
             status.textContent = tr('一次有效 · ' + new Date(result.expires * 1000).toLocaleTimeString() + ' 到期', 'One-time use · Expires ' + new Date(result.expires * 1000).toLocaleTimeString());
             timer = setInterval(async () => {
@@ -756,7 +774,7 @@ async function bindSettingsTab(tab) {
           };
         };
         const loadQuickCard = async () => {
-          personalQuickCard.textContent = tr('正在读取扫码连接设置…', 'Loading QR connect settings…');
+          personalQuickCard.innerHTML = renderSkeletonCards(1, tr('正在读取扫码连接设置…', 'Loading QR connect settings…'));
           try {
             const response = await fetch('/api/settings/network', {cache:'no-store'});
             if (!response.ok) throw Error();
@@ -1131,7 +1149,7 @@ async function bindSettingsTab(tab) {
     }
   } else if (tab === 'extensions') {
     const loadAndPaint = async (refresh) => {
-      body.innerHTML = '<p class="hint">' + esc(tr('正在扫描扩展…', 'Scanning extensions…')) + '</p>';
+      body.innerHTML = renderSkeletonCards(3, tr('正在扫描扩展…', 'Scanning extensions…'));
       try {
         extensionsCache = await fetchExtensions(refresh);
         body.innerHTML = renderExtensionsContent(extensionsCache, '');
@@ -1288,7 +1306,6 @@ function hostCenterHtml() {
     + '<div class="host-actions"><button data-host-tab="personal" id="hostDevices">' + esc(tr('我的设备', 'My Devices')) + '</button>'
     + '<button data-host-tab="network">' + esc(tr('网络与访问', 'Network & Access')) + '</button><button data-host-tab="cloud">' + esc(tr('账号与同步', 'Account & Sync')) + '</button></div></section>'
     + '<section class="settings-group" id="workspaceSharingCard"><h4>' + esc(tr('同账号跨设备会话共享', 'Cross-Device Session Sharing')) + (typeof helpTip === 'function' ? helpTip('cross-device-share') : '') + '</h4>'
-    + '<p class="hint">' + esc(tr('默认仅本机。', 'Local-only by default.')) + '</p>'
     + '<div class="field-row"><label for="wsPolicyMode">' + esc(tr('共享范围', 'Sharing Mode')) + '</label>'
     + '<select id="wsPolicyMode"><option value="local_only">' + esc(tr('仅本机', 'Local only')) + '</option><option value="view_only">' + esc(tr('仅查看历史', 'View history only')) + '</option><option value="view_post">' + esc(tr('查看并发言', 'View & post')) + '</option></select></div>'
     + '<label class="agent-check"><input type="checkbox" id="wsPolicyAllowAi"> ' + esc(tr('允许跨设备发言唤起 AI', 'Allow cross-device posts to trigger AIs')) + '</label>'
@@ -1596,15 +1613,15 @@ function openAppSettings(tab, deviceView) {
     : settingsTab === 'personal' ? (isLocalWorkspace()
       ? '<div class="settings-segmented" id="deviceViews"><button type="button" data-view="access" aria-pressed="true">' + esc(tr('本机访问', 'Local Access')) + '</button>'
         + '<button type="button" data-view="logins" aria-pressed="false">' + esc(tr('账号登录设备', 'Signed-in Devices')) + '</button></div>' : '')
-      + '<div id="settingsLoginDevices" hidden></div><div id="settingsAccessDevices">' + '<div class="settings-group"><h4>' + esc(tr('当前设备 · 本机', 'Current device · This host')) + '</h4><p class="hint">' + esc(tr('登录只确认账号身份。访问会话、文件和执行 AI 任务分别授权。', 'Sign-in confirms identity. Sessions, files and AI execution require separate permissions.')) + '</p></div><div class="settings-group"><div class="ext-toolbar"><div><h4>' + esc(tr('获准访问本机的设备', 'Authorized Devices')) + '</h4></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">' + esc(tr('高级配对 / 审批', 'Advanced Pairing / Approvals')) + '</button></div></div><div id="personalDeviceList"><p class="hint">' + esc(tr('正在读取已连接设备…', 'Loading connected devices…')) + '</p></div></div>'
+      + '<div id="settingsLoginDevices" hidden></div><div id="settingsAccessDevices">' + '<div class="settings-group"><h4>' + esc(tr('当前设备 · 本机', 'Current device · This host')) + '</h4><p class="hint">' + esc(tr('登录只确认账号身份。访问会话、文件和执行 AI 任务分别授权。', 'Sign-in confirms identity. Sessions, files and AI execution require separate permissions.')) + '</p></div><div class="settings-group"><div class="ext-toolbar"><div><h4>' + esc(tr('获准访问本机的设备', 'Authorized Devices')) + '</h4></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">' + esc(tr('高级配对 / 审批', 'Advanced Pairing / Approvals')) + '</button></div></div><div id="personalDeviceList">' + renderSkeletonCards(2, tr('正在读取已连接设备…', 'Loading connected devices…')) + '</div></div>'
       + '<div id="personalPendingRequests" hidden></div>'
       + (isLocalWorkspace() ? '<details class="settings-group"><summary id="addDevice">' + esc(tr('添加设备 · 扫码或一次性链接', 'Add device · QR code or one-time link')) + '</summary><div id="personalQuickQrMount"></div></details>' : '') + '</div>'
-    : settingsTab === 'network' ? '<div id="settingsNetworkMount"><p class="hint">' + esc(tr('正在读取网络与访问配置…', 'Loading network & access settings…')) + '</p></div>'
-    : settingsTab === 'cloud' ? '<div id="settingsCloudMount"><p class="hint">' + esc(tr('正在加载云账号…', 'Loading cloud account…')) + '</p></div><div id="settingsRecoveryMount" class="settings-group"></div>'
+    : settingsTab === 'network' ? '<div id="settingsNetworkMount">' + renderSkeletonCards(3, tr('正在读取网络与访问配置…', 'Loading network & access settings…')) + '</div>'
+    : settingsTab === 'cloud' ? '<div id="settingsCloudMount">' + renderSkeletonCards(2, tr('正在加载云账号…', 'Loading cloud account…')) + '</div><div id="settingsRecoveryMount" class="settings-group"></div>'
     : settingsTab === 'agents' ? renderAgentsTab()
     : settingsTab === 'tutorial' ? '<div id="guideCenterMount" class="guide-center-mount"></div>'
     : settingsTab === 'about' ? renderAboutTab()
-    : '<p class="hint">' + esc(tr('正在加载…', 'Loading…')) + '</p>';
+    : renderSkeletonCards(3, tr('正在加载…', 'Loading…'));
   showModal(renderSettingsShell(settingsTab, bodyHtml, headings[settingsTab] || t('settings.title')));
   document.body.classList.remove('nav-open');
   const canBack = typeof hasModalBack === 'function' && hasModalBack();

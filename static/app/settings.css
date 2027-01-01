@@ -222,6 +222,84 @@
   border-radius: 10px;
   background: var(--bar);
 }
+#mbox button.ext-row-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 11px 12px;
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bar);
+  transition: background .12s ease, border-color .12s ease;
+}
+#mbox button.ext-row-btn:hover {
+  background: var(--hover);
+  border-color: var(--border-strong, var(--line));
+}
+.ext-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.ext-row-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.ext-row-sub {
+  font-size: 12px;
+  color: var(--mut);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ext-row-chevron {
+  flex: none;
+  color: var(--faint);
+  font-size: 18px;
+  line-height: 1;
+}
+/* Unified loading skeleton matching final cards/rows */
+.ui-skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0;
+}
+.ui-skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bar);
+}
+.ui-skeleton-line {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--soft) 25%, var(--hover) 50%, var(--soft) 75%);
+  background-size: 200% 100%;
+  animation: uiSkeletonShimmer 1.4s ease-in-out infinite;
+}
+.ui-skeleton-line.is-title { height: 15px; width: 42%; }
+.ui-skeleton-line.is-wide { width: 78%; }
+.ui-skeleton-line.is-short { width: 32%; }
+@keyframes uiSkeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-skeleton-line { animation: none; }
+}
 .ext-item-top {
   display: flex;
   align-items: center;
