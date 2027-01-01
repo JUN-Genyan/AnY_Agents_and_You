@@ -139,6 +139,7 @@ def handle_post(self: "Handler", path: str) -> bool:
                 str(data.get("id") or ""),
                 room_id=str(data.get("room") or data.get("room_id") or ""),
                 timeout=float(data.get("timeout") or 8.0),
+                english=data.get("ui_lang") == "en",
             )
             self._json(200 if res.get("verified") else 409, res)
             return True

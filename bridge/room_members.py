@@ -219,9 +219,9 @@ def set_participants(self: "Room", ids, member_permissions=None, guest_discussio
             if allowed != old_work.get(pid, False):
                 (enabled if allowed else disabled).append(pid)
         if enabled:
-            self.system_note("已允许干活：" + "、".join(enabled))
+            self.system_note("已允许干活：" + "、".join(enabled), text_en="Work access granted: " + ", ".join(enabled))
         if disabled:
-            self.system_note("已关闭干活权限：" + "、".join(disabled))
+            self.system_note("已关闭干活权限：" + "、".join(disabled), text_en="Work access revoked: " + ", ".join(disabled))
         if want == old:
             return True, ""
         added = [a for a in want if a not in old]
@@ -464,7 +464,8 @@ def reset_session(self: "Room", ai):
         except OSError:
             self.meta = previous
             raise
-        self.system_note("已重置 %s 的会话接续，下次 @ 它时会新开会话" % ai)
+        self.system_note("已重置 %s 的会话接续，下次 @ 它时会新开会话" % ai,
+                         text_en=f"{ai}'s conversation was reset. Mention it to start a new one.")
     return True, ""
 
 

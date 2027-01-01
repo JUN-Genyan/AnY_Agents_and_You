@@ -168,7 +168,20 @@ async function loadContactPanel(title,ready,retry){
   }
 }
 function isLegacyDirectContact(a){return !!(a&&a.http_protocol==='openai_chat')}
-function contactStatusLabel(a){const c=(agCat.connections||{})[a.id]||{},m=(agCat.members||{})[a.id]||{};if(a&&a.http_protocol==='openai_chat')return tr('API Key 直连已停用','Direct API Key discontinued');if(m.listener_state==='unconfirmed')return tr('执行状态待确认','Waiting for reply');if(m.listener_state==='paused')return tr('接听已暂停','Listening paused');if(m.listener_state==='expired')return tr('待命已到期','Standby expired');if(m.executing)return tr('执行中','Executing');if(m.standby)return m.roundtrip?tr('测试成功 · 正在接听','Verified · Listening'):tr('正在接听','Listening');if(m.automatic)return tr('正在接听（自动响应）','Listening (auto-reply)');if(c.mcp_recent)return tr('已连接，尚未接听','Connected, not listening');if(a.kind==='user'&&c.state==='waiting')return tr('邀请已生成，从未连接','Invite created, not joined yet');if(a.driver==='external'&&c.has_key&&c.state==='waiting')return tr('已配置，等待连接','Configured, awaiting connection');return c.label||tr('未验证','Unverified')}
+function contactStatusLabel(a){
+  const c=(agCat.connections||{})[a.id]||{},m=(agCat.members||{})[a.id]||{};
+  if(a.http_protocol==='openai_chat')return tr('API Key 直连已停用','Direct API Key discontinued');
+  if(m.listener_state==='unconfirmed')return tr('执行状态待确认','Waiting for reply');
+  if(m.listener_state==='paused')return tr('接听已暂停','Listening paused');
+  if(m.listener_state==='expired')return tr('待命已到期','Standby expired');
+  if(m.executing)return tr('执行中','Executing');
+  if(m.standby)return m.roundtrip?tr('测试成功 · 正在接听','Verified · Listening'):tr('正在接听','Listening');
+  if(m.automatic)return tr('正在接听（自动响应）','Listening (auto-reply)');
+  if(c.mcp_recent)return tr('已连接，尚未接听','Connected, not listening');
+  if(a.kind==='user'&&c.state==='waiting')return tr('邀请已生成，从未连接','Invite created, not joined yet');
+  if(a.driver==='external'&&c.has_key&&c.state==='waiting')return tr('已配置，等待连接','Configured, awaiting connection');
+  return tr(c.label,c.label_en||c.label)||tr('未验证','Unverified');
+}
 function contactChannelLabel(a){
   const c=(agCat.connections||{})[a.id]||{},m=(agCat.members||{})[a.id]||{};
   if(a&&a.http_protocol==='openai_chat')return tr('旧版 API 直连（不可用）','Legacy Direct API (unavailable)');
@@ -704,7 +717,7 @@ function creationFooter(translate=tr){
 function pendingCreation(key='any.pending.local'){
   try{return JSON.parse(sessionStorage.getItem(key))}catch{return null}
 }
-function bindCreationForm({body,opened,key='any.pending.local',path='/api/rooms/new',remote=false}){
+function bindCreationForm({body,opened,key='any.pending.local',path='/api/rooms/new',remote=false,hostLabel=''}){
   const button=document.getElementById('nOk'),cancel=document.getElementById('nCancel');
   const check=document.getElementById('nCheck'),status=document.getElementById('nStatus');
   let pending=pendingCreation(key),active;
@@ -742,23 +755,31 @@ function bindCreationForm({body,opened,key='any.pending.local',path='/api/rooms/
     report(tr('正在打开会话…','Opening session…'));
     opened(id);
   };
-  async function lookup(op){
+  async function lookup(op,settle=false){
     const {request_id}=op.record;
     const route=remote?path:'/api/rooms/new/status';
     const data=remote?{request_id,lookup_only:true,account_scope:op.record.body.account_scope}:{request_id};
-    const [ok,res]=await post(route,data,AbortSignal.timeout(5000));
-    if(op!==active||!current())return false;
-    if(ok&&res.state==='created'){
-      complete(op,res.id||res.room_id);
-      return false;
+    const deadline=Date.now()+5000;
+    while(op===active&&current()){
+      const timeout=AbortSignal.timeout(Math.max(1,deadline-Date.now()));
+      const signal=AbortSignal.any?.([op.controller.signal,timeout])||timeout;
+      const [ok,res]=await post(route,data,signal);
+      if(op!==active||!current())return false;
+      if(ok&&res.state==='created'){
+        complete(op,res.id||res.room_id);
+        return false;
+      }
+      if(!ok||res.state!=='checking'||!settle||Date.now()>=deadline)return ok&&res.state==='unknown';
+      await new Promise(resolve=>setTimeout(resolve,250));
     }
-    return ok&&res.state==='unknown';
+    return false;
   }
   async function submit(onlyCheck=false){
     if(active||(!onlyCheck&&button.disabled)||!current())return;
     const values=body();
     const prior=pending&&JSON.stringify(pending.body)===JSON.stringify(values);
-    const record=prior||onlyCheck?pending:{body:values,request_id:crypto.randomUUID?.()||crypto.getRandomValues(new Uint32Array(4)).join('-')};
+    const record=prior||onlyCheck?pending:{body:values,uiLang:tr('zh','en'),
+      request_id:crypto.randomUUID?.()||crypto.getRandomValues(new Uint32Array(4)).join('-')};
     if(!record)return;
     const op=active={record,started:Date.now(),controller:new AbortController(),timer:null,
       controls:[...mbox.querySelectorAll('input,textarea,select,button')].filter(el=>el!==cancel&&el!==check&&!el.disabled)};
@@ -768,24 +789,27 @@ function bindCreationForm({body,opened,key='any.pending.local',path='/api/rooms/
     check.hidden=true;
     const waiting=tr('创建结果待确认，表单已保留。请核对列表或原样重试。','Creation unconfirmed. Your form is saved. Check the list or retry unchanged.');
     const inspecting=tr('正在核对原创建结果…','Checking the original result…');
+    let checkingInBackground=false;
+    let nextLookup=3000;
     const inspect=async()=>{
       if(active!==op||op.checking)return;
       op.checking=true;
       report(inspecting);
-      await lookup(op);
+      await lookup(op,true);
       if(op===active){restore(op);report(waiting)}
     };
     op.inspect=inspect;
     try{
       if(onlyCheck||prior){
         report(inspecting);
-        if(!await lookup(op)||onlyCheck){
+        if(!await lookup(op,true)||onlyCheck){
           if(active===op)report(waiting);
           return;
         }
       }
       if(!current()||op!==active)return;
       remember(record);
+      op.started=Date.now();
       report(tr('正在创建会话…','Creating session…'));
       op.timer=setInterval(()=>{
         if(!current()){restore(op);return}
@@ -794,16 +818,28 @@ function bindCreationForm({body,opened,key='any.pending.local',path='/api/rooms/
         if(op.checking)return;
         if(seconds>=10){
           check.hidden=false;
-          report(tr('等待主机确认已 '+seconds+' 秒。可停止等待，后台仍可能完成。','Waiting for host confirmation for '+seconds+' seconds. Creation may finish if you stop waiting.'));
-        }else if(seconds>=3)report(tr('正在等待主机保存会话和成员配置…','Waiting for the host to save the room and its members…'));
+          report(remote
+            ?tr('正在等 '+hostLabel+' 返回创建结果（'+seconds+' 秒）。','Waiting for '+hostLabel+' to confirm creation ('+seconds+' s).')
+            :tr('会话还在创建（'+seconds+' 秒）。可以先核对结果。','Session creation is taking longer than usual ('+seconds+' s). You can check the result now.'));
+        }else if(seconds>=3)report(remote
+          ?tr('正在 '+hostLabel+' 上创建会话…','Creating the session on '+hostLabel+'…')
+          :tr('正在保存会话…','Saving session…'));
+        const elapsed=Date.now()-op.started;
+        if(!remote&&elapsed>=nextLookup&&!checkingInBackground){
+          checkingInBackground=true;
+          nextLookup=elapsed+3000;
+          void lookup(op).finally(()=>{checkingInBackground=false});
+        }
       },500);
-      const [ok,result]=await postWithDeviceApproval(path,{...values,request_id:record.request_id},op.controller.signal);
+      const [ok,result]=await postWithDeviceApproval(path,{
+        ...values,request_id:record.request_id,...(remote?{}:{ui_lang:record.uiLang}),
+      },op.controller.signal);
       if(op!==active||!current())return;
       if(ok&&(result.id||result.room_id))complete(op,result.id||result.room_id);
       else if(result.unconfirmed||ok)await inspect();
       else{
         remember(null);
-        report(result.error||tr('创建失败，请检查设置后重试。','Check your settings and retry.'));
+        report((result.error_en?tr(result.error,result.error_en):result.error)||tr('创建失败，请检查设置后重试。','Check your settings and retry.'));
       }
     }finally{
       if(active===op&&!op.checking)restore(op);

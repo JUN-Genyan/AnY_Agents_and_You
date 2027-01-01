@@ -309,7 +309,8 @@ class Broker:
                     and r.job_tag(task["member"]) == task["epoch"] and current_digest(task["member"]) == task["digest"])
 
     def call(
-        self, pid: str, prompt: str, session: str | None, mode: str, room: Any, images: tuple = ()
+        self, pid: str, prompt: str, session: str | None, mode: str, room: Any, images: tuple = (),
+        *, english: bool | None = None
     ) -> tuple[bool, str, str | None, list[Any]]:
         if not access.allowed(room, pid, "read") or not access.allowed(room, pid, "post"):
             return False, "此成员未加入会话或没有读取、发言权限", session, []
@@ -363,7 +364,9 @@ class Broker:
                                 "effort": room.effective_models(pid)[1] if not scope else "", "allow_work": bool(status.get("allow_work")),
                                 "execution": {"location": "member", "workdir": status["workdir"]},
                                 "images": [str(p) for p in images or ()]}}
-            if getattr(room, "prompt_in_english", lambda _: False)(pid):
+            if english is None:
+                english = getattr(room, "prompt_in_english", lambda _: False)(pid)
+            if english:
                 task["payload"]["ui_lang"] = "en"
             context = getattr(room, "turn_dispatch", {}).get(pid)
             if context is not None:

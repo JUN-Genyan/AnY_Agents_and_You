@@ -417,28 +417,41 @@ async function checkConnection(w) {
     }
     await saveConnectionContact(w); if (!wizardCurrent(w)) return;
     const box = document.getElementById('connEvidence'); box.textContent = w.type === 'http' ? tr('正在等待服务回复…', 'Waiting for service reply…') : tr('正在验证程序能否启动…', 'Checking if the program launches…');
-    const [ok, j] = await post('/api/contacts/check', {id: w.id}); if (!ok) throw Error(j.error || tr('验证失败', 'Verification failed'));
+    const [ok, j] = await post('/api/contacts/check', {id: w.id, ui_lang: tr('zh', 'en')}); if (!ok) throw Error(j.error || tr('验证失败', 'Verification failed'));
     if (!wizardCurrent(w)) return; w.status = j.connection;
     await refreshContacts(); if (!wizardCurrent(w)) return;
   } catch (e) { if (wizardCurrent(w)) wizardError(e.message || tr('验证失败，请重试', 'Verification failed. Please retry.')); }
   finally { if (wizardCurrent(w)) { setConnectionBusy(w, false); updateConnectionEvidence(w); } }
+}
+function listenerIssueLabel(state) {
+  return {
+    paused: tr('桌面接听已关闭', 'Listening paused'),
+    unconfirmed: tr('执行状态待确认', 'Waiting for the original reply'),
+    expired: tr('待命已到期', 'Standby expired'),
+    offline: tr('接听端离线', 'Listener offline'),
+  }[state];
 }
 function updateConnectionEvidence(w) {
   const box = document.getElementById('connEvidence'); if (!box) return;
   let status = w.status || {state: 'unchecked', label: ['external','user'].includes(w.type) ? tr('等待生成连接配置', 'Waiting to generate connection config') : tr('尚未验证', 'Not verified yet')};
   const member = w.member || (agCat.members || {})[w.id];
   if (member && ['unconfirmed','paused','expired','offline'].includes(member.listener_state)) {
-    status = {state:'pending', label:member.label, detail:member.listener_state === 'unconfirmed'
+    status = {state:'pending', label:listenerIssueLabel(member.listener_state), detail:member.listener_state === 'unconfirmed'
       ? tr('请勿重复派发。','Do not resend.') : tr('请先允许桌面接听，再回到桌面软件开启。','Allow listening, then start it in the desktop app.')};
   } else if (member && member.standby) status = {state:'connected', label:tr('MCP 待命中', 'MCP Standing By'), detail:tr('设备：', 'Device: ') + member.device + (member.roundtrip ? tr(' · 已验证闭环', ' · Verified') : '')};
   else if (w.type === 'external' && member && member.automatic) status = {state:'connected', label:tr('自动响应已连接', 'Auto-Reply Connected'), detail:tr('设备：', 'Device: ') + member.device};
-  else if (w.type === 'external' && status.state === 'connected') status = {...status, label:tr('消息通道已连接', 'Channel Connected'), detail:tr('自动响应需打开接听侧栏、/any_standby 或成员连接端。', 'Enable auto-reply via listener sidebar, /any_standby, or Member Connector.')};
+  else if (w.type === 'external' && status.state === 'connected') status = {
+    ...status, label:tr('消息通道已连接', 'Channel Connected'), label_en:'',
+    detail:tr('自动响应需打开接听侧栏、/any_standby 或成员连接端。', 'Enable auto-reply via listener sidebar, /any_standby, or Member Connector.'), detail_en:'',
+  };
   const good = ['ready','connected'].includes(status.state) && !(w.type === 'external' && w.memberMode !== 'manual' && !(member && member.automatic));
   const extraBtns = [];
   if (member && member.standby) extraBtns.push('<button type="button" id="connStopStandby">' + tr('停止待命', 'Stop Standby') + '</button>');
   if (w.id && w.type !== 'user' && w.type !== 'mydevice') extraBtns.push('<button type="button" id="connCustomHb">' + tr('连接与自动响应', 'Connection & auto-reply') + '</button>');
   box.className = 'connection-evidence ' + (good ? 'success' : status.state === 'failed' ? 'failure' : 'pending');
-  box.innerHTML = '<b>' + (good ? '✓ ' : '○ ') + esc(status.label) + '</b><p>' + esc(status.detail || (status.state === 'connected' ? tr('已收到认证连接', 'Authenticated') + (status.client ? ' · ' + status.client : '') : ['external','user'].includes(w.type) ? tr('等待对方连接（自动更新）。', 'Waiting for connection (auto-updates).') : '')) + '</p>' + (extraBtns.length ? '<div class="btns" style="justify-content:flex-start;margin-top:8px">' + extraBtns.join('') + '</div>' : '');
+  const label = tr(status.label, status.label_en || status.label);
+  const detail = tr(status.detail, status.detail_en || status.detail);
+  box.innerHTML = '<b>' + (good ? '✓ ' : '○ ') + esc(label) + '</b><p>' + esc(detail || (status.state === 'connected' ? tr('已收到认证连接', 'Authenticated') + (status.client ? ' · ' + status.client : '') : ['external','user'].includes(w.type) ? tr('等待对方连接（自动更新）。', 'Waiting for connection (auto-updates).') : '')) + '</p>' + (extraBtns.length ? '<div class="btns" style="justify-content:flex-start;margin-top:8px">' + extraBtns.join('') + '</div>' : '');
   const stopBtn = document.getElementById('connStopStandby');
   if (stopBtn) stopBtn.onclick = async () => {
     stopBtn.disabled = true;
@@ -513,7 +526,7 @@ function splitDiscoveryColumns(detected, membersMap) {
         rank = 3;
         detail = item.reason || item.desktop_path || tr('暂未适配自动写入，可使用 CLI 或成员连接端', 'Auto-setup not supported yet');
       } else if (['paused','unconfirmed','expired','offline'].includes(member.listener_state || item.listener_state)) {
-        badgeText = member.label || tr('需要恢复接听', 'Listening needs attention');
+        badgeText = listenerIssueLabel(member.listener_state || item.listener_state);
         badgeTone = 'warn'; rank = 1;
         detail = (member.listener_state || item.listener_state) === 'unconfirmed'
           ? tr('仍在等原任务回复，请勿重复派发。', 'Waiting for the original reply. Do not resend.')

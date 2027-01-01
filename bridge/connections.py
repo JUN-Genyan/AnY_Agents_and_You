@@ -66,7 +66,7 @@ def seen(pid, key, channel, client=""):
 def status(pid):
     spec = registry.get(pid)
     if not spec:
-        return {"state": "missing", "label": "联系人不存在", "has_key": False}
+        return {"state": "missing", "label": "联系人不存在", "label_en": "Contact not found", "has_key": False}
     with access.LOCK:
         keys = read_json(os.path.join(common.LOG_DIR, "contact_keys.json")) or {}
         digest = keys.get(pid)
@@ -80,13 +80,18 @@ def status(pid):
         connected = age is not None and age <= fresh_seconds(pid)
         state = "connected" if connected else "offline" if valid else "waiting" if digest else "unconfigured"
         return {"state": state, "label": {"connected": "已连接", "offline": "暂未收到新连接", "waiting": "等待对方连接", "unconfigured": "尚未配置连接"}[state],
+                "label_en": {"connected": "Connected", "offline": "No recent connection",
+                             "waiting": "Waiting for connection", "unconfigured": "Connection not configured"}[state],
                 "has_key": bool(digest), "mcp_recent": mcp_recent, "last_seen": evidence.get("last_seen") if valid else None,
                 "channel": evidence.get("channel", "") if valid else "", "client": evidence.get("client", "") if valid else ""}
     valid = evidence.get("signature") == _signature(spec)
     ready = valid and evidence.get("ok") is True
     return {"state": "ready" if ready else "failed" if valid else "unchecked", "has_key": bool(digest), "mcp_recent": mcp_recent,
             "label": ("桥协议已验证" if spec["driver"] == "bridge" else "回调已验证" if spec["driver"] == "http" else "程序可启动") if ready else "验证失败" if valid else "未验证",
+            "label_en": ({"bridge": "Bridge verified", "http": "Callback verified", "acp": "ACP verified"}.get(spec["driver"], "Program launches")
+                         if ready else "Verification failed" if valid else "Unverified"),
             "checked_at": evidence.get("checked_at") if valid else None, "detail": evidence.get("detail", "") if valid else "",
+            "detail_en": evidence.get("detail_en", "") if valid else "",
             "version": evidence.get("version") if valid else None}
 
 
@@ -99,13 +104,16 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _http_check(spec):
+def _http_check(spec, *, english=False):
     url = urllib.parse.urlsplit(spec["endpoint"])
     if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password or url.fragment:
         raise ValueError("请填写 HTTP / HTTPS 服务地址，不要在地址中放用户名或密码")
-    body = {"type": "connection_test", "probe": True, "room": "", "room_title": "连接验证", "speaker": spec["id"],
-            "mode": "discuss", "prompt": "这是 AI Bridge 的连接验证。请仅回复：连接成功。不要执行工具或修改文件。",
-            "session": "", "workdir": "", "goal": "验证连接", "images": [], "permissions": dict(access.PERMISSIONS, trigger=False, files=False, work=False),
+    title = "Connection test" if english else "连接验证"
+    prompt = ("This is an AnY connection test. Reply only with: Connected. Do not use tools or change files."
+              if english else "这是 AI Bridge 的连接验证。请仅回复：连接成功。不要执行工具或修改文件。")
+    body = {"type": "connection_test", "probe": True, "room": "", "room_title": title, "speaker": spec["id"],
+            "mode": "discuss", "prompt": prompt,
+            "session": "", "workdir": "", "goal": title, "images": [], "permissions": dict(access.PERMISSIONS, trigger=False, files=False, work=False),
             "bridge_url": "", "bridge_key": ""}
     headers = dict(spec.get("headers") or {}, **{"Content-Type": "application/json"})
     if spec.get("token"):
@@ -159,7 +167,23 @@ def _local_check(spec):
     return "程序可以正常启动。不需要接入密钥；登录与模型额度会在首次会话回复时验证。", _version_text(result)
 
 
-def check(pid):
+_CHECK_DETAILS_EN = {
+    "程序可以正常启动。不需要接入密钥；登录与模型额度会在首次会话回复时验证。":
+        "The program launches. Your first reply will verify sign-in and model quota.",
+    "找不到程序。请先安装并登录该 Agent，再重新检测；也可选择自定义命令。":
+        "Program not found. Install and sign in, then try again, or choose a custom command.",
+    "程序启动超时，请在终端确认该命令能正常运行": "The program took too long to start. Check the command in your terminal.",
+    "程序无法启动，请检查安装路径": "The program could not start. Check the installation path.",
+    "程序未通过 --version 验证，请在终端检查安装；自定义程序需支持 --version":
+        "The program did not pass the --version check. Check the installation in your terminal.",
+    "已收到符合协议的回复。服务密钥可用；这次未授予任何工具或文件权限。":
+        "The service returned a valid reply. The test granted no tool or file access.",
+    "ACP 握手成功，可以建立会话。登录与模型额度会在首次回复时验证。":
+        "The ACP handshake and session creation succeeded. Your first reply will verify sign-in and model quota.",
+}
+
+
+def check(pid, *, english=False):
     registry.load()
     spec = registry.get(pid)
     if not spec:
@@ -170,7 +194,7 @@ def check(pid):
     version = None
     try:
         if spec["driver"] == "http":
-            detail = _http_check(spec)
+            detail = _http_check(spec, english=english)
         elif spec["driver"] == "acp":
             # ACP 不能只看 --version：要真握手 + 开一个会话，才算「能连」
             from . import acp
@@ -186,6 +210,7 @@ def check(pid):
     with LOCK:
         data = read_json(_path()) or {}
         data[pid] = dict(data.get(pid) or {}, signature=_signature(spec), checked_at=time.time(), ok=ok, detail=detail,
+                         detail_en=_CHECK_DETAILS_EN.get(detail, ""),
                          **({"version": version} if version else {}))
         os.makedirs(common.LOG_DIR, exist_ok=True)
         write_json(_path(), data)

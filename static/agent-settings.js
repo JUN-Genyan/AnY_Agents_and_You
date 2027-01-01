@@ -142,16 +142,18 @@ function agentSettingsMarkup(config, options = {}) {
 
   const isCliReady = local && status.state === 'ready';
   const isStandby = !!member.standby;
-  let heroTone = 'pending', heroTitle = status.label || tr('尚未验证', 'Not verified yet'), heroDesc = status.detail || '';
+  const statusLabel = tr(status.label, status.label_en || status.label);
+  const statusDetail = tr(status.detail, status.detail_en || status.detail);
+  let heroTone = 'pending', heroTitle = statusLabel || tr('尚未验证', 'Not verified yet'), heroDesc = statusDetail || '';
   if (mode === 'cli') {
     if (isCliReady) {
       heroTone = 'ok';
       heroTitle = tr('CLI 已验证', 'CLI Verified');
-      heroDesc = status.detail || tr('程序可正常启动。', 'Executable verified.');
+      heroDesc = statusDetail || tr('程序可正常启动。', 'Executable verified.');
     } else if (status.state === 'failed') {
       heroTone = 'err';
-      heroTitle = status.label || tr('连接验证失败', 'Verification Failed');
-      heroDesc = status.detail || tr('请检查程序路径或登录状态。', 'Check path or CLI login.');
+      heroTitle = statusLabel || tr('连接验证失败', 'Verification Failed');
+      heroDesc = statusDetail || tr('请检查程序路径或登录状态。', 'Check path or CLI login.');
     } else {
       heroTitle = config.enabled ? tr('已检测到本机程序', 'Local Program Detected') : tr('未找到程序', 'Program Not Found');
       heroDesc = '';
@@ -162,10 +164,10 @@ function agentSettingsMarkup(config, options = {}) {
     if (status.state === 'ready') {
       heroTone = 'ok';
       heroTitle = tr('HTTP 服务已验证', 'HTTP Service Verified');
-      heroDesc = status.detail || '';
+      heroDesc = statusDetail || '';
     } else {
-      heroTitle = status.label || tr('待测试 HTTP 服务', 'HTTP Service Pending');
-      heroDesc = status.detail || '';
+      heroTitle = statusLabel || tr('待测试 HTTP 服务', 'HTTP Service Pending');
+      heroDesc = statusDetail || '';
     }
   }
 
@@ -633,15 +635,17 @@ function bindAgentSettings(config, opts = {}) {
     const titleEl = get('agentQuickTitle'), statusEl = get('agentQuickStatus'), heroEl = get('agentQuickHero');
     if (statusEl) statusEl.textContent = tr('正在检测连接与程序状态…', 'Checking connection and program status…');
     try {
-      const [connected, result] = await post('/api/contacts/check', { id: config.id });
+      const [connected, result] = await post('/api/contacts/check', { id: config.id, ui_lang: tr('zh', 'en') });
       if (!current()) return;
       const conn = (result && result.connection) || {};
       const okState = connected && ['ready', 'connected'].includes(conn.state);
+      const label = tr(conn.label, conn.label_en || conn.label);
+      const detail = tr(conn.detail, conn.detail_en || conn.detail);
       if (heroEl) { heroEl.classList.remove('is-ok', 'is-err', 'is-pending'); heroEl.classList.add(okState ? 'is-ok' : 'is-err'); }
-      if (titleEl) titleEl.textContent = okState ? tr('✓ 已验证，可自动回复', '✓ Verified · Auto-Reply Ready') : (conn.label || tr('连接验证失败', 'Verification Failed'));
+      if (titleEl) titleEl.textContent = label || (okState ? tr('已验证', 'Verified') : tr('连接验证失败', 'Verification Failed'));
       if (statusEl) statusEl.textContent = okState
-        ? (conn.detail || tr('检测通过！点击「分配到会话…」即可拉进会议室协作。', 'Verified! Click "Assign to Session…" to start collaborating.'))
-        : ((result && result.error) || conn.detail || tr('请检查程序路径或登录状态后重试。', 'Check the executable path or login state and retry.'));
+        ? (detail || tr('可以分配到会话，发送一条消息验证实际回复。', 'Assign it to a session and send a message to verify a reply.'))
+        : ((result && result.error) || detail || tr('请检查程序路径或登录状态后重试。', 'Check the executable path or login state and retry.'));
       quickVerify.textContent = okState ? tr('重新检测连接', 'Re-verify') : tr('重试检测', 'Retry Verification');
       await refreshContacts();
     } catch (error) {

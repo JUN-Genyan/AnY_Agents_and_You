@@ -331,7 +331,7 @@ class LocalClient:
 
     def call(self, path, data=None):
         if isinstance(data, dict) and re.fullmatch(
-            r"/api/(?:r/[^/]+/(?:dispatch/)?send|workspace/remote/[^/]+/rooms/[^/]+/send)", path
+            r"/api/(?:rooms/new|r/[^/]+/(?:dispatch/)?send|workspace/remote/[^/]+/rooms/[^/]+/send)", path
         ):
             data = {"ui_lang": "en" if i18n.is_en() else "zh", **data}
         with self._lock:
@@ -356,7 +356,9 @@ class LocalClient:
         except (ValueError, UnicodeError):
             payload = None
         if not 200 <= status < 300:
-            detail = (payload.get("error") or payload.get("msg")) if isinstance(payload, dict) else None
+            detail = None
+            if isinstance(payload, dict):
+                detail = (payload.get("error_en") if i18n.is_en() else None) or payload.get("error") or payload.get("msg")
             raise CliError(detail or tr(f"AnY 请求失败（HTTP {status}）。", f"AnY request failed (HTTP {status})."), status)
         if not isinstance(payload, dict):
             raise CliError(tr("AnY 返回了无法识别的响应。", "AnY returned an unrecognized response."))

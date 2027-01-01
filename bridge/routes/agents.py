@@ -324,7 +324,8 @@ def post_contacts_key(self: "Handler", path, data):
 
 def post_contacts_check(self: "Handler", path, data):
     try:
-        return self._json(200, {"ok": True, "connection": connections.check(str(data.get("id") or ""))})
+        return self._json(200, {"ok": True, "connection": connections.check(
+            str(data.get("id") or ""), english=data.get("ui_lang") == "en")})
     except ValueError as e:
         return self._json(400, {"error": str(e)})
 

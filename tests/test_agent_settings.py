@@ -208,7 +208,10 @@ class AgentSettings(unittest.TestCase):
         self.assertEqual(access.permissions(room,'another'),before)
 
     def test_cli_change_invalidates_verification_but_rename_does_not(self):
-        self.assertEqual(connections.check('editable')['state'],'ready')
+        result = connections.check('editable')
+        self.assertEqual(result['state'], 'ready')
+        self.assertEqual(result['label_en'], 'Program launches')
+        self.assertIn('first reply', result['detail_en'])
         self.assertEqual(self.save({'label':'Renamed'})[0],200)
         self.assertEqual(connections.status('editable')['state'],'ready')
         self.assertEqual(self.save({'args':dict(self.spec['args'],base=['--different'])})[0],200)

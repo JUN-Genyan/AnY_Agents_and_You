@@ -839,7 +839,8 @@ def onboard_external_agent(
     }
 
 
-def probe_external_agent(agent_id: str, *, room_id: str = "", timeout: float = 8.0) -> dict[str, Any]:
+def probe_external_agent(agent_id: str, *, room_id: str = "", timeout: float = 8.0,
+                         english: bool = False) -> dict[str, Any]:
     """Send a real no-model loopback probe to an external Agent via members.broker and wait for its actual reply."""
     cid = str(agent_id or "").strip()
     spec = registry.get(cid)
@@ -856,6 +857,7 @@ def probe_external_agent(agent_id: str, *, room_id: str = "", timeout: float = 8
             "stage": status_before["stage"],
             "stage_label": status_before["stage_label"],
             "error": "外部 Agent 尚未连接或自动接收未启动，请先在对方设备运行接入命令。",
+            "error_en": "The agent is not listening. Start it on the other device and try again.",
         }
 
     # Resolve target room containing this Agent (required by members.broker.call)
@@ -874,16 +876,19 @@ def probe_external_agent(agent_id: str, *, room_id: str = "", timeout: float = 8
             "stage": status_before["stage"],
             "stage_label": status_before["stage_label"],
             "error": "请先将此外部 Agent 加入至少一个会话，再执行连通性探针（或传入 room_id）。",
+            "error_en": "Add the agent to a session before testing its reply.",
         }
 
     nonce = secrets.token_hex(6)
-    prompt = f"[AnY-LOOPBACK-PROBE:{nonce}] 请直接回复包含 {nonce} 的确认文本以验证连通性。"
+    instruction = (f"Reply with a short confirmation that includes {nonce}."
+                   if english else f"请直接回复包含 {nonce} 的确认文本以验证连通性。")
+    prompt = f"[AnY-LOOPBACK-PROBE:{nonce}] {instruction}"
     t0 = time.monotonic()
     result_box: dict[str, Any] = {}
 
     def _run_probe():
         try:
-            ok, reply, _sess, _ev = members.broker.call(cid, prompt, None, "discuss", target_room)
+            ok, reply, _sess, _ev = members.broker.call(cid, prompt, None, "discuss", target_room, english=english)
             result_box["ok"] = bool(ok)
             result_box["reply"] = str(reply or "")
         except Exception as exc:
@@ -910,6 +915,7 @@ def probe_external_agent(agent_id: str, *, room_id: str = "", timeout: float = 8
             "stage_label": status_before["stage_label"],
             "latency_ms": elapsed_ms,
             "error": "在超时时间内未收到外部 Agent 回复，请检查对方设备连接状态。",
+            "error_en": "The agent did not reply in time. Check the connection on the other device.",
         }
 
     if result_box.get("ok") and result_box.get("reply", "").strip():
@@ -942,6 +948,7 @@ def probe_external_agent(agent_id: str, *, room_id: str = "", timeout: float = 8
         "stage_label": status_before["stage_label"],
         "latency_ms": elapsed_ms,
         "error": result_box.get("error") or result_box.get("reply") or "探针未收到有效回复。",
+        "error_en": "The agent did not return a valid reply. Check that it is still listening and try again.",
     }
 
 

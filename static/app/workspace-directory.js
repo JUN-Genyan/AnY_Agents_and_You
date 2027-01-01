@@ -240,7 +240,8 @@
     title.value = prior?.title || '';
     title.focus();
     window.bindCreationForm({
-      remote: true, key, path: '/api/workspace/remote/' + encodeURIComponent(host.host_id) + '/rooms/new',
+        remote: true, hostLabel: host.label || tr('远端设备', 'the remote device'), key,
+        path: '/api/workspace/remote/' + encodeURIComponent(host.host_id) + '/rooms/new',
       body: () => ({title: title.value.trim(), project_id: project.value, account_scope: scope}),
       opened: async id => {
         window.hideModal();

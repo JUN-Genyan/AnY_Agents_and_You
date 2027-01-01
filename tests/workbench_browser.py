@@ -118,7 +118,13 @@ class Workbench(unittest.TestCase):
           window.strategy='delayed';
           const original=window.fetch;
           window.fetch=async(url, options)=>{
-            if(url==='/api/rooms/new/status') lookups.push(JSON.parse(options.body).request_id);
+            if(url==='/api/rooms/new/status') {
+              lookups.push(JSON.parse(options.body).request_id);
+              if(window.checkingOnce){
+                window.checkingOnce=false;
+                return new Response(JSON.stringify({state:'checking'}),{headers:{'Content-Type':'application/json'}});
+              }
+            }
             if(url!=='/api/rooms/new') return original(url,options);
             const kind=window.strategy;
             createCalls.push(JSON.parse(options.body));
@@ -143,10 +149,7 @@ class Workbench(unittest.TestCase):
         p.wait_for_function("()=>!!window.persisted")
         self.assertTrue(p.is_disabled("#nOk"))
         self.assertEqual(p.evaluate("createCalls.length"), 1)
-        p.wait_for_function("()=>document.getElementById('nStatus').innerText.includes('秒')", timeout=15000)
-        self.assertEqual(p.evaluate("lookups.length"), 0)
-        self.shot("creation-wait")
-        p.wait_for_function("()=>RID===window.persisted && roomNavigation.localReady(RID)", timeout=27000)
+        p.wait_for_function("()=>RID===window.persisted && roomNavigation.localReady(RID)", timeout=10000)
         self.assertEqual(p.evaluate("lookups[0]"), p.evaluate("createCalls[0].request_id"))
         self.assertEqual(p.evaluate("S.mode"), "discuss")
         self.assertCountEqual(p.evaluate("S.participants"), ["claude", "codex"])
@@ -161,6 +164,7 @@ class Workbench(unittest.TestCase):
         p.click("#nCancel")
         self.assertIn("后台", p.inner_text("#nStatus"))
         self.assertEqual(p.input_value("#nTitle"), "停止等待再试")
+        p.evaluate("window.checkingOnce=true")
         p.click("#nOk")
         p.wait_for_function("()=>RID===window.persisted && roomNavigation.localReady(RID)")
         self.assertEqual(p.evaluate("S.mode"), "work")
@@ -202,6 +206,33 @@ class Workbench(unittest.TestCase):
         p.locator("#roomList a", has_text="双成员讨论").click()
         p.wait_for_function("()=>S?.title==='双成员讨论' && roomNavigation.localReady(RID)")
         self.assertEqual(p.input_value("#ta"), "尚未发送的草稿")
+
+    def test_english_local_creation(self):
+        p = self.page
+        p.evaluate("async () => (await import('/static/app/theme-i18n.js')).applyLang('en')")
+        p.evaluate("""() => {
+          const original=window.fetch;
+          window.fetch=async(url, options)=>{
+            if(url==='/api/rooms/new/status'){
+              const result=await original(url,options);
+              await new Promise(resolve=>setTimeout(resolve,1200));
+              return result;
+            }
+            if(url!=='/api/rooms/new' || window.releaseCreation) return original(url,options);
+            const response=await original(url,options);
+            await new Promise(resolve=>{window.releaseCreation=resolve;});
+            return response;
+          };
+        }""")
+        p.click("#rNew")
+        p.click("#nOk")
+        p.wait_for_function("()=>document.getElementById('nStatus')?.textContent==='Saving session…'")
+        p.wait_for_function("()=>S?.title==='Untitled session' && roomNavigation.localReady(RID)", timeout=10000)
+        p.evaluate("window.releaseCreation()")
+        p.click("#rNew")
+        p.fill("#nWorkdir", str(self.home / "missing"))
+        p.click("#nOk")
+        p.wait_for_function("()=>document.getElementById('nStatus')?.textContent.startsWith('Working folder does not exist:')")
 
 
     def test_remote_creation_recovery(self):

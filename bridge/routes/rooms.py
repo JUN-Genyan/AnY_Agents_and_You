@@ -602,6 +602,29 @@ def _creation_actor(self: "Handler"):
     return "device:" + device if device else "owner"
 
 
+def _creation_error(self: "Handler", status, zh, en, **details):
+    return self._json(status, {"error": zh, "error_en": en, **details})
+
+
+def _creation_validation_en(message, status):
+    if message.startswith("工作文件夹不存在："):
+        return "Working folder does not exist: " + message.split("：", 1)[1]
+    return {
+        "缺少创建编号": "The creation request ID is missing.",
+        "无效的创建编号": "The creation request ID is invalid.",
+        "工作目录不在项目中，或已不可用": "This working folder is unavailable or no longer belongs to the project.",
+        "项目不存在": "This project no longer exists.",
+        "项目工作目录已更新，请重新选择": "The project's working folders changed. Select one again.",
+        "权限必须是对象": "Check the member permissions and try again.",
+        "请勿重复选择同一成员": "Select each member only once.",
+        "请选择仅讨论或干活模式": "Choose Discuss or Work mode.",
+        "该创建编号已用于其他配置，请先核对已创建的会话": "This request ID was used with different settings. Check the original result.",
+        "原会话已移除，请核对会话列表和回收站": "The original session was removed. Check the session list and Trash.",
+        "无法读取原会话，请先核对会话列表": "The original session could not be read. Check the session list.",
+    }.get(message, "Creation could not be confirmed. Check the session list." if status == 409
+          else "Check the session settings and member permissions, then try again.")
+
+
 def post_creation_status(self: "Handler", path, data):
     try:
         receipt = creation_receipt(_creation_actor(self), data)
@@ -614,34 +637,38 @@ def post_creation_status(self: "Handler", path, data):
         finally:
             R.rooms.lock.release()
     except CreationConflict as error:
-        return self._json(409, {"error": str(error)})
+        return _creation_error(self, 409, str(error), _creation_validation_en(str(error), 409))
     except ValueError as error:
-        return self._json(400, {"error": str(error)})
+        return _creation_error(self, 400, str(error), _creation_validation_en(str(error), 400))
     return self._json(200, {"state": "created", "id": rid} if rid else {"state": "unknown"})
 
 
 def post_rooms_new(self: "Handler", path, data):
     if not self._check_external_work_grants(data):
-        return self._json(403, {"approval_required": self._can_manage_collaboration() and self._secure_device_channel(),
-                                "error": "给外部 Agent 增加干活权限需要在主机确认，或通过 HTTPS 提供审批密钥"})
+        return _creation_error(self, 403, "给外部 Agent 增加干活权限需要在主机确认，或通过 HTTPS 提供审批密钥",
+                               "Approve Work access for external agents on the computer running AnY, or use an approval key over HTTPS.",
+                               approval_required=self._can_manage_collaboration() and self._secure_device_channel())
     if data.get("workdir") and (not self._is_local_owner() or getattr(self, "_device_id", "")):
-        return self._json(403, {"error": "不能从其他设备指定这台电脑的文件夹。"})
+        return _creation_error(self, 403, "不能从其他设备指定这台电脑的文件夹。",
+                               "Choose the working folder on the computer running AnY.")
     mode = data.get("mode")
     if mode == "work" and not self._is_host_owner():
-        return self._json(403, {"error": "请在主机确认会话的干活权限"})
+        return _creation_error(self, 403, "请在主机确认会话的干活权限",
+                               "Approve Work mode on the computer running AnY.")
     ann = str(data.get("announcement", ""))
     if len(ann.encode("utf-8")) > MAX_ANN:
         return self._json(413, {"error": "too large (max 16KB)"})
     pid = str(data.get("project") or "")
     workspace = data.get("workspace")
     if workspace is not None and (not isinstance(workspace, str) or not pid):
-        return self._json(400, {"error": "请选择项目里的工作目录"})
+        return _creation_error(self, 400, "请选择项目里的工作目录", "Choose a working folder in the project.")
     if workspace and not self._is_host_owner() and (
             not self._can_manage_collaboration() or not devices.remote_workspace_allowed(workspace)):
-        return self._json(403, {"error": "请先在执行电脑开放此工作目录"})
+        return _creation_error(self, 403, "请先在执行电脑开放此工作目录",
+                               "Allow access to this working folder on the computer running AnY.")
     member_ids = data.get("participants")
     if member_ids is not None and (not isinstance(member_ids, list) or any(not isinstance(a, str) or a not in registry.enabled_ids() for a in member_ids)):
-        return self._json(400, {"error": "请选择已有且启用的联系人"})
+        return _creation_error(self, 400, "请选择已有且启用的联系人", "Choose existing, enabled contacts.")
     try:
         receipt = creation_receipt(_creation_actor(self), data)
         if prior := R.rooms.creation_result(receipt):
@@ -667,10 +694,13 @@ def post_rooms_new(self: "Handler", path, data):
             wd = os.path.normpath(os.path.expandvars(os.path.expanduser(wd)))
             if not os.path.isabs(wd) or not os.path.isdir(wd):
                 raise ValueError("工作文件夹不存在：" + wd)
-            r = R.rooms.create(str(data.get("title", "")), ann, wd, pid, member_ids, data.get("permissions"),
+            title = str(data.get("title", "")).strip()
+            if not title and data.get("ui_lang") == "en":
+                title = "Untitled session"
+            r = R.rooms.create(title, ann, wd, pid, member_ids, data.get("permissions"),
                                standalone=not pid, mode=mode, receipt=receipt)
     except CreationConflict as error:
-        return self._json(409, {"error": str(error)})
+        return _creation_error(self, 409, str(error), _creation_validation_en(str(error), 409))
     except ValueError as error:
-        return self._json(400, {"error": str(error)})
+        return _creation_error(self, 400, str(error), _creation_validation_en(str(error), 400))
     return self._json(200, {"ok": True, "id": r.id})

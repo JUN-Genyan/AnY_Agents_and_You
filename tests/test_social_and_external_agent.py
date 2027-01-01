@@ -428,6 +428,8 @@ class SocialAndExternalAgentBatch3Tests(unittest.TestCase):
                 task = polled.get("task")
                 if isinstance(task, dict):
                     prompt = str(task.get("prompt") or "")
+                    if task.get("ui_lang") != "en" or "Reply with a short confirmation" not in prompt:
+                        worker_errors.append("English probe instructions did not reach the worker")
                     reply = "LOOPBACK_OK: " + prompt[:60]
                     _http_req(
                         self.base + "/api/external/member/reply", method="POST",
@@ -446,11 +448,12 @@ class SocialAndExternalAgentBatch3Tests(unittest.TestCase):
             self.assertEqual(row_mid["stage"], "auto_receive_active")
 
             # 4. Run real loopback probe -> worker receives task & replies -> stage becomes `verified`!
-            st_ok, probe_ok = self._owner_api("/api/contacts/probe", {"id": aid, "room": rid, "timeout": 8})
+            st_ok, probe_ok = self._owner_api("/api/contacts/probe", {"id": aid, "room": rid, "timeout": 8, "ui_lang": "en"})
             self.assertEqual(st_ok, 200, probe_ok)
             self.assertTrue(probe_ok["verified"])
             self.assertEqual(probe_ok["stage"], "verified")
             self.assertIn("LOOPBACK_OK:", probe_ok["reply"])
+            self.assertFalse(worker_errors)
 
             # 5. Revoke external Agent -> stage resets to saved & worker immediately gets 401!
             st_rv, rv = self._owner_api("/api/contacts/revoke", {"id": aid})

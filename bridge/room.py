@@ -773,8 +773,8 @@ class Room:
                 self.turn_ready.notify_all()
         return 200, result
 
-    def system_note(self, text):
-        self.add_message("系统", text, quiet=True)
+    def system_note(self, text, *, text_en=None):
+        self.add_message("系统", text, quiet=True, text_en=text_en)
 
     # ---------- 附件 ----------
 # Compatibility for callers importing paths from this module.

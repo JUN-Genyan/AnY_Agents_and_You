@@ -130,10 +130,11 @@
       const target = (nameEl?.value || '').trim();
       if (!target) { stEl.textContent = tr('请先输入或选中外部 Agent ID。', 'Enter or select an external Agent ID first.'); return; }
       stEl.textContent = tr('正在发送环回探针并等待对方真实回复…', 'Sending loopback probe and waiting for a live reply…');
-      const [ok, res] = await window.post('/api/contacts/probe', { id: target, room: window.RID || '', timeout: 8 });
+      const [ok, res] = await window.post('/api/contacts/probe', { id: target, room: window.RID || '', timeout: 8, ui_lang: tr('zh', 'en') });
+      const error = res?.error_en ? tr(res.error, res.error_en) : res?.error;
       stEl.textContent = ok && res?.verified
         ? (tr('探针通过！阶段：测试回复成功（耗时 ', 'Probe passed! Stage: Test reply verified (') + (res.latency_ms || 0) + tr(' ms）。', ' ms).'))
-        : (tr('未通过（阶段：', 'Probe failed (stage: ') + trStage(res?.stage_label || '未连接') + tr('）：', '): ') + (res?.error || tr('未收到回复', 'No reply received')));
+        : (tr('未通过（阶段：', 'Probe failed (stage: ') + trStage(res?.stage_label || '未连接') + tr('）：', '): ') + (error || tr('未收到回复', 'No reply received')));
       void refreshContactStatuses();
     };
     document.getElementById('extWizRevoke').onclick = async () => {
