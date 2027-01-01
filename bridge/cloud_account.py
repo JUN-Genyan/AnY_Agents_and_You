@@ -1,6 +1,7 @@
 """Local owner-only relay for optional cloud accounts."""
 from __future__ import annotations
 
+import atexit
 import base64
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -48,6 +49,21 @@ def _ssl_context() -> ssl.SSLContext:
     return _SSL_CONTEXT
 
 
+def _close_pooled_connections() -> None:
+    with _CONN_LOCK:
+        buckets = list(_CONN_POOL.values())
+        _CONN_POOL.clear()
+    for bucket in buckets:
+        for conn, _ in bucket:
+            try:
+                conn.close()
+            except (OSError, http.client.HTTPException):
+                pass  # Expected: pooled socket may already be closed during shutdown
+
+
+atexit.register(_close_pooled_connections)
+
+
 def _cached_proxies() -> dict[str, str]:
     global _PROXY_CACHE
     now = time.monotonic()
@@ -56,7 +72,7 @@ def _cached_proxies() -> dict[str, str]:
             return _PROXY_CACHE[1]
     try:
         proxies = getproxies()
-    except Exception:
+    except (OSError, ValueError):
         proxies = {}
     with _PROXY_LOCK:
         _PROXY_CACHE = (now, proxies)
@@ -69,8 +85,8 @@ def _resolve_cloud_proxy(scheme: str, host: str) -> tuple[str, int, str] | None:
     try:
         if proxy_bypass(host):
             return None
-    except Exception:
-        pass
+    except (OSError, ValueError):
+        pass  # Expected: platform proxy bypass lookup may fail on malformed OS settings
     proxies = _cached_proxies()
     raw = str(proxies.get(scheme) or proxies.get("https") or proxies.get("http") or "").strip()
     if not raw:
@@ -252,7 +268,7 @@ def _pooled_post(url: str, body: bytes, headers: dict[str, str], timeout: float)
                 try:
                     if not proxy_bypass(host):
                         return None
-                except Exception:
+                except (OSError, ValueError):
                     return None
         pool_key = (scheme, host, port, "", 0)
     else:
@@ -272,8 +288,8 @@ def _pooled_post(url: str, body: bytes, headers: dict[str, str], timeout: float)
                     return conn, True
                 try:
                     conn.close()
-                except Exception:
-                    pass
+                except (OSError, http.client.HTTPException):
+                    pass  # Expected: expired pooled connection may already be closed
         if proxy is not None:
             if scheme == "https":
                 conn = http.client.HTTPSConnection(proxy[0], proxy[1], timeout=timeout, context=_ssl_context())
@@ -295,8 +311,8 @@ def _pooled_post(url: str, body: bytes, headers: dict[str, str], timeout: float)
                 return
         try:
             conn.close()
-        except Exception:
-            pass
+        except (OSError, http.client.HTTPException):
+            pass  # Expected: overflow connection may already be closed
 
     target_path = url if (proxy is not None and scheme == "http") else path
     if proxy is not None and scheme == "http" and proxy[2]:
@@ -321,8 +337,8 @@ def _pooled_post(url: str, body: bytes, headers: dict[str, str], timeout: float)
         except (http.client.HTTPException, OSError):
             try:
                 conn.close()
-            except Exception:
-                pass
+            except (OSError, http.client.HTTPException):
+                pass  # Expected: failed connection may already be closed
             if reused and attempt == 0:
                 continue
             raise
