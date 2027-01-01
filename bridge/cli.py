@@ -16,6 +16,15 @@ from . import i18n, network_settings
 from .i18n import get_lang, get_lang_pref, save_lang_pref, tr
 from .version import CLI_VERSION, VERSION
 
+# Non-Chinese Windows consoles (e.g. cp1252 on English Windows Server) cannot
+# encode Chinese output; make prints degrade to "?" instead of crashing the CLI.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(errors="replace")
+        except (ValueError, OSError):
+            pass
+
 
 class CliError(Exception):
     def __init__(self, message, status=None):
