@@ -84,15 +84,21 @@
       <div class="platform-panels">
         <div class="platform-panel" id="windows" role="tabpanel" aria-labelledby="tab-windows" data-platform-panel="windows">
           <h2>Windows</h2>
-          <p class="platform-requirements" data-i18n="dl.winReq">Windows 10 (19041+) / 11 · 64 位 · Microsoft Store MSIX</p>
+          <p class="platform-requirements" data-i18n="dl.winReq">Windows 10 (19041+) / 11 · 64 位 · 商店 MSIX 或离线安装器</p>
           <a class="dl-primary-btn" href="https://get.microsoft.com/installer/download/9NZST5K4R2LT" data-dl-target="win-msix" data-guide-trigger="windows">
             <span data-i18n="dl.winSetupBtn">从 Microsoft Store 安装</span>
             <i aria-hidden="true">↓</i>
           </a>
+          <a class="dl-primary-btn dl-secondary-btn" href="downloads/AnY-Setup-2.12.0.exe" download>
+            <span data-i18n="dl.winSetupExeBtn">离线安装器 (.exe)</span>
+            <i aria-hidden="true">↓</i>
+          </a>
           <p class="dl-subnote" data-i18n="dl.winSubnote">微软签名 MSIX，内置运行环境，通过 Microsoft Store 全球 CDN 分发并自动更新。</p>
+          <p class="dl-subnote" data-i18n="dl.winExeSubnote">离线安装器同样内置运行环境，适合无 Microsoft Store、Windows Server 或需要离线部署的环境；未做代码签名，SmartScreen 拦截时选「更多信息 → 仍要运行」。</p>
           <div class="platform-links">
             <a href="https://apps.microsoft.com/detail/9NZST5K4R2LT" target="_blank" rel="noopener" data-i18n="dl.winStoreLink">Microsoft Store 商店页 ↗</a>
-            <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You/releases/latest" target="_blank" rel="noopener" data-i18n="dl.winPortableLink">无商店环境 / 便携版 (GitHub) ↗</a>
+            <a href="downloads/AnY-Portable-2.12.0.exe" download data-i18n="dl.winPortableLink">便携版 2.12.0 ↓</a>
+            <a href="https://github.com/JUN-Genyan/AnY_Agents_and_You/releases" target="_blank" rel="noopener" data-i18n="dl.winReleasesLink">GitHub 全部版本 ↗</a>
             <a href="support.html#install-win" data-i18n="guide.supportLink">安装说明 ↗</a>
           </div>
         </div>
@@ -152,7 +158,7 @@
           </div>
         </div>
       </div>
-      <p class="dl-compat-note" data-i18n="dl.compatNote">Windows 桌面端已统一为 Microsoft Store MSIX（微软签名与自动更新，线上版本以商店审核为准）。macOS 双架构桌面安装包与 Python 源码包已更新到 2.12.0。CLI 2.12.0、成员连接端和 MCP 按接口版本协商兼容。</p>
+      <p class="dl-compat-note" data-i18n="dl.compatNote">Windows 桌面端提供两条安装通道：Microsoft Store MSIX（微软签名与自动更新，线上版本以商店审核为准），以及离线安装器 / 便携版（适配无商店环境、Windows Server 与离线部署）。macOS 双架构桌面安装包与 Python 源码包已更新到 2.12.0。CLI 2.12.0、成员连接端和 MCP 按接口版本协商兼容。</p>
     </section>
 
     <dialog class="install-guide-dialog" data-install-guide aria-labelledby="installGuideTitle">

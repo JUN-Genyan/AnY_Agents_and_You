@@ -97,12 +97,16 @@
 
             <div class="nested-panels">
               <article class="nested-panel" id="install-win" data-nested-panel="install-win">
-                <h3 data-i18n="sup.winH3">Windows（Microsoft Store MSIX）</h3>
+                <h3 data-i18n="sup.winH3">Windows（Microsoft Store MSIX / 离线安装器）</h3>
                 <ol class="doc-steps">
                   <li data-i18n-html="sup.winS1">从 <a href="download.html#windows">下载页</a> 点击「从 Microsoft Store 安装」获取微软官方引导器（或直接打开 <a href="https://apps.microsoft.com/detail/9NZST5K4R2LT" target="_blank" rel="noopener">Microsoft Store 商店页</a>），运行即可完成安装。</li>
                   <li data-i18n="sup.winS2">MSIX 安装包由微软签名并通过全球 CDN 分发，无需处理未签名 SmartScreen 提示；后续新版本由 Microsoft Store 自动推送更新（线上版本以微软审核为准）。</li>
                   <li data-i18n-html="sup.winS3">内置运行环境，无需另装 Python。数据统一存放在 <code>%USERPROFILE%\.any\data</code>，卸载或重装不会丢失历史会话。</li>
                 </ol>
+                <details class="doc-callout">
+                  <summary><b data-i18n="sup.winExeTitle">无商店环境 / Windows Server：用离线安装器</b></summary>
+                  <p data-i18n-html="sup.winExeDesc">Microsoft Store 不可用（公司策略、系统精简版、Windows Server 等）时，改用下载页的「离线安装器 (.exe)」或「便携版」：运行 <code>AnY-Setup-*.exe</code> 完成安装；SmartScreen 弹窗时选「更多信息 → 仍要运行」。便携版 <code>AnY-Portable-*.exe</code> 免安装直接运行。二者同样内置运行环境，数据存放在 <code>%USERPROFILE%\.any\data</code>。离线安装器暂未代码签名，仅建议从本官网下载。</p>
+                </details>
                 <div class="doc-callout">
                   <b data-i18n="sup.winUpgradeTitle">从旧版安装版迁移数据</b>
                   <p data-i18n="sup.winUpgradeDesc">旧版安装版或便携版用户升级前请先退出所有客户端。首次启动 MSIX 版时，若新数据目录尚空，会自动非破坏性复制迁移 %LOCALAPPDATA%\Programs\AnY\data 中的历史数据；建议提前备份原目录，避免新旧版本交替写入。</p>
