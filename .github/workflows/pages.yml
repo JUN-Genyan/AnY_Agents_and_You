@@ -242,10 +242,14 @@ jobs:
             if ($page -eq 'download.html' -and -not $html.Contains([string]$storeMeta.storeUrl)) {
               throw "Missing Microsoft Store listing link in $page"
             }
-            foreach ($legacy in @('downloads/AnY-Setup-', 'downloads/AnY-Portable-')) {
-              if ($html.Contains($legacy)) {
-                throw "Unexpected legacy Windows link ($legacy) in $page"
-              }
+          }
+          # Windows ships two channels: Store MSIX and the offline/portable exe
+          # (no-Store PCs, Windows Server, offline deployment). download.html must
+          # keep advertising both, pinned to the current version.
+          $downloadHtml = Get-Content -LiteralPath '_site/download.html' -Raw
+          foreach ($required in @("downloads/AnY-Setup-$version.exe", "downloads/AnY-Portable-$version.exe")) {
+            if (-not $downloadHtml.Contains($required)) {
+              throw "Missing offline Windows download link ($required) in download.html"
             }
           }
 
