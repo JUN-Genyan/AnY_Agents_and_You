@@ -1,34 +1,34 @@
 {
   "app": "AnY",
-  "version": "2.12.2",
-  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.12.2.exe",
-  "sha256": "9dbe0a3496b5f3d1fa7b9cb03343ac8c0741cbd1fb8d0e4948538267a30a9bee",
-  "size": 159677890,
-  "notes": "修复设置勾选框与下拉框排布、去 AI 模板化视觉噪点、跨断点抽屉重置、Electron 健康探针防卡死与 WorkBuddy 独立 MCP 路径，CLI/TUI 支持桌面 Harness 接入、全平台 UTF-8/CJK 适配与 /lang 语言切换。",
-  "windows_release": "v2.12.2-unsigned-windows",
-  "companion_version": "2.12.2",
-  "macos_version": "2.12.2",
-  "macos_release": "v2.12.2-macos-electron",
+  "version": "2.12.3",
+  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.12.3.exe",
+  "sha256": "1521861aba878f834bdc4f9c4293f810cd6260cfd931f469d4db29915e51714f",
+  "size": 159769655,
+  "notes": "会话与弹窗账号隔离、GitHub 账号选择页、跨主机定向邀请凭证与安全远端房间代理、WorkBuddy AI 首次配置流程与统一 6 级连接状态、登录名额与主机排查清单及教学入口更新。",
+  "windows_release": "v2.12.3-unsigned-windows",
+  "companion_version": "2.12.3",
+  "macos_version": "2.12.3",
+  "macos_release": "v2.12.3-macos-electron",
   "runtime_abi": 12,
   "portable": {
-    "version": "2.12.2",
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.12.2.exe",
-    "sha256": "4901bde03605ec74e638e9477a99056ca657650a61776d082aec1db4211e5386",
-    "size": 17053255
+    "version": "2.12.3",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.12.3.exe",
+    "sha256": "6280f715b19deebd1d7b5233ddb684f54d8b27c64459f0c8124c8f7852f64060",
+    "size": 17111186
   },
   "bundle": {
-    "version": "2.12.2",
+    "version": "2.12.3",
     "api_revision": 3,
     "runtime_abi": 12,
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.12.2.zip",
-    "sha256": "c8f80d507f4058be135cf1fc84c47a272e1006611736e8ee22cbe93ac0d0e3fc",
-    "size": 2380669,
-    "notes": "适用于 ABI 12。终端可通过 any update 更新到 CLI 2.12.2。"
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.12.3.zip",
+    "sha256": "15154b8730912390e949e24e68fa9911ee7d5a5bbe24a28ef9cb060af23b5838",
+    "size": 2423636,
+    "notes": "适用于 ABI 12。终端可通过 any update 更新到 CLI 2.12.3。"
   },
   "blockmap": {
-    "version": "2.12.2",
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.12.2.exe.blockmap",
-    "sha256": "cc8afacc91b16232f4d748fcfe16c762b9aacfdc6bef7b8484f16198f3a9466f",
-    "size": 149478
+    "version": "2.12.3",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.12.3.exe.blockmap",
+    "sha256": "0d9a79c7a9653806c4e2f5d8d84fcfc1668c6bc0705254125cf7b86f41ac35e7",
+    "size": 149537
   }
 }
