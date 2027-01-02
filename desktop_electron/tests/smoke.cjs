@@ -63,6 +63,8 @@ async function run() {
     log('Project, room, SSE, reply, attachment, recall, board, invite, device and settings passed');
     const base = 'http://127.0.0.1:' + fallbackPort;
     await evaluate('document.getElementById("hostSwitcher").click()');
+    await until(() => evaluate('Boolean(document.querySelector("#hostSwitcherMenu:not([hidden]) [data-host-manage]"))'));
+    await evaluate('document.querySelector("#hostSwitcherMenu [data-host-manage]").click()');
     await until(() => evaluate('/主机所有者|Host owner/.test(document.getElementById("hostFacts")?.textContent || "")'));
     await evaluate(`document.getElementById('hostAddress').value = '${base}';
       document.getElementById('hostNickname').value = "Studio";
