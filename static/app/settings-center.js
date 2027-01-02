@@ -9,6 +9,14 @@ let settingsTab = 'general';
 let extSubTab = 'skill';
 let extImportOpen = false;
 let langChangedHandled = false;
+function fetchWithTimeout(url, opts = {}, ms = 12000) {
+  const next = { cache: 'no-store', ...opts };
+  if (!next.signal && ms && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    next.signal = AbortSignal.timeout(ms);
+  }
+  return fetch(url, next);
+}
+
 // ---- Global Settings Modal (General / Agents / Extensions / About) ----
 async function fetchExtensions(refresh) {
   const pid = activeProjectId();
@@ -16,7 +24,7 @@ async function fetchExtensions(refresh) {
   if (pid) params.set('project_id', pid);
   if (refresh) params.set('refresh', '1');
   const url = '/api/extensions' + (params.toString() ? '?' + params.toString() : '');
-  const r = await fetch(url, { cache: 'no-store' });
+  const r = await fetchWithTimeout(url);
   if (!r.ok) {
     let msg = r.status === 404
       ? tr('后端扩展接口尚未就绪（待 M1 后端启用后自动加载）。', 'Backend extensions API is not ready yet.')
@@ -40,7 +48,7 @@ function renderSettingsShell(activeTab, bodyHtml, heading) {
   const groups = [
     ['账号与设备', [['hosts', '主机与连接'], ['cloud', t('settings.cloud')], ['personal', t('settings.personal')], ['network', t('settings.network')]]],
     ['工作台', [['general', '外观'], ['notifications', '通知'], ['desktop', '桌面应用']]],
-    ['协作与执行', [['behavior', '协作约定'], ['execution', '执行与安全'], ['privacy', '本地数据与隐私']]],
+    ['协作与执行', [['behavior', '协作约定'], ['execution', '执行与安全'], ['privacy', '数据与存储']]],
     ['AI 与扩展', [['agents', t('settings.agents')], ['extensions', t('settings.extensions')]]],
     ['支持与更新', [['tutorial', t('settings.tutorial')], ['about', t('settings.about')]]],
   ];
@@ -58,7 +66,7 @@ function renderSettingsShell(activeTab, bodyHtml, heading) {
     desktop: 'Desktop App',
     behavior: 'Collaboration Rules',
     execution: 'Execution & Safety',
-    privacy: 'Local Data & Privacy',
+    privacy: 'Data & Storage',
   };
   const groupLabel = name => tr(name, groupEn[name] || name);
   const tabLabel = (id, label) => (tabEn[id] ? tr(label, tabEn[id]) : label);
@@ -130,16 +138,18 @@ function renderPrivacyTab(){
   const ht=typeof helpTip==='function'?helpTip('privacy-data'):'';
   const local=typeof isLocalWorkspace==='function'?isLocalWorkspace():true;
   return '<div class="settings-group"><h4>'+esc(tr('本地数据','Local Data'))+ht+'</h4>'
-    +'<div class="btns" style="justify-content:flex-start;margin-top:10px"><button type="button" id="privacyOpenDataDir">'+esc(tr('打开数据目录','Open Data Folder'))+'</button><button type="button" id="privacyOpenSessions">'+esc(tr('管理会话与回收站','Manage Sessions & Trash'))+'</button></div>'
-    +(local?'':'<p class="hint" id="privacyDataHint">'+esc(tr('需在运行 AnY 的本机打开目录。','Open on the host computer.'))+'</p>')+'</div>'
+    +'<div class="btns" style="justify-content:flex-start;margin-top:10px"><button type="button" id="privacyOpenDataDir"'+(local?'':' title="'+esc(tr('仅运行 AnY 的本机桌面端可打开本地目录','Available in the AnY desktop app on the host computer'))+'"')+'>'+esc(tr('打开数据目录','Open Data Folder'))+'</button><button type="button" id="privacyOpenSessions">'+esc(tr('管理会话与回收站','Manage Sessions & Trash'))+'</button></div>'
+    +(local?'':'<p class="hint" id="privacyDataHint">'+esc(tr('「打开数据目录」需在运行 AnY 的本机桌面端使用。','“Open Data Folder” is only available in the desktop app on the host computer.'))+'</p>')+'</div>'
     +'<div class="settings-group"><h4>'+esc(tr('导出与迁移','Export & Migration'))+'</h4><p class="hint">'+esc(tr('自动剔除设备密钥、邀请票与云凭据。','Excludes device keys, invites, and cloud credentials.'))+'</p>'
     +'<button type="button" class="pri" id="privacyExportData">'+esc(tr('导出本地数据','Export Local Data'))+'</button><div class="hint" id="privacyExportState" aria-live="polite" style="margin-top:8px"></div></div>'
     +'<div class="settings-group"><h4>'+esc(tr('回收站保留','Trash Retention'))+'</h4>'
-    +'<div class="field-row"><label for="privacyTrashDays">'+esc(tr('自动清理天数（0 = 永不）','Auto-purge days (0 = never)'))+'</label><input id="privacyTrashDays" type="number" min="0" max="90" step="1"></div>'
-    +'<div class="btns" style="justify-content:flex-start"><button type="button" id="privacyTrashSave">'+esc(tr('保存保留策略','Save Policy'))+'</button></div><div class="hint" id="privacyTrashState" aria-live="polite" style="margin-top:8px"></div></div>'
+    +'<div class="field-row"><label for="privacyTrashDays">'+esc(tr('自动清理天数（0 = 永不）','Auto-purge days (0 = never)'))+'</label><input id="privacyTrashDays" type="number" min="0" max="90" step="1" placeholder="0"></div>'
+    +'<div class="btns" style="justify-content:flex-start"><button type="button" id="privacyTrashSave" disabled>'+esc(tr('保存保留策略','Save Policy'))+'</button></div><div class="hint" id="privacyTrashState" aria-live="polite" style="margin-top:8px"></div></div>'
     +'<div class="settings-group"><h4>'+esc(tr('主机协作与执行设置','Host Collaboration & Execution Settings'))+'</h4>'
+    +'<p class="hint">'+esc(tr('仅恢复默认模式、文件护栏和协作规则为出厂值，不会删除任何会话或联系人。','Restores rules, safety defaults, and trash retention only. Sessions and contacts stay intact.'))+'</p>'
     +'<button type="button" class="danger" id="privacyResetHostSettings">'+esc(tr('重置主机协作与执行设置','Reset Host Settings'))+'</button><div class="hint" id="privacyHostResetState" aria-live="polite" style="margin-top:8px"></div></div>'
     +'<div class="settings-group"><h4>'+esc(tr('当前客户端偏好','This Client\'s Preferences'))+'</h4>'
+    +'<p class="hint">'+esc(tr('仅重置当前浏览器的主题、语言、字号和侧栏布局，并自动刷新界面。','Resets theme, language, text size, and sidebar layout in this browser only.'))+'</p>'
     +'<button type="button" class="danger" id="privacyResetLocalPrefs">'+esc(tr('清除当前客户端偏好','Clear Client Preferences'))+'</button><div class="hint" id="privacyResetState" aria-live="polite" style="margin-top:8px"></div></div>';
 }
 
@@ -158,7 +168,7 @@ function renderAppSettingsTab(kind){
       +'<textarea id="appGlobalInstructions" rows="7" maxlength="4000" placeholder="'+esc(tr('例如：先给结论；改完代码跑测试；高风险操作先说明。','e.g. Lead with conclusions; run tests after edits; flag risky actions.'))+'"></textarea><div class="hint" style="margin-top:6px"><span id="appInstructionsCount">0</span>/4000</div></div>'
       +'<div class="settings-group"><h4>'+esc(tr('回答语言','Response Language'))+'</h4><select id="appResponseLanguage"><option value="auto">'+esc(tr('跟随用户输入','Match user input'))+'</option><option value="zh-CN">'+esc(tr('优先简体中文','Prefer Simplified Chinese'))+'</option><option value="en">Prefer English</option></select></div>'
       +'<div class="settings-group"><h4>'+esc(tr('邀请默认值','Guest Invite Defaults'))+'</h4>'
-      +'<div class="field-row"><label for="appInviteExpiryDays">'+esc(tr('有效期（天）','Expiry (days)'))+'</label><input id="appInviteExpiryDays" type="number" min="1" max="30" step="1"></div>'
+      +'<div class="field-row"><label for="appInviteExpiryDays">'+esc(tr('有效期（天）','Expiry (days)'))+'</label><input id="appInviteExpiryDays" type="number" min="1" max="30" step="1" placeholder="7"></div>'
       +'<label class="agent-check"><input type="checkbox" id="appInviteDefaultPost"> '+esc(tr('默认允许游客发言','Allow guests to post by default'))+'</label>'
       +'<label class="agent-check"><input type="checkbox" id="appInviteDefaultTrigger"> '+esc(tr('默认允许游客调用开放的 Agent','Allow guests to trigger open agents by default'))+'</label></div>'
       +'<div class="settings-save-bar"><button type="button" class="pri" id="appSettingsSave" disabled>'+esc(tr('保存协作约定','Save Rules'))+'</button><button type="button" id="appSettingsDiscard" hidden>'+esc(tr('放弃修改','Discard'))+'</button><div class="hint" id="appSettingsState" aria-live="polite">'+esc(tr('主机设置 · 正在读取…','Host settings · Loading…'))+'</div></div>';
@@ -168,12 +178,12 @@ function renderAppSettingsTab(kind){
   return '<div class="settings-group"><h4>'+esc(tr('新会话默认值','New Session Defaults'))+'</h4>'
     +'<div class="field-row"><label for="appDefaultMode">'+esc(tr('默认模式','Default Mode'))+'</label><select id="appDefaultMode"><option value="discuss">'+esc(tr('讨论模式','Discuss Mode'))+'</option><option value="work">'+esc(tr('干活模式','Work Mode'))+'</option></select></div>'
     +'<div class="field-row"><label for="appDefaultWorkdir">'+esc(tr('默认工作目录','Default Working Directory'))+'</label><input id="appDefaultWorkdir" type="text" placeholder="'+esc(tr('留空使用默认工作区','Leave blank for default workspace'))+'"> <button type="button" id="appChooseWorkdir" hidden>'+esc(tr('选择…','Browse…'))+'</button></div><p class="hint" id="appDefaultWorkdirHint"></p></div>'
-    +'<div class="settings-group"><h4>'+esc(tr('高风险操作确认','High-Risk Action Confirmation'))+htExec+'</h4><div class="field-row"><label for="appApprovalTimeout">'+esc(tr('确认时限（秒）','Approval timeout (seconds)'))+'</label><input id="appApprovalTimeout" type="number" min="30" max="600" step="1"></div></div>'
-    +'<div class="settings-group"><h4>'+esc(tr('文件护栏','File Guard'))+htGuard+'</h4>'
-    +'<div class="field-row"><label for="appGuardIdleMinutes">'+esc(tr('自动占用空闲释放（分钟）','Auto-lock idle release (minutes)'))+'</label><input id="appGuardIdleMinutes" type="number" min="5" max="240" step="1"></div>'
-    +'<div class="field-row"><label for="appClaimDefaultMinutes">'+esc(tr('明着占用默认时长（分钟）','Manual lock default duration (minutes)'))+'</label><input id="appClaimDefaultMinutes" type="number" min="5" max="720" step="1"></div>'
-    +'<div class="field-row"><label for="appClaimMaxMinutes">'+esc(tr('明着占用最长时长（分钟）','Manual lock max duration (minutes)'))+'</label><input id="appClaimMaxMinutes" type="number" min="30" max="720" step="1"></div></div>'
-    +'<div class="settings-group"><h4>'+esc(tr('快照与撤回','Snapshots & Undo'))+'</h4>'
+    +'<div class="settings-group"><h4>'+esc(tr('高风险操作确认','High-Risk Action Confirmation'))+htExec+'</h4><p class="hint">'+esc(tr('当 AI 需要你确认高风险命令时，超过此时限会自动拒绝。','Auto-declines pending AI confirmation prompts after this timeout.'))+'</p><div class="field-row"><label for="appApprovalTimeout">'+esc(tr('确认时限（秒）','Approval timeout (seconds)'))+'</label><input id="appApprovalTimeout" type="number" min="30" max="600" step="1" placeholder="90"></div></div>'
+    +'<div class="settings-group"><h4>'+esc(tr('文件防冲突保护','File Lock Guard'))+htGuard+'</h4><p class="hint">'+esc(tr('防止多位 AI 或你自己同时改坏同一个文件。','Prevents multiple AIs or you from overwriting the same file at once.'))+'</p>'
+    +'<div class="field-row"><label for="appGuardIdleMinutes">'+esc(tr('AI 自动占锁空闲释放（分钟）','Auto-lock idle release (minutes)'))+'</label><input id="appGuardIdleMinutes" type="number" min="5" max="240" step="1" placeholder="30"></div>'
+    +'<div class="field-row"><label for="appClaimDefaultMinutes">'+esc(tr('手动占锁默认时长（分钟）','Manual lock default duration (minutes)'))+'</label><input id="appClaimDefaultMinutes" type="number" min="5" max="720" step="1" placeholder="30"></div>'
+    +'<div class="field-row"><label for="appClaimMaxMinutes">'+esc(tr('手动占锁最长时长（分钟）','Manual lock max duration (minutes)'))+'</label><input id="appClaimMaxMinutes" type="number" min="30" max="720" step="1" placeholder="240"></div></div>'
+    +'<div class="settings-group"><h4>'+esc(tr('快照与按步撤回','Snapshots & Step Undo'))+'</h4><p class="hint">'+esc(tr('在非 Git 目录中无法自动生成按步撤回快照。','Step-by-step undo snapshots are only available inside Git folders.'))+'</p>'
     +'<div class="field-row"><label for="appNonGitPolicy">'+esc(tr('非 Git 目录干活','Work mode in non-Git folders'))+'</label><select id="appNonGitPolicy"><option value="warn">'+esc(tr('提醒后允许执行','Warn and allow'))+'</option><option value="block">'+esc(tr('阻止执行','Block execution'))+'</option></select></div></div>'
     +'<div class="settings-save-bar"><button type="button" class="pri" id="appSettingsSave" disabled>'+esc(tr('保存执行设置','Save Settings'))+'</button><button type="button" id="appSettingsDiscard" hidden>'+esc(tr('放弃修改','Discard'))+'</button><div class="hint" id="appSettingsState" aria-live="polite">'+esc(tr('主机设置 · 正在读取…','Host settings · Loading…'))+'</div></div>';
 }
@@ -182,14 +192,16 @@ function renderGeneralTab() {
   const theme = getThemePref();
   const lang = getLangPref();
   const prefs = getUiPrefs();
+  const signedIn = Boolean(root.anyCloudAccount?.getStatus?.()?.signed_in);
+  const syncHint = signedIn ? tr('已开启云同步', 'Syncs with cloud') : tr('登录账号后可跨设备同步', 'Syncs when signed in');
   const seg = (attr, val, cur, label) => '<button type="button" data-' + attr + '="' + val + '" aria-pressed="' + String(val === cur) + '">' + esc(label) + '</button>';
-  return '<div class="settings-group"><h4>' + esc(t('settings.theme')) + '</h4><p class="hint">' + esc(t('settings.themeHint')) + '</p>'
+  return '<div class="settings-group"><h4>' + esc(tr('主题风格', 'Theme')) + '</h4><p class="hint">' + esc(syncHint) + '</p>'
     + '<div class="settings-segmented">'
     + seg('theme-choice', 'system', theme, t('settings.themeSystem'))
     + seg('theme-choice', 'light', theme, t('settings.themeLight'))
     + seg('theme-choice', 'dark', theme, t('settings.themeDark'))
     + '</div></div>'
-    + '<div class="settings-group"><h4>' + esc(t('settings.lang')) + '</h4><p class="hint">' + esc(t('settings.langHint')) + '</p>'
+    + '<div class="settings-group"><h4>' + esc(t('settings.lang')) + '</h4><p class="hint">' + esc(syncHint) + '</p>'
     + '<div class="settings-segmented">'
     + seg('lang-choice', 'auto', lang, t('settings.langAuto'))
     + seg('lang-choice', 'zh-CN', lang, t('settings.langZh'))
@@ -200,7 +212,7 @@ function renderGeneralTab() {
     + uiChoice('textSize','small',prefs.textSize,tr('紧凑','Compact'))
     + uiChoice('textSize','standard',prefs.textSize,tr('标准','Standard'))
     + uiChoice('textSize','large',prefs.textSize,tr('较大','Large'))
-    + '</div><div class="settings-field-label" style="margin-top:12px">' + esc(tr('会话内容宽度', 'Transcript Width')) + '</div><div class="settings-segmented">'
+    + '</div><div class="settings-field-label" style="margin-top:12px">' + esc(tr('消息区宽度', 'Message Width')) + '</div><div class="settings-segmented">'
     + uiChoice('transcriptWidth','narrow',prefs.transcriptWidth,tr('专注','Focused'))
     + uiChoice('transcriptWidth','comfortable',prefs.transcriptWidth,tr('舒适','Comfortable'))
     + uiChoice('transcriptWidth','wide',prefs.transcriptWidth,tr('宽屏','Wide'))
@@ -224,15 +236,17 @@ function renderAgentsTab() {
     const status = typeof contactStatusLabel === 'function' ? contactStatusLabel(a) : '';
     const channel = typeof contactChannelLabel === 'function' ? contactChannelLabel(a) : (a.driver || '');
     const abnormal = isAbnormalStatus(a, status);
+    const rawName = a.label || a.id;
+    const displayName = (typeof isEn === 'function' && isEn() && rawName === 'Cursor 桌面版') ? 'Cursor Desktop' : rawName;
     const metaParts = ['@' + a.id, channel, (!abnormal && status) ? status : ''].filter(Boolean);
     return '<button type="button" class="ext-item ext-row-btn" data-settings-agent="' + esc(a.id) + '">'
-      + '<span class="ext-row-main"><span class="ext-row-title"><b>' + esc(a.label || a.id) + '</b>'
+      + '<span class="ext-row-main"><span class="ext-row-title"><b>' + esc(displayName) + '</b>'
       + (abnormal && status ? '<span class="ext-badge warn">' + esc(status) + '</span>' : '')
       + '</span><span class="ext-row-sub">' + esc(metaParts.join(' · ')) + '</span></span>'
       + '<span class="ext-row-chevron" aria-hidden="true">›</span></button>';
   }).join('');
-  return '<div class="ext-toolbar"><p class="hint" style="margin:0">' + esc(_tr('本机与远端 Harness', 'Local & remote harnesses')) + (typeof helpTip === 'function' ? helpTip('harness-connect') : '') + '</p>'
-    + '<div class="ext-actions"><button type="button" id="settingsOpenHeartbeat">' + esc(_tr('连接与自动响应', 'Connection & auto-reply')) + '</button><button type="button" id="settingsDebateDefaults">' + esc(_tr('论道默认轮数','Debate defaults')) + '</button><button type="button" class="pri" id="settingsAddAgent">' + esc(_tr('＋ 扫描与接入 Harness', '+ Scan & Connect Harness')) + '</button></div></div>'
+  return '<div class="ext-toolbar"><p class="hint" style="margin:0">' + esc(_tr('本机与远程 AI 助手', 'Local & remote AI assistants')) + (typeof helpTip === 'function' ? helpTip('harness-connect') : '') + '</p>'
+    + '<div class="ext-actions"><button type="button" id="settingsOpenHeartbeat">' + esc(_tr('连接与自动响应', 'Connection & auto-reply')) + '</button><button type="button" id="settingsDebateDefaults">' + esc(_tr('论道默认轮数','Debate defaults')) + '</button><button type="button" class="pri" id="settingsAddAgent">' + esc(_tr('＋ 扫描与添加 AI', '+ Scan & Add AI')) + '</button></div></div>'
     + '<div class="ext-list">' + (rows(active) || '<p class="hint">' + esc(_tr('尚未接入 Agent。', 'No agents connected yet.')) + '</p>') + '</div>'
     + (presets.length ? '<details class="connection-advanced"><summary>' + esc(_tr('其他预置 Agent（' + presets.length + '）', 'Other Preset Agents (' + presets.length + ')')) + '</summary><div class="ext-list">' + rows(presets) + '</div></details>' : '')
     + (typeof isLocalWorkspace === 'function' && isLocalWorkspace() ? '<details class="connection-advanced" id="settingsWorkerDetails"><summary>' + esc(_tr('执行设备（挂载远端 Agent）', 'Worker Devices (Remote Agents)')) + '</summary><p class="hint">' + esc(_tr('本机执行 ID：', 'Local Host ID: ')) + '<code id="connHostIdentity">' + esc(_tr('读取中…', 'Loading…')) + '</code></p><div id="connWorkerDevices"><p class="hint">' + esc(_tr('展开后加载执行设备…', 'Expand to load worker devices…')) + '</p></div></details>' : '');
@@ -303,20 +317,25 @@ function renderExtensionsContent(data, errorMsg) {
 function renderAboutTab() {
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
   const mod = isMac ? '⌘' : 'Ctrl';
+  const staticVer = typeof document !== 'undefined' ? (document.querySelector('meta[name="rt-version"]')?.content || '') : '';
+  const initialVer = (staticVer && staticVer !== '__RT_VERSION__')
+    ? tr('当前版本：', 'Current version: ') + staticVer
+    : tr('正在读取版本信息…', 'Checking version…');
   const rows = [
-    [`${mod}+K`, tr('命令面板 / 搜索会话', 'Command palette / Search sessions')],
+    [`${mod}+K`, tr('快速跳转 / 搜索会话', 'Quick switch / Search sessions')],
     [`${mod}+B`, tr('展开 / 收起左侧栏', 'Toggle left sidebar')],
     [`${mod}+\\`, tr('展开 / 收起右侧详情栏', 'Toggle session inspector')],
     [`${mod}+N`, tr('新建会话', 'New session')],
-    [`${mod}+F`, tr('会话内全文搜索', 'Search within session')],
+    [`${mod}+F`, tr('会话内搜索', 'Search within session')],
     [`${mod}+,`, tr('打开设置', 'Open Settings')],
     [`${mod}+ / - / 0`, tr('界面缩放与重置', 'Zoom in / out / reset')],
     ['Alt+↑ / ↓', tr('切换上一场 / 下一场会话', 'Previous / next session')],
   ];
   return '<div class="settings-group"><h4>AnY · Agents and You</h4>'
-    + '<p class="hint" id="aboutVersionText">' + esc(tr('正在读取版本信息…', 'Checking version…')) + '</p>'
+    + '<p class="hint" id="aboutVersionText">' + esc(initialVer) + '</p>'
     + '<div class="btns" style="justify-content:flex-start;margin-top:12px">'
-    + '<button type="button" class="pri" id="aboutCheckUpdate">' + esc(tr('检查更新', 'Check for Updates')) + '</button></div>'
+    + '<button type="button" class="pri" id="aboutCheckUpdate">' + esc(tr('检查更新', 'Check for Updates')) + '</button>'
+    + '<a class="vb" href="https://jun-genyan.github.io/AnY_Agents_and_You/" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;padding:8px 13px;border:1px solid var(--line);border-radius:8px;color:var(--fg);text-decoration:none;font-size:12px">' + esc(tr('官网与文档', 'Website & Docs')) + '</a></div>'
     + '<div id="aboutUpdateStatus" class="hint" style="margin-top:10px" aria-live="polite"></div></div>'
     + '<div class="settings-group"><h4>' + esc(tr('快捷键一览', 'Keyboard Shortcuts')) + '</h4>'
     + '<div class="shortcuts-table">' + rows.map(([k, desc]) => '<div class="shortcut-row"><kbd>' + esc(k) + '</kbd><span>' + esc(desc) + '</span></div>').join('') + '</div></div>';
@@ -329,7 +348,7 @@ async function bindAppSettingsTab(kind){
   if(!body)return;
   const setState=text=>{if(state)state.textContent=text||''};
   try{
-    const r=await fetch('/api/settings/app',{cache:'no-store'});
+    const r=await fetchWithTimeout('/api/settings/app');
     const d=await r.json();
     if(!r.ok)throw new Error(d.error||tr('读取失败','Failed to load'));
     if(body.isConnected === false)return;
@@ -390,7 +409,15 @@ async function bindAppSettingsTab(kind){
       if(!settingsDrafts.has(kind))setState(tr('已保存到当前主机','Saved to this host'));
 
     };
-  }catch(e){setState(tr('无法读取主机应用设置：','Unable to load host settings: ')+(e.message||e))}
+  }catch(e){
+    setState(tr('无法读取主机应用设置：','Unable to load host settings: ')+(e&&e.name==='TimeoutError'?tr('请求超时','Timed out'):(e.message||e)));
+    if(state&&state.parentElement&&!state.parentElement.querySelector('[data-app-settings-retry]')){
+      const retry=document.createElement('button');
+      retry.type='button';retry.dataset.appSettingsRetry='1';retry.textContent=tr('重试','Retry');
+      retry.onclick=()=>{retry.remove();setState(tr('主机设置 · 正在读取…','Host settings · Loading…'));bindAppSettingsTab(kind);};
+      state.parentElement.appendChild(retry);
+    }
+  }
 }
 
 function bindNotificationSettings(body){
@@ -439,10 +466,16 @@ function bindPrivacySettings(body){
   };
 
   const trashDays=document.getElementById('privacyTrashDays'),trashSave=document.getElementById('privacyTrashSave'),trashState=document.getElementById('privacyTrashState');
-  fetch('/api/settings/app',{cache:'no-store'}).then(r=>r.json().then(d=>({ok:r.ok,d}))).then(({ok,d})=>{
-    if(!ok)throw Error((d&&d.error)||tr('无法读取主机设置','Unable to load host settings'));
-    if(trashDays&&trashDays.isConnected)trashDays.value=(d.settings||{}).trash_retention_days??0;
-  }).catch(error=>{if(trashState)trashState.textContent=error.message||tr('无法读取回收站策略','Unable to load trash retention policy')});
+  const loadTrashPolicy=()=>{
+    fetchWithTimeout('/api/settings/app').then(r=>r.json().then(d=>({ok:r.ok,d}))).then(({ok,d})=>{
+      if(!ok)throw Error((d&&d.error)||tr('无法读取主机设置','Unable to load host settings'));
+      if(trashDays&&trashDays.isConnected){
+        trashDays.value=(d.settings||{}).trash_retention_days??0;
+        if(trashSave)trashSave.disabled=false;
+      }
+    }).catch(error=>{if(trashState)trashState.textContent=(error&&error.name==='TimeoutError'?tr('读取超时，请稍后重试','Timed out loading trash policy'):(error.message||tr('无法读取回收站策略','Unable to load trash retention policy')))});
+  };
+  loadTrashPolicy();
   if(trashSave)trashSave.onclick=async()=>{
     trashSave.disabled=true;
     if(trashState)trashState.textContent=tr('正在保存…','Saving…');
@@ -603,7 +636,7 @@ async function bindSettingsTab(tab) {
           force = true;
         }
         readingDevices = (async () => {
-          const response = await fetch('/api/devices', { cache: 'no-store' });
+          const response = await fetchWithTimeout('/api/devices');
           const data = await response.json();
           if (!listEl.isConnected) return;
           if (!response.ok) throw Error((data && data.error) || tr('读取设备失败', 'Failed to load devices'));
@@ -778,7 +811,7 @@ async function bindSettingsTab(tab) {
         const loadQuickCard = async () => {
           personalQuickCard.innerHTML = renderSkeletonCards(1, tr('正在读取扫码连接设置…', 'Loading QR connect settings…'));
           try {
-            const response = await fetch('/api/settings/network', {cache:'no-store'});
+            const response = await fetchWithTimeout('/api/settings/network');
             if (!response.ok) throw Error();
             showQuickCard(await response.json());
           } catch {
@@ -1054,16 +1087,27 @@ async function bindSettingsTab(tab) {
                 : tr('已保存，暂未检测到可用入口。请检查网络后重新保存。', 'Saved, but no reachable address was detected. Check your network and save again.');
         };
       };
-      fetch('/api/settings/network', { cache: 'no-store' })
-        .then(r => r.json().then(d => ({ ok: r.ok, d })))
-        .then(({ ok, d }) => {
-          if (!mount.isConnected) return;
-          if (!ok) throw Error((d && d.error) || tr('读取网络设置失败', 'Failed to load network settings'));
-          renderNetwork(d);
-        })
-        .catch(err => {
-          if (mount.isConnected) AnyDOM.error(mount, err.message || tr('读取网络设置失败', 'Failed to load network settings'));
-        });
+      const loadNetwork = () => {
+        mount.innerHTML = renderSkeletonCards(3, tr('正在读取网络与访问配置…', 'Loading network & access settings…'));
+        fetchWithTimeout('/api/settings/network')
+          .then(r => r.json().then(d => ({ ok: r.ok, d })))
+          .then(({ ok, d }) => {
+            if (!mount.isConnected) return;
+            if (!ok) throw Error((d && d.error) || tr('读取网络设置失败', 'Failed to load network settings'));
+            renderNetwork(d);
+          })
+          .catch(err => {
+            if (!mount.isConnected) return;
+            const msg = err && err.name === 'TimeoutError'
+              ? tr('读取网络设置超时，请检查主机连接后重试。', 'Timed out loading network settings. Check your host connection and retry.')
+              : (err.message || tr('读取网络设置失败', 'Failed to load network settings'));
+            mount.innerHTML = '<div class="settings-group"><p class="ext-error" role="alert">' + esc(msg) + '</p>'
+              + '<div class="btns" style="justify-content:flex-start"><button type="button" id="networkLoadRetry">' + esc(tr('重试', 'Retry')) + '</button></div></div>';
+            const rBtn = document.getElementById('networkLoadRetry');
+            if (rBtn) rBtn.onclick = loadNetwork;
+          });
+      };
+      loadNetwork();
     }
   } else if (tab === 'cloud') {
     const cloudGen = typeof root.anyCloudAccount?.getSessionGeneration === 'function' ? root.anyCloudAccount.getSessionGeneration() : 0;
@@ -1260,11 +1304,12 @@ async function bindSettingsTab(tab) {
     const verEl = document.getElementById('aboutVersionText');
     const statusEl = document.getElementById('aboutUpdateStatus');
     const checkBtn = document.getElementById('aboutCheckUpdate');
+    const staticVer = document.querySelector('meta[name="rt-version"]')?.content || '';
     const loadStatus = async (url) => {
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await fetchWithTimeout(url, {}, 10000);
         const d = await r.json();
-        if (verEl) verEl.textContent = tr('当前版本：', 'Current version: ') + (d.current || tr('未知', 'Unknown'));
+        if (verEl) verEl.textContent = tr('当前版本：', 'Current version: ') + (d.current || (staticVer && staticVer !== '__RT_VERSION__' ? staticVer : tr('未知', 'Unknown')));
         if (statusEl) {
           if (d.state === 'available') statusEl.textContent = tr('发现新版本：' + d.latest, 'New version available: ' + d.latest);
           else if (d.state === 'current') statusEl.textContent = tr('当前已是最新版本（' + (d.latest || d.current || '') + '）。', 'You are on the latest version (' + (d.latest || d.current || '') + ').');
@@ -1272,7 +1317,10 @@ async function bindSettingsTab(tab) {
           else statusEl.textContent = '';
         }
       } catch (e) {
-        if (verEl) verEl.textContent = tr('无法读取版本状态。', 'Unable to read version status.');
+        if (verEl && (!staticVer || staticVer === '__RT_VERSION__')) {
+          verEl.textContent = tr('无法读取版本状态。', 'Unable to read version status.');
+        }
+        if (statusEl) statusEl.textContent = tr('暂无法检查更新状态，可点击上方按钮重试。', 'Unable to check update status right now. Click Check for Updates to retry.');
       }
     };
     loadStatus('/api/update/status');
@@ -1357,29 +1405,26 @@ function bindHostCenter(body) {
     panel.hidden = false;
     const cloudSt = root.anyCloudAccount?.getStatus?.() || {};
     const signedIn = Boolean(cloudSt.signed_in || lastDevicesData?.cloud_signed_in);
+    const localHost = isLocalWorkspace();
+    const nonLoopback = typeof location !== 'undefined' && location.hostname && !['127.0.0.1', 'localhost', '::1', '[::1]'].includes(location.hostname);
     const netMode = lastDevicesData?.network?.mode || '';
-    const netReady = netMode === 'cloud_relay' || Boolean(lastDevicesData?.network?.preferred_public_base);
+    const netReady = netMode === 'cloud_relay' || Boolean(lastDevicesData?.network?.preferred_public_base) || nonLoopback;
     const shareMode = lastPolicyData?.sharing_mode || 'local_only';
     const shareReady = shareMode === 'view_only' || shareMode === 'view_post';
     const steps = activeGuide === 'connect'
       ? [
-          { ok: signedIn, label: tr('1. 登录身份', '1. Signed-in account'), where: tr('两台电脑', 'Both computers'), detail: signedIn ? tr('当前账号编号：', 'Account ID prefix: ') + (cloudSt.account_prefix || tr('已登录', 'Signed in')) + tr('。请对照另一台电脑的编号一致。', '. Verify the other computer matches.') : tr('请先在本机登录 AnY 账号。', 'Sign in on this computer first.'), jump: 'cloud', jumpText: tr('账号与同步', 'Account & Sync') },
-          { ok: null, label: tr('2. 目标端运行', '2. Target host running'), where: tr('另一台电脑', 'Other computer'), detail: tr('确认另一台电脑已打开 AnY 且未休眠。本机无法直接读取另一台电脑的状态。', 'Ensure AnY is running and awake on the other computer.') },
-          { ok: null, label: tr('3. 网络可达', '3. Network reachable'), where: tr('另一台电脑', 'Other computer'), detail: tr('在目标电脑「网络与访问」开启官方云中继，或确认私有网络/局域网地址可达。', 'Enable Cloud Relay or confirm LAN/private URL on the other computer.') },
-          { ok: null, label: tr('4. 工作区共享', '4. Workspace sharing'), where: tr('另一台电脑', 'Other computer'), detail: tr('在目标电脑「主机与连接」将共享范围从「仅本机」改为「仅查看历史」或「查看并发言」。', 'On the other computer, change Sharing Mode from Local only to View history or View & post.') },
-          { ok: null, label: tr('5. 设备信任', '5. Device trust'), where: tr('当前电脑', 'This computer'), detail: tr('首次连接同账号主机时，在侧栏点击「验证信任」并完成邮箱验证码确认。', 'On first access, click Verify Trust in the sidebar and confirm via email code.') },
-          { ok: null, label: tr('6. 会话权限', '6. Session visibility'), where: tr('另一台电脑', 'Other computer'), detail: tr('已标记为私人的会话不会出现在跨设备列表中。', 'Private sessions stay hidden from remote devices.') },
+          { ok: signedIn, label: tr('1. 登录同一账号', '1. Sign in with the same account'), where: tr('两台电脑', 'Both PCs'), detail: signedIn ? tr('当前账号编号：', 'Account ID prefix: ') + (cloudSt.account_prefix || tr('已登录', 'Signed in')) + tr('，确认另一台电脑一致。', '. Verify the other PC matches.') : tr('请先在本机登录 AnY 账号。', 'Sign in on this computer first.'), jump: 'cloud', jumpText: tr('账号与同步', 'Account & Sync') },
+          { ok: null, label: tr('2. 确认目标电脑开着 AnY 且开启远程访问', '2. Keep AnY open with remote access on target PC'), where: tr('另一台电脑', 'Other PC'), detail: tr('在目标电脑的「网络与访问」和「主机与连接」中开放远程入口与共享范围。', 'Enable Network access and Sharing Mode on the target PC.') },
+          { ok: null, label: tr('3. 在侧栏验证设备信任', '3. Verify device trust in sidebar'), where: tr('当前电脑', 'This PC'), detail: tr('首次连接同账号主机时完成邮箱验证码确认即可看到非私人会话。', 'Confirm the one-time email code on first access to browse shared sessions.') },
         ]
       : [
-          { ok: signedIn, label: tr('1. 登录身份', '1. Signed-in account'), where: tr('本机', 'This computer'), detail: signedIn ? tr('当前账号编号：', 'Account ID prefix: ') + (cloudSt.account_prefix || tr('已登录', 'Signed in')) : tr('同账号跨设备需先登录；仅用手机/浏览器扫码访问可跳过。', 'Sign in for same-account hosts, or use QR pairing in My Devices.'), jump: 'cloud', jumpText: tr('账号与同步', 'Account & Sync') },
-          { ok: true, label: tr('2. 本机运行', '2. This host running'), where: tr('本机', 'This computer'), detail: tr('AnY 正在本机运行。关闭电脑或休眠后其他设备将暂时失联。', 'AnY is running here. Sleep or shutdown disconnects remote access.') },
-          { ok: netReady, label: tr('3. 网络可达', '3. Network reachable'), where: tr('本机', 'This computer'), detail: netMode === 'local_only' ? tr('当前为「仅本机」，其他设备无法连入。请按需切换，AnY 不会自动修改。', 'Currently Local only. Change manually if you want remote access.') : (netReady ? tr('已配置远程入口：', 'Remote entry configured: ') + (netMode === 'cloud_relay' ? tr('官方云中继', 'AnY Cloud Relay') : (lastDevicesData?.network?.preferred_public_base || '')) : tr('尚未检测到可用远程地址。', 'No reachable remote address detected.')), jump: 'network', jumpText: tr('网络与访问', 'Network & Access') },
-          { ok: shareReady, label: tr('4. 工作区共享', '4. Workspace sharing'), where: tr('本机', 'This computer'), detail: shareReady ? tr('当前共享范围：', 'Current sharing mode: ') + (shareMode === 'view_post' ? tr('查看并发言', 'View & post') : tr('仅查看历史', 'View history only')) : tr('当前为「仅本机」。需在下方手动调整共享范围并点击「保存共享策略」。', 'Currently Local only. Update Sharing Mode below and click Save Policy.') },
-          { ok: null, label: tr('5. 设备信任与本机授权', '5. Device trust & local access'), where: tr('本机', 'This computer'), detail: tr('手机或另一台电脑若需完整操控，请在「我的设备 → 本机访问」管理授权或审批。', 'Manage mobile/remote authorizations under My Devices → Local Access.'), jump: 'personal', jumpText: tr('我的设备', 'My Devices') },
-          { ok: null, label: tr('6. 会话权限', '6. Session permissions'), where: tr('本机', 'This computer'), detail: tr('可把敏感会话设为私人，或关闭「允许跨设备发言唤起 AI」。', 'Mark sensitive sessions private or keep AI triggering disabled.') },
+          { ok: signedIn, label: tr('1. 登录身份', '1. Sign in (optional for QR)'), where: '', detail: signedIn ? tr('当前账号编号：', 'Account ID prefix: ') + (cloudSt.account_prefix || tr('已登录', 'Signed in')) : tr('同账号跨设备需先登录；仅用手机扫码配对可跳过。', 'Sign in for same-account hosts, or skip and pair via QR in My Devices.'), jump: 'cloud', jumpText: tr('账号与同步', 'Account & Sync') },
+          { ok: !lastDevicesData && !nonLoopback ? null : netReady, label: tr('2. 远程网络入口', '2. Remote network entry'), where: '', detail: !lastDevicesData && !nonLoopback ? tr('正在检测网络入口…', 'Checking remote entry…') : netMode === 'local_only' ? tr('当前为「仅本机」，其他设备无法连入。', 'Currently Local only — other devices cannot connect.') : (netReady ? tr('已就绪：', 'Ready: ') + (netMode === 'cloud_relay' ? tr('官方云中继', 'AnY Cloud Relay') : (lastDevicesData?.network?.preferred_public_base || location.origin)) : tr('尚未检测到可用远程地址，请在「网络与访问」中配置。', 'No remote URL configured yet. Configure one in Network & Access.')), jump: 'network', jumpText: tr('网络与访问', 'Network & Access') },
+          { ok: localHost ? shareReady : null, label: tr('3. 工作区共享范围', '3. Workspace sharing'), where: '', detail: !localHost ? tr('当前为远端访问，请在运行 AnY 的主机电脑上打开「主机与连接」调整共享范围。', 'You are viewing remotely. Change Sharing Mode directly on the host computer.') : (shareReady ? tr('当前共享范围：', 'Current sharing mode: ') + (shareMode === 'view_post' ? tr('查看并发言', 'View & post') : tr('仅查看历史', 'View history only')) : tr('当前为「仅本机」，可在下方调整共享范围并点击「保存共享策略」。', 'Currently Local only. Update Sharing Mode below and click Save Policy.')) },
+          { ok: null, label: tr('4. 管理已授权设备', '4. Manage authorized devices'), where: '', detail: tr('在「我的设备」中管理已授权的手机/电脑或审批新请求。', 'Manage paired phones/PCs or approve requests under My Devices.'), jump: 'personal', jumpText: tr('我的设备', 'My Devices') },
         ];
     panel.innerHTML = steps.map(s =>
-      '<div class="agent-room-row"><span><b>' + (s.ok === true ? '✓ ' : s.ok === false ? '○ ' : '· ') + esc(s.label) + '</b> <span class="ext-badge">' + esc(s.where) + '</span>'
+      '<div class="agent-room-row"><span><b>' + (s.ok === true ? '✓ ' : s.ok === false ? '○ ' : '· ') + esc(s.label) + '</b>' + (s.where ? ' <span class="ext-badge">' + esc(s.where) + '</span>' : '')
       + '<small>' + esc(s.detail) + '</small></span>'
       + (s.jump ? '<button type="button" data-guide-jump="' + esc(s.jump) + '">' + esc(s.jumpText) + '</button>' : '')
       + '</div>'
@@ -1698,14 +1743,72 @@ function mountHostNavigation() {
   const nav = document.getElementById('mobileWorkbench');
   if (!button || !nav || typeof location === 'undefined') return;
   syncHostSwitcherLabel();
-  button.onclick = () => openAppSettings('hosts');
+  button.setAttribute('aria-haspopup', 'menu');
+  button.setAttribute('aria-expanded', 'false');
+  let hostMenu = document.getElementById('hostSwitcherMenu');
+  if (!hostMenu) {
+    hostMenu = document.createElement('div');
+    hostMenu.id = 'hostSwitcherMenu';
+    hostMenu.className = 'host-switcher-menu';
+    hostMenu.setAttribute('role', 'menu');
+    hostMenu.hidden = true;
+    document.body.appendChild(hostMenu);
+  }
+  const closeHostMenu = () => {
+    if (!hostMenu.hidden) {
+      hostMenu.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+    }
+  };
+  const openHostMenu = () => {
+    const isLocal = root.anyDesktop?.kind === 'electron' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+    const currentLabel = isLocal ? tr('本机', 'Local host') : (location.host || tr('远程主机', 'Remote host'));
+    const recents = recentHosts().filter(row => row.origin !== location.origin).slice(0, 6);
+    hostMenu.innerHTML =
+      '<div class="host-switcher-item is-current" role="menuitem" aria-current="true"><span>' + esc(currentLabel) + '</span><small>' + esc(tr('当前', 'Current')) + '</small></div>'
+      + (recents.length
+        ? '<div class="host-switcher-sep"></div>' + recents.map((row, idx) =>
+            '<button type="button" class="host-switcher-item" role="menuitem" data-host-recent="' + idx + '"><span>' + esc(row.name || row.origin) + '</span><small>' + esc(tr('打开', 'Open')) + '</small></button>'
+          ).join('')
+        : '')
+      + '<div class="host-switcher-sep"></div>'
+      + '<button type="button" class="host-switcher-item" role="menuitem" data-host-manage="1"><span>' + esc(tr('管理主机与连接…', 'Manage hosts & connections…')) + '</span></button>';
+    hostMenu.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    const rect = button.getBoundingClientRect();
+    const menuW = hostMenu.offsetWidth || 230;
+    const vw = window.innerWidth || 1280;
+    hostMenu.style.left = Math.round(Math.max(10, Math.min(vw - menuW - 10, rect.right - menuW))) + 'px';
+    hostMenu.style.top = Math.round(rect.bottom + 6) + 'px';
+    hostMenu.querySelectorAll('[data-host-recent]').forEach(item => {
+      item.onclick = () => {
+        const row = recents[Number(item.dataset.hostRecent)];
+        closeHostMenu();
+        const link = row && workspaceTarget(row.origin);
+        if (!link) return;
+        if (root.anyDesktop?.openHost) void root.anyDesktop.openHost(link.href);
+        else root.open(link.href, '_blank', 'noopener,noreferrer');
+      };
+    });
+    const manageBtn = hostMenu.querySelector('[data-host-manage]');
+    if (manageBtn) manageBtn.onclick = () => { closeHostMenu(); openAppSettings('hosts'); };
+  };
+  button.onclick = e => {
+    e?.stopPropagation?.();
+    if (hostMenu.hidden) openHostMenu();
+    else closeHostMenu();
+  };
+  document.addEventListener('click', e => {
+    if (!hostMenu.hidden && !hostMenu.contains(e.target) && e.target !== button && !button.contains(e.target)) closeHostMenu();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeHostMenu(); });
   document.getElementById('mobileNew').onclick = () => openNew(true, '');
   const welcome = {welcomeAi:()=>startConnectionWizard(null,'ai'), welcomeProject:()=>openProject(), welcomeGuide:()=>openAppSettings('tutorial')};
   for (const [id, action] of Object.entries(welcome)) {
     const item=document.getElementById(id);
     if(item)item.onclick=action;
   }
-  document.getElementById('mobileConnect').onclick = button.onclick;
+  document.getElementById('mobileConnect').onclick = () => openAppSettings('hosts');
   const icons = {rooms: 'message', hosts: 'device', profile: 'user'};
   nav.querySelectorAll('button').forEach(btn => {
     const key = btn.dataset.panel;
@@ -1728,7 +1831,7 @@ function openAppSettings(tab, deviceView) {
     general: tr('外观', 'Appearance'),
     behavior: tr('协作约定', 'Collaboration Rules'),
     notifications: tr('通知', 'Notifications'),
-    privacy: tr('本地数据与隐私', 'Local Data & Privacy'),
+    privacy: tr('数据与存储', 'Data & Storage'),
     execution: tr('执行与安全', 'Execution & Safety'),
     hosts: tr('主机与连接', 'Hosts & Connections'),
     personal: t('settings.personal'),
@@ -1750,7 +1853,7 @@ function openAppSettings(tab, deviceView) {
     : settingsTab === 'personal' ? (isLocalWorkspace()
       ? '<div class="settings-segmented" id="deviceViews"><button type="button" data-view="access" aria-pressed="true">' + esc(tr('本机访问', 'Local Access')) + '</button>'
         + '<button type="button" data-view="logins" aria-pressed="false">' + esc(tr('账号登录设备', 'Signed-in Devices')) + '</button></div>' : '')
-      + '<div id="settingsLoginDevices" hidden></div><div id="settingsAccessDevices">' + '<div class="settings-group"><h4>' + esc(tr('当前设备 · 本机访问授权', 'Local Access Authorizations (This Host)')) + '</h4><p class="hint">' + esc(tr('这里管理哪些手机或其他电脑获准操控这台电脑（与「账号登录设备」名额相互独立）。登录只确认账号身份，访问会话、文件和执行 AI 任务分别授权。', 'Manage which phones or computers can access this host (separate from signed-in account slots). Sign-in confirms identity; sessions, files, and AI execution require separate permissions.')) + '</p></div><div class="settings-group"><div class="ext-toolbar"><div><h4>' + esc(tr('获准访问本机的设备', 'Authorized Devices')) + '</h4></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">' + esc(tr('高级配对 / 审批', 'Advanced Pairing / Approvals')) + '</button></div></div><div id="personalDeviceList">' + renderSkeletonCards(2, tr('正在读取已连接设备…', 'Loading connected devices…')) + '</div></div>'
+      + '<div id="settingsLoginDevices" hidden></div><div id="settingsAccessDevices">' + '<div class="settings-group"><h4>' + esc(tr('已授权访问本机的设备', 'Authorized Devices (This Host)')) + '</h4><p class="hint">' + esc(tr('查看或撤回获准访问这台电脑的手机与其他设备。', 'View or revoke phones and computers allowed to access this host.')) + '</p></div><div class="settings-group"><div class="ext-toolbar"><div><h4>' + esc(tr('设备列表', 'Devices')) + '</h4></div><div class="ext-actions"><button type="button" id="settingsPersonalDevices">' + esc(tr('配对与审批', 'Pairing & Approvals')) + '</button></div></div><div id="personalDeviceList">' + renderSkeletonCards(2, tr('正在读取已连接设备…', 'Loading connected devices…')) + '</div></div>'
       + '<div id="personalPendingRequests" hidden></div>'
       + (isLocalWorkspace() ? '<details class="settings-group"><summary id="addDevice">' + esc(tr('添加设备 · 扫码或一次性链接', 'Add device · QR code or one-time link')) + '</summary><div id="personalQuickQrMount"></div></details>' : '') + '</div>'
     : settingsTab === 'network' ? '<div id="settingsNetworkMount">' + renderSkeletonCards(3, tr('正在读取网络与访问配置…', 'Loading network & access settings…')) + '</div>'
@@ -1767,7 +1870,7 @@ function openAppSettings(tab, deviceView) {
   const closeBtn = document.getElementById('settingsCloseBtn');
   if (closeBtn) closeBtn.onclick = () => { cleanupGuideInstance(); hideModal(); };
   const section = document.getElementById('settingsSection');
-  if (section) section.onchange = () => openAppSettings(section.value);
+  if (section) section.onchange = () => { if (typeof clearModalBack === 'function') clearModalBack(); openAppSettings(section.value); };
   const search = document.getElementById('settingsSearch');
   if (search) search.oninput = () => {
     const keywords = {
@@ -1799,7 +1902,7 @@ function openAppSettings(tab, deviceView) {
     document.getElementById('settingsNoMatch').hidden = found;
   };
   mbox.querySelectorAll('[data-settings-tab]').forEach(btn => {
-    btn.onclick = () => openAppSettings(btn.dataset.settingsTab);
+    btn.onclick = () => { if (typeof clearModalBack === 'function') clearModalBack(); openAppSettings(btn.dataset.settingsTab); };
   });
   const current = mbox.querySelector?.('[data-settings-tab][aria-selected="true"]');
   current?.scrollIntoView?.({block:'nearest'});

@@ -169,9 +169,9 @@
     'notifications': {
       title: '本机协作提醒',
       titleEn: 'Collaboration Alerts',
-      body: '开关仅作用于当前设备，关闭提醒后审批与任务记录仍完整保留在会话里。',
-      bodyEn: 'Alert toggles apply only to this device; all events remain saved in session history.',
-      demo: { module: 'safety', steps: [1, 2] },
+      body: '提醒开关仅作用于当前设备；关闭后审批请求与完成记录仍会保留在会话里。',
+      bodyEn: 'Alert toggles apply only to this device; all approvals and task events stay saved in session history.',
+      demo: { custom: 'notifications', steps: [0, 1, 2] },
     },
   };
 
@@ -213,6 +213,16 @@
         + '<div class="gd-card-title">' + esc(s === 0 ? tr('本地数据目录', 'Local Data Folder') : tr('安全导出包', 'Safe Export Archive')) + '</div>'
         + '<div class="gd-safe-row"><span>' + esc(tr('会话记录 · 附件 · 设置', 'Sessions · Files · Config')) + '</span><span class="gd-ok-pill">' + esc(tr('已包含', 'Included')) + '</span></div>'
         + '<div class="gd-safe-row"><span>' + esc(tr('设备密钥 · 邀请票 · 云凭据', 'Device Keys · Tokens')) + '</span><span class="gd-tag">' + esc(tr('自动剔除', 'Stripped')) + '</span></div>'
+        + '</div></div></div></div>'
+      );
+    }
+    if (kind === 'notifications') {
+      return (
+        '<div class="gd-scene" data-demo-module="notifications" data-demo-step="' + s + '">'
+        + '<div class="gd-window gd-window-col"><div class="gd-safety-body">'
+        + '<div class="gd-card-pop is-enter">'
+        + '<div class="gd-card-title">' + esc(s === 0 ? tr('1. 高风险操作待确认', '1. Tool Approval Needed') : s === 1 ? tr('2. 后台长任务已完成', '2. Background Task Done') : tr('3. 任务失败立即告知', '3. Task Failure Notice')) + '</div>'
+        + '<div class="gd-safe-row"><span>' + esc(s === 0 ? tr('AI 请求运行高风险命令', 'AI requests confirmation') : s === 1 ? tr('后台分析已输出完整回复', 'Reply ready in session') : tr('执行中断，支持一键重试', 'Run failed — retry anytime')) + '</span><span class="gd-ok-pill">' + esc(s === 2 ? tr('及时提醒', 'Alert') : tr('本机通知', 'Local Alert')) + '</span></div>'
         + '</div></div></div></div>'
       );
     }

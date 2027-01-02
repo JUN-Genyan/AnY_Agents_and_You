@@ -13,7 +13,7 @@ body{background:var(--bg)}
  .chat-toolbar #sideToggleBtn .ui-icon{width:18px;height:18px}
  #title{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:48px}
  body.no-room #title{color:var(--mut);font-weight:500}
- #feed{border:0;border-radius:0;padding:22px max(24px,calc((100% - 760px)/2)) 12px;background:var(--bg)}
+ #feed{border:0;border-radius:0;padding:22px max(58px,calc((100% - 760px)/2)) 12px max(24px,calc((100% - 760px)/2));background:var(--bg)}
  #status{border:0;padding-left:max(24px,calc((100% - 760px)/2));padding-right:max(24px,calc((100% - 760px)/2))}
  footer{border:0;border-radius:0;padding:4px max(24px,calc((100% - 760px)/2)) 14px;background:var(--bg)}
  #side{border:0;border-left:1px solid var(--line);border-radius:0;top:0;right:0;bottom:0;background:var(--side)}

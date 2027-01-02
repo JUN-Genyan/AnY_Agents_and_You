@@ -487,23 +487,23 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
         +   '<div class="gd-debate-body">'
         +     (s === 0
           ? '<div class="gd-card-pop is-enter"><div class="gd-card-title">' + t('发起多 AI 论道', 'Start Multi-AI Debate') + '</div>'
-            + '<div class="gd-kv"><span>' + t('议题', 'Topic') + '</span><b>' + t('热更新采用增量包还是全量安装包？', 'Incremental bundle vs full installer?') + '</b></div>'
-            + '<div class="gd-kv"><span>' + t('参辩', 'Members') + '</span><b>Claude · Codex · Kimi</b></div>'
-            + '<div class="gd-kv"><span>' + t('总结人', 'Chair') + '</span><b>Claude · ' + t('最多 3 轮', 'Max 3 rounds') + '</b></div></div>'
+            + '<div class="gd-kv"><span>' + t('议题', 'Topic') + '</span><b>' + t('新接口选 REST 还是 GraphQL？', 'REST vs GraphQL for the new API?') + '</b></div>'
+            + '<div class="gd-kv"><span>' + t('参辩', 'Members') + '</span><b>AI A · AI B · AI C</b></div>'
+            + '<div class="gd-kv"><span>' + t('总结人', 'Summarizer') + '</span><b>AI A · ' + t('最多 3 轮', 'Max 3 rounds') + '</b></div></div>'
           : s === 1
           ? '<div class="gd-blind-grid is-enter">'
-            + '<div class="gd-blind-card" style="--dot:#ba6044"><b>Claude</b><small>' + t('独立作答中 · 互不可见', 'Answering blindly') + '</small><p>' + t('推荐增量包 + ABI 校验，提速 10 倍。', 'Incremental bundle + ABI gate: 10x faster.') + '</p></div>'
-            + '<div class="gd-blind-card" style="--dot:#168066"><b>Codex</b><small>' + t('独立作答中 · 互不可见', 'Answering blindly') + '</small><p>' + t('需带哈希校验与自动回滚防砖。', 'Needs SHA-256 + rollback safety.') + '</p></div>'
+            + '<div class="gd-blind-card" style="--dot:#ba6044"><b>AI A</b><small>' + t('独立作答中 · 互不可见', 'Answering blindly') + '</small><p>' + t('REST 更简单，缓存与排错成本低。', 'REST is simpler to cache and debug.') + '</p></div>'
+            + '<div class="gd-blind-card" style="--dot:#168066"><b>AI B</b><small>' + t('独立作答中 · 互不可见', 'Answering blindly') + '</small><p>' + t('多端聚合查询适合按需取字段。', 'GraphQL helps mobile apps fetch exact fields.') + '</p></div>'
             + '</div>'
           : s === 2
           ? '<div class="gd-chat-mini is-enter">'
-            + '<div class="gd-msg is-ai" style="--dot:#168066"><b>Codex · R2</b><span>' + t('同意 Claude 的 ABI 门禁，但便携版缺写权限时应自动降级全量包。', 'Agree on ABI gate, but add fallback for read-only portable dirs.') + '</span></div>'
-            + '<div class="gd-msg is-skip"><b>Kimi · R2</b><span>' + t('无新增分歧，本轮自动跳过。', 'No new objections — skipped automatically.') + '</span></div>'
+            + '<div class="gd-msg is-ai" style="--dot:#168066"><b>AI B · R2</b><span>' + t('认同核心写入走 REST，但列表页可加一个聚合接口减少往返。', 'Agree on REST for writes, plus one batch endpoint for mobile lists.') + '</span></div>'
+            + '<div class="gd-msg is-skip"><b>AI C · R2</b><span>' + t('无新增分歧，本轮自动跳过。', 'No new objections — skipped automatically.') + '</span></div>'
             + '</div>'
           : '<div class="gd-summary-box is-enter">'
-            + '<div class="gd-summary-head">★ ' + t('总结人 · Claude 输出结论', 'Chair Summary · Claude') + '</div>'
-            + '<ul><li>' + t('默认启用增量热更新 + SHA-256 校验与启动回滚', 'Ship verified incremental bundles with rollback') + '</li>'
-            + '<li>' + t('原生依赖变更或便携版无权限时自动回退全量包', 'Fallback to full installer on ABI bump or read-only dir') + '</li></ul>'
+            + '<div class="gd-summary-head">★ ' + t('总结人 · AI A 输出结论', 'Summary · AI A') + '</div>'
+            + '<ul><li>' + t('主流程采用标准 REST + 明确错误码，便于维护', 'Use standard REST with clear error codes for core flows') + '</li>'
+            + '<li>' + t('为移动端首页提供一个聚合查询接口降低延迟', 'Add a single summary endpoint for mobile dashboard latency') + '</li></ul>'
             + '<div class="gd-route-bar">' + t('支持 /debate-finish 提前收尾 · /debate-continue 追加续论', '/debate-finish early · /debate-continue for follow-up') + '</div></div>')
         +   '</div>'
         + '</div></div>'
@@ -611,13 +611,13 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
       + '<div class="gd-window gd-window-col">'
       +   '<div class="gd-board-body">'
       +     (s === 0
-        ? '<div class="gd-card-pop is-enter"><div class="gd-card-title">' + t('会议目标（自动注入每次 AI 调用）', 'Room Goal (Injected on Every AI Turn)') + '</div>'
-          + '<div class="gd-goal-box">' + t('完成 2.8 版应用内动态教学与官网 CLI 文档，确保全端同步且零死链。', 'Ship in-app dynamic guide and website CLI docs with zero broken links.') + '</div></div>'
+        ? '<div class="gd-card-pop is-enter"><div class="gd-card-title">' + t('会议目标（自动注入每次 AI 调用）', 'Session Goal (Injected on Every Turn)') + '</div>'
+          + '<div class="gd-goal-box">' + t('完成新版结账流程设计与回归测试，保证边界异常均有友好提示。', 'Ship the v2 checkout flow with clean error states and full test coverage.') + '</div></div>'
         : s === 1
         ? '<div class="gd-card-pop is-enter"><div class="gd-card-title">' + t('人机共享看板 · 待办与公告', 'Shared Board · Todos & Notes') + '</div>'
-          + '<div class="gd-todo-row is-done">☑ ' + t('完成 7 大功能动态演示脚本', 'Finalize 7 feature demo scripts') + '</div>'
-          + '<div class="gd-todo-row">☐ ' + t('补充官网 cli.html 命令速查', 'Publish website cli.html reference') + '</div>'
-          + '<div class="gd-todo-row is-note">📌 ' + t('公告：教学入口只放在设置内', 'Note: Guide lives strictly inside Settings') + '</div></div>'
+          + '<div class="gd-todo-row is-done">☑ ' + t('确认超时重试与错误文案', 'Finalize retry handling & error copy') + '</div>'
+          + '<div class="gd-todo-row">☐ ' + t('补充支付失败时的回归用例', 'Add regression tests for failed payments') + '</div>'
+          + '<div class="gd-todo-row is-note">📌 ' + t('公告：发布前保留兼容旧版订单格式', 'Note: Keep backward compatibility with legacy orders') + '</div></div>'
         : s === 2
         ? '<div class="gd-card-pop is-enter"><div class="gd-card-title">' + t('一键整理并落盘 → 产出栏', 'Wrap Up → Output Artifacts') + '</div>'
           + '<div class="gd-scan-row is-found"><span>📄 wrapup-2026-12-10.md</span><span class="gd-ok-pill">' + t('已落盘', 'Saved') + '</span></div>'
@@ -1111,9 +1111,9 @@ import { QUICK_TOUR_STEPS } from './app/guide-steps.js';
         +   '</div>'
         + '</div>'
         + '<div class="practice-tools"><button type="button" data-guide-action="practice">' + htmlEsc(practice.id && ['active','paused'].includes(practice.status) ? pick(lang,'继续第一次对话','Resume first conversation') : pick(lang,'练习第一次对话','Practice a first conversation')) + '</button>'
-        + '<details><summary>'+htmlEsc(pick(lang,'常见术语','Glossary'))+'</summary><p>'+htmlEsc(pick(lang,
-          'Harness 是运行 AI 的工具，CLI 用命令行操作。ACP 让工作台与 AI 程序交换消息，MCP 让 AI 使用获准的工具。模型负责生成回复，思考强度会影响耗时和用量。上下文是模型本次能看到的内容，Token 是计量文本的单位。主机是保存会话的电脑，中继帮助已授权设备从外网连接。仅讨论用于交流，干活模式允许获授权的 AI 改动工作目录中的文件。Git 快照记录可恢复的改动。多 AI 论道让多位成员分轮讨论并总结。',
-          'A harness runs an AI. A CLI takes typed commands. ACP connects an AI to this workspace. MCP provides authorized tools. Models generate replies. Reasoning effort affects time and usage. Context is what a model sees, measured in tokens. A host stores sessions. A relay connects authorized devices over the internet. Discuss is for conversation. Work lets authorized agents edit the working folder. Git snapshots record recoverable changes. Debate brings multiple AIs together for rounds and a summary.'
+        + '<details><summary>'+htmlEsc(pick(lang,'30 秒核心概念','30-Second Basics'))+'</summary><p>'+htmlEsc(pick(lang,
+          '①「仅讨论」只聊方案不改文件，「干活模式」才允许获授权的 AI 改文件并自动记录可撤回快照；② 输入 @ 可指定某位 AI 回复；③「多 AI 论道」让多位 AI 先独立回答再交叉互评并总结。',
+          '1) Discuss mode is read-only; switch to Work mode when you want authorized AIs to edit files (with step-by-step undo in Git folders). 2) Type @ to address a specific AI. 3) Multi-AI Debate lets AIs answer independently, critique each other, and summarize.'
         ))+'</p></details></div>'
         + '<div class="guide-layout">'
         +   '<aside class="guide-sidebar" aria-label="' + htmlEsc(pick(lang, '功能教学目录', 'Tutorial modules')) + '">' + navItemsHtml + '</aside>'

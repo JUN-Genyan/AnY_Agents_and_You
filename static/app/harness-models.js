@@ -33,8 +33,12 @@ function extractExplicitMentions(text, aiIds) {
 }
 
 function composerMention(text, state, clicked) {
+  const userToken = resolveLang(getLangPref()) === 'en' ? 'user' : '用户';
   const rawIds = [...new Set([...(state?.participants || []), ...getRoomAiIds(state), '用户', 'user'])];
-  const idMap = new Map(rawIds.map(id => [id.toLowerCase() === 'user' ? 'user' : id.toLowerCase(), id.toLowerCase() === 'user' ? '用户' : id]));
+  const idMap = new Map(rawIds.map(id => {
+    const low = id.toLowerCase();
+    return [low, (low === 'user' || low === '用户') ? '用户' : id];
+  }));
   const escaped = rawIds.slice().sort((a, b) => b.length - a.length).map(id => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const original = String(text || '');
   const pattern = new RegExp('(^|[\\s(（])@(' + escaped.join('|') + ')(?![A-Za-z0-9_])', 'gi');
@@ -49,6 +53,7 @@ function composerMention(text, state, clicked) {
     const selected = mentions.length === 1 ? mentions[0] : (mentions[mentions.length - 1] || '');
     return { selected, mentions, count: mentions.length, text: original };
   }
+  const insertToken = targetId === '用户' ? userToken : targetId;
   let nextMentions;
   let nextText;
   if (mentions.includes(targetId)) {
@@ -65,10 +70,10 @@ function composerMention(text, state, clicked) {
     if (leadMatch) {
       const prefix = leadMatch[0].replace(/[ \t]+$/, '');
       const rest = original.slice(leadMatch[0].length);
-      nextText = prefix + ' @' + targetId + ' ' + rest;
+      nextText = prefix + ' @' + insertToken + ' ' + rest;
     } else {
       const body = original.trimStart();
-      nextText = '@' + targetId + ' ' + body;
+      nextText = '@' + insertToken + ' ' + body;
     }
   }
   const selected = nextMentions.length === 1 ? nextMentions[0] : (nextMentions[nextMentions.length - 1] || '');
@@ -723,6 +728,27 @@ function parseMentionQuery(text, cursor) {
   return { prefix, start, end: pos };
 }
 
+function localizeEndpointLabel(rawLabel, member, execInfo) {
+  const enMap = {
+    'CLI 直连': 'CLI Direct',
+    'ACP 应用服务': 'ACP App Server',
+    '桌面': 'Desktop App',
+    '桌面 MCP': 'Desktop MCP',
+    '外部成员': 'External Member',
+    '成员连接端': 'Member Connector',
+    'Harness 桥接': 'Harness Bridge',
+    'HTTP 服务': 'HTTP Service',
+  };
+  if (rawLabel) {
+    return resolveLang(getLangPref()) === 'en' ? (enMap[rawLabel] || rawLabel) : rawLabel;
+  }
+  if (execInfo && execInfo.endpoint === 'desktop') return tr('桌面 MCP', 'Desktop MCP');
+  if (member && member.transport === 'desktop') return tr('桌面 MCP', 'Desktop MCP');
+  if (member && member.transport === 'member') return tr('成员连接端', 'Member Connector');
+  if (member && member.transport === 'http') return tr('HTTP 服务', 'HTTP Service');
+  return tr('CLI 直连', 'CLI Direct');
+}
+
 function buildMentionItems(prefix, state, contacts) {
   const q = String(prefix || '').trim().toLowerCase();
   const parts = Array.isArray(state?.participants) ? state.participants : [];
@@ -731,14 +757,51 @@ function buildMentionItems(prefix, state, contacts) {
     if (a && a.id && !byId.has(a.id)) byId.set(a.id, a);
   });
   const ais = (state && state.ais) || {};
+  const membersMap = (state && state.members) || {};
+  const execMap = (state && state.execution) || {};
   const running = new Set(Array.isArray(state?.running) ? state.running : []);
-  return parts.map(id => {
+  const items = parts.map(id => {
     const meta = byId.get(id) || { id, label: id, kind: 'ai' };
     const label = meta.label || id;
     const info = ais[id] || {};
-    const status = info.approval ? tr('待确认', 'Pending') : running.has(id) ? tr('回复中', 'Replying') : info.handed_off ? tr('终端中', 'Terminal') : info.busy ? tr('排队', 'Queued') : tr('在线', 'Online');
-    return { kind: 'mention', id, name: id, label, status, role: meta.kind === 'user' ? tr('成员', 'Member') : 'AI' };
+    const member = membersMap[id] || null;
+    const execInfo = execMap[id] || null;
+    const isWorking = !!(running.has(id) || info.busy || info.compacting);
+    const isRemoteOffline = !!(
+      (member && (member.transport === 'desktop' || member.transport === 'member') && member.automatic === false)
+      || (execInfo && execInfo.online === false)
+    );
+    const isDisabled = !isWorking && meta.enabled === false;
+    const status = info.approval ? tr('待确认', 'Pending')
+      : running.has(id) ? tr('回复中', 'Replying')
+      : info.handed_off ? tr('终端中', 'Terminal')
+      : info.busy ? tr('排队', 'Queued')
+      : isRemoteOffline ? tr('已断联', 'Offline')
+      : isDisabled ? tr('已停用', 'Disabled')
+      : tr('在线', 'Online');
+    return {
+      kind: 'mention',
+      id,
+      name: id,
+      label,
+      status,
+      offline: isRemoteOffline || isDisabled,
+      role: meta.kind === 'user' ? tr('成员', 'Member') : 'AI',
+    };
   }).filter(item => !q || item.id.toLowerCase().includes(q) || item.label.toLowerCase().includes(q));
+  const humanToken = resolveLang(getLangPref()) === 'en' ? 'user' : '用户';
+  if (!q || 'user'.includes(q) || '用户'.includes(q) || '仅记录'.includes(q) || 'note'.includes(q)) {
+    items.push({
+      kind: 'mention',
+      id: humanToken,
+      name: humanToken,
+      label: tr('用户（仅记录，不触发 AI）', 'User (note only, no AI reply)'),
+      status: '',
+      offline: false,
+      role: tr('成员', 'Human'),
+    });
+  }
+  return items;
 }
 
 const HR_RING_R = 7;
@@ -800,11 +863,7 @@ function buildHeaderRosterPillModel(id, meta, info, member, execInfo, running) {
   }
   const rawModelLabel = info && info.model && info.model.label;
   const modelLabel = (rawModelLabel && rawModelLabel !== '未获取模型索引') ? rawModelLabel : tr('未获取模型索引', 'Model catalog unavailable');
-  const endpointLabel = (execInfo && execInfo.label)
-    || (member && member.transport === 'desktop' ? tr('桌面 MCP', 'Desktop MCP')
-      : member && member.transport === 'member' ? tr('成员连接端', 'Member Connector')
-      : member && member.transport === 'http' ? tr('HTTP 服务', 'HTTP Service')
-      : tr('CLI 直连', 'CLI Direct'));
+  const endpointLabel = localizeEndpointLabel(execInfo && execInfo.label, member, execInfo);
   return {
     id,
     label,

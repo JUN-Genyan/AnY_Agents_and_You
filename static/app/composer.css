@@ -117,7 +117,8 @@ footer {
 /* ===== Composer Model Popover ===== */
 .composer-popover {
   position: absolute;
-  left: max(12px, calc((100% - 820px) / 2));
+  left: auto;
+  right: max(12px, calc((100% - 760px) / 2));
   bottom: calc(100% - 4px);
   z-index: 68;
   width: min(440px, calc(100% - 24px));

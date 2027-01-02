@@ -69,9 +69,19 @@ function renderOnboarding(container) {
     ? t('onboard.step1Ready').replace('{n}', String(model.roomAis.length))
     : t('onboard.step1Empty');
   const chipsHtml = step1Done
-    ? '<div class="onboard-ai-chips">' + model.roomAis.map(a =>
-        '<span class="onboard-ai-chip" style="--c:' + htmlEsc(a.color) + '"><span class="onboard-ai-dot"></span>' + htmlEsc(a.label) + '</span>'
-      ).join('') + '</div>'
+    ? '<div class="onboard-ai-chips">' + model.roomAis.map(a => {
+        const pill = buildHeaderRosterPillModel(
+          a.id,
+          a,
+          (state && state.ais && state.ais[a.id]) || {},
+          (state && state.members && state.members[a.id]) || null,
+          (state && state.execution && state.execution[a.id]) || null,
+          new Set((state && state.running) || [])
+        );
+        const dotColor = pill.status === 'working' ? '#e59423' : pill.status === 'disconnected' ? '#9ca3af' : pill.status === 'failed' ? '#d97706' : '#2f9e5b';
+        const suffix = pill.status === 'disconnected' ? ' <small style="color:var(--mut)">(' + htmlEsc(pill.statusText) + ')</small>' : '';
+        return '<span class="onboard-ai-chip" style="--c:' + dotColor + '"><span class="onboard-ai-dot"></span>' + htmlEsc(a.label) + suffix + '</span>';
+      }).join('') + '</div>'
     : '';
   const step1Actions = step1Done
     ? '<button type="button" data-onboard-action="manage">' + htmlEsc(t('onboard.manageMembers')) + '</button>'
@@ -681,9 +691,10 @@ function renderHeaderRosterPopover(ai, anchor) {
       : m.hasApproval
         ? '<div class="hr-pop-note">' + tr('等待确认', 'Awaiting approval') + '</div>'
         : '';
+  const letter = htmlEsc((meta.letter || m.label.slice(0, 1) || '?').toUpperCase());
   pop.innerHTML =
     '<div class="hr-pop-head">'
-    + '<span class="hr-pop-title"><span class="hr-pop-brand" style="background:' + htmlEsc(m.color) + '"></span><span>' + htmlEsc(m.label) + '</span></span>'
+    + '<span class="hr-pop-title"><span class="hr-pop-avatar" style="--c:' + htmlEsc(m.color) + '">' + letter + '</span><span>' + htmlEsc(m.label) + '</span></span>'
     + '<span class="hr-pop-badge is-' + m.status + '">' + htmlEsc(m.statusText) + '</span>'
     + '</div>'
     + '<div class="hr-pop-rows">'
@@ -695,7 +706,21 @@ function renderHeaderRosterPopover(ai, anchor) {
     + barHtml
     + '<div class="hr-pop-ctx-sub">' + htmlEsc(m.ctxDetail) + '</div>'
     + '</div>'
-    + noteHtml;
+    + noteHtml
+    + '<div class="hr-pop-actions">'
+    + '<button type="button" data-hr-pop-open="' + htmlEsc(ai) + '">' + tr('模型与详情', 'Model & Details') + '</button>'
+    + '<button type="button" data-hr-pop-members>' + tr('成员与权限', 'Members') + '</button>'
+    + '</div>';
+  const openBtn = pop.querySelector('[data-hr-pop-open]');
+  if (openBtn) openBtn.onclick = () => {
+    hideHeaderRosterPopover(true);
+    if (typeof openAi === 'function') openAi(ai);
+  };
+  const membersBtn = pop.querySelector('[data-hr-pop-members]');
+  if (membersBtn) membersBtn.onclick = () => {
+    hideHeaderRosterPopover(true);
+    if (typeof openAgents === 'function') openAgents();
+  };
   pop.hidden = false;
   positionHeaderRosterPopover(pop, anchor || hrPopoverAnchor);
 }
@@ -759,8 +784,13 @@ function syncHeaderRosterPills() {
         scheduleHideHeaderRosterPopover();
       }
     });
-    // Click only toggles/pins the lightweight floating card; never opens the config modal.
+    // Click toggles/pins the lightweight floating card, or opens Members on "+".
     box.addEventListener('click', e => {
+      if (e.target.closest('[data-header-add-member]')) {
+        hideHeaderRosterPopover(true);
+        if (typeof openAgents === 'function') openAgents();
+        return;
+      }
       const btn = e.target.closest('[data-header-ai]');
       if (!btn) return;
       const ai = btn.dataset.headerAi;
@@ -797,7 +827,7 @@ function syncHeaderRosterPills() {
       + ringSvg
       + '<span class="hr-name">' + htmlEsc(m.label) + '</span>'
       + '</button>';
-  }).join('');
+  }).join('') + '<button type="button" class="header-roster-add" data-header-add-member aria-label="' + htmlEsc(tr('管理或添加 AI 成员', 'Manage or add AI members')) + '" title="' + htmlEsc(tr('管理或添加 AI 成员', 'Manage or add AI members')) + '">+</button>';
   if (hrPopoverAi) {
     const escapedAi = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
       ? CSS.escape(hrPopoverAi)

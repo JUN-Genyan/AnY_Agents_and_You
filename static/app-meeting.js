@@ -11,6 +11,8 @@ function newAgentProgress(id){
   const name=(agentMeta(id)||{}).label||id;
   const node=document.createElement('details');node.className='agent-progress';node.style.setProperty('--c',agentColor(id));
   node.innerHTML='<summary>'+PROGRESS_CHEVRON+'<span class="progress-who"><span class="progress-dot"></span>'+esc(name)+'</span><span class="progress-label"></span></summary><div class="progress-text"></div>';
+  const sum=node.querySelector('summary');
+  if(sum)sum.addEventListener('click',e=>{if(node.classList.contains('no-detail'))e.preventDefault();});
   const answerNode=document.createElement('div');answerNode.className='live-answer-preview';answerNode.style.setProperty('--c',agentColor(id));answerNode.hidden=true;
   answerNode.innerHTML='<div class="live-answer-head"><span class="live-answer-dot"></span><span>'+esc(name)+tr(' 正在回复…',' is replying…')+'</span></div><div class="live-answer-body"></div>';
   return {node,label:node.querySelector('.progress-label'),text:node.querySelector('.progress-text'),answerNode,answerBody:answerNode.querySelector('.live-answer-body'),startAt:0};
@@ -23,6 +25,7 @@ function attachAgentProgress(message,element){
   const card=active||newAgentProgress(message.speaker);
   liveCards.delete(message.speaker);
   card.node.classList.remove('is-running');card.node.classList.add('is-done');card.node.open=false;
+  card.node.dataset.duration=message.duration?String(message.duration):'';
   card.text.textContent=message.progress||'';syncProgressDetail(card);
   card.label.textContent=message.duration?tr('已工作 ','Worked ')+fmtElapsed(message.duration):tr('过程','Steps');
   const who=[...element.children].find(child=>child.classList.contains('who'));
@@ -520,36 +523,36 @@ async function openImportSessionModal(){
   const providers=Array.isArray(res.providers)?res.providers:[];
   const label=id=>(agentMeta(id)||{}).label||id;
   const allIds=(S&&Array.isArray(S.agents)?S.agents:(typeof CONTACTS!=='undefined'?CONTACTS:[])).filter(a=>a&&a.enabled!==false).map(a=>a.id);
-  const tierLabel=t=>t===1?tr('第一梯队 · 完整原生','Tier 1 · Full Native'):t===2?tr('第二梯队 · 半原生/协议','Tier 2 · CLI/Bridge'):tr('第三梯队 · MCP/粘贴','Tier 3 · MCP/Paste');
+  const tierLabel=t=>t===1?tr('原生支持','Native'):t===2?tr('CLI / 协议','CLI / Bridge'):tr('MCP / 粘贴','MCP / Paste');
   const firstNative=providers.find(p=>p.supports_direct)||providers[0];
-  showModal('<h3>'+tr('导入 Harness 原生会话','Import Native Harness Session')+'</h3>'
-    +'<p class="hint">'+tr('将单个厂商（如 Codex / Claude Code / OpenCode / Antigravity）的现有会话迁移为完整 AnY 会话，可立即加入其他 Harness 或发起论道。','Migrate a native Harness session into a first-class AnY room with multi-Harness & debate support.')+'</p>'
+  showModal('<div class="connection-heading"><h3>'+tr('导入对话记录','Import Session')+'</h3><button type="button" data-modal-close aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>'
+    +'<p class="hint">'+tr('把其他 AI 工具的聊天记录导入为新的 AnY 会话。','Bring a conversation from another AI tool into a new AnY session.')+'</p>'
     +'<form id="importSessionForm">'
-    +'<label>'+tr('来源 Harness','Source Harness')+'<select name="agent">'
+    +'<label>'+tr('来源工具','Source Tool')+'<select name="agent">'
     +providers.map(p=>'<option value="'+esc(p.id)+'"'+(firstNative&&p.id===firstNative.id?' selected':'')+'>'+esc(p.label||p.id)+' · '+esc(tierLabel(p.tier))+'</option>').join('')
-    +'<option value="__paste__">'+tr('手动粘贴对话记录 / 封闭桌面端','Manual Paste / Closed Desktop App')+'</option>'
+    +'<option value="__paste__">'+tr('手动粘贴对话记录','Paste Conversation Transcript')+'</option>'
     +'</select></label>'
     +'<p id="importCapNote" class="hint" style="margin:2px 0 6px"></p>'
     +'<div id="importNativePane">'
     +'<div class="import-mode-row">'
-    +'<label class="import-mode-opt" id="importModeDirectWrap"><span><input type="radio" name="import_mode" value="direct" checked> <b>'+tr('直接迁移','Direct Migration')+'</b></span><small>'+tr('保持两端一会话同步；删除此 AnY 会话时将一并删除原原生会话。','Transfers ownership; deleting this AnY room deletes the original native session.')+'</small></label>'
-    +'<label class="import-mode-opt" id="importModeForkWrap"><span><input type="radio" name="import_mode" value="fork"> <b>'+tr('复制导入（Fork）','Copy / Fork Import')+'</b></span><small>'+tr('原会话完全不受影响；删除此 AnY 会话时仅一并删除新副本。','Leaves original untouched; deleting this AnY room deletes the forked copy.')+'</small></label>'
+    +'<label class="import-mode-opt" id="importModeDirectWrap"><span><input type="radio" name="import_mode" value="direct" checked> <b>'+tr('直接迁移','Move Here')+'</b></span><small>'+tr('两端保持同步；删除此会话时会同步清理原记录。','Stays synced; deleting this session also removes the original.')+'</small></label>'
+    +'<label class="import-mode-opt" id="importModeForkWrap"><span><input type="radio" name="import_mode" value="fork"> <b>'+tr('复制一份','Copy (Keep Original)')+'</b></span><small>'+tr('原记录保持不变，在 AnY 中新建独立副本。','Leaves the original untouched and creates an independent copy.')+'</small></label>'
     +'</div>'
-    +'<div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0"><span class="hint" style="margin:0">'+tr('选择本机已有会话，或在下方手动输入 session_id','Pick a local session or enter a session_id below')+'</span><button type="button" id="importRefreshBtn">'+tr('刷新列表','Refresh')+'</button></div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0"><span class="hint" style="margin:0">'+tr('从列表选择已有会话，或粘贴会话 ID','Pick a local session below or paste its ID')+'</span><button type="button" id="importRefreshBtn">'+tr('刷新列表','Refresh')+'</button></div>'
     +'<div id="importSessionList" class="import-session-list"><div class="hint">'+tr('加载中…','Loading…')+'</div></div>'
-    +'<label style="margin-top:6px">'+tr('原生会话 ID','Native Session ID')+'<input name="session_id" type="text" placeholder="'+esc(tr('点击上方列表自动填入，或手动粘贴 ID','Click above or paste session ID'))+'"></label>'
+    +'<label style="margin-top:6px">'+tr('原会话 ID','Session ID')+'<input name="session_id" type="text" placeholder="'+esc(tr('点击上方列表自动填入，或手动粘贴 ID','Click above or paste session ID'))+'"></label>'
     +'</div>'
     +'<div id="importPastePane" hidden>'
-    +'<p class="hint">'+tr('对于 Windsurf / Trae 等封闭桌面应用，也可在原应用连接 AnY MCP 后直接说「把当前对话用 import_to_any 导入到 AnY」。','For closed desktop apps (Windsurf / Trae), you can also ask the host app to call the AnY MCP tool `import_to_any`.')+'</p>'
-    +'<label>'+tr('粘贴对话内容（支持 Markdown 或 JSON 数组）','Paste Transcript (Markdown or JSON array)')+'<textarea name="pasted_text" rows="6" placeholder="'+esc(tr('粘贴历史对话内容…','Paste conversation transcript…'))+'"></textarea></label>'
+    +'<label>'+tr('粘贴对话内容','Paste Transcript')+'<textarea name="pasted_text" rows="5" placeholder="'+esc(tr('粘贴聊天记录（支持纯文本、Markdown 或 JSON）…','Paste chat history (plain text, Markdown, or JSON)…'))+'"></textarea></label>'
+    +'<details class="connection-advanced"><summary>'+tr('开发者方式：从 Windsurf / Trae 通过 MCP 导入','Developer tip: Import via MCP (Windsurf / Trae)')+'</summary><p class="hint">'+tr('在已接入 AnY MCP 的应用内直接说「用 import_to_any 把当前对话导入到 AnY」。','In an MCP-connected app, ask it to run the AnY tool `import_to_any`.')+'</p></details>'
     +'</div>'
-    +'<label>'+tr('新会话名称（可留空自动命名）','Room Title (optional)')+'<input name="title" type="text" maxlength="60" placeholder="'+esc(tr('默认使用原会话首句或标题','Defaults to native session title'))+'"></label>'
-    +'<label>'+tr('工作目录（可留空沿用原会话目录）','Working Directory (optional)')+'<input name="workdir" type="text" placeholder="'+esc(tr('自动沿用原会话工作目录','Auto-detected from native session'))+'"></label>'
-    +'<fieldset class="debate-agents"><legend>'+tr('同时加入本会话的 Harness（可随时增删）','Harnesses in New Room')+'</legend>'
+    +'<label>'+tr('会话名称（可选）','Session Title (optional)')+'<input name="title" type="text" maxlength="60" placeholder="'+esc(tr('默认使用原会话标题','Defaults to original title'))+'"></label>'
+    +'<label>'+tr('工作目录（可选）','Working Folder (optional)')+'<input name="workdir" type="text" placeholder="'+esc(tr('留空自动沿用原目录','Auto-detected if left blank'))+'"></label>'
+    +'<fieldset class="debate-agents"><legend>'+tr('参与本会话的 AI 成员','AI Members in Session')+'</legend>'
     +allIds.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'" checked>'+esc(label(id))+'</label>').join('')
     +'</fieldset>'
     +'<p class="form-error" role="alert"></p>'
-    +'<div class="btns"><button type="button" id="importCancelBtn">'+tr('取消','Cancel')+'</button><button type="submit" class="pri" id="importSubmitBtn">'+tr('导入并打开会话','Import & Open')+'</button></div>'
+    +'<div class="creation-actions"><div class="btns"><button type="button" id="importCancelBtn">'+tr('取消','Cancel')+'</button><button type="submit" class="pri" id="importSubmitBtn">'+tr('导入并打开','Import & Open')+'</button></div></div>'
     +'</form>');
   const form=document.getElementById('importSessionForm');
   const agentSel=form.elements.namedItem('agent');
@@ -924,11 +927,29 @@ debateBtn.onclick=async()=>{
   const ids=(S.participants||[]).filter(id=>(agentMeta(id)||{}).kind!=='user'&&S.permissions?.[id]?.read&&S.permissions?.[id]?.post&&!S.ais?.[id]?.handed_off);
   const label=id=>(agentMeta(id)||{}).label||id;
   if(!ids.length){meetAlert(tr('请先邀请能读消息和发言的 Agent。','Invite at least one Agent with read and post permissions first.'),{title:tr('无法开始论道','Cannot Start Debate')});return;}
+  const isOfflineAi=id=>{
+    const m=S.members?.[id],ex=S.execution?.[id];
+    return !!((m&&(m.transport==='desktop'||m.transport==='member')&&m.automatic===false)||(ex&&ex.online===false));
+  };
+  const onlineIds=ids.filter(id=>!isOfflineAi(id));
+  const defaultChecked=id=>onlineIds.length?onlineIds.includes(id):true;
   const debateCanBack=typeof hasModalBack==='function'&&hasModalBack();
-  showModal((debateCanBack?'<div class="connection-heading"><button type="button" class="modal-back" id="debateBack">'+tr('← 返回','← Back')+'</button><h3>'+tr('开始论道','Start Multi-AI Debate')+(typeof helpTip==='function'?helpTip('debate'):'')+'</h3></div>':'<h3>'+tr('开始论道','Start Multi-AI Debate')+(typeof helpTip==='function'?helpTip('debate'):'')+'</h3>')+'<form id="debateForm"><label>'+tr('议题','Topic')+'<textarea name="topic" required placeholder="'+esc(tr('要讨论什么？','What should the agents debate?'))+'"></textarea></label><div class="debate-rounds has-effective"><label>'+tr('最少轮数','Min Rounds')+'<input name="minimum" type="number" min="0" step="1" value="0" required></label><label>'+tr('最少有效轮数','Min Effective Rounds')+'<input name="min_effective_rounds" type="number" min="0" step="1" value="" placeholder="'+esc(tr('可选','Optional'))+'"></label><label>'+tr('最多轮数','Max Rounds')+'<input name="maximum" type="number" min="0" step="1" value="3" placeholder="'+esc(tr('留空不限','Unlimited'))+'"></label></div><label class="contact-pick debate-blind-opt"><input type="checkbox" name="blind_first" checked>'+tr('首轮独立盲发','Blind Round 1')+'</label><p class="hint">'+tr('首轮并行盲答，后续交叉反驳；达标后由主持人总结。','Blind Round 1, then cross-critique and chair synthesis.')+'</p><fieldset class="debate-agents"><legend>'+tr('参辩成员','Participants')+'</legend>'+ids.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'" checked>'+esc(label(id))+'</label>').join('')+'</fieldset><div class="debate-roles-row"><label>'+tr('总结由谁负责','Summarizer (Chair)')+'<select name="moderator" required></select></label><label>'+tr('由谁截至','Concluded By')+'<select name="closer"></select></label></div><p class="form-error" role="alert"></p><div class="btns"><button type="button" id="debateCancel">'+tr('取消','Cancel')+'</button><button class="pri" type="submit">'+tr('开始论道','Start Debate')+'</button></div></form>');
+  showModal('<div class="connection-heading">'+(debateCanBack?'<button type="button" class="modal-back" id="debateBack">'+tr('← 返回','← Back')+'</button>':'')+'<h3>'+tr('开始多 AI 论道','Start Multi-AI Debate')+(typeof helpTip==='function'?helpTip('debate'):'')+'</h3><button type="button" data-modal-close aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>'
+    +'<p class="hint">'+tr('让多位 AI 先各自给出看法，再互相补充并由总结人输出结论。','Each AI shares its view independently, then reviews the others before summarizing a conclusion.')+'</p>'
+    +'<form id="debateForm"><label>'+tr('讨论议题','Topic')+'<textarea name="topic" required placeholder="'+esc(tr('输入想讨论的问题或方案…','What should the AIs discuss?'))+'"></textarea></label>'
+    +'<fieldset class="debate-agents"><legend>'+tr('参与的 AI','Participants')+'</legend>'+ids.map(id=>'<label class="contact-pick"><input type="checkbox" name="participant" value="'+esc(id)+'"'+(defaultChecked(id)?' checked':'')+'>'+esc(label(id))+(isOfflineAi(id)?'<span class="debate-agent-tag">'+tr('已断联','Offline')+'</span>':'')+'</label>').join('')+'</fieldset>'
+    +'<p class="hint" id="debateOfflineWarn" style="color:var(--warning);margin:4px 0 8px" hidden></p>'
+    +'<label>'+tr('最终总结人','Summarizer')+'<select name="moderator" required></select></label>'
+    +'<details class="connection-advanced"><summary>'+tr('高级选项（轮数与首轮盲答）','Advanced Options (Rounds & Blind Round 1)')+'</summary>'
+    +'<div class="debate-rounds has-effective"><label>'+tr('最少轮数','Min Rounds')+'<input name="minimum" type="number" min="0" step="1" value="0" required></label><label>'+tr('最少有效轮数','Min Effective Rounds')+'<input name="min_effective_rounds" type="number" min="0" step="1" value="" placeholder="'+esc(tr('可选','Optional'))+'"></label><label>'+tr('最多轮数','Max Rounds')+'<input name="maximum" type="number" min="0" step="1" value="3" placeholder="'+esc(tr('留空不限','Unlimited'))+'"></label></div>'
+    +'<label class="contact-pick debate-blind-opt"><input type="checkbox" name="blind_first" checked>'+tr('首轮互相不可见（防从众）','Hide answers from each other in Round 1')+'</label>'
+    +'<label>'+tr('结束条件','Concluded By')+'<select name="closer"></select></label>'
+    +'</details>'
+    +'<p class="form-error" role="alert"></p><div class="btns"><button type="button" id="debateCancel">'+tr('取消','Cancel')+'</button><button class="pri" type="submit">'+tr('开始论道','Start Debate')+'</button></div></form>');
   const debateBack=document.getElementById('debateBack');
   if(debateBack&&typeof popModalBack==='function')debateBack.onclick=popModalBack;
   const form=document.getElementById('debateForm'),moderator=form.elements.namedItem('moderator'),closerEl=form.elements.namedItem('closer'),submit=form.querySelector('[type=submit]');
+  const offlineWarn=document.getElementById('debateOfflineWarn');
   if (!window.__debateDefs) {
     window.__debateDefs = 1;
     fetch('/api/settings/connection').then(r => r.json()).then(j => {
@@ -941,7 +962,12 @@ debateBtn.onclick=async()=>{
   const selected=()=>[...form.querySelectorAll('input[name=participant]:checked')].map(i=>i.value);
   const sync=()=>{
     const prev=moderator.value,prevCloser=closerEl?closerEl.value:'consensus',participants=selected();
-    moderator.innerHTML=participants.map(id=>'<option value="'+esc(id)+'">'+esc(label(id))+'</option>').join('');
+    const pickedOffline=participants.filter(isOfflineAi);
+    if(offlineWarn){
+      offlineWarn.hidden=!pickedOffline.length;
+      if(pickedOffline.length)offlineWarn.textContent=tr('注意：已勾选离线成员（','Note: offline member(s) selected (')+pickedOffline.map(label).join(', ')+tr('），启动后可能无法回复。','). They may not respond until reconnected.');
+    }
+    moderator.innerHTML=participants.map(id=>'<option value="'+esc(id)+'">'+esc(label(id))+(isOfflineAi(id)?tr('（已断联）',' (Offline)'):'')+'</option>').join('');
     if(participants.includes(prev))moderator.value=prev;
     if(closerEl){
       closerEl.innerHTML='<option value="consensus">'+tr('全员共识（默认）','Consensus (default)')+'</option>'
@@ -1296,8 +1322,24 @@ function openMoveRoom(room,projects){
   };
 }
 async function openList(showTrash){
-  const j=await (await fetch('/api/rooms',{cache:'no-store'})).json();
-  const tj=await (await fetch('/api/trash',{cache:'no-store'})).json();
+  const canBack=typeof hasModalBack==='function'&&hasModalBack();
+  let j,tj;
+  try{
+    const opts={cache:'no-store'};
+    if(typeof AbortSignal!=='undefined'&&typeof AbortSignal.timeout==='function')opts.signal=AbortSignal.timeout(12000);
+    const [r1,r2]=await Promise.all([fetch('/api/rooms',opts),fetch('/api/trash',opts)]);
+    j=await r1.json();
+    tj=await r2.json();
+    if(!j||!Array.isArray(j.rooms))throw Error(tr('无法读取会话列表','Unable to load sessions'));
+    if(!tj||!Array.isArray(tj.trash))tj={trash:[]};
+  }catch(e){
+    showModal('<div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="lErrBack">'+tr('← 返回','← Back')+'</button>':'')+'<h3>'+tr('项目与会话管理','Projects & Sessions')+'</h3><button type="button" data-modal-close aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>'
+      +'<p class="hint" role="alert">'+esc(tr('暂时无法读取项目与会话列表，请检查主机连接后重试。','Unable to load projects & sessions. Check your host connection and retry.'))+'</p>'
+      +'<div class="btns"><button type="button" class="pri" id="lErrRetry">'+tr('重试','Retry')+'</button><button type="button" data-modal-close>'+tr('关闭','Close')+'</button></div>');
+    if(canBack&&document.getElementById('lErrBack'))document.getElementById('lErrBack').onclick=()=>popModalBack();
+    if(document.getElementById('lErrRetry'))document.getElementById('lErrRetry').onclick=()=>openList(showTrash);
+    return;
+  }
   const projects=j.projects||[],projectNames=new Map(projects.map(p=>[p.id,p.name]));
   const projectStats=new Map(projects.map(p=>{
     const owned=j.rooms.filter(room=>room.project===p.id);
@@ -1314,10 +1356,9 @@ async function openList(showTrash){
   const rows=j.rooms.map(m=>{const cur=m.id===RID,b=roomBadge(m),projectName=projectNames.get(m.project),canMove=projects.some(p=>p.id!==m.project);return '<div class="item'+(m.archived?' arch':'')+'" data-id="'+esc(m.id)+'"><span class="tt">'+(b?'<span class="rl"><span class="b '+b[0]+'">'+esc(b[1])+'</span></span> ':'')+esc(m.title)+(projectName?' <small>· '+esc(projectName)+'</small>':' <small>· '+tr('独立会话','Standalone')+'</small>')+(cur?' <small>'+tr('（这个标签页）','(this tab)')+'</small>':'')+(m.archived?' <small>'+tr('（已归档）','(archived)')+'</small>':'')+'</span><span class="acts"><small>'+esc(m.created.slice(5,16))+'</small>'+
     '<button type="button" class="rn">'+tr('改名','Rename')+'</button><button type="button" class="mv"'+(canMove?'':' disabled')+'>'+tr('移动到项目','Move')+'</button><button type="button" class="ab" data-on="'+(m.archived?0:1)+'">'+(m.archived?tr('取消归档','Unarchive'):tr('归档','Archive'))+'</button><button type="button" class="db"'+((m.running||[]).length||m.queued?' disabled':'')+'>'+tr('删除','Delete')+'</button></span></div>'}).join('');
   const trows=tj.trash.map(m=>'<div class="item" data-id="'+esc(m.id)+'" data-title="'+esc(m.title)+'"><span class="tt">'+esc(m.title)+'</span><span class="acts"><button type="button" class="rb">'+tr('恢复','Restore')+'</button><button type="button" class="pb">'+tr('彻底删除','Purge')+'</button></span></div>').join('');
-  const canBack=typeof hasModalBack==='function'&&hasModalBack();
   const isTrashOpen=()=>document.getElementById('trashBox')?.style.display==='block';
   const pushListBack=()=>{if(typeof pushModalBack==='function'){const trash=isTrashOpen();pushModalBack(()=>openList(trash));}};
-  showModal((canBack?'<div class="connection-heading"><button type="button" class="modal-back" id="lBack">'+tr('← 返回','← Back')+'</button><h3>'+tr('项目与会话管理','Projects & Sessions')+'</h3><button type="button" id="lHeaderClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>':'<h3>'+tr('项目与会话管理','Projects & Sessions')+'</h3>')+'<h4>'+tr('项目','Projects')+'</h4>'+(projectRows||'<p class="hint">'+tr('暂无项目','No projects')+'</p>')+
+  showModal('<div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="lBack">'+tr('← 返回','← Back')+'</button>':'')+'<h3>'+tr('项目与会话管理','Projects & Sessions')+'</h3><button type="button" id="lHeaderClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div><h4>'+tr('项目','Projects')+'</h4>'+(projectRows||'<p class="hint">'+tr('暂无项目','No projects')+'</p>')+
     '<h4>'+tr('会话','Sessions')+'</h4>'+(rows||'<div class="hint">'+tr('暂无会话','No sessions')+'</div>')+
     '<div class="btns" style="margin-top:10px"><button type="button" id="lTrash">'+tr('回收站（','Trash (')+tj.trash.length+tr('）',')')+'</button><button type="button" id="lClose">'+tr('关闭','Close')+'</button></div>'+
     '<div id="trashBox" style="display:'+(showTrash?'block':'none')+'"><h3 style="margin-top:14px">'+tr('回收站','Trash')+'</h3>'+(trows||'<div class="hint">'+tr('空','Empty')+'</div>')+
@@ -1394,7 +1435,7 @@ function openAi(a){
   const x=S&&S.ais&&S.ais[a];if(!x)return;
   const canBack=typeof hasModalBack==='function'&&hasModalBack();
   const title=esc((CONTACTS.find(c=>c.id===a)||{}).label||a);
-  let h=canBack?'<div class="connection-heading"><button type="button" class="modal-back" id="aBack">'+tr('← 返回','← Back')+'</button><h3>'+title+'</h3><button type="button" id="aHeaderClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>':'<h3>'+title+'</h3>';
+  let h='<div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="aBack">'+tr('← 返回','← Back')+'</button>':'')+'<h3>'+title+'</h3><button type="button" id="aHeaderClose" aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>';
   const mo=x.model||{models:[],efforts:[],model:'',effort:''};
   const aiBusy=!!(x.busy||(S&&((S.running||[]).includes(a)||(S.running||[]).includes('compact:'+a))));
   h+=modelSettingsMarkup(mo,aiBusy);
@@ -1402,16 +1443,16 @@ function openAi(a){
   const spec=agentMeta(a)||{};
   const hasTerminal=['claude','codex'].includes(spec.driver)||x.handoff;
   if(hasTerminal){
-    h+='<h3 style="margin-top:14px">'+tr('会话与终端','Session & Terminal')+'</h3>';
+    h+='<details class="connection-advanced" style="margin-top:14px"><summary>'+tr('开发者选项：终端接管与会话命令','Developer: Terminal Handoff & CLI Command')+'</summary>';
     if(!x.session)h+='<div class="hint">'+tr('尚未建立会话','No session yet')+'</div>';
-    else h+='<div class="hint">'+(x.handed_off?tr('已交接给终端','Handed off to terminal'):tr('在当前会话中','Active in room'))+'</div><code>'+esc(x.cmd||'')+'</code>';
-    h+='<div class="btns"><button type="button" id="aClose">'+tr('关闭','Close')+'</button>';
+    else h+='<div class="hint">'+(x.handed_off?tr('已交接给终端','Handed off to terminal'):tr('在当前会话中','Active in session'))+'</div><code>'+esc(x.cmd||'')+'</code>';
+    h+='<div class="btns" style="justify-content:flex-start;margin-top:8px">';
     if(x.session)h+='<button type="button" id="aCopy">'+tr('复制命令','Copy Command')+'</button>';
-    h+='<button type="button" class="pri" id="aToggle"'+((!x.session||(!x.handed_off&&x.busy)||(!x.handoff&&!x.handed_off))?' disabled':'')+'>'+(x.handed_off?tr('收回','Return to Room'):tr('交给终端','Hand Off to Terminal'))+'</button></div>';
+    h+='<button type="button" id="aToggle"'+((!x.session||(!x.handed_off&&x.busy)||(!x.handoff&&!x.handed_off))?' disabled':'')+'>'+(x.handed_off?tr('收回','Return to Session'):tr('交给终端','Hand Off to Terminal'))+'</button></div>';
     if(x.session&&!x.handed_off&&x.busy)h+='<div class="hint">'+tr('运行中，结束后可交接','Busy — wait to hand off')+'</div>';
+    h+='</details>';
   }
-  if(x.session)h+='<div class="btns"><button type="button" id="aReset"'+((aiBusy||x.handed_off)?' disabled':'')+'>'+tr('重开 Agent 会话','Reset Agent Session')+'</button></div>';
-  if(!hasTerminal)h+='<div class="btns" style="margin-top:14px"><button type="button" id="aClose">'+tr('关闭','Close')+'</button></div>';
+  h+='<div class="btns" style="margin-top:14px">'+(x.session?'<button type="button" id="aReset"'+((aiBusy||x.handed_off)?' disabled':'')+'>'+tr('重开会话上下文','Reset Context')+'</button>':'')+'<button type="button" id="aClose">'+tr('关闭','Close')+'</button></div>';
   showModal(h);
   bindModelSettings(a,mo,aiBusy);
   bindExecutionSettings(a,(S.execution||{})[a],aiBusy);

@@ -48,10 +48,28 @@ const roomNavigation = {
     const view=this.current;
     if(!view)return;
     const disabled=!this.localReady(RID);
-    for(const id of ['clip','file','sideToggleBtn'])document.getElementById(id).disabled=disabled;
+    const reason=coreLink.blocked
+      ?tr('主机连接暂不可用或正在重连，请稍候','Host connection is busy or reconnecting')
+      :(!view.ready?tr('会话正在加载，请稍候…','Session is still loading…')
+        :view.host?tr('远端只读查看模式不可用','Unavailable in remote read-only view'):'');
+    const defaultTitles={
+      clip:tr('添加附件','Attach files'),
+      sideToggleBtn:tr('会议详情与管理','Session details & inspector'),
+      send:tr('发送','Send'),
+    };
+    for(const id of ['clip','file','sideToggleBtn']){
+      const el=document.getElementById(id);
+      if(!el)continue;
+      el.disabled=disabled;
+      if(defaultTitles[id])el.title=disabled&&reason?reason:defaultTitles[id];
+    }
     if(!view.host){
       ta.disabled=!view.ready;
-      document.getElementById('send').disabled=disabled;
+      const sendEl=document.getElementById('send');
+      if(sendEl){
+        sendEl.disabled=disabled;
+        sendEl.title=disabled&&reason?reason:defaultTitles.send;
+      }
     }
   },
   localReady(id){

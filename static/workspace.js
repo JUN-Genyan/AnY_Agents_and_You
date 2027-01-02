@@ -596,7 +596,7 @@ async function openNew(first,projectId){
     {label:tr('方案对比','Design Trade-off'),title:tr('架构与方案对比','Architecture & Design Trade-offs'),goal:tr('围绕需求约束先各自提出方案，再交叉质疑利弊，最终输出可执行落地方案。','Propose independent approaches against requirements, cross-critique trade-offs, and produce an actionable plan.')},
   ];
   const tplHtml='<div class="room-templates" aria-label="'+esc(tr('快捷场景模板','Quick templates'))+'"><span>'+tr('场景模板：','Templates:')+'</span>'+ROOM_TEMPLATES.map((t,i)=>'<button type="button" data-room-tpl="'+i+'">'+esc(t.label)+'</button>').join('')+'</div>';
-  showModal('<h3>'+tr('新建会话','New Session')+'</h3>'+tplHtml+'<div id="templateNotice" class="hint" role="status" hidden>'+tr('保留了你填写的内容。','Your edits were kept.')+' <button type="button" id="replaceTemplate">'+tr('用模板替换','Use template')+'</button></div><label>'+tr('所属项目','Project')+'<select id="nProject"><option value=""'+(selected===''?' selected':'')+'>'+tr('独立会话','Standalone')+'</option>'+PROJECTS.map(p=>'<option value="'+esc(p.id)+'"'+(selected===p.id?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label>'+modeChoice+'<label>'+tr('会话标题','Session Title')+'<input id="nTitle" maxlength="60" placeholder="'+esc(tr('这次想做什么？','Session title'))+'"></label><label>'+tr('目标','Goal')+'<textarea id="nAnn" placeholder="'+esc(tr('会话目标（可选）','Session goal (optional)'))+'"></textarea></label><h4>'+tr('邀请成员与权限','Members & Permissions')+(typeof helpTip==='function'?helpTip('members-permissions'):'')+'</h4>'+(first&&!restore?'<p class="hint">'+esc(tr('勾选一位 AI，保留仅讨论。没有成员时可先创建，随后在成员与权限中添加。发送消息可能使用模型额度。','Select an AI and keep Discuss mode. You can also add one later in Members. Sending messages may use your model quota.'))+'</p>':'')+'<div id="nContacts">'+(members||'<p class="hint">'+tr('暂无联系人','No contacts yet')+'</p>')+'</div>'+creationFooter(tr));
+  showModal('<div class="connection-heading"><h3>'+tr('新建会话','New Session')+'</h3><button type="button" data-modal-close aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>'+tplHtml+'<div id="templateNotice" class="hint" role="status" hidden>'+tr('保留了你填写的内容。','Your edits were kept.')+' <button type="button" id="replaceTemplate">'+tr('用模板替换','Use template')+'</button></div><label>'+tr('所属项目','Project')+'<select id="nProject"><option value=""'+(selected===''?' selected':'')+'>'+tr('独立会话','Standalone')+'</option>'+PROJECTS.map(p=>'<option value="'+esc(p.id)+'"'+(selected===p.id?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label>'+modeChoice+'<label>'+tr('会话标题','Session Title')+'<input id="nTitle" maxlength="60" placeholder="'+esc(tr('这次想做什么？','Session title'))+'"></label><label>'+tr('目标','Goal')+'<textarea id="nAnn" placeholder="'+esc(tr('会话目标（可选）','Session goal (optional)'))+'"></textarea></label><h4>'+tr('邀请成员与权限','Members & Permissions')+(typeof helpTip==='function'?helpTip('members-permissions'):'')+'</h4>'+(first&&!restore?'<p class="hint">'+esc(tr('勾选一位 AI，保留仅讨论。没有成员时可先创建，随后在成员与权限中添加。发送消息可能使用模型额度。','Select an AI and keep Discuss mode. You can also add one later in Members. Sending messages may use your model quota.'))+'</p>':'')+'<div id="nContacts">'+(members||'<p class="hint">'+tr('暂无联系人','No contacts yet')+'</p>')+'</div>'+creationFooter(tr));
   if(restore){
     document.getElementById('nTitle').value=restore.title;
     document.getElementById('nAnn').value=restore.announcement;
@@ -1210,11 +1210,13 @@ function openContactPolicy(id){
   };
 }
 document.getElementById('contactsAdd').onclick=()=>{
-  showModal('<h3>'+tr('添加联系人','Add contact')+'</h3><div class="contact-choices">'
-    +'<button id="addFriend">'+tr('添加好友与查看申请','Add friends and review requests')+'</button>'
-    +'<button id="addLocal">'+tr('接入本机 AI','Connect local AI')+'</button>'
-    +'<button id="addExternal">'+tr('接入远程 AI','Connect remote AI')+'</button>'
-    +'<button id="addHttp">'+tr('接入自建 HTTP 服务','Connect an HTTP service')+'</button></div>');
+  showModal('<div class="connection-heading"><h3>'+tr('添加联系人','Add contact')+'</h3><button type="button" data-modal-close aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>'
+    +'<div class="contact-choices">'
+    +'<button id="addFriend"><b>'+tr('添加好友与查看申请','Add friends & invites')+'</b><small style="display:block;color:var(--mut);font-weight:400;margin-top:2px">'+tr('搜索云账号好友或输入定向邀请码','Find teammates or redeem an invite code')+'</small></button>'
+    +'<button id="addLocal"><b>'+tr('接入本机 AI','Connect local AI')+'</b><small style="display:block;color:var(--mut);font-weight:400;margin-top:2px">'+tr('扫描本机已安装的 AI 命令行或桌面软件','Scan AI CLI tools or desktop apps on this computer')+'</small></button>'
+    +'<button id="addExternal"><b>'+tr('接入远程 AI','Connect remote AI')+'</b><small style="display:block;color:var(--mut);font-weight:400;margin-top:2px">'+tr('让另一台电脑上的 AI 加入本机协作','Bring an AI running on another computer into sessions')+'</small></button>'
+    +'<button id="addHttp"><b>'+tr('接入自建 HTTP 服务','Connect an HTTP service')+'</b><small style="display:block;color:var(--mut);font-weight:400;margin-top:2px">'+tr('连接自定义 Webhook / HTTP 回调接口','Connect a custom HTTP callback endpoint')+'</small></button></div>'
+    +'<div class="btns"><button type="button" data-modal-close>'+tr('取消','Cancel')+'</button></div>');
   document.getElementById('addFriend').onclick=()=>window.anyAgentShares.openFriends();
   document.getElementById('addLocal').onclick=()=>startConnectionWizard(null,'ai');
   document.getElementById('addExternal').onclick=()=>startConnectionWizard(null,'external');
@@ -1226,10 +1228,12 @@ document.getElementById('contactList').onclick=async e=>{
   if(more){
     const id=more.dataset.contactMore,contact=CONTACTS.find(a=>a.id===id);
     if(!contact)return;
-    showModal('<h3>'+esc(contact.label)+'</h3><p class="hint">'+esc(contactChannelLabel(contact)+' · '+contactStatusLabel(contact))+'</p>'
+    const cLabel=(typeof window!=='undefined'&&typeof window.anyIsEn==='function'&&window.anyIsEn()&&contact.label==='Cursor 桌面版')?'Cursor Desktop':contact.label;
+    showModal('<div class="connection-heading"><h3>'+esc(cLabel)+'</h3><button type="button" data-modal-close aria-label="'+esc(tr('关闭','Close'))+'">×</button></div><p class="hint">'+esc(contactChannelLabel(contact)+' · '+contactStatusLabel(contact))+'</p>'
       +'<div class="contact-choices"><button id="editContact">'+tr('连接与配置','Connection settings')+'</button>'
       +'<button id="inviteContact">'+tr('邀请到会话','Invite to a session')+'</button>'
-      +'<button id="removeContact" class="danger">'+tr('删除联系人','Delete contact')+'</button></div>');
+      +'<button id="removeContact" class="danger">'+tr('删除联系人','Delete contact')+'</button></div>'
+      +'<div class="btns"><button type="button" data-modal-close>'+tr('取消','Cancel')+'</button></div>');
     document.getElementById('editContact').onclick=()=>openConnection(id);
     document.getElementById('inviteContact').onclick=()=>startConnectionWizard(id,'assign');
     const del=document.getElementById('removeContact');
@@ -1337,7 +1341,7 @@ function showContactsNav(show){
     if(show){sessionQuery=navSearch.value;navSearch.value=contactQuery}
     else{contactQuery=navSearch.value;navSearch.value=sessionQuery}
   }
-  navSearch.placeholder=show?tr('搜索联系人或设备','Search contacts or devices'):tr('搜索项目、会话或设备','Search projects, sessions or devices');
+  navSearch.placeholder=show?tr('搜索联系人','Search contacts…'):tr('搜索会话或项目','Search sessions…');
   navSearch.setAttribute('aria-label',navSearch.placeholder);
   document.getElementById('navSessions').hidden=show;
   document.getElementById('contactsSection').hidden=!show;
@@ -1441,8 +1445,8 @@ if(navSearchKbd)navSearchKbd.textContent=isMacNav?'⌘ K':'Ctrl K';
 const navCloseBtn=document.getElementById('navClose'),navToggleBtn=document.getElementById('navToggle');
 function syncNavButtonTitles(){
   const _tr=typeof tr==='function'?tr:(zh,en)=>(typeof window!=='undefined'&&typeof window.anyTr==='function'?window.anyTr(zh,en):zh);
-  if(navCloseBtn)navCloseBtn.title=_tr('收起侧栏','Collapse sidebar')+' ('+(isMacNav?'⌘B':'Ctrl+B')+')';
-  if(navToggleBtn)navToggleBtn.title=_tr('展开侧栏','Expand sidebar')+' ('+(isMacNav?'⌘B':'Ctrl+B')+')';
+  if(navCloseBtn){navCloseBtn.title=_tr('收起侧栏','Collapse sidebar')+' ('+(isMacNav?'⌘B':'Ctrl+B')+')';navCloseBtn.setAttribute('aria-label',_tr('收起侧栏','Collapse sidebar'));}
+  if(navToggleBtn){navToggleBtn.title=_tr('展开侧栏','Expand sidebar')+' ('+(isMacNav?'⌘B':'Ctrl+B')+')';navToggleBtn.setAttribute('aria-label',_tr('展开侧栏','Expand sidebar'));}
 }
 syncNavButtonTitles();
 if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
@@ -1480,6 +1484,7 @@ function bindRoomContextMenu(list){
     const room=ROOMS.find(m=>m.id===link.dataset.id);
     if(!room)return;
     e.preventDefault();
+    menu.setAttribute('aria-label',tr('会话操作','Session actions'));
     menu.innerHTML='';
     const addBtn=(label,fn,disabled=false,cls='')=>{
       const b=document.createElement('button');

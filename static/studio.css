@@ -279,7 +279,6 @@ footer .row:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-m
  #status{padding-left:max(34px,calc((100% - 820px)/2));padding-right:max(34px,calc((100% - 820px)/2))}
  footer{border:0;padding:8px max(34px,calc((100% - 820px)/2)) 16px}
  #side{border:1px solid var(--line);top:0;right:0;bottom:0;border-radius:0;overflow:auto}
- #navToggle{border-radius:0 12px 12px 0}
 }
 @media(min-width:850px) and (max-width:1150px){body{grid-template-columns:var(--nav-w,260px) minmax(0,1fr)}header{padding:16px 22px 12px}#bar button{padding:5px 8px;font-size:10px}}
 @media(min-width:850px){
@@ -348,7 +347,7 @@ header{position:relative}
 .agent-progress summary:hover{color:var(--fg)}
 .progress-chevron{width:14px;height:14px;flex:none;transition:transform .15s ease}
 .agent-progress[open] .progress-chevron{transform:rotate(90deg)}
-.agent-progress.no-detail summary{cursor:default}.agent-progress.no-detail .progress-chevron{visibility:hidden}
+.agent-progress.no-detail summary{cursor:default}.agent-progress.no-detail summary:hover{color:var(--mut)}.agent-progress.no-detail .progress-chevron{display:none}
 .progress-who{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--fg)}
 .progress-dot{width:7px;height:7px;border-radius:50%;background:var(--c,var(--btn))}
 .agent-progress.is-done .progress-who{display:none}
@@ -393,7 +392,7 @@ header{position:relative}
 }
 
 /* Global conversation navigation belongs to the sidebar. */
-.projects-section>.rh{gap:6px;letter-spacing:.04em;flex-wrap:nowrap;font-size:11.5px;color:var(--faint);margin-top:16px}.project-actions{margin-left:auto;display:flex;align-items:center;gap:3px;flex:none;opacity:0;transition:opacity .15s ease}.projects-section:hover .project-actions,.project-actions:focus-within{opacity:1}
+.projects-section>.rh{gap:6px;letter-spacing:.04em;flex-wrap:nowrap;font-size:11.5px;color:var(--faint);margin-top:16px}.project-actions{margin-left:auto;display:flex;align-items:center;gap:3px;flex:none;opacity:.72;transition:opacity .15s ease}.projects-section:hover .project-actions,.project-actions:focus-within{opacity:1}
 #rooms .project-actions button{margin-left:0;min-height:28px;line-height:24px}#rooms .project-actions #bList{font-size:12px;padding:1px 6px;display:flex;align-items:center;gap:4px}
 .nav-wait{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 4px;border-radius:9px;font-size:10px;background:var(--btn);color:var(--btn-fg)}
 #rooms .contacts-section{margin:8px 6px 6px;border-bottom:0;border-top:1px solid var(--line)}

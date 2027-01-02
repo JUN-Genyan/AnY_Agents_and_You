@@ -114,15 +114,16 @@ function renderComposerModelPopover() {
     const modelOptions = models.length
       ? models.map(v => '<option value="' + esc(v) + '"' + (v === curModel ? ' selected' : '') + '>' + esc(modelOptionLabel(mo, v)) + '</option>').join('')
       : '<option value="" disabled selected>' + tr('暂无模型索引', 'Catalog unavailable') + '</option>';
-    const effortOptions = efforts.length
+    const catalogEmpty = !models.length;
+    const effortOptions = (!catalogEmpty && efforts.length)
       ? '<label class="pop-agent-field"><span>' + esc(t('composer.effortField')) + '</span><select data-pop-effort="' + esc(id) + '"' + (busy ? ' disabled' : '') + '>'
         + efforts.map(e => '<option value="' + esc(e) + '"' + (e === curEffort ? ' selected' : '') + '>' + esc(typeof effortLabel === 'function' ? effortLabel(e) : (EFFORT_LABELS[e] || e)) + '</option>').join('') + '</select></label>'
       : '';
     return '<div class="pop-agent-row" data-pop-ai="' + esc(id) + '">'
       + '<div class="pop-agent-top"><b>' + esc(name) + '</b><span class="pop-agent-status">' + esc(statusText) + '</span></div>'
-      + '<div class="pop-agent-controls"><label class="pop-agent-field"><span>' + esc(t('composer.modelField')) + '</span><select data-pop-model="' + esc(id) + '"' + (busy ? ' disabled' : '') + '>' + modelOptions + '</select></label>' + effortOptions + '</div>'
+      + '<div class="pop-agent-controls"><label class="pop-agent-field"><span>' + esc(t('composer.modelField')) + '</span><select data-pop-model="' + esc(id) + '"' + (busy || catalogEmpty ? ' disabled' : '') + '>' + modelOptions + '</select></label>' + effortOptions + '</div>'
       + '<div class="pop-agent-foot"><button type="button" data-pop-refresh="' + esc(id) + '"' + (busy ? ' disabled' : '') + '>' + tr('刷新索引', 'Refresh') + '</button><button type="button" data-pop-open="' + esc(id) + '">' + esc(t('composer.openFull')) + '</button>'
-      + '<button type="button" class="pri" data-pop-save="' + esc(id) + '"' + (busy ? ' disabled' : '') + '>' + esc(t('composer.save')) + '</button></div></div>';
+      + '<button type="button" class="pri" data-pop-save="' + esc(id) + '"' + (busy || catalogEmpty ? ' disabled' : '') + '>' + esc(t('composer.save')) + '</button></div></div>';
   }).join('');
 
   pop.innerHTML = '<div class="composer-popover-head"><strong>' + esc(t('composer.model')) + '</strong><button type="button" id="popCloseBtn" aria-label="' + esc(tr('关闭', 'Close')) + '">&times;</button></div>' + rows;
@@ -156,7 +157,7 @@ function openSlashSkillsModal(preferredAi) {
   const activeAi = (preferredAi && configurable.includes(preferredAi)) ? preferredAi : (configurable[0] || '');
   const canBack = typeof hasModalBack === 'function' && hasModalBack();
   let html = '<div id="slashSkillsModal">'
-    + (canBack ? '<div class="connection-heading"><button type="button" class="modal-back" id="skillsBackBtn">' + tr('← 返回', '← Back') + '</button><h3>' + tr('技能与工具配置（当前会话）', 'Skills & Tools (Current Session)') + '</h3><button type="button" id="skillsHeaderClose" aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div>' : '<h3>' + tr('技能与工具配置（当前会话）', 'Skills & Tools (Current Session)') + '</h3>');
+    + '<div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="skillsBackBtn">' + tr('← 返回', '← Back') + '</button>' : '') + '<h3>' + tr('技能与工具配置（当前会话）', 'Skills & Tools (Current Session)') + '</h3><button type="button" id="skillsHeaderClose" aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div>';
   if (preferredAi && isDesktopManaged(S, preferredAi)) {
     html += '<p class="hint">' + esc(agentDisplayName(S, CONTACTS, preferredAi)) + tr(' 由原桌面软件管理技能。', ' manages skills in its host app.') + '</p>';
   }
@@ -168,7 +169,7 @@ function openSlashSkillsModal(preferredAi) {
   if (activeAi) {
     html += '<div id="toolsBox"><div class="hint">' + tr('读取中…', 'Loading…') + '</div></div>';
   } else {
-    html += '<p class="hint">' + (desktopIds.length ? tr('当前成员均由原桌面软件管理技能。', 'Skills are managed in each host desktop app.') : tr('当前会话没有可配置的 Agent。', 'No configurable agents in this session.')) + '</p>';
+    html += '<p class="hint">' + (desktopIds.length ? tr('当前成员均由原桌面软件管理技能。', 'Skills are managed in each host desktop app.') : tr('当前会话的成员由各自程序自行管理技能，暂不支持在此逐项开关。', 'Members in this session manage their own skills directly in their host app or CLI.')) + '</p>';
   }
   html += '<div class="btns" style="margin-top:14px"><button type="button" id="skillsOpenExt">' + tr('全局扩展与导入', 'Global Extensions & Import') + '</button><button type="button" id="skillsCloseBtn">' + tr('关闭', 'Close') + '</button></div></div>';
   showModal(html);
@@ -494,7 +495,10 @@ function updateSlashMenu() {
     slashActiveIndex = Math.min(slashActiveIndex, items.length - 1);
     slashState = { items, mention, isMention: true };
     menu.innerHTML = '<div class="slash-section-head"><span>' + tr('@ 提及成员', '@ Mention Member') + '</span><span class="slash-section-meta">' + items.length + tr(' 位', '') + '</span></div>'
-      + items.map((item, idx) => '<button type="button" class="slash-item' + (idx === slashActiveIndex ? ' active' : '') + '" role="option" aria-selected="' + String(idx === slashActiveIndex) + '" data-slash-idx="' + idx + '"><span class="slash-name">@' + esc(item.id) + '</span><span class="slash-desc">' + esc(item.label) + ' · ' + esc(item.role) + ' · ' + esc(item.status) + '</span></button>').join('');
+      + items.map((item, idx) => {
+        const subParts = ['@' + item.id, item.role, item.status].filter(Boolean);
+        return '<button type="button" class="slash-item' + (idx === slashActiveIndex ? ' active' : '') + (item.offline ? ' is-offline' : '') + '" role="option" aria-selected="' + String(idx === slashActiveIndex) + '" data-slash-idx="' + idx + '"' + (item.offline ? ' style="opacity:.72"' : '') + '><span class="slash-name">' + esc(item.label) + '</span><span class="slash-desc">' + esc(subParts.join(' · ')) + '</span></button>';
+      }).join('');
     menu.hidden = false;
     return;
   }
@@ -514,20 +518,34 @@ function drawSlashMenu(menu, value, cursor, roomId, needIds, loading) {
   const toolsByAi = {};
   needIds.forEach(id => { toolsByAi[id] = toolsCache.get(roomId + ':' + id) || null; });
   const model = buildSlashMenuModel(value, cursor, S, toolsByAi, CONTACTS);
+  const isRemoteWeb = typeof location !== 'undefined' && location.hostname && !['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname) && !root.anyDesktop;
+  const COMMON_ORDER = ['new', 'model', 'mode', 'debate', 'agents', 'announce', 'help'];
+  const visibleCommands = model.commandItems.filter(it => !(isRemoteWeb && it.name === 'quit'));
+  const commonCommands = COMMON_ORDER
+    .map(name => visibleCommands.find(it => it.name === name))
+    .filter(Boolean);
+  const commonSet = new Set(commonCommands.map(it => it.name));
+  const advancedCommands = visibleCommands.filter(it => !commonSet.has(it.name));
+  const orderedCommands = [...commonCommands, ...advancedCommands];
+  const orderedItems = [...orderedCommands, ...model.skillItems];
   const selected = slashState?.items[slashActiveIndex];
-  const selectedIndex = selected ? model.items.findIndex(item => item.kind === selected.kind && item.name === selected.name) : -1;
+  const selectedIndex = selected ? orderedItems.findIndex(item => item.kind === selected.kind && item.name === selected.name) : -1;
   slashActiveIndex = Math.max(0, selectedIndex);
-  slashState = model;
+  slashState = { ...model, commandItems: orderedCommands, items: orderedItems };
 
   let html = '';
   if (model.notice) html += '<div class="slash-notice">' + esc(model.notice) + '</div>';
-  if (!model.items.length) {
+  if (!orderedItems.length) {
     if (!model.desktopOnly) html += '<div class="slash-notice">' + esc(loading ? t('composer.loadingSkills') : t('composer.noSkills')) + '</div>';
   } else {
     let cursorIdx = 0;
-    if (model.commandItems.length) {
-      html += '<div class="slash-section-head"><span>' + tr('内置命令 · Harness 与会话', 'Built-in Commands · Harness & Session') + '</span><span class="slash-section-meta">' + model.commandItems.length + tr(' 项', '') + '</span></div>';
-      html += model.commandItems.map(item => renderSlashItem(item, cursorIdx++, false)).join('');
+    if (commonCommands.length) {
+      html += '<div class="slash-section-head"><span>' + tr('常用命令', 'Common Commands') + '</span><span class="slash-section-meta">' + commonCommands.length + tr(' 项', '') + '</span></div>';
+      html += commonCommands.map(item => renderSlashItem(item, cursorIdx++, false)).join('');
+    }
+    if (advancedCommands.length) {
+      html += '<div class="slash-section-head"><span>' + tr('进阶与开发者命令', 'More & Developer Commands') + '</span><span class="slash-section-meta">' + advancedCommands.length + tr(' 项', '') + '</span></div>';
+      html += advancedCommands.map(item => renderSlashItem(item, cursorIdx++, false)).join('');
     }
     if (model.skillItems.length) {
       const ownerMeta = model.singleSkillOwnerLabel

@@ -143,11 +143,20 @@ function restoreConnectionWizard(snapshot) {
   connectionWizard = w;
   renderConnectionWizard();
 }
-async function connectionGet(url) {
-  const response = await fetch(url);
-  let data = {};
-  try { data = await response.json(); } catch (e) {}
-  return [response.ok, data];
+async function connectionGet(url, timeoutMs = 12000) {
+  try {
+    const opts = { cache: 'no-store' };
+    if (timeoutMs && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      opts.signal = AbortSignal.timeout(timeoutMs);
+    }
+    const response = await fetch(url, opts);
+    let data = {};
+    try { data = await response.json(); } catch (e) {}
+    return [response.ok, data];
+  } catch (e) {
+    const isTimeout = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+    return [false, { error: isTimeout ? tr('请求超时，请检查后台连接后重试。', 'Request timed out. Check the host connection and try again.') : tr('网络请求失败，请重试。', 'Network request failed. Please try again.') }];
+  }
 }
 async function startConnectionWizard(id, type) {
   stopConnectionWizard();

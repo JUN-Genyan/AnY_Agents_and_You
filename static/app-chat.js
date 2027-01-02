@@ -145,6 +145,15 @@ function attHtml(list){
     return '<span class="file-actions"><a class="file" href="'+u+'" data-name="'+n+'" title="'+esc(tr('预览文件','Preview file'))+'">'+n+' · '+fmtSize(a.size)+'</a><a class="file-download" href="'+u+'" download="'+n+'" aria-label="'+esc(tr('下载 ','Download '))+n+'">'+tr('下载','Download')+'</a></span>';
   }).join('')+'</div>';
 }
+function localizeSystemMessageText(text){
+  if(typeof window==='undefined'||typeof window.anyIsEn!=='function'||!window.anyIsEn())return text;
+  const s=String(text||'');
+  const mOffline=s.match(/^(@?[^\s：:]+)[：:]执行端离线或尚未开启自动响应。消息已保留，可稍后点名补发或改派。$/);
+  if(mOffline)return mOffline[1]+': Endpoint is offline or auto-reply is disabled. Your message was saved—mention them again later or reassign.';
+  const mNoWork=s.match(/^(@?[^\s：:]+)[：:]已关闭干活权限/);
+  if(mNoWork)return mNoWork[1]+': Work permission is disabled for this member in this session.';
+  return s;
+}
 function add(m,existing){
   const d=existing||document.createElement('div');
   const speaker=agentMeta(m.speaker);
@@ -164,10 +173,10 @@ function add(m,existing){
   const q=m.reply_to?'<div class="qt" data-to="'+m.reply_to.id+'">'+esc(replySpeaker)+tr('：',': ')+(m.reply_to.part?tr('“','"')+esc(m.reply_to.text)+tr('”','"'):esc(m.reply_to.text))+'</div>':'';
   d.dataset.id=m.id;msgById[m.id]=m;
   const md=cls==='ai'||cls==='human'||cls==='me';
-  const rawText=(cls==='sys'&&m.text_en?tr(m.text,m.text_en):m.text)||'';
-  if(cls==='sys'&&m.text_en){
+  const rawText=(cls==='sys'?(m.text_en?tr(m.text,m.text_en):localizeSystemMessageText(m.text)):m.text)||'';
+  if(cls==='sys'&&m.text){
     d.dataset.textZh=m.text;
-    d.dataset.textEn=m.text_en;
+    d.dataset.textEn=m.text_en||localizeSystemMessageText(m.text);
   }
   const isDebateSummary=m.origin==='debate-summary'&&!m.recalled;
   const debateMatch=cls==='sys'?rawText.match(/^(开始论道：|继续论道：|恢复论道：)([\s\S]*)$/):null;
@@ -838,10 +847,27 @@ function syncSelectionToolsI18n(){
 syncSelectionToolsI18n();
 if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
   window.addEventListener('any:lang-changed',()=>{
-    syncSelectionToolsI18n();refreshRouting();
-    feed.querySelectorAll('.sys[data-text-en]').forEach(node=>{
+    syncSelectionToolsI18n();refreshRouting();syncScrollBottomPill(0);
+    feed.querySelectorAll('.msg.me .who .nm').forEach(el=>{el.textContent=tr('你','You')});
+    feed.querySelectorAll('.msg .message-actions .mc').forEach(el=>{el.textContent=el.title=tr('复制','Copy')});
+    feed.querySelectorAll('.msg .message-actions .rp').forEach(el=>{el.textContent=el.title=tr('引用','Quote')});
+    feed.querySelectorAll('.msg .message-actions .recall').forEach(el=>{el.textContent=tr('撤回','Recall')});
+    feed.querySelectorAll('.msg .message-actions .share-result').forEach(el=>{el.textContent=tr('确认分享','Share')});
+    feed.querySelectorAll('.msg.touser .who .tag:not(.debate-summary)').forEach(el=>{if(el.textContent==='→ 用户'||el.textContent==='→ You')el.textContent=tr('→ 用户','→ You')});
+    feed.querySelectorAll('.msg .agent-progress.is-done').forEach(card=>{
+      const lbl=card.querySelector('.progress-label');
+      if(!lbl)return;
+      const dur=Number(card.dataset.duration||0);
+      lbl.textContent=dur&&typeof fmtElapsed==='function'?tr('已工作 ','Worked ')+fmtElapsed(dur):tr('过程','Steps');
+    });
+    feed.querySelectorAll('.sys[data-text-zh]').forEach(node=>{
+      const m=msgById[+node.dataset.id];
       const body=node.querySelector('.body');
-      if(body)body.textContent=tr(node.dataset.textZh,node.dataset.textEn);
+      if(body){
+        const enText=m&&m.text_en?m.text_en:localizeSystemMessageText(node.dataset.textZh);
+        body.textContent=tr(node.dataset.textZh,enText);
+        if(m&&!m.recalled)attachSystemNoteActions(m,node);
+      }
     });
   });
 }
@@ -890,6 +916,7 @@ feed.addEventListener('contextmenu',e=>{
   if(m.speaker==='你'||isAgent(m.speaker))items.push([tr('引用整条消息','Quote Message'),()=>setQuote(m)]);
   if(canShareRoomResult(m))items.push([tr('确认分享给外部成员','Share with External Members'),()=>openRoomResultShare(m)]);
   if(m.speaker==='你'){items.push(['---']);items.push([tr('撤回消息','Recall Message'),()=>recallMessage(m.id),'danger'])}
+  cmenu.setAttribute('aria-label',tr('消息操作','Message actions'));
   cmenu.innerHTML='';
   items.forEach(([t,f,cls])=>{
     if(t==='---'){const sep=document.createElement('div');sep.className='cm-sep';cmenu.appendChild(sep);return}
@@ -1000,11 +1027,13 @@ function refreshRouting(){
 function semanticSettings(profile,ids,label){
   if(!profile)return '';
   const stats=profile.stats;
+  const topicEn={ui:'UI & Interaction',backend:'Backend & Data',test:'Testing & QA',release:'Build & Release',docs:'Docs & Copy',design:'Visual Design'};
+  const topicLabel=(topic,name)=>tr(name,topicEn[topic]||name);
   return '<details><summary>'+tr('本地话题选人','Local Topic Routing')+'</summary>'+
     '<p class="hint">'+tr('仅在自由群聊讨论时按话题本地推荐，不调用外部模型。','Local topic suggestions for Discuss mode in Free Chat.')+'</p>'+
     '<label>'+tr('选人方式','Routing Mode')+'<select name="semanticMode">'+[['off',tr('关闭','Off')],['shadow',tr('仅对比已发送的消息','Shadow (compare sent messages only)')],['suggest',tr('发送前可查看建议','Suggest before sending')]].map(([value,name])=>
       '<option value="'+value+'" '+(profile.mode===value?'selected':'')+'>'+name+'</option>').join('')+'</select></label>'+
-    Object.entries(profile.topics).map(([topic,name])=>'<label>'+esc(name)+'<select name="topic-'+esc(topic)+'"><option value="">'+tr('不指定','Unassigned')+'</option>'+
+    Object.entries(profile.topics).map(([topic,name])=>'<label>'+esc(topicLabel(topic,name))+'<select name="topic-'+esc(topic)+'"><option value="">'+tr('不指定','Unassigned')+'</option>'+
       ids.map(a=>'<option value="'+esc(a)+'" '+(profile.owners[topic]===a?'selected':'')+'>'+label(a)+'</option>').join('')+'</select></label>').join('')+
     '<p class="hint">'+tr('已对比 ','Evaluated: ')+stats.evaluated+tr(' 条，有建议 ',' · Suggested: ')+stats.suggested+tr(' 条，与手选一致 ',' · Matched manual: ')+stats.agreed+'/'+stats.manual+tr(' 条。','.')+'</p>'+
     '<button type="button" id="saveSemantic">'+tr('保存话题分工','Save Topic Owners')+'</button></details>';
@@ -1050,11 +1079,14 @@ async function editRouting(){
     };
     return;
   }
-  const label=a=>esc(a)+(S.execution?.[a]?.endpoint==='member'?tr(' · 远端额度',' · Remote quota'):'');
+  const label=a=>{
+    const name=(typeof agentMeta==='function'&&agentMeta(a)?.label)||a;
+    return esc(name)+(S.execution?.[a]?.endpoint==='member'?tr(' · 外部成员',' · External'):'');
+  };
   const profile=S.semantic_routing;
   const suggest=profile?.mode==='suggest'&&p.policy.mode==='free'&&S.mode==='discuss'&&
     !quote&&!pend.length&&getDraft(RID).targets===undefined&&ta.value.trim()&&p.targets.length>1;
-  showModal('<form id="routingForm"><h3>'+tr('本条消息由谁回复','Who Replies to This Message')+(typeof helpTip==='function'?helpTip('reply-routing'):'')+'</h3>'+
+  showModal('<form id="routingForm"><div class="connection-heading"><h3>'+tr('本条消息由谁回复','Who Replies to This Message')+(typeof helpTip==='function'?helpTip('reply-routing'):'')+'</h3><button type="button" data-modal-close aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>'+
     '<p class="hint">'+tr('仅覆盖本条消息；全不选则仅记录。','Overrides this message only; uncheck all to log only.')+'</p>'+
     (p.wait_hint?'<p class="hint">'+esc(p.wait_hint)+'</p>':p.backup?'<p class="hint">'+tr('主答离线，已预选替补 ','Lead offline; preselected backup ')+label(p.backup)+'</p>':'')+
     '<div class="perm-grid">'+ids.map(a=>
@@ -1079,17 +1111,19 @@ async function editRouting(){
 function editReplyPolicy(rid){
   const policy=S.reply_policy,profile=S.semantic_routing;
   const ids=S.participants.filter(a=>S.members?.[a]?.transport!=='human'&&S.execution?.[a]?.endpoint!=='member');
-  const label=esc;
+  const label=a=>esc((typeof agentMeta==='function'&&agentMeta(a)?.label)||a);
   const backups=ids.filter(a=>S.execution?.[a]?.endpoint==='cli');
-  showModal('<form id="replyPolicyForm"><h3>'+tr('会话默认回复规则','Session Default Reply Policy')+(typeof helpTip==='function'?helpTip('reply-routing'):'')+'</h3>'+
+  showModal('<form id="replyPolicyForm"><div class="connection-heading"><h3>'+tr('会话默认回复规则','Session Default Reply Policy')+(typeof helpTip==='function'?helpTip('reply-routing'):'')+'</h3><button type="button" data-modal-close aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>'+
     '<p class="hint">'+tr('未 @ 点名时的默认路由。','Default routing when no one is @mentioned.')+'</p>'+
     '<label>'+tr('默认回复方式','Default Mode')+'<select name="mode"><option value="free">'+tr('自由群聊','Free Chat')+'</option><option value="lead">'+tr('主答协作','Lead Mode')+'</option><option value="named">'+tr('严格点名','Mention Only')+'</option></select></label>'+
     '<label>'+tr('主答','Lead AI')+'<select name="lead">'+ids.filter(a=>S.execution?.[a]?.endpoint!=='member').map(a=>'<option value="'+esc(a)+'">'+label(a)+'</option>').join('')+'</select></label>'+
+    '<label>'+tr('自动接力上限（0 为关闭）','Max Auto-Relays (0 = off)')+'<input type="number" name="limit" required min="0" max="12" value="'+Number(policy.limit)+'"></label>'+
+    '<details class="connection-advanced"><summary>'+tr('高级：替补、话题分工与任务分支','Advanced: Backups, Topic Routing & Branches')+'</summary>'+
     '<details><summary>'+tr('讨论时允许本机替补','Allow Local Backups in Discuss Mode')+'</summary><p class="hint">'+tr('仅主答离线时按序启用。','Used in order when Lead AI is offline.')+'</p>'+
     [0,1,2].map(i=>'<label>'+tr('替补 ','Backup ')+(i+1)+'<select name="backup"><option value="">'+tr('无','None')+'</option>'+backups.map(a=>'<option value="'+esc(a)+'" '+(policy.backups?.[i]===a?'selected':'')+'>'+label(a)+'</option>').join('')+'</select></label>').join('')+'</details>'+
     semanticSettings(profile,ids,label)+
-    (S.task_branches?'<button type="button" id="manageTasks">'+tr('任务分支与复核','Task Branches & Checks')+'</button>':'')+
-    '<label>'+tr('自动接力上限（0 为关闭）','Max Auto-Relays (0 = off)')+'<input type="number" name="limit" required min="0" max="12" value="'+Number(policy.limit)+'"></label>'+
+    (S.task_branches?'<div style="margin-top:10px"><button type="button" id="manageTasks">'+tr('任务分支与复核','Task Branches & Checks')+'</button></div>':'')+
+    '</details>'+
     '<div class="btns"><button type="button" id="backToReplyTargets">'+tr('返回本条设置','Back to Message Settings')+'</button><button class="pri">'+tr('保存默认规则','Save Default Policy')+'</button></div></form>');
   const form=document.getElementById('replyPolicyForm');
   if(profile)document.getElementById('saveSemantic').onclick=async()=>{
@@ -1122,7 +1156,7 @@ function editTasks(rid){
   const mainLabel=tr('主线','Main');
   const choices=[{id:'',name:mainLabel},...items];
   const title=choices.find(b=>b.id===active)?.name||mainLabel;
-  showModal('<form id="taskForm"><h3>'+tr('当前任务 · ','Current Task · ')+esc(title)+(typeof helpTip==='function'?helpTip('task-branch'):'')+'</h3>'+
+  showModal('<form id="taskForm"><div class="connection-heading"><h3>'+tr('当前任务 · ','Current Task · ')+esc(title)+(typeof helpTip==='function'?helpTip('task-branch'):'')+'</h3><button type="button" data-modal-close aria-label="'+esc(tr('关闭','Close'))+'">×</button></div>'+
     '<p class="hint">'+tr('分支仅对本机成员隔离，聊天与看板共享。','Isolated branch for local members; chat & board shared.')+'</p>'+
     (items.length?'<label>'+tr('切换到','Switch To')+'<select name="target">'+choices.filter(b=>b.id!==active).map(b=>'<option value="'+esc(b.id)+'">'+esc(b.name)+'</option>').join('')+'</select></label><button type="button" data-task="switch">'+tr('切换任务','Switch Task')+'</button>':'')+
     '<label>'+tr('新任务名称','New Task Name')+'<input name="taskName" maxlength="60"></label><button type="button" data-task="create">'+tr('创建并切换','Create & Switch')+'</button>'+

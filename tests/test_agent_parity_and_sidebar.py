@@ -43,8 +43,8 @@ class SidebarCollapseTests(unittest.TestCase):
         self.assertIn('body.nav-collapsed', css)
         self.assertIn('body.nav-collapsed #rooms', css)
         self.assertIn('translateX(-104%)', css)
-        self.assertIn('position:fixed;left:0', css)
         self.assertIn('body.nav-collapsed #navToggle', css)
+        self.assertIn('display:inline-flex', css)
         self.assertIn('body.nav-collapsed #rooms', studio)
         self.assertIn('column-gap:0', studio)
 
@@ -125,7 +125,7 @@ assert.equal(els.rooms.inert, true);
 assert.equal(store.get('any_nav_collapsed'), '1');
 keydownHandler({ctrlKey: true, key: 'k', preventDefault(){}});
 assert.equal(bodyClassList.contains('nav-collapsed'), false, 'Ctrl+K expands collapsed desktop sidebar');
-assert.equal(els.navSearch.placeholder, '搜索项目、会话或设备');
+assert.equal(els.navSearch.placeholder, '搜索会话或项目');
 ctx.window.innerWidth = 640;
 els.navToggle.onclick();
 assert.equal(bodyClassList.contains('nav-open'), true);

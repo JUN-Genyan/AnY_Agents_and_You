@@ -455,7 +455,7 @@ assert.doesNotMatch(harnessSrc, /async function updateSlashMenu\(\)/);
 assert.match(harnessSrc, /function prewarmRoomTools\(\)/);
 assert.match(harnessSrc, /\['behavior', '协作约定'\]/);
 assert.match(harnessSrc, /\['notifications', '通知'\]/);
-assert.match(harnessSrc, /\['privacy', '本地数据与隐私'\]/);
+assert.match(harnessSrc, /\['privacy', '数据与存储'\]/);
 assert.match(harnessSrc, /\['execution', '执行与安全'\]/);
 assert.match(harnessSrc, /\['desktop', '桌面应用'\]/);
 assert.match(harnessSrc, /function renderAppSettingsTab\(/);
@@ -465,6 +465,37 @@ assert.match(harnessSrc, /notifyApprovals/);
 
 assert.match(harnessSrc, /prewarmRoomTools\(\);/);
 assert.match(harnessSrc, /function moveSlashSelection\(step\)/);
+
+// 8. UX Audit Regression Guards: sync lang boot, offline @mention, localized endpoints, notifications help demo
+const themeStartSrc = require('fs').readFileSync('static/theme-start.js', 'utf8');
+const tsVm = require('vm');
+const tsDocEl = { dataset: {}, lang: 'zh-CN' };
+const tsWin = {};
+tsVm.runInNewContext(themeStartSrc, {
+  window: tsWin,
+  document: { documentElement: tsDocEl, querySelector: () => null, querySelectorAll: () => [] },
+  localStorage: { getItem: k => (k === 'any_lang' ? 'en' : null) },
+  navigator: { language: 'zh-CN' },
+});
+assert.equal(tsDocEl.lang, 'en');
+assert.equal(tsWin.anyTr('复制', 'Copy'), 'Copy');
+
+const offlineMentionState = {
+  participants: ['opencode', 'workbuddy_ai'],
+  agents: [
+    { id: 'opencode', label: 'OpenCode', kind: 'ai', enabled: true },
+    { id: 'workbuddy_ai', label: 'WorkBuddy AI', kind: 'ai', enabled: true },
+  ],
+  ais: { opencode: {}, workbuddy_ai: {} },
+  members: { workbuddy_ai: { transport: 'desktop', automatic: false } },
+  execution: { opencode: { online: true, label: 'CLI 直连' }, workbuddy_ai: { online: false, label: '外部成员' } },
+  running: [],
+};
+const mItems = h.buildMentionItems('', offlineMentionState, offlineMentionState.agents);
+const wbItem = mItems.find(i => i.id === 'workbuddy_ai');
+assert.ok(wbItem && wbItem.offline === true && /已断联|Offline/.test(wbItem.status), 'offline agent must not show Online in @ mention');
+assert.ok(mItems.some(i => i.id === '用户' || i.id === 'user'), '@ mention list must include human user option');
+assert.doesNotMatch(harnessSrc, /'notifications':[\s\S]{0,220}module:\s*'safety'/);
 
 // 7. Header roster context-ring pill model & no-modal click contract
 const idlePill = h.buildHeaderRosterPillModel(

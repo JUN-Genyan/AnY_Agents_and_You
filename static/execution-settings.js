@@ -1,10 +1,24 @@
 var tr = (zh, en) => (typeof window !== 'undefined' && typeof window.anyTr === 'function' ? window.anyTr(zh, en) : (typeof globalThis !== 'undefined' && typeof globalThis.anyTr === 'function' ? globalThis.anyTr(zh, en) : zh));
+function localizeExecLabel(label) {
+  const enMap = {
+    'CLI 直连': 'CLI Direct',
+    'ACP 应用服务': 'ACP App Server',
+    '桌面': 'Desktop App',
+    '桌面 MCP': 'Desktop MCP',
+    '外部成员': 'External Member',
+    '成员连接端': 'Member Connector',
+    'Harness 桥接': 'Harness Bridge',
+    'HTTP 服务': 'HTTP Service',
+  };
+  const isEn = typeof window !== 'undefined' && typeof window.anyIsEn === 'function' && window.anyIsEn();
+  return isEn ? (enMap[label] || label) : label;
+}
 function executionSettingsMarkup(ai, owner, busy) {
   if (!owner || !['cli','desktop'].includes(owner.endpoint)) return '';
   const adapterNote = owner.adapter
     ? '<p class="hint">'+tr('桌面适配器：','Desktop adapter: ')+'<code>'+esc(owner.adapter)+'</code>'+(owner.roundtrip ? ' · '+tr('已完成实测闭环','Roundtrip verified') : '')+'</p>'
     : '';
-  return '<section id="executionSettings"><h3>'+tr('执行端','Execution Endpoint')+'</h3><p class="hint" id="executionCurrent">'+esc(owner.label)+'</p>'+adapterNote+'<p class="hint">'+tr('原生会话：','Native session: ')+'<code>'+esc(owner.native_session || tr('尚未建立','Not started'))+'</code></p><p class="hint" id="executionStopNote" hidden></p><div id="executionControls"></div><p id="executionMessage" class="hint" role="status" aria-live="polite"></p><div id="executionInstruction"></div><button type="button" id="executionAgentSettings">'+tr('打开 Agent 配置','Open Agent Settings')+'</button></section>';
+  return '<section id="executionSettings"><h3>'+tr('执行端','Execution Endpoint')+'</h3><p class="hint" id="executionCurrent">'+esc(localizeExecLabel(owner.label))+'</p>'+adapterNote+'<details class="connection-advanced"><summary>'+tr('原生会话标识','Native Session ID')+'</summary><p class="hint"><code>'+esc(owner.native_session || tr('尚未建立','Not started'))+'</code></p></details><p class="hint" id="executionStopNote" hidden></p><div id="executionControls"></div><p id="executionMessage" class="hint" role="status" aria-live="polite"></p><div id="executionInstruction"></div><button type="button" id="executionAgentSettings">'+tr('打开 AI 配置','Open AI Settings')+'</button></section>';
 }
 function bindExecutionSettings(ai, owner, busy) {
   const box=document.getElementById('executionSettings');if(!box)return;
@@ -22,7 +36,7 @@ function bindExecutionSettings(ai, owner, busy) {
   };
   const render=()=>{
     if(!current())return;
-    box.querySelector('#executionCurrent').textContent=state.label;
+    box.querySelector('#executionCurrent').textContent=localizeExecLabel(state.label);
     const controls=box.querySelector('#executionControls');
     controls.innerHTML=state.phase!=='ready'?'<button id="executionCancel">'+tr('取消接管，保留原执行端','Cancel Handoff & Keep Current Endpoint')+'</button>'
       :state.handoff_supported?'<button id="executionSwitch"'+(busy?' disabled':'')+'>'+(state.endpoint==='cli'?tr('由桌面接管同一会话','Hand Off Session to Desktop'):tr('释放给 CLI','Release to CLI'))+'</button>'
@@ -94,7 +108,7 @@ function bindExecutionSettings(ai, owner, busy) {
       const value=await response.json();if(!current())return;
       if(value.last_stop && value.last_stop[ai]) updateStopNote(value.last_stop[ai]);
       const next=(value.execution || {})[ai];
-      if(next){const changed=next.version!==state.version;state=next;render();if(changed && state.phase==='ready'){box.querySelector('#executionInstruction').innerHTML='';message(tr('接管已完成：','Handoff complete: ')+state.label+tr('。','.'));await loadState();if(current())openAi(ai);return;}}
+      if(next){const changed=next.version!==state.version;state=next;render();if(changed && state.phase==='ready'){box.querySelector('#executionInstruction').innerHTML='';message(tr('接管已完成：','Handoff complete: ')+localizeExecLabel(state.label)+tr('。','.'));await loadState();if(current())openAi(ai);return;}}
     }catch(error){if(current() && !controller.signal.aborted)message(tr('暂时无法刷新接管状态，请检查连接。','Unable to refresh handoff status. Check your connection.'));}
     schedulePoll();
   };

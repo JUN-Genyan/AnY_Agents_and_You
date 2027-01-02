@@ -5,7 +5,24 @@ function effortLabel(level) {
   const en = {none:'Off', minimal:'Minimal', low:'Low', medium:'Medium', high:'High', xhigh:'Very High', max:'Max'};
   return EFFORT_LABELS[level] ? tr(EFFORT_LABELS[level], en[level] || level) : level;
 }
+function localizeModelCatalogSource(source) {
+  const enMap = {
+    'CLI 模型查询': 'CLI model query',
+    'Grok 模型缓存': 'Grok model cache',
+    'OpenCode 配置与 CLI': 'OpenCode config & CLI',
+    '本机 OpenCode 配置': 'Local OpenCode config',
+    '接入配置': 'Connection config',
+    '已保存模型索引': 'Saved model catalog',
+  };
+  if (!source) return tr('接入配置', 'Connection config');
+  const isEn = typeof window !== 'undefined' && typeof window.anyIsEn === 'function' && window.anyIsEn();
+  return isEn ? (enMap[source] || source) : source;
+}
 function modelApplicationLabel(info) {
+  const hasModels = Array.isArray(info.models) && info.models.length > 0;
+  if (!hasModels && !activeModelId(info) && info.apply_status === 'applied') {
+    return tr('使用执行端默认模型（未获取模型索引）', 'Using endpoint default (model catalog unavailable)');
+  }
   const labels={pending:tr('已选择，待下一轮应用','Selected — applies on next turn'),applied:tr('执行端已接受设置','Accepted by endpoint'),failed:tr('设置应用失败','Failed to apply setting'),read_only:tr('桌面只读回报','Read-only report from desktop')};
   let text=labels[info.apply_status] || tr('尚未确认应用','Not yet confirmed');
   if(info.observed && info.observed.model)text+=tr(' · 实际回报：',' · Reported: ')+modelOptionLabel(info, info.observed.model)+(info.observed.effort?' / '+info.observed.effort:'');
@@ -13,7 +30,7 @@ function modelApplicationLabel(info) {
   return text;
 }
 function modelCatalogLabel(info) {
-  return tr('索引来源：','Catalog source: ')+(info.source || tr('接入配置','Connection config'))+(info.checked_at?' · '+new Date(info.checked_at*1000).toLocaleString():'')+(info.stale?tr(' · 已过期，保留上次列表',' · Stale, showing cached list'):'')+(info.error?' · '+info.error:'');
+  return tr('索引来源：','Catalog source: ')+localizeModelCatalogSource(info.source)+(info.checked_at?' · '+new Date(info.checked_at*1000).toLocaleString():'')+(info.stale?tr(' · 已过期，保留上次列表',' · Stale, showing cached list'):'')+(info.error?' · '+info.error:'');
 }
 function modelOptionLabel(info, value) {
   const labels = (info && info.model_labels) || {};

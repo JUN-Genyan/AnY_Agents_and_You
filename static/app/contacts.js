@@ -595,7 +595,7 @@ async function openDiscoveryModal(forceRescan = false) {
   stopConnectionWizard();
   document.body.classList.remove('nav-open');
   const canBack = typeof hasModalBack === 'function' && hasModalBack();
-  showModal('<div id="discoveryModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="discLoadingBack">' + tr('← 返回', '← Back') + '</button>' : '') + '<h3>' + tr('正在扫描本机 Harness…', 'Scanning Local Harnesses…') + '</h3><button data-modal-close aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div><p class="hint" role="status">' + tr('正在检索本机桌面软件、MCP 配置、命令行与 ACP 程序。', 'Detecting installed desktop apps, MCP configs, CLIs, and ACP tools.') + '</p><div class="btns"><button data-modal-close>' + tr('关闭', 'Close') + '</button></div></div>');
+  showModal('<div id="discoveryModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="discLoadingBack">' + tr('← 返回', '← Back') + '</button>' : '') + '<h3>' + tr('正在扫描本机 AI 工具…', 'Scanning Local AI Tools…') + '</h3><button data-modal-close aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div><p class="hint" role="status">' + tr('正在查找这台电脑上已安装的 AI 桌面软件与命令行工具。', 'Detecting installed AI desktop apps and command-line tools on this computer.') + '</p><div class="btns"><button data-modal-close>' + tr('关闭', 'Close') + '</button></div></div>');
   const loadingBack = canBack && document.getElementById('discLoadingBack');
   if (loadingBack) loadingBack.onclick = () => popModalBack();
   const loading = document.getElementById('discoveryModal');
@@ -603,9 +603,11 @@ async function openDiscoveryModal(forceRescan = false) {
   const [ok, disc] = forceRescan ? await post('/api/discovery/scan', {}) : await connectionGet('/api/discovery');
   if (!stillOpen()) return;
   if (!ok || !disc) {
-    showModal('<div id="discoveryModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="discErrBack">' + tr('← 返回', '← Back') + '</button>' : '') + '<h3>' + tr('扫描失败', 'Scan Failed') + '</h3><button data-modal-close aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div><p role="alert">' + esc((disc && disc.error) || tr('无法读取本机扫描结果', 'Failed to load local scan results')) + '</p><div class="btns"><button id="discErrRetry" class="pri">' + tr('重试扫描', 'Retry Scan') + '</button><button data-modal-close>' + tr('关闭', 'Close') + '</button></div></div>');
+    showModal('<div id="discoveryModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="discErrBack">' + tr('← 返回', '← Back') + '</button>' : '') + '<h3>' + tr('扫描失败', 'Scan Failed') + '</h3><button data-modal-close aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div><p role="alert">' + esc((disc && disc.error) || tr('无法读取本机扫描结果', 'Failed to load local scan results')) + '</p><div class="btns"><button id="discErrManual">' + tr('手动配置', 'Set Up Manually') + '</button><button id="discErrRetry" class="pri">' + tr('重试扫描', 'Retry Scan') + '</button><button data-modal-close>' + tr('关闭', 'Close') + '</button></div></div>');
     const errBack = canBack && document.getElementById('discErrBack');
     if (errBack) errBack.onclick = () => popModalBack();
+    const errManual = document.getElementById('discErrManual');
+    if (errManual) errManual.onclick = () => startConnectionWizard('', 'local_custom');
     const errRetry = document.getElementById('discErrRetry');
     if (errRetry) errRetry.onclick = () => openDiscoveryModal(true);
     return;
@@ -825,11 +827,21 @@ async function openConnectionSettingsModal(contactId = '', debateOnly = false) {
   document.body.classList.remove('nav-open');
   const canBack = typeof hasModalBack === 'function' && hasModalBack();
   const finish = () => { if (canBack) popModalBack(); else hideModal(); };
+  const loadingTitle = debateOnly ? tr('论道默认轮数', 'Debate defaults') : tr('连接与自动响应', 'Connection & auto-reply');
+  showModal('<div id="connSettingsModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="hbLoadBack">' + tr('← 返回', '← Back') + '</button>' : '') + '<h3>' + loadingTitle + '</h3><button type="button" id="hbLoadClose" aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div>'
+    + '<p class="hint" role="status">' + tr('正在读取设置…', 'Loading settings…') + '</p>'
+    + '<div class="btns"><button type="button" data-modal-close>' + tr('取消', 'Cancel') + '</button></div></div>');
+  if (canBack && document.getElementById('hbLoadBack')) document.getElementById('hbLoadBack').onclick = () => popModalBack();
+  if (document.getElementById('hbLoadClose')) document.getElementById('hbLoadClose').onclick = hideModal;
   const [ok, snap] = await connectionGet('/api/settings/connection');
   if (!ok || !snap) {
-    showModal('<h3>' + tr('无法读取连接与心跳设置', 'Failed to load connection & heartbeat settings') + '</h3><div class="btns">' + (canBack ? '<button type="button" id="hbErrBack">' + tr('返回', 'Back') + '</button>' : '') + '<button data-modal-close>' + tr('关闭', 'Close') + '</button></div>');
+    showModal('<div id="connSettingsModal"><div class="connection-heading">' + (canBack ? '<button type="button" class="modal-back" id="hbErrBack">' + tr('← 返回', '← Back') + '</button>' : '') + '<h3>' + tr('无法读取连接与心跳设置', 'Failed to load connection settings') + '</h3><button type="button" data-modal-close aria-label="' + esc(tr('关闭', 'Close')) + '">×</button></div>'
+      + '<p class="hint" role="alert">' + esc((snap && snap.error) || tr('请检查主机连接后重试。', 'Check the host connection and try again.')) + '</p>'
+      + '<div class="btns"><button type="button" class="pri" id="hbErrRetry">' + tr('重试', 'Retry') + '</button><button type="button" data-modal-close>' + tr('关闭', 'Close') + '</button></div></div>');
     const errBack = canBack && document.getElementById('hbErrBack');
     if (errBack) errBack.onclick = () => popModalBack();
+    const errRetry = document.getElementById('hbErrRetry');
+    if (errRetry) errRetry.onclick = () => openConnectionSettingsModal(contactId, debateOnly);
     return;
   }
   const pid = contactId || '';

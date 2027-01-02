@@ -186,10 +186,14 @@
     const ref = action !== 'session' && action !== 'capabilities' && session?.session_ref;
     let result;
     try {
-      const response = await fetch('/api/cloud/account', {
+      const fetchOpts = {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...data, action, session_ref: ref || undefined }),
-      });
+      };
+      if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        fetchOpts.signal = AbortSignal.timeout(12000);
+      }
+      const response = await fetch('/api/cloud/account', fetchOpts);
       result = await response.json();
     } catch (_) {
       result = { error: 'cloud_unavailable' };
@@ -926,12 +930,18 @@
       return;
     }
     pane.innerHTML = '<p class="hint" role="status" data-account-loading>' + escapeHtml(tr('正在加载账号设置…', 'Loading account settings…')) + '</p>';
+    const showMountError = message => {
+      pane.innerHTML = '<section class="settings-group"><p class="hint" role="status">' + escapeHtml(message) + '</p>'
+        + '<div class="btns" style="justify-content:flex-start"><button type="button" data-account-retry>' + escapeHtml(tr('重试', 'Retry')) + '</button></div></section>';
+      const retryBtn = pane.querySelector('[data-account-retry]');
+      if (retryBtn) retryBtn.onclick = () => void mount(element);
+    };
     // Only cache provider availability. A CLI or another tab can switch the shared login.
     if (!capsFresh) {
       const ready = await api('capabilities');
       if (pane !== element || !currentView()) return;
       if (ready.error) {
-        say(errMsg(ready.error) || tr('请在运行 AnY 的设备上打开账号设置。', 'Open account settings on the computer running AnY.'));
+        showMountError(errMsg(ready.error) || tr('请在运行 AnY 的设备上打开账号设置。', 'Open account settings on the computer running AnY.'));
         return;
       }
       caps = ready;
@@ -945,7 +955,7 @@
     }
     const verified = await verifySession();
     if (pane !== element || !currentView()) return;
-    if (!verified && (session || caps.signed_in)) return say(errMsg('cloud_unavailable'));
+    if (!verified && (session || caps.signed_in)) return showMountError(errMsg('cloud_unavailable'));
     if (!verified || pane.querySelector('[data-account-loading]')) render();
   }
 

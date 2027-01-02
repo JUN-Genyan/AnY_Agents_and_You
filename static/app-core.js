@@ -97,7 +97,10 @@ function ownerInstance(){
   }
   if(!desktop&&!nativeOwnedHeartbeat)addEventListener('beforeunload',event=>{if(!exiting&&hasActiveJobs()){event.preventDefault();event.returnValue=''}});
   const tr=(zh,en)=>typeof window!=='undefined'&&typeof window.anyTr==='function'?window.anyTr(zh,en):zh;
-  document.getElementById('quitApp').onclick=async()=>{
+  const quitBtn=document.getElementById('quitApp');
+  const isRemoteBrowser=!desktopBridge?.close&&typeof location!=='undefined'&&location.hostname&&!['localhost','127.0.0.1','[::1]','::1'].includes(location.hostname);
+  if(quitBtn&&isRemoteBrowser)quitBtn.hidden=true;
+  if(quitBtn)quitBtn.onclick=async()=>{
     if(typeof desktopBridge?.close==='function'){await desktopBridge.close();return}
     if(hasActiveJobs()&&!await uiConfirm(tr('还有任务正在运行或排队，退出会中断这些任务。确定退出 AnY 吗？','Tasks are still running or queued, and quitting will interrupt them. Quit AnY anyway?'),{title:tr('退出 AnY','Quit AnY'),confirmText:tr('退出 AnY','Quit AnY'),cancelText:tr('继续使用','Keep Running'),danger:true}))return;
     const [ok,j]=await post('/api/server/exit',{});

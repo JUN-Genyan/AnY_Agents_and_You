@@ -44,7 +44,7 @@ html[data-theme="dark"] #send:disabled:hover {
 html[data-theme="light"] #modal,
 html[data-theme="light"] #anyDialog,
 html[data-theme="light"] #sideBg.on {
-  background: rgba(255,255,255,.62);
+  background: rgba(20,19,17,.30);
 }
 html[data-theme="dark"] #modal,
 html[data-theme="dark"] #anyDialog,

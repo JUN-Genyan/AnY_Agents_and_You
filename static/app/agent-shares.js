@@ -991,7 +991,25 @@
   // ---- Friends & Directed Invites Modal ----
   async function openFriends(preserveState = null) {
     if (typeof window.showModal !== 'function') return;
-    await ensureFreshSession();
+    const ctx = newContext('friends');
+    const preSt = cloudStatus();
+    if (!preSt.signed_in) {
+      window.showModal(
+        '<div id="friendsModal">'
+        + '<div class="connection-heading"><h3>' + escHtml(tr('云账号好友与定向邀请', 'Cloud Friends & Directed Invites')) + '</h3><button type="button" data-modal-close aria-label="' + escHtml(tr('关闭', 'Close')) + '">×</button></div>'
+        + '<p class="hint" role="status">' + escHtml(tr('正在检查账号登录状态…', 'Checking cloud sign-in status…')) + '</p>'
+        + '<div class="btns"><button type="button" data-modal-close>' + escHtml(tr('关闭', 'Close')) + '</button></div>'
+        + '</div>'
+      );
+      window.setModalBeforeClose?.(() => { cancelActiveWork(); return true; });
+    }
+    try {
+      await Promise.race([
+        ensureFreshSession(),
+        new Promise(resolve => setTimeout(resolve, 6000)),
+      ]);
+    } catch (_) {}
+    if (!isCtxAlive(ctx)) return;
     const st = cloudStatus();
     if (!st.signed_in) {
       showSignedOutPrompt(
@@ -1002,7 +1020,6 @@
       return;
     }
 
-    const ctx = newContext('friends');
     window.showModal(
       '<div id="friendsModal">'
       + '<div class="connection-heading"><h3>' + escHtml(tr('云账号好友与定向邀请', 'Cloud Friends & Directed Invites')) + '</h3><button type="button" data-modal-close aria-label="' + escHtml(tr('关闭', 'Close')) + '">×</button></div>'

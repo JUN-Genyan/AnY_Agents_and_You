@@ -261,7 +261,7 @@ function agentSettingsMarkup(config, options = {}) {
   return '<div id="agentSettings" class="agent-settings harness-config" data-hc-mode="'+esc(mode)+'">'
     + '<div class="connection-heading">'
     + (canBack ? '<button type="button" class="modal-back" id="agentSettingsBack">'+tr('← 返回', '← Back')+'</button>' : '')
-    + '<span class="eyebrow">'+tr('Harness 配置', 'Harness Settings')+'</span>'
+    + '<span class="eyebrow">'+tr('AI 成员配置', 'AI Settings')+'</span>'
     + '<button type="button" id="agentSettingsClose" aria-label="'+esc(tr('关闭设置', 'Close settings'))+'">×</button>'
     + '</div>'
     + '<div class="hc-header">'
@@ -369,20 +369,21 @@ async function openAgentSettings(id, focusMode = '', openAdvanced = false) {
   const canBack=typeof hasModalBack==='function'&&hasModalBack();
   document.body.classList.remove('nav-open');
   stopConnectionWizard();
-  showModal('<div id="agentSettingsLoading"><h3>'+tr('正在读取 Harness 配置…', 'Loading Harness Settings…')+'</h3><div class="ui-skeleton-stack" aria-hidden="true"><div class="ui-skeleton-card"><div class="ui-skeleton-line is-title"></div><div class="ui-skeleton-line is-wide"></div></div><div class="ui-skeleton-card"><div class="ui-skeleton-line is-short"></div><div class="ui-skeleton-line is-wide"></div></div></div><div class="btns">'+(canBack?'<button type="button" id="agentSettingsLoadingBack">'+tr('返回', 'Back')+'</button>':'')+'<button data-modal-close>'+tr('关闭', 'Close')+'</button></div></div>');
+  showModal('<div id="agentSettingsLoading"><div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="agentSettingsLoadingBack">'+tr('← 返回', '← Back')+'</button>':'')+'<h3>'+tr('正在读取 AI 配置…', 'Loading AI Settings…')+'</h3><button type="button" data-modal-close aria-label="'+esc(tr('关闭', 'Close'))+'">×</button></div><div class="ui-skeleton-stack" aria-hidden="true"><div class="ui-skeleton-card"><div class="ui-skeleton-line is-title"></div><div class="ui-skeleton-line is-wide"></div></div><div class="ui-skeleton-card"><div class="ui-skeleton-line is-short"></div><div class="ui-skeleton-line is-wide"></div></div></div><div class="btns"><button data-modal-close>'+tr('关闭', 'Close')+'</button></div></div>');
   const loadingBack=canBack&&document.getElementById('agentSettingsLoadingBack');if(loadingBack)loadingBack.onclick=()=>popModalBack();
   const loading=document.getElementById('agentSettingsLoading');
   try{
     const [ok,config]=await connectionGet('/api/agents/config?id='+encodeURIComponent(id));
     if(seq!==agentSettingsSequence || document.getElementById('agentSettingsLoading')!==loading)return;
-    if(!ok)throw Error(config.error || tr('读取 Harness 配置失败', 'Failed to load Harness settings'));
+    if(!ok)throw Error(config.error || tr('读取 AI 配置失败', 'Failed to load AI settings'));
     const mode = resolveHarnessConfigMode(config, focusMode);
     showModal(agentSettingsMarkup(config, { mode, openAdvanced, canBack }));
     bindAgentSettings(config, { mode, canBack });
   }catch(error){
     if(seq===agentSettingsSequence && document.getElementById('agentSettingsLoading')===loading){
-      showModal('<h3>'+tr('无法打开配置', 'Cannot Open Settings')+'</h3><p role="alert">'+esc(error.message)+'</p><div class="btns">'+(canBack?'<button type="button" id="agentSettingsErrBack">'+tr('返回', 'Back')+'</button>':'')+'<button data-modal-close>'+tr('关闭', 'Close')+'</button></div>');
+      showModal('<div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="agentSettingsErrBack">'+tr('← 返回', '← Back')+'</button>':'')+'<h3>'+tr('无法打开配置', 'Cannot Open Settings')+'</h3><button type="button" data-modal-close aria-label="'+esc(tr('关闭', 'Close'))+'">×</button></div><p role="alert">'+esc(error.message)+'</p><div class="btns"><button type="button" class="pri" id="agentSettingsErrRetry">'+tr('重试', 'Retry')+'</button><button data-modal-close>'+tr('关闭', 'Close')+'</button></div>');
       const eb=canBack&&document.getElementById('agentSettingsErrBack');if(eb)eb.onclick=()=>popModalBack();
+      const er=document.getElementById('agentSettingsErrRetry');if(er)er.onclick=()=>openAgentSettings(id, focusMode, openAdvanced);
     }
   }
 }
@@ -856,13 +857,16 @@ async function openAgentManager() {
   if(!agCat&&!await loadContactPanel(tr('Agent 与连接', 'Agents & Connections'),pollContacts(),openAgentManager))return;
   const local=agCat.local_workspace!==false;
   const {active,presets}=groupAgentSettings(CONTACTS,agCat);
-  const agentRows=agents=>agents.map(a=>'<button type="button" class="agent-room-row agent-row-btn" data-agent-settings="'+esc(a.id)+'"><span><b>'+esc(a.label)+'</b><small>'+esc(a.enabled?contactStatusLabel(a):tr('未找到程序，可修改路径', 'Program not found — edit path'))+'</small></span><span class="row-chevron" aria-hidden="true">›</span></button>').join('');
-  showModal('<div id="agentManager"><div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="agentManagerBack">'+tr('← 返回', '← Back')+'</button>':'')+'<div><span class="eyebrow">'+tr('应用设置', 'Settings')+'</span><h3>'+tr('Agent 与连接', 'Agents & Connections')+(typeof helpTip==='function'?helpTip('harness-connect'):'')+'</h3></div><button id="agentManagerClose" aria-label="'+esc(tr('关闭设置', 'Close settings'))+'">×</button></div>'
-    +'<div class="agent-manager-tools">'+(local?'<button id="contactsScan" class="pri">'+tr('扫描与接入 Harness', 'Scan & Connect Harness')+'</button>':'')+'<button id="connSettingsBtn">'+tr('连接与自动响应', 'Connection & auto-reply')+'</button></div>'
-    +'<h4>'+tr('我的 Agent ', 'My Agents ')+'<span class="badge">'+active.length+'</span></h4>'
-    +(agentRows(active)||'<p class="nav-empty">'+tr('还没有接入 Agent。', 'No agents connected yet.')+'</p>')
+  const agentRows=agents=>agents.map(a=>{
+    const name=(typeof window!=='undefined'&&typeof window.anyIsEn==='function'&&window.anyIsEn()&&a.label==='Cursor 桌面版')?'Cursor Desktop':a.label;
+    return '<button type="button" class="agent-room-row agent-row-btn" data-agent-settings="'+esc(a.id)+'"><span><b>'+esc(name)+'</b><small>'+esc(a.enabled?contactStatusLabel(a):tr('未找到程序，可修改路径', 'Program not found — edit path'))+'</small></span><span class="row-chevron" aria-hidden="true">›</span></button>';
+  }).join('');
+  showModal('<div id="agentManager"><div class="connection-heading">'+(canBack?'<button type="button" class="modal-back" id="agentManagerBack">'+tr('← 返回', '← Back')+'</button>':'')+'<div><span class="eyebrow">'+tr('应用设置', 'Settings')+'</span><h3>'+tr('AI 成员与连接', 'AI Members & Connections')+(typeof helpTip==='function'?helpTip('harness-connect'):'')+'</h3></div><button id="agentManagerClose" aria-label="'+esc(tr('关闭设置', 'Close settings'))+'">×</button></div>'
+    +'<div class="agent-manager-tools">'+(local?'<button id="contactsScan" class="pri">'+tr('扫描与添加 AI', 'Scan & Add AI')+'</button>':'')+'<button id="connSettingsBtn">'+tr('连接与自动响应', 'Connection & auto-reply')+'</button></div>'
+    +'<h4>'+tr('已接入的 AI ', 'Connected AIs ')+'<span class="badge">'+active.length+'</span></h4>'
+    +(agentRows(active)||'<p class="nav-empty">'+tr('还没有接入 AI 助手。', 'No AI assistants connected yet.')+'</p>')
     +(presets.length?'<details class="connection-advanced"><summary>'+tr('其他预置（', 'Other Presets (')+presets.length+tr('）', ')')+'</summary>'+agentRows(presets)+'</details>':'')
-    +'<div class="btns"><button id="agentManagerAdd">'+tr('＋ 添加 Harness', '+ Add Harness')+'</button><button id="agentManagerDone" class="pri">'+tr('完成', 'Done')+'</button></div></div>');
+    +'<div class="btns"><button id="agentManagerAdd">'+tr('＋ 添加 AI', '+ Add AI')+'</button><button id="agentManagerDone" class="pri">'+tr('完成', 'Done')+'</button></div></div>');
   if(canBack&&document.getElementById('agentManagerBack'))document.getElementById('agentManagerBack').onclick=()=>popModalBack();
   mbox.querySelectorAll('[data-agent-settings]').forEach(b=>b.onclick=()=>{pushBack(()=>openAgentManager());openAgentSettings(b.dataset.agentSettings)});
   document.getElementById('agentManagerAdd').onclick=()=>{pushBack(()=>openAgentManager());openDiscoveryModal(false)};
