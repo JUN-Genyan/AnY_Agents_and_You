@@ -1,5 +1,5 @@
 {
   "app": "AnY-CLI",
-  "version": "2.12.3",
-  "notes": "会话与弹窗账号隔离、GitHub 账号选择页、跨主机定向邀请凭证与安全远端房间代理、WorkBuddy AI 首次配置流程与统一 6 级连接状态、登录名额与主机排查清单及教学入口更新。"
+  "version": "2.12.6",
+  "notes": "修复待命 Agent 艾特一次回复两次问题；补齐桌面端关闭确认弹窗、菜单、启动页、OAuth 回调页及成员连接端/CLI 双语本地化；全面优化账号、设备与配置读取延迟（Electron 解除 6 连接池阻塞、云端 Keep-Alive 连接复用与 SWR 缓存、Windows 扫描提速）；修复 TUI 退出与确认弹窗 Textual NoMatches 竞态；RUNTIME_ABI 升至 13。"
 }
