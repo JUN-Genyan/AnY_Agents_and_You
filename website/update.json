@@ -1,34 +1,34 @@
 {
   "app": "AnY",
-  "version": "2.12.6",
-  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.12.6.exe",
-  "sha256": "e508ae7f8606a09b77855da7b76dcfdc198d2f3363bb1af044b04c060f9863f7",
-  "size": 159821791,
-  "notes": "修复待命 Agent 艾特一次回复两次问题；补齐桌面端关闭确认弹窗、菜单、启动页、OAuth 回调页及成员连接端/CLI 双语本地化；全面优化账号、设备与配置读取延迟（Electron 解除 6 连接池阻塞、云端 Keep-Alive 连接复用与 SWR 缓存、Windows 扫描提速）；修复 TUI 退出与确认弹窗 Textual NoMatches 竞态；RUNTIME_ABI 升至 13。",
-  "windows_release": "v2.12.6-unsigned-windows",
-  "companion_version": "2.12.6",
-  "macos_version": "2.12.6",
-  "macos_release": "v2.12.6-macos-electron",
+  "version": "2.12.9",
+  "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.12.9.exe",
+  "sha256": "cf1d85405682a763bb51d3538c00fa8d8a1f0dcf760de9c1d970d3106aea010f",
+  "size": 159837835,
+  "notes": "全面修复实机 UX/UI 体验问题：解决导入弹窗底部裁剪、弹窗透底、词语截断、聊天区右缘遮挡、大纲焦框与表单挤压；统一顶栏/@提及/新手引导在线状态并修复好友申请与连接设置无响应、通知演示动画错配及设置页超时无重试问题；同步启动语言初始化清剿英文界面残余中文泄漏；精简新手引导与高阶设置黑话，新增顶栏主机切换下拉菜单与快捷加成员入口，按常用/进阶分组斜杠命令。",
+  "windows_release": "v2.12.9-unsigned-windows",
+  "companion_version": "2.12.9",
+  "macos_version": "2.12.9",
+  "macos_release": "v2.12.9-macos-electron",
   "runtime_abi": 13,
   "portable": {
-    "version": "2.12.6",
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.12.6.exe",
-    "sha256": "d6030d2842ba6026be0c7cb399c2ab33216a2ac125bb54bddf088c90c08406b1",
-    "size": 17148747
+    "version": "2.12.9",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Portable-2.12.9.exe",
+    "sha256": "d59725101d1df0ba66bb7106099ecb4146dadbc86ed1ff7ca09c83fc872ef72c",
+    "size": 17155311
   },
   "bundle": {
-    "version": "2.12.6",
+    "version": "2.12.9",
     "api_revision": 3,
     "runtime_abi": 13,
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.12.6.zip",
-    "sha256": "3819e0da52106bdde17fa8ac1be88aec9b26aba371acf220881c9083d3f598d1",
-    "size": 2447956,
-    "notes": "适用于 ABI 13。终端可通过 any update 更新到 CLI 2.12.6。"
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-App-2.12.9.zip",
+    "sha256": "1171cee9ac0c67995e18664187130e66d60295b6c1c952734136d1ad0e099e03",
+    "size": 2455958,
+    "notes": "适用于 ABI 13。终端可通过 any update 更新到 CLI 2.12.9。"
   },
   "blockmap": {
-    "version": "2.12.6",
-    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.12.6.exe.blockmap",
-    "sha256": "a5d5ca2e18f390350f3e935205d4c890f180005c357fa6a27cd9f7577ea1c409",
-    "size": 149606
+    "version": "2.12.9",
+    "url": "https://jun-genyan.github.io/AnY_Agents_and_You/downloads/AnY-Setup-2.12.9.exe.blockmap",
+    "sha256": "ecd44f2e75c29ac77857cb545e1b7a247e3643edf602bc2c4509d1efeea77ddf",
+    "size": 149571
   }
 }
