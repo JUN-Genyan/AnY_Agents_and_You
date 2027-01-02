@@ -2291,3 +2291,26 @@ GitHub 账号 suspended 仍阻止源码推送、Release、Pages 与线上下载�
   - `AnY-MCP-2.12.3.zip`: `30943` bytes, `sha256: bbeb31d4b8bfe49d860ac7f1dbd41da59a5db9ebe46f5ca9723c9c35efa3cb8f`
   - `any-cli-95a2b0c9da1cabe29e67cedb8797e9c6bad84ffb.tar.gz`: `1561487` bytes, `sha256: 49ceacab2be7a35e8dab36a033bfd0a8117f9e1adb9189278d4c5f08d7ff8678`
 - **线上验证**：已核对 `update.json`、`cli-release.json`、`cli/current.json`、`downloads/manifest.json`、CLI 归档完整 SHA-256 与各下载链接字节数，与 GitHub Release 一致。
+
+## 2027-01-02 09:11：AnY 2.12.6 / CLI 2.12.6 自动化全平台发布与核验
+
+- **发布基线提交**：`70b17fb129ade8cea56a16d4ad3ae1eb8210df47`
+- **官网元数据提交**：`329376c5b7d83408054381fe1305655d048216ec`
+- **本轮改动摘要**：2.12.6 正式全平台发布（2.12.4/2.12.5 因 Windows CI 检出 cloud_account.py 异常静默规范与 Textual 8.2.8 TUI 卸载竞态未发布主包，按不覆盖已推标签原则顺延至 2.12.6）：修复 MCP 待命/活跃轮次 post_to_room 双发问题；打通桌面端 syncLang 与全层中英双语（关闭阻拦弹窗、应用菜单、托盘、启动页、OAuth 回调页、macOS 目录选择器、Windows 更新弹窗、成员连接端、doctor 与 TUI）；全面消除账号/设备/配置读取卡顿（Electron Node 独立代理绕过 6 连接池、cloud_account Keep-Alive 与短缓存、前端 SWR 去串行瀑布、Windows 纯 Python .lnk 解析与 scandir/开始菜单索引、SQLite log_stats 缓存）；修复 TUI refresh_account 与 ConfirmModal on_mount 竞态；RUNTIME_ABI 升至 13；阻塞说明：Microsoft Store MSIX（AnY-2.12.6-win-x64.msix）已通过校验并上传至 Partner Center（AppId 9NZST5K4R2LT），但 publish-store.yml（run 53225884780，重试两次）在 Commit 阶段返回 Partner Center 非 API 暴露校验错误（InvalidState: The requested action conflicts with an existing resource / Submission has active validation errors which cannot be exposed via API），需人工登录 Partner Center 网页后台查看并完成提交。
+- **CI / Release 流水线**：
+  - CLI 4-OS 校验 (`cli-v2.12.6`, `apple_runner=macos-26`): run `53195470634` — PASS
+  - Bundle (`v2.12.6-bundle`): run `53195385741` — PUBLISHED
+  - Windows 构建 (`release-windows.yml`): run `53195480563`；发布 (`v2.12.6-unsigned-windows`): run `53225868614` — PUBLISHED（未签名，已验证升级与数据保留）
+  - macOS Electron 构建 (`build-macos.yml`, `macos-26` + Intel): run `53195490934`；发布 (`v2.12.6-macos-electron`): run `53225872562` — PUBLISHED（ad-hoc，未公证）
+  - Companion (`v2.12.6`): run `53225881033` — PUBLISHED
+  - GitHub Pages (`pages.yml`): run `53226784242` — DEPLOYED
+- **实测线上产物大小与 SHA-256**：
+  - `AnY-Setup-2.12.6.exe`: `159821791` bytes, `sha256: e508ae7f8606a09b77855da7b76dcfdc198d2f3363bb1af044b04c060f9863f7`
+  - `AnY-Portable-2.12.6.exe`: `17148747` bytes, `sha256: d6030d2842ba6026be0c7cb399c2ab33216a2ac125bb54bddf088c90c08406b1`
+  - `AnY-App-2.12.6.zip`: `2447956` bytes, `sha256: 3819e0da52106bdde17fa8ac1be88aec9b26aba371acf220881c9083d3f598d1`
+  - `AnY-2.12.6-macOS-arm64.dmg`: `138193630` bytes, `sha256: 2e6bd54f09f9cf42d392d5a285c140188aec7b8b048f0a724c94f043dd0dc207`
+  - `AnY-2.12.6-macOS-x86_64.dmg`: `146374181` bytes, `sha256: 490ac182a4dfbba7deebcbbdff66e38b871f56ab90fff704b86eaec60adf77e8`
+  - `AnY-2.12.6-macOS-Python.zip`: `3607663` bytes, `sha256: 7c9cb44de81db15feaa6de8dca0eb57d411584e670da2ecfcc691aab967d0e2b`
+  - `AnY-MCP-2.12.6.zip`: `32732` bytes, `sha256: 76ff555c6fab58d37a01b4c7bcd74ee5624f0667d91b41f318c8fb9bd7d546ed`
+  - `any-cli-70b17fb129ade8cea56a16d4ad3ae1eb8210df47.tar.gz`: `1576061` bytes, `sha256: 393cd64ebfaa738a96867251d82ff7a0c36e3fcf9900cd2258433ca903f95c26`
+- **线上验证**：已核对 `update.json`、`cli-release.json`、`cli/current.json`、`downloads/manifest.json`、CLI 归档完整 SHA-256 与各下载链接字节数，与 GitHub Release 一致。
