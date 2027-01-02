@@ -173,10 +173,11 @@ function add(m,existing){
   const q=m.reply_to?'<div class="qt" data-to="'+m.reply_to.id+'">'+esc(replySpeaker)+tr('：',': ')+(m.reply_to.part?tr('“','"')+esc(m.reply_to.text)+tr('”','"'):esc(m.reply_to.text))+'</div>':'';
   d.dataset.id=m.id;msgById[m.id]=m;
   const md=cls==='ai'||cls==='human'||cls==='me';
-  const rawText=(cls==='sys'?(m.text_en?tr(m.text,m.text_en):localizeSystemMessageText(m.text)):m.text)||'';
+  const locSys=txt=>(typeof localizeSystemMessageText==='function'?localizeSystemMessageText(txt):txt);
+  const rawText=(cls==='sys'?(m.text_en?tr(m.text,m.text_en):locSys(m.text)):m.text)||'';
   if(cls==='sys'&&m.text){
     d.dataset.textZh=m.text;
-    d.dataset.textEn=m.text_en||localizeSystemMessageText(m.text);
+    d.dataset.textEn=m.text_en||locSys(m.text);
   }
   const isDebateSummary=m.origin==='debate-summary'&&!m.recalled;
   const debateMatch=cls==='sys'?rawText.match(/^(开始论道：|继续论道：|恢复论道：)([\s\S]*)$/):null;
@@ -916,7 +917,7 @@ feed.addEventListener('contextmenu',e=>{
   if(m.speaker==='你'||isAgent(m.speaker))items.push([tr('引用整条消息','Quote Message'),()=>setQuote(m)]);
   if(canShareRoomResult(m))items.push([tr('确认分享给外部成员','Share with External Members'),()=>openRoomResultShare(m)]);
   if(m.speaker==='你'){items.push(['---']);items.push([tr('撤回消息','Recall Message'),()=>recallMessage(m.id),'danger'])}
-  cmenu.setAttribute('aria-label',tr('消息操作','Message actions'));
+  cmenu.setAttribute?.('aria-label',tr('消息操作','Message actions'));
   cmenu.innerHTML='';
   items.forEach(([t,f,cls])=>{
     if(t==='---'){const sep=document.createElement('div');sep.className='cm-sep';cmenu.appendChild(sep);return}

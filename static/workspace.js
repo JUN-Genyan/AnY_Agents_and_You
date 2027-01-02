@@ -1484,7 +1484,7 @@ function bindRoomContextMenu(list){
     const room=ROOMS.find(m=>m.id===link.dataset.id);
     if(!room)return;
     e.preventDefault();
-    menu.setAttribute('aria-label',tr('会话操作','Session actions'));
+    menu.setAttribute?.('aria-label',tr('会话操作','Session actions'));
     menu.innerHTML='';
     const addBtn=(label,fn,disabled=false,cls='')=>{
       const b=document.createElement('button');
